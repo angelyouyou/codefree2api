@@ -210,10 +210,16 @@ replace codefree2api => ../src
 | 项 | 规则 |
 |---|---|
 | 分支 | `main` 保护；`feat/<sr-id>-<slug>`、`fix/<sr-id>-<slug>` |
-| 提交 | `feat(SR-003-01): anthropic 流式事件机`（首行含追踪矩阵编号） |
+| 提交 | `feat(SR-003-01): anthropic 流式事件机`（首行含追踪矩阵编号，见下"当前状态"的例外） |
 | 版本号 | `vMAJOR.MINOR.PATCH`，与上游 `client_version` 解耦 |
 | 产物校验 | release 附 `checksums.txt`（sha256） |
 | 机密 | 禁止提交 secret；`scripts/extract-constants/` 输出到本地 `data/`（已忽略） |
+| 换行/编码 | `.gitattributes`：文本走 LF；`*.ps1`/`*.cmd`/`*.bat` 用 `-text` 关掉归一化（仓库里本就混有 CRLF 与 LF 的脚本，强转属于静默变更）；`.syso`/`.ico`/`.exe`/压缩包声明为 binary |
+
+**当前状态（2026-12-11）**：仓库已在本机 `git init -b main`，两个提交：
+`692192f` 初始提交（全量收录，非 `feat/fix(...)` 格式——首次提交没有可引用的 SR）、
+`9bd3351` v1.23 收尾（登录 404 机理证据 + CI 自述校准）。**未配置远端、未推送**。
+`main` 的分支保护、PR 评审、提交信息强制校验都依赖远端平台，本地无法验证，属未落地项。
 
 ---
 
