@@ -1,0 +1,481 @@
+# 文档审计记录（可落地性 / 完整性 / 一致性）
+
+> 审计对象：`docs/analysis/`、`docs/requirements/`、`docs/design/`（含《设计文档》v2.0、《需求追踪矩阵》v1.2、《工程目录规划》v1.1）及根 `README.md`
+> 审计日期：2026-12-09
+> 审计方式：自动化结构校验（章节引用、编号全集、区间展开、双向追溯）+ 人工逐章可实施性评审
+> 结论：**可进入 M0 编码**。发现 14 处不一致已当场修复；6 项内容缺口不阻塞开工，已指定闭合里程碑。
+
+---
+
+## 1. 审计方法
+
+| # | 检查项 | 手段 | 判定标准 |
+|---|---|---|---|
+| M1 | 章节交叉引用有效性 | 正则提取全文 `§x.y`，与标题编号集合比对 | 无悬空引用 |
+| M2 | 编号规范与唯一性 | 正则抽取 IR/SR/AR/UC/任务全集 | 零填充、前缀绑定、无重复无跳号 |
+| M3 | 区间写法可机读 | 展开 `01~06`、`01,02,04` 简写后求差集 | 引用集 = 定义集 |
+| M4 | 四向追溯闭合 | IR→SR→AR→任务→UC 双向差集 | 无孤儿、无缺挂 |
+| M5 | 数量声明一致性 | 比对表头声明数与实际行数 | 完全相等 |
+| M6 | 路径/符号时效性 | 扫描旧目录名、旧文件名、旧章节号 | 与实际工作区一致 |
+| M7 | 可实施性 | 逐章确认"能否直接写出代码"：有无字段级规格、DDL、接口签名、状态机 | 有硬规格，非描述性语言 |
+
+---
+
+## 2. 已修复问题（14 项）
+
+| # | 级别 | 位置 | 问题 | 修复 |
+|---|---|---|---|---|
+| 1 | P0 | RTM §2/§3/§6 | 声明 44 SR / 45 AR，实际唯一编号 **43 / 43** | 全部改为 43，并在 v1.3 修订说明中记录 |
+| 2 | P0 | RTM §6 / README | 声明 **94 条 UC**，实际 = 《设计文档》87 + §15.12 新增 29 = **116** | 改为 116；README 同步 |
+| 3 | P0 | RTM §4 | `T-M5-01,02` 简写，导致 T-M5-02 无独立编号、任务统计漏 1 | 展开为 `T-M5-01, T-M5-02`；任务总数校正为 **30** |
+| 4 | P0 | RTM §4/附录A | `UC-ANT-01,02,04,10`、`UC-MDL-01,02,05` 等省略前缀简写，无法机器校验 | 24 行全部展开为完整编号（`UC-XXX-01, UC-XXX-02, …`） |
+| 5 | P0 | RTM ↔ 设计文档 | 6 条用例（UC-ANT-03、UC-ANT-06、UC-AUTH-12、UC-CHAT-07、UC-CHAT-08、UC-SEC-03）在《设计文档》有定义但无 SR 承接 → 孤立用例 | 分别挂到 SR-003-01、SR-003-01、SR-005-01、SR-001-01、SR-016-01、SR-015-01 |
+| 6 | P0 | 设计文档 §15 | 15 章只定义 87 条用例，平台集成/构建/迁移/鉴权类用例仅存在于矩阵，"文档不自包含" | 新增 **§15.12**（29 条，含预期结果），使设计文档自包含；RTM §5 降级为追溯索引，消除双份定义漂移 |
+| 7 | P1 | 设计文档 §4.2 vs §4.3 | §4.3 引入 `--data-dir`/`CODEFREE2API_DATA_DIR`，§4.2 字段清单却没有该行；且 auth/db/log 默认值仍写 `./data/`，与三级探测矛盾 | 补 `data_dir` 行；三个路径默认值统一为 `<data_dir>/…` |
+| 8 | P1 | 设计文档 §14.7 vs §4.3 | 部署视图把文件放在 `data/`、`logs/` 子目录，与 §4.3"用户目录即数据根、文件平铺"矛盾，且只画 macOS | 重写为双平台部署视图，目录结构对齐 §4.3，并注明"不再有 data//logs/ 子层" |
+| 9 | P1 | 设计文档 §13 | 风险表首行仍写"签名算法未还原"，而 §5.4 已闭合 | 重写为 R-01~R-11 风险台账，补 7 条双平台风险（未签名 exe 误报、Gatekeeper、CGO 构建机、systray、路径/编码、命名互斥体作用域等），每条带**状态**列 |
+| 10 | P1 | 设计文档 §14.2 | 分层表缺 `internal/platform` 与 `internal/desktop` 两层；未规定"核心包禁止依赖平台层" | 补两行，新增**平台无关硬约束**段，与 CI `platform-isolation` 作业对齐 |
+| 11 | P1 | 设计文档 §14.3 | 接口清单无平台层签名，§14.2 却要求"接口注入" | 补 `DataDir / SetPrivateFile / Singleton / SetAutostart / Notifier / OpenBrowser / Desktop` 七组 Go 签名 |
+| 12 | P2 | 设计文档 §14.1/§8.1/§16.x | 残留 `tray_darwin.go`、`web/console/` 等旧路径（5 处） | 统一为 `desktop_*.go`、`src/web/console/` |
+| 13 | P2 | RTM 附录 A / §5 | A-42 引用不存在的 `§18`；§5 标题写"补入第 15 章"却与 15 章重复定义 | A-42 改为 `§9.1/§9.4`；§5 改为"索引"，定义权威指向 §15.12 |
+| 14 | P2 | 设计文档 §12 / 目录规划 / Makefile | 里程碑无任务编号（与 RTM 的 T-* 无法对照）；`go.work` 已建但目录规划未列；`make lint` 只有 vet+gofmt，文档却写 vet+staticcheck | §12 重写为"阶段 × 任务编号"表（T-M0-01…T-M5-03）；目录树补 `go.work`；Makefile lint 增加 staticcheck（未安装则跳过）与 gofmt 失败即退 |
+
+---
+
+## 3. 复核结果（修复后）
+
+| 检查 | 结果 |
+|---|---|
+| 章节交叉引用 | 《设计文档》全文 21 个 `§x.y` 引用**全部命中** ✅ |
+| IR / SR / AR / 任务 / UC | 19 / 43 / 43 / 30 / **119** ✅（v1.4 新增 UC-CHAT-10/11/12） |
+| IR→SR | 19 条 IR 均有 ≥1 SR ✅ |
+| SR→AR→任务 | 43 SR 全部进主矩阵；43 AR 全部进主矩阵；30 个任务均有承载行 ✅ |
+| UC↔SR 双向 | 定义 **119** = 引用 **119**；**零孤儿、零悬空** ✅（v1.4 复核） |
+| 数量声明 | 表头、§6 审计、README、§15.12 汇总四处一致 ✅ |
+| 路径时效性 | 无 `tray_*.go`、无裸 `web/console/`、无 `§18` ✅ |
+| make 目标 | 文档引用的 9 个目标（build/build-all/universal/app/win-package/test/e2e/compat/lint）在 Makefile 中全部存在 ✅ |
+
+---
+
+## 4. 原缺口 G1~G7 的确定结论（2026-12-09 二次复核，全部闭合）
+
+> 复核方式：原版 Go 二进制字符串/字面量静态提取 + codefree-o CLI 明文 JS 载荷提取 + 运行中网关 14 组探针 + 上游端点探针 + 基线资产导出。**结论均带证据，不再是"待办"。**
+
+| # | 原缺口 | 结论 | 证据 | 落地影响 |
+|---|---|---|---|---|
+| G1 | 上游请求体字段级规格缺失 | **已闭合**：请求体为 OpenAI Chat 兼容格式且**宽松解析**，14 个字段（含未知字段）实测全部 200 | 经运行中网关逐字段探针：`temperature/top_p/max_tokens/stop/seed/presence_penalty/frequency_penalty/response_format/tools/reasoning_effort/n/logprobs/stream_options` + 未知字段 `codefree_probe_field` 均 **200** | 实现策略定为**透传优先、不裁剪**，写入 §5.1.1；"少传字段被 4xx"风险消除 |
+| G2 | `subService` 取值未定 | **已闭合**：`subService = codefree_o_chat` | ① 原版 Go 二进制中 `codefree_o_chat` 出现 **1 次**，另三个候选（`codefree_o_sandbox_chat`/`cfs_desktop_chat`/`codefree_o_desktop_chat`）**0 次**；② CLI 明文 JS 默认作用域 `{app:"codefree-o",service:"codefree-o",subService:"codefree_o_chat"}` 一致 | §5.2 H-09 定稿；R-02 关闭 |
+| G2b | `clientType` 取值未定 | **已闭合**：**非必需，默认省略** | CLI `_L` 构造上游请求头时不发送 `clientType`，直连上游仍正常 | §5.2 H-10；避免发送未经证实的值 |
+| G2c | 模型目录端点末段不确定 | **已确定**：主端点改用 `modelproviders/v1/providers`，`modelmgr/...` 降为次选 | 上游探针：`/modelproviders/v1/providers` 返回 **406 鉴权失败**（路由存在）；`/modelmgr/.../versions` 返回 **501 接口未定义**（证明末段必填，但末段字面量在 Go 字符串表中被相邻字面量截断，无法静态读全） | §5.1 E-02/E-03 + R-02b；`/v1/models` 不再依赖不确定路径 |
+| G3 | `setup.sh`/`setup.ps1` 无脚本全文 | **已闭合**：两个脚本的**真实全文**已从运行中的网关导出存档 | `GET /setup.sh` → 23.8 KB；`GET /setup.ps1` → 28 KB；落盘 `docs/assets/baseline/` | 不再是"复刻"，而是"以存档为基线逐动作重写"，M3 风险大幅下降 |
+| G4 | 控制台七视图无视觉基线 | **已闭合（更优方案）**：直接存档原版**真实前端资产**，代替截图 | `GET /console/{index.html,app.js,app.css,favicon.svg}` → 24 KB + 62.2 KB + 27.9 KB + 0.3 KB，落盘 `docs/assets/baseline/` | 可实现 1:1 结构对齐；视觉验收可用同资产 diff |
+| G5 | 未对 macOS 原版做静态逆向 | **缺口不成立**：原版**仅发布 Windows**，不存在 macOS 原版二进制 | 原版发布目录仅含 `codefree2api-server.exe`、`README-Windows.txt`、`tray_icon.ico`，无 `.app`/`.dmg`/darwin 产物 | 无需"逆向 macOS 版"；macOS 侧是**新增移植**，由 UC-DIFF-05 双平台对拍保证一致性 |
+| G7 | §17 证据链只覆盖 Windows 版 | **同 G5**：证据链覆盖"协议（服务端同源）"，与客户端 OS 无关 | 上游为 `www.srdcloud.cn` 服务端，协议与客户端平台无关；CLI 载体跨平台通用（Bun 明文 JS） | §17 结论对 macOS 同样有效，无需补证 |
+| G6 | 许可证未定 | **已确定（可逆）**：默认**不添加 LICENSE = 保留所有权利**，仅自用/内部使用 | ① 本项目是对第三方服务的互操作实现，公开发布可能触及上游服务条款；② 不声明许可即不授予他人分发权，法律上最保守；③ 若后续开源，推荐 **MIT**（与 Go 生态一致、义务最轻），需项目负责人书面确认后补 `LICENSE` | README 与目录树已注明"未定（默认保留所有权利）"；开源决策留待明确授权 |
+
+### 4.1 v1.4 复核带出的连带修订（本次同步完成）
+
+| # | 位置 | 修订 | 原因 |
+|---|---|---|---|
+| 1 | 《设计文档》§5.1 | 端点表加"证据"列，新增 E-01~E-06 编号；`modelmgr` 末段不确定 → 主端点改 `providers` | G1/G2c 闭合 |
+| 2 | 《设计文档》§5.2 | 头表重写为 H-01~H-16，逐条"必发/可选/取值/证据"；`subService=codefree_o_chat`、`clientType` 改可选 | G2/G2b 闭合 |
+| 3 | 《设计文档》§5.1.1（新增） | 请求体 14 组字段接受矩阵 + 响应完整样例 + 非标准点 N-01~N-07 | G1 闭合 |
+| 4 | 《设计文档》§13 | R-02 关闭；新增 R-02b（模型目录末段待联调） | 风险台账同步 |
+| 5 | 《设计文档》§15.4 | 新增 UC-CHAT-10/11/12（非标准流语义），用例总数 116 → 119 | 让 N-01/N-04/N-05 可验收 |
+| 6 | 《设计文档》§17 行 5、§15.12 前置说明 | 去掉"mitmproxy 复核残余候选头"表述，改为"仅做双平台行为对拍" | 避免留"待办"口气 |
+| 7 | RTM | 版本 v1.3 → v1.4；SR-001-01 增挂 3 条 UC；总数 116 → 119；覆盖审计更新 | 追溯闭合 |
+| 8 | 本次事故修复 | 批量写入脚本误用字符级 `Replace`，把全文的竖线字符替换成空格；已按"列位置反演"算法从备份重建 374 行表格，并机器校验**全部表格列数一致** | 防止表格渲染失效 |
+**结论：原 7 项缺口全部有确定结论，其中 6 项以证据闭合、1 项（G6）以"默认保守 + 可逆"决策闭合。文档层面已无"待定/待复核/候选"字样残留于协议规格。**
+---
+
+## 5. 可实施性评分（逐章）
+
+| 章节 | 规格硬度 | 说明 |
+|---|---|---|
+| §5 上游协议 | ★★★★★ | 端点（含存在性实测）、头全集（含必发/可选判定）、签名算法、请求体字段接受矩阵、响应与流式非标准点 N-01~N-07 全部定稿 |
+| §6 对外 API | ★★★★★ | 路由表 + 三套协议转换规则 + 错误体双格式，可直接编码 |
+| §10 存储 | ★★★★★ | 四张表 DDL + 索引 + 聚合语义齐备 |
+| §14 架构分层 | ★★★★☆ | 分层表、依赖规则、核心接口签名、时序图、并发模型、错误映射齐备（本次已补平台层） |
+| §15 测试 | ★★★★★ | **119** 条用例均含预期结果，可直接转测试代码（含上游非标准流语义 UC-CHAT-10/11/12） |
+| §16 前端 | ★★★★★ | 除原有规格外，原版真实前端资产（114 KB）已存档，可结构级 1:1 对齐（G4 闭合） |
+| §8 接入器 | ★★★★★ | 两平台脚本真实全文已存档为基线（G3 闭合），按动作集重写即可 |
+| §9 桌面集成 | ★★★★☆ | 两平台菜单项、生命周期、bundle/zip、自启接口齐备；签名/公证为发布期决策（R-06/R-07，已入风险台账） |
+| §11 构建 | ★★★★★ | Makefile 与产物矩阵一一对应，CGO 边界明确 |
+| §12 里程碑 | ★★★★★ | 阶段 × 任务编号 × 产出，与 RTM 对齐（本次修复） |
+
+**总体**：G1~G7 全部闭合后，**M0~M5 全阶段均无文档级阻塞**。唯一开放项是发布期的代码签名/公证（R-06/R-07），属工程决策而非文档缺口。
+
+---
+
+## 6. 前端落地复核（v2.2 / RTM v1.5，2026-12-09）
+
+§16 规格已按"结构等价、代码自有"落为 5 个文件，并按 §16.8 三层对齐法自验。本节的结论来自**可复跑的执行结果**，不是阅读推断。
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | JS 语法与可加载性 | `node --check app.js` + jsdom 注入真实 `index.html` | ✅ 通过，boot 全程零 `console.error` |
+| 2 | 结构对齐（§16.8 层 1） | HTML id 唯一性 + JS 引用 id 是否都存在 | ✅ 127 个 id 无重复；JS 引用 98 个，缺失 0 |
+| 3 | 样式覆盖（§16.8 层 3） | HTML 用到的 class 是否都有 CSS 规则 | ✅ 77 个 class 全部有定义；CSS 花括号 166/166 平衡 |
+| 4 | 行为对齐（§16.8 层 2） | `tests/console/smoke.mjs`：概览/路由/模型/授权/主题/工具/Chat/Responses/历史/别名/健壮性；`tests/ui/auth-flow.mjs`：登录/退出/粘贴完成 | ✅ **44/44 + 23/23 通过** |
+| 5 | 上游怪癖落实（§5.1.1） | 桩数据按 N-01/N-02/N-04/N-05 构造后断言 | ✅ 只消费 `reasoning_content`；空 `finish_reason` 不提前结束；usage 独立分片与 `[DONE]` 正确处理 |
+| 6 | Markdown 安全（§16.6） | 注入 `<img onerror>`/`<script>`、行内代码含 `<b>` | ✅ 全量转义；占位符无泄漏；代码块/表格/列表/引用渲染正确 |
+| 7 | SSE 分帧（§16.4） | 跨 chunk 切断、CRLF、注释行、多行 `data`、缺尾随空行 | ✅ 5 类边界全部正确 |
+| 8 | 文档一致性 | 表格列数（全 docs）、UC 定义 119 / RTM 引用 119、双向孤儿 | ✅ 0 处列数不一致；0 孤儿（3 处 `UC-XXX-*` 为示例字面量） |
+
+**复核中发现并已修复的实现缺陷（4 项，均属"会真出错"类）**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | Markdown 段落未先转义 | 模型输出里的 `<script>`/`<img onerror>` 直接进 DOM → 存储型 XSS | `renderInline` 改为先 `escapeHTML` 再解析 |
+| 2 | 行内代码占位符从未回填 | 页面出现 `\uE000I…` 乱码，且代码内 `<` 被当标签 | 渲染末尾统一 `PH_I → <code>` 回填，再回填代码块 |
+| 3 | 表格分隔行要求 ≥3 个 `-` | 常见 `\|:--:\|` 表格退化为段落 | 放宽为 `-+`（与 CommonMark 一致） |
+| 4 | `[hidden]` 被 `.card-pad{display:flex}` 覆盖 | 图片预览卡、加载更多按钮"隐藏"后仍显示 | 全局 `[hidden]{display:none !important}` |
+
+另修：`#chatTools` 与工具结果 `<pre>` 的 id 冲突（后者改 `chatToolsOutput`）；初始加载未回写 `#overview`；`switchView` 冗余参数。
+
+**未闭合项（如实记录，不虚报）**：UC-UI-03~06 依赖 `/setup.sh`/`setup.ps1` 的服务端生成（`internal/api` + 基线脚本参数化），前端只提供命令模板与展示位；UC-UI-08 的 Safari/Edge 实机验证需浏览器环境，jsdom 不能替代。
+
+---
+
+## 7. 首批 Go 代码落地复核（v2.3 / RTM v1.6，2026-12-09）
+
+本节复核对象是 `src/internal/config`、`src/internal/platform`、`src/web/console/embed_test.go` 与构建脚本；结论同样来自**实际执行**。
+
+### 7.1 执行结果
+
+| # | 复核项 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | 编译 | `go build ./src/...` | ✅ exit 0 |
+| 2 | 静态检查 | `go vet ./src/...` | ✅ exit 0，无告警 |
+| 3 | 单元测试 | `go test ./src/... -v -cover` | ✅ **33/33 通过**（config 25、platform 4、console 4）；config 覆盖率 **84.9%**，platform 62.5% |
+| 4 | 五平台交叉编译 | `CGO_ENABLED=0 GOOS/GOARCH` × {windows/amd64, windows/arm64, darwin/arm64, darwin/amd64, linux/amd64} | ✅ 全部 exit 0（证明 4 个 `datadir_*.go` 构建标签互斥且完整） |
+| 5 | 分层边界（§14.2） | `go list -deps ./src/internal/config \| grep internal/platform` | ✅ 无输出（CI 同款命令） |
+| 6 | 控制台资产守卫 | `go test ./src/web/console/` | ✅ 4 用例：清单齐全、可读非空、路径穿越被拒、关键标记存在（缺资产/被截断即红） |
+| 7 | 编码守卫 | `scripts/check-encoding.ps1`（PS 5.1）与 `.sh`（bash 5.3） | ✅ 双向验证：正向通过；BOM 的 `.json`、CRLF 的 `.go`/`.sh` 均被拦下；带 BOM 的 `.ps1` 正确放行 |
+
+### 7.2 本轮发现并修复的真实缺陷（8 项）
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | `internal/config` 直接 `import internal/platform` | 违反 §14.2 核心包边界，CI `platform-isolation` job 必红；也让 config 无法在非目标平台纯逻辑测试 | 改为 `Options.DataDirFunc`/`EnsureDirFunc` 注入，包内 `fallbackDataDir()`（仅 `os.UserConfigDir`）兜底 |
+| 2 | `go.work` 带 UTF-8 BOM | `go` 报 `unexpected input character '\ufeff'`，整个工作区无法 build/vet | 去 BOM（字节级，不转码） |
+| 3 | `Makefile` 带 BOM | GNU make 报 missing separator，`make build-all` 全废 | 去 BOM |
+| 4 | `.github/workflows/ci.yml` 带 BOM | GitHub Actions 解析失败，CI 直接不触发 | 去 BOM |
+| 5 | `tests/go.mod`、`tests/console/package.json` 带 BOM | 子模块/Node 包解析失败 | 去 BOM |
+| 6 | `scripts/dev.sh` 为 CRLF | macOS/Linux 上 `bash scripts/dev.sh` 报 `bad interpreter: ...\r`，开发热启动不可用 | 转 LF |
+| 7 | 4 篇 ADR + `workspace-layout.md` + `README.md` 带 BOM | 部分渲染器/diff 工具显示异常，且与后续"禁止 BOM"约定自相矛盾 | 去 BOM（6 个文件） |
+| 8 | CI 自身不可执行：`go build ./cmd/server`、`go list ./internal/api` 引用尚不存在的包/目录 | M0 阶段 CI 必红，红灯变成噪声，真问题被淹没 | 加"目录不存在则跳过并说明"分支；`platform-isolation` 改为只检查 `go list ./internal/...` 已存在的包 |
+
+### 7.3 未闭合项（如实记录）
+
+- `internal/config` 的 `Load()`（无注入入口）依赖 `os.UserConfigDir()`：Windows/macOS 与 `platform.DataDir` 结果一致，Linux 上 `platform` 用 `$XDG_DATA_HOME`/`~/.local/share` 而 `os.UserConfigDir` 用 `~/.config` —— 生产装配由 `cmd/server` 注入，故不影响交付，但**单独调用 `Load()` 时 Linux 路径语义不同**，已在 §4.5 注明。
+- 平台包的 4 个 `datadir_*.go` 仅 Windows 实现被本机执行覆盖（62.5%），macOS/Linux 分支只验证了**可编译**，未在真机执行；`UC-MAC-*` 仍需 macOS 实机（沿用 §11.3 验收清单）。
+- `scripts/check-encoding.sh` 在 CI 三 runner 上运行，但本机只用 Git bash 5.3（Cygwin）验证过；macOS 自带的 bash 3.2 兼容性已通过避免 `unset arr[-1]` 等 4.2+ 语法处理，未在 3.2 上实测。
+
+---
+
+## 8. 代码注释审计（v2.3+ / RTM v1.7，2026-12-09）
+
+独立成文：《代码注释审计》`docs/design/code-comment-audit.md`（含规则定义、逐文件指标、逐流程核对与局限）。
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 注释规范守卫 | `go test ./src/internal/docaudit/ -run TestCommentRules` | ✅ 27 个 Go 文件 0 违规（首轮 36 处已修；第二批 12 个新文件一次性通过） |
+| 2 | 守卫有效性（反证） | `TestGuardDetectsViolations`：合成源码必须报 4 处、补齐后归零 | ✅ 通过（防止"永远通过"的假绿） |
+| 3 | 文件头覆盖 | R1 规则强制 | ✅ 15/15 |
+| 4 | 导出符号/字段覆盖 | R2 规则强制 | ✅ 100%（`Config` 17 字段逐字段说明） |
+| 5 | 关键流程注释 | 人工核对 8 条流程（七步流水线、稀疏合并、显式覆盖、数据目录定序、幂等校验、平台探测、资产内嵌…） | ✅ 与实现一致，无注释过期 |
+| 6 | 接入 CI / 本地 | `ci.yml` 静态检查步骤 + `make lint` | ✅ 两处都执行同一命令 |
+
+**本轮顺带发现并修复**：`flags.go`、`config_test.go` 未通过 `gofmt -l`（CI 静态检查必红的纯格式问题），已 `gofmt -w` 全仓。
+
+**未覆盖（如实记录）**：注释"内容是否讲清 why"无法自动判定，只能人工抽查；前端 `app.js`（1,329 行）注释未纳入本轮，排入 M1 单列一轮；未引入 `golangci-lint`/`revive`（离线环境不可安装，且规则与自研守卫不完全一致）。
+
+---
+
+## 9. 第二批落地复核（`cmd/server` + `internal/api`，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 新增 8 个 Go 文件是否满足 R1~R4 | `go test ./src/internal/docaudit/` | ✅ 21 个文件 0 违规（新增文件一律带文件头与函数文档） |
+| 2 | `/healthz` 契约是否与 §6.2 一致 | `internal/api` 13 用例 + 真实二进制 curl | ✅ 十项字段齐全；`gateway_auth_required` 无鉴权时**缺席**；未就绪 503 `degraded` |
+| 3 | 零敏感 | 断言响应体不含 token 原文、用户 ID 脱敏 | ✅ 通过（`TestHealthFieldSetAndNoToken`） |
+| 4 | 控制台资源可服务 | 真实二进制取四资产，比对字节数 | ✅ 22,144 / 17,516 / 50,522 / 393 B 与源文件一致 |
+| 5 | 静态资源安全头 | curl -D 实测 | ✅ `no-store`、`nosniff`、`CORP: same-origin`、正确 MIME |
+| 6 | 优雅关闭 | 进程内 `TestRunLifecycle`（可控信号源替身） | ✅ 退出码 0、端口释放、输出"已停止。" |
+| 7 | 端口冲突提示 | `TestRunReportsPortInUse`（Windows 真实 WSAEADDRINUSE）+ `TestListenerPID_FindsSelf` 等 5 例 | ✅ 打印端口 + "端口已被占用" + 换端口建议 + **占用者 PID**（`iphlpapi` 查表，Unix 走 `lsof`） |
+| 8 | 帮助文本与实际参数一致 | `TestUsageCoversAllFlagsAndEnv` | ✅ 修掉了 2 处漂移（漏 `-log-file`/`-api-key`；环境变量名写错） |
+
+**新增发现的真实缺陷（本轮）**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | 手写 `-h` 漏 `-log-file`、`-api-key`，且环境变量名统一写成 `CODEFREE2API_*`（实际 `LISTEN_ADDR`/`MAX_CONCURRENT` 等无前缀） | 用户按帮助配置会失败，且误以为参数不存在 | 帮助改为 `config.WriteUsage()`/`config.EnvSummary()` 生成 + 回归用例 |
+| 2 | `syscall.EADDRINUSE` 在 Windows 上与 WSA 错误码不等价 | 端口占用时不给提示，用户只看到英文 errno | 拆 `addrinuse_{windows,unix}.go`，Windows 用 10048；用例实测 |
+| 3 | 首版 `lifecycle_test.go` 草稿里为"占住 import"写了 `var _ = fmt.Sprintf`、`var _ = unsafe.Pointer(nil)` 这类占位 | 典型的形式主义死代码，后来者会以为有用 | 删除占位与多余 import；只保留有实际作用的 `var _ io.Writer = (*syncBuffer)(nil)` 编译期断言 |
+
+**未闭合项**：`/healthz` 的 200 分支要等留档库接入（届时 `DatabaseStatus` 注入 `"ok"`）。
+
+---
+
+## 10. 第三批复核（日志与可观测性，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | JSON 行日志形状与字段顺序 | `TestJSONLineShapeAndOrder` | ✅ `ts/level/msg` 固定在前，单行一条 |
+| 2 | 凭据绝不落盘 | `TestRedactionAndTruncation` + 真实二进制 grep | ✅ `access_token`/`X-Api-Key`/`Authorization` 写 `***`；`-api-key sk-gateway-SECRET-test` 在日志中零命中 |
+| 3 | 按大小轮转 | `TestRotationKeepsBackups`/`TestRotationDisabled` | ✅ `.1` 出现、`.4` 不出现、当前文件 < MaxBytes、历史文件仍是完整 JSON 行；`MaxBackups<0` 时不轮转 |
+| 4 | 并发不写出半行 | `TestConcurrentWritesAreWholeLines` | ✅ 24×40 = 960 行、逐行可解析 |
+| 5 | 写盘失败不吞 | `TestWriteErrorIsRecordedAndCloseIsSafe` | ✅ `Err()` 记录首次错误、`Close()` 一并返回、关闭后不再写 |
+| 6 | 请求日志级别映射 | `TestRequestLogLevels` | ✅ 2xx→info、4xx→warn、5xx→error |
+| 7 | 不记查询串/请求体 | `TestRequestLogFieldsAndNoQuery` | ✅ `path` 剔除 `?api_key=…`；`auth` 只记 `bearer`/`api-key`/`none` |
+| 8 | `/healthz` 不刷屏 | `TestHealthzLoggedAtDebug` + 实测 | ✅ 固定 debug（503 是预期状态） |
+| 9 | SSE 不被中间件缓冲 | `TestStatusRecorderFlushes` | ✅ `Flush` 透传、`Unwrap` 可取原始 writer |
+| 10 | `log_level` 三层可配且非法值拒绝启动 | `TestLogLevelDefaultsAndValidation` | ✅ 默认 `info`；flag/env/file 三层生效；`verbose` 在加载阶段即失败 |
+
+**本轮修掉的真实缺陷**（日志批次）：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | 首版中间件把 `/healthz` 的 503 记成 `error` | 控制台每 3 秒轮询 → 每分钟 20 条假警报，真故障被淹没 | 分支顺序调整：`/healthz` 优先判为 debug，并加用例固定该语义 |
+| 2 | `logging.Close()` 只关文件不清 `out` | 关闭后仍在写已关 fd；`TestWriteErrorIsRecordedAndCloseIsSafe` 抓到 | `Close` 里 `l.out = nil`，关闭后写入静默丢弃 |
+| 3 | 轮转权限断言 `0600` 在 Windows 上必失败（`os.OpenFile` 的 perm 只影响只读位） | 用例在 Windows 上是假红，掩盖真实问题 | 断言按 `runtime.GOOS` 区分；Windows 依赖 `%APPDATA%` 继承 ACL，已如实记录 |
+| 4 | 设计文档写「`log/slog` + lumberjack 按日滚动」 | 与实现不一致（自研按大小切） | 更正设计文档两处，并在 RTM v1.9 记录"推翻旧决策" |
+
+
+
+---
+
+## 11. 第四批复核（留档库，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 建库与结构版本 | `TestOpenCreatesSchemaAndPragmas` | ✅ 5 张表齐全、版本=1、`journal_mode=wal`、`foreign_keys=1` |
+| 2 | 损坏库的可操作报错 | `TestOpenReportsCorruptDatabase` + 真实二进制 | ✅ `errors.Is(err, ErrCorrupt)`；错误文本给出「改名为 codefree2api.db.bak 后重启」；进程退出码 2、无 panic |
+| 3 | 删父即删子孙（UC-STO-02） | `TestChainAndCascadeDelete` | ✅ 三级链删 `r1` 后 `r1/r2/r3` 全部消失（外键级联，非应用层递归） |
+| 4 | 游标分页（UC-STO-01） | `TestListResponsesPagination` | ✅ 120 条 → 50/50/20，无重复无漏项，含 4 条同毫秒数据；非法游标报错 |
+| 5 | 写幂等 | `TestPutIsIdempotent` | ✅ 同 id 三次写入仅 1 行且取最后一次 |
+| 6 | 过期清理 | `TestCleanupRemovesOnlyExpired` | ✅ 只删 200h 前那条，1h 内保留；非正 retention 被拒 |
+| 7 | 摘要/历史/用量 | `TestRequestHistoryAndUsage` | ✅ 倒序取 2 条、同 id 覆盖生效、按模型聚合 tokens 正确 |
+| 8 | 并发写 | `TestConcurrentWrites` | ✅ 8×25 条并发写入无 `SQLITE_BUSY`，行数精确 |
+| 9 | 关闭安全 | `TestCloseIsSafe` | ✅ 重复关闭安全、关闭后 `Ping` 返回错误不 panic |
+| 10 | 四平台无 CGO | `CGO_ENABLED=0 go build` × windows/darwin(arm64,amd64)/linux | ✅ 全部 exit 0，产物 10.35–11.03 MB |
+| 11 | `/healthz` 语义 | `TestRunLifecycle` + 真实二进制 | ✅ 200 + `"database":"ok"` + `"auth_status":"unauthenticated"`；不再出现 `uninitialized` |
+
+**本轮修掉的真实缺陷**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | DSN 用 `url.URL{Path: "C:/…"}` 生成 `file://C:/…` | Windows 上所有用例报 `invalid uri authority: C:`，留档库根本无法打开 | 路径先 `ToSlash` 再补前导 `/`，并加含空格路径用例 |
+| 2 | `Open` 只用 `Ping` 验库 | 垃圾文件能"打开成功"，到第一条业务 SQL 才炸 | 打开后立刻查 `sqlite_master`，据关键字识别损坏并转成 `ErrCorrupt` |
+| 3 | 启动日志里 `database` 硬编码 `uninitialized` | 日志与 `/healthz` 自相矛盾，排障时误导 | 改为真实状态 `ok`（库打不开时根本走不到这行） |
+| 4 | 损坏提示写死 `gateway.db.bak` | 提示的库名与实际文件名不符，用户照着改名改不到 | 用 `filepath.Base(path)+".bak"` 生成真实文件名 |
+| 5 | `TestRunLifecycle` 仍断言 `/healthz` 503 | 库接入后用例必然假红 | 改为断言 200/`database ok`/`auth_status`，并断言数据目录生成 `codefree2api.db` 与 `gateway.log` |
+
+---
+
+## 12. 第五批复核（模型目录与 `/v1/models`，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 空库回落内置目录 | `TestCatalogFallsBackToBuiltin` | ✅ 4 条、按 ID 升序、`List` 返回副本 |
+| 2 | 别名解析 | `TestResolveAliasAndCaseInsensitive` | ✅ `glm`/`GLM`/` Glm ` 均解析到 canonical；canonical 本身大小写不敏感 |
+| 3 | 未知模型 | `TestResolveUnknownModel` | ✅ `errors.Is(err, ErrUnknownModel)`、文本含 `unknown model` |
+| 4 | 别名目标校验 | `TestSetAliasRejectsUnknownTarget` | ✅ 指向目录外模型被拒；空别名/空目标被拒 |
+| 5 | 持久化往返 | `TestCatalogPersistsAcrossReopen` | ✅ 重开库后目录与别名仍在，`context_window`/能力位不丢 |
+| 6 | 全量替换与计数 | `TestSyncCountsAndReplaces` | ✅ 新增计数正确、下架模型消失、空目录与取消 context 均报错且不清空现有目录 |
+| 7 | 上游目录解析 | `TestParseCatalogShapes` | ✅ data 信封、裸数组、snake/camel、部分坏条目跳过、4 类坏输入报错 |
+| 8 | 库内坏 JSON | `TestLoadSkipsCorruptRecord` | ✅ 跳过坏条目保留好条目 |
+| 9 | 并发读 | `TestCatalogConcurrentAccess` | ✅ 8×20 混合读写无 panic、目录不变（`-race` 由 CI 覆盖） |
+| 10 | `/v1/models` API | `TestModelsList` / `TestModelsWithoutCatalog` / `TestModelsRejectsPost` | ✅ 字段形状、别名归组、缺省 `owned_by`、空目录 200、POST 405 |
+| 11 | 网关鉴权 | `TestModelsGatewayAuth` / `TestModelsNoGatewayAuthByDefault` | ✅ 无凭据/错凭据/截短密钥 401 + `invalid_api_key`；Bearer 与 x-api-key 均放行；未配置时放行 |
+| 12 | 真实二进制 | `curl` 无凭据 vs Bearer | ✅ 401 → 200 + 4 条 data；启动日志 `模型目录已加载 models=4 builtin=true aliases=0` |
+
+**本轮修掉的真实缺陷**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | `Sync` 用 `json.Marshal(Model)` 落库 | 存的是 Go 字段名（`ContextWindow`），`ParseModel` 读不回 → **重开库后上下文窗口全丢**（被 `TestCatalogPersistsAcrossReopen` 抓到） | 按上游字段名序列化（`wireModel`），与 `ParseModel` 对称 |
+| 2 | `ParseModel` 忽略 `name` 作为展示名 | TeleXing 条目 `{model_id, name}` 的展示名退化成 ID | 展示名顺序改为 `display_name → name → id` |
+| 3 | `catalog.go` 遗留自造的 `type usingBuiltinFlag = bool` 与未声明字段 | 编译不过 | 在 `Catalog` 上正式声明 `usingBuiltin` 字段 |
+| 4 | `store/models.go` 的 `ensureModelTables` + `var _ = sql.Result(nil)` 死代码 | 噪音，且掩盖"迁移已保证表存在"的事实 | 删除 |
+
+**一个刻意保留的"不完整"**：兜底目录不写 `context_window` 数值（省略字段）。UC-MDL-01 期望"每项含上下文/输入/输出 tokens"，在**未连接上游**时无法如实提供；写 0 或编造数值都会让客户端做出错误的截断决策。上游同步落地（M1）后自动补齐——这条记在此处以免后续被当成漏实现。
+
+---
+
+## 13. 第六批复核（单实例锁，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 重复获取被拒 | `TestSingletonRejectsSecondAcquire` | ✅ `errors.Is(err, ErrAlreadyRunning)`；文案含「实例」「数据目录」 |
+| 2 | 释放后可再获取 | 同上 | ✅ 关掉再打开的正常路径 |
+| 3 | 同实例重复 Acquire / 重复 Release | `TestSingletonReleaseIsIdempotent` | ✅ 均返回 nil（defer 多路径安全） |
+| 4 | 空名称拒绝 | `TestNewSingletonRejectsEmptyName` | ✅ 不同程序共用同名锁会造成"互相顶掉"，直接拒绝 |
+| 5 | 不同名称共存 | `TestSingletonDistinctNamesCoexist` | ✅ 同目录 alpha/beta 互不阻塞 |
+| 6 | 锁文件位置与 pid | `TestLockFileLivesInDataDir`（unix） | ✅ 在数据目录内、存在、写入 pid、Release 后仍保留 |
+| 7 | 名称注入路径 | `TestLockFileNameSanitized`（unix） | ✅ `../../evil/name` 无法逃出数据目录 |
+| 8 | 启动顺序 | `TestSecondInstanceIsRejected`（cmd/server） | ✅ 第二个实例退出 0、不占端口、首实例仍健康、stderr 无错误 |
+| 9 | 跨进程真实二进制 | Windows 双实例 smoke | ✅ 退出 0 + 中文原因 + 第二端口未监听 + 首实例 200 + info 日志一条 |
+
+**本轮修掉的真实缺陷**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | Windows `Acquire` 先判 `err != nil` 再判 `ERROR_ALREADY_EXISTS` | 互斥体已存在时 `CreateMutex` **同时**返回有效句柄与 183 错误 → "已在运行"被误报成"创建互斥体失败"，重复启动变成启动失败 | 调整判定顺序，并关闭多余的"打开已有互斥体"句柄（防句柄泄漏） |
+| 2 | 锁文件名固定为 `gateway.lock` | 同目录下不同逻辑实例会互相阻塞，且与文档「指定不同数据目录即可并存」自相矛盾 | 由实例名派生 `<name>.lock`，并过滤路径分隔符 |
+| 3 | `NewSingleton(name)` 不含目录 | macOS 上无法让 `-data-dir` 不同的实例并存（迁移验证必踩） | 扩展为 `NewSingleton(name, dir)`，并在 §9.5 记录签名扩展理由 |
+| 4 | 设计文档插入小节时误删 `## 10.` 标题前缀 | 存储设计章节标题变成裸文本行，目录/锚点失效 | 复原标题，并把小节从 9.4.1 改为 9.5（原 9.4 是开机自启动，语义相邻但不同） |
+
+**仍未验证**：macOS flock 分支只做交叉编译（`GOOS=darwin` 构建 `exit 0`），未在 macOS 真机运行；待 macOS 真机可用后应复跑「双实例 + `kill -9` 后重启」两项。
+
+---
+
+## 14. 第七批复核（授权层 `internal/auth`，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 无凭据 → 未授权且不发请求 | `TestManagerWithoutCredentialIsUnauthenticated` | ✅ 状态 `unauthenticated`、上游调用 0 次 |
+| 2 | 有效凭据 → authorized 且不刷新 | `TestManagerReadsValidFile` | ✅ 状态/`user_id` 正确，0 次请求 |
+| 3 | 即将过期 → 自动刷新并落盘 | `TestManagerRefreshesExpiringCredential` | ✅ 1 次请求、`grant_type=refresh_token`、内存与磁盘同时更新、`expires_in` 换算成绝对时间 |
+| 4 | 并发刷新合并 | `TestManagerRefreshIsSingleFlight` | ✅ 8 goroutine 仅 1 次上游请求（用闸门控制时序，非 sleep） |
+| 5 | 刷新失败降级 | `TestManagerRefreshFailureMarksExpired` | ✅ `expired` + `ErrRefreshTokenExpired` + 可读错误 |
+| 6 | 强制刷新 | `TestManagerForceRefreshAlwaysCalls` | ✅ 凭据新鲜时仍发请求（用户手动刷新语义） |
+| 7 | environment 模式 | `TestEnvironmentMode` / `TestEnvironmentModeWithoutToken` | ✅ `environment` 状态、`expires_in` 换算、即使过期也不刷新、缺 token 即未授权 |
+| 8 | 损坏/高版本文件 | `TestCorruptFileIsReported` / `TestFutureFileVersionRejected` | ✅ 启动报错并给「可删除该文件后重新登录」；`version>1` 拒绝 |
+| 9 | 文件权限 | `TestSaveFilePermissions` | ✅ POSIX 0600；Windows 分平台断言（`Chmod` 只影响只读位，ACL 未实现，已记缺口） |
+| 10 | 落盘往返与临时文件清理 | `TestSaveLoadRoundTrip` / `TestSaveFilePermissions` | ✅ 字段与时间不丢；无 `.tmp` 残留 |
+| 11 | 登录/登出 | `TestSetCredentialAndLogout` / `TestSetCredentialRejectsEmptyToken` | ✅ 落盘 + 状态迁移；重复 Logout 幂等；空 token 拒绝 |
+| 12 | JWT 兜底 | `TestJWTExpiryFallback` | ✅ 缺 `expires_in` 时用 `exp` 声明 |
+| 13 | 缺 `cf_token` 的 200 响应 | `TestRefreshMissingTokenFails` | ✅ 判失败、旧文件保留 |
+| 14 | 刷新令牌已过期 | `TestExpiredRefreshTokenShortCircuits` | ✅ 不发请求、直接 `ErrRefreshTokenExpired` |
+| 15 | 真实二进制三场景 | `/healthz` + 损坏文件 | ✅ `unauthorized`/`authorized`（`u***6`、到期时间）/退出码 2；**响应与日志均无 token 原文**（grep 断言） |
+
+**本轮修掉的真实缺陷**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | `Options.Logger` 为 nil 时直接调用 `Warn/Info` | 空指针 panic——**测试首个刷新用例就崩了**，生产上"未配日志器即未授权刷新"会崩在请求路径 | 构造时注入 `nopLogger`，兑现"nil 表示静默"的文档承诺 |
+| 2 | `TestSaveFilePermissions` 在 Windows 上断言 0600 | Windows `Chmod` 只切只读位 → 用例必红，容易诱导人"改成跳过"，从而丢掉 POSIX 覆盖 | 分平台断言 + 在文档中明确 Windows ACL 是未实现缺口 |
+| 3 | 刷新响应的 `expires_in` 兼容字段未处理 | 上游返回 `x_cf_token_expires_in` 时过期时间为零 → 永不提前刷新 → 用到 401 才发现 | `pickExpiresIn` 兼容旧字段名，并补 JWT `exp` 兜底 |
+
+**未验证/已知缺口**：PKCE 授权跳转与回调未实现（`T-M1-01` 仍待开发）；Windows ACL 未收紧（同机其他用户可读 auth 文件）；上游 revoke 未调用（登出仅删本地）；真实上游刷新未跑过（无账号，全部走 httptest 桩）。
+
+---
+
+## 15. 第八批复核（PKCE 登录链路，2026-12-09）
+
+| # | 复核项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | PKCE 参数合规 | `TestNewPKCE` | ✅ verifier 长度落在 43–128、字符集合法、challenge=S256(verifier)、两次生成不重复 |
+| 2 | 授权 URL 完整性 | `TestAuthorizeURL` | ✅ 6 个参数齐全、`code_challenge_method=S256`、**无 `client_secret`** |
+| 3 | 缺参拒绝 | `TestAuthorizeURLRequiresParams` / `TestLoginFlowRejectsPublicRedirect` | ✅ 缺 client_id/redirect_uri、公网 redirect 均拒绝且不留会话 |
+| 4 | redirect_uri 白名单 | `TestValidateRedirectURI` | ✅ 4 个合法（127.0.0.1/localhost/::1/https）、5 个非法（公网/局域网/缺端口/坏协议/不可解析） |
+| 5 | 完整登录流程 | `TestLoginFlowComplete` | ✅ 提交 `grant_type=authorization_code` + `code_verifier`、不重复提交 challenge、有效期换算正确 |
+| 6 | state 一次性 | `TestLoginFlowComplete` | ✅ 重放同一 state → `ErrStateMismatch` |
+| 7 | 未知 state | `TestLoginFlowRejectsUnknownState` | ✅ 拒绝且**不发上游请求** |
+| 8 | 空 code（用户拒绝） | `TestLoginFlowRejectsEmptyCode` | ✅ 明确报错 |
+| 9 | 会话过期 | `TestLoginFlowExpiry` | ✅ `Pending=false`、`Complete` 失败 |
+| 10 | 会话上限 | `TestLoginFlowCap` | ✅ 第 9 个返回 `ErrLoginCapReached` |
+| 11 | 上游 401 | `TestLoginFlowExchangeUnauthorized` | ✅ 映射为「缺 client_secret」提示 |
+| 12 | 缺 cf_token | `TestLoginFlowExchangeMissingToken` | ✅ 判失败 |
+| 13 | secret 只在配置时提交 | `TestLoginFlowSecretOnlyWhenConfigured` | ✅ 公共客户端不带该字段 |
+| 14 | HTTP 语义 | `TestAuthStartHandler` / `StatusHandler` / `LogoutHandler` | ✅ 200/400/500 正确、`Content-Type: application/json`、`redirect_uri` 由 Host 推导 |
+| 15 | 未启用登录 | `TestAuthEndpointsWhenDisabled` | ✅ 4 个端点统一 501（不是 404/500） |
+| 16 | 回调页 | `TestOAuthCallbackSuccess/Failure/AccessDenied` | ✅ HTML、成功/失败/用户拒绝三种文案；用户拒绝是 200 而非 5xx |
+| 17 | 敏感信息 | `TestOAuthCallbackSuccess` / `TestAuthControllerErrorIsReadable` | ✅ 页面不回显 code/state；错误信息不含授权码 |
+| 18 | HTML 注入 | `TestOAuthCallbackEscapesHTML` | ✅ `<script>` 被转义 |
+| 19 | 适配层落盘 | `TestAuthControllerCompletesAndPersists` | ✅ 文件真正写入、`Status=authorized`、`user_id` 就位 |
+| 20 | 适配层失败 | `TestAuthControllerCompleteFailure` / `RejectsUnknownState` | ✅ 不标记完成、不写文件、状态仍未授权 |
+| 21 | 已完成集合 | `TestAuthControllerCompletedCap` | ✅ 裁剪到 64（FIFO），不会随登录次数增长 |
+| 22 | 真实二进制 | `/start` → `/status` → 伪造回调 → `/logout` | ✅ 见设计 §5.3.1 实测表；日志无授权码 |
+
+**本轮修掉的真实缺陷**：
+
+| # | 缺陷 | 后果 | 修复 |
+|---|---|---|---|
+| 1 | 适配层只有 `flow` 没有 nil 守卫 | `newAuthController(nil, nil)` 后一次 `Start` 直接 panic（空适配器场景=配置异常时崩在请求路径） | 增加 `ErrAuthDisabled` 与三处 nil 检查 |
+| 2 | 错误详情只取 `error` 码 | 上游回 `{"error":"server_error","error_description":"upstream busy"}` 时用户只看到 `server_error` | `error_description` 优先，其次 `error`，最后截断原文（`refresh.go` 与 `login.go` 同步） |
+| 3 | `Start` 不返回 state，控制台无法轮询 | 前端只能从 URL 里自己 parse，且契约要求返回 `state` | 新增 `StartSession`，`Start` 保留为薄封装（不破坏已有调用） |
+
+**未验证/已知缺口**：真实上游授权跳转未跑（需账号）；`codefree-o` 本地导入仍 🔶 延后。
+
+---
+
+## 16. 第九批复核（控制台登录接线，2026-12-09）
+
+方法：jsdom + 受控 `fetch` 桩驱动**真实 `app.js`**（不重写逻辑），核对前端与 §6.2 端点契约。
+
+| # | 复核项 | 结果 |
+|---|---|---|
+| 1 | 未授权首屏：标题「未授权」、登录可点、退出禁用、状态字 `unauthenticated` | ✅ |
+| 2 | 点登录 → `POST /auth/codefree/start` 被调用 | ✅ |
+| 3 | 弹窗被导航到 `authorization_url`（先 `window.open("", "codefree2api-auth")` 再 `location.assign`） | ✅ 断言 `navigations` 含 `oauth/authorize` |
+| 4 | 发起后提示「请在弹窗中完成登录」 | ✅ |
+| 5 | 2s 后开始轮询 `GET /auth/codefree/status?state=st-42` | ✅ `state` 原样带出 |
+| 6 | `completed=true` 后停止轮询（再等 2.3s 计数不变） | ✅ |
+| 7 | 健康状态刷新后按钮翻转（登录禁用、退出可点） | ✅ |
+| 8 | 用户 ID 脱敏（`abcdef123456` → `a***6`） | ✅ |
+| 9 | 点退出 → `POST /auth/codefree/logout`，状态回到未授权 | ✅ |
+| 10 | 退出提示「已退出」 | ✅ |
+| 11 | 全程无 `console.error` / jsdomError | ✅ |
+| 12 | 原有 44 项控制台冒烟无回归 | ✅ 44/44 |
+
+**结果**：`tests/ui/auth-flow.mjs` **23/23 通过**；`tests/console/smoke.mjs` **44/44 通过**。
+
+**说明**：本次未发现前端缺陷——`app.js` 在 §16 设计阶段已实现 `login()` / `pollAuthorization()`（2s × 180 = 6 分钟上限）/ `logout()`，与本次新增的后端端点契约正好对上。此前缺的是**自动化脚本**，所以"前端写好了、后端没实现"这类不一致不会被发现；补上这 16 项后该缺口关闭。
+
+**未验证**：真实浏览器下弹窗被拦截的整页跳转分支（jsdom 无法真实拦截）；真实上游授权跳转（需账号）。
+
+## 17. 第十批复核（上游层 `internal/upstream` 与目录同步，2026-12-09）
+
+**本批产出**：`src/internal/upstream/{sign,client,discover}.go`、`src/cmd/server/{upstream_wire,upstream_wire_test}.go`、
+`src/internal/api/{models_refresh,models_refresh_test}.go`、`run.go` 开关（首次同步 + 每小时刷新）。
+
+| # | 检查项 | 结论 |
+|---|---|---|
+| 1 | 签名实现与 §5.4 规格一致（四行消息、方法大写、base64 解码后作 key） | ✅ 用服务端**独立重算**签名比对，并有"若把 base64 文本当 key 则必失败"的反证 |
+| 2 | 每请求 nonce 唯一 | ✅ 5 次请求 nonce 互不相同（防重放） |
+| 3 | chat 专属头不泄漏到其他请求 | ✅ 非 chat 请求不发 `X-Codefree-Quota-Schema`/`codefreeClient`/`subService`/`modelName` |
+| 4 | 错误分类 | ✅ 401/403/**406** → 鉴权失败；429 → `ErrRateLimited`；错误文本不含 token |
+| 5 | 不跟随重定向 | ✅ `CheckRedirect` 返回 `ErrUseLastResponse`（避免 Authorization 泄给第三方） |
+| 6 | 目录解析容错 | ✅ 5 种包装 + 纯字符串条目 + 去重合并；无法识别 → `ErrNoModels` 回退内置表 |
+| 7 | 空目录不清空现有目录 | ✅ `Catalog.Sync` 拒绝空入参，错误文案说明"已保留现有目录" |
+| 8 | 缺签名密钥不阻断启动 | ✅ 仅告警；刷新端点返回 502 并点名 `CODEFREE_SIGNING_SECRET` |
+| 9 | 上游不可用不影响服务 | ✅ 真实二进制：`-base-url http://127.0.0.1:1` 启动后 `/healthz` = ok，`/v1/models` 用内置 4 条 |
+| 10 | 每小时刷新不泄漏协程 | ✅ ticker 随 `ctx` 退出，关闭时 `<-catalogDone` 等待 |
+| 11 | 控制台手动刷新端点 | ✅ `POST /console/api/models/refresh`（5 例：200/501/502/405/无凭据泄露），此前前端点一下就是 404 |
+| 12 | 分层约束 | ✅ `upstream` 不 import `platform`/`auth`/`api`；`api` 不 import `upstream`（用 `ModelSync` 回调） |
+| 13 | 注释规则 R1~R4 | ✅ 69 文件全过（含新增 9 文件） |
+| 14 | 真实上游请求形状 | ✅ 实测得到 `{"Status":406,"Detail":"认证失败,可能原因:鉴权字段未传或鉴权路由不匹配"}`，已据此修正错误提取顺序（见 §5.4.1） |
+
+**结果**：`go test ./src/...` **215 例全绿**；`upstream` 覆盖率 89.7%、`cmd/server` 78.7%、`api` 93.7%；
+gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过（win 11,911,168 B / darwin-arm64 11,194,386 B / linux 11,792,546 B）。
+
+**本批未解决（不阻塞下一步）**：E-02/E-03 的**成功**响应结构仍未实测（无账号与真实签名密钥）；
+`/v1/chat/completions`、SSE 分帧、并发闸仍待 M1；Windows ACL 收紧与退出时上游撤销仍为已知缺口。
+
+## 18. 第十一批复核（登录 404 根因与修复，2026-12-11）
+
+起点是用户截图：控制台点「登录 CodeFree」后弹窗停在
+`https://www.srdcloud.cn/404?client_id=2542334461226y3rzqmr&code_ch…`，控制台仍是「未授权」。
+复核顺序是**先证伪我们的实现、再找权威形状**：
+
+| # | 复核项 | 结论 |
+|---|---|---|
+| 1 | 上一版发出的 `redirect_uri` | ❌ 本机地址 `http://127.0.0.1:<port>/login/oauth-srdcloud-redirect`——本机随机端口不可能在上游注册 |
+| 2 | 上一版发出的授权端点 | ❌ `/oauth/authorize`——上游 SPA 路由表里没有这个路径，服务端一律回 200 外壳再被前端渲染成 404 |
+| 3 | 权威形状来源 | ✅ 本机原版 `codefree-o` 1.12.0，用空 `OPENCODE_TEST_HOME` + `BROWSER=echo` 触发登录提示，逐字符取到 URL 与两条中文提示 |
+| 4 | 更正后的端点/参数 | ✅ `/login/oauth/authorize` + `redirect_uri=https://www.srdcloud.cn/login/oauth-srdcloud-redirect` + `state=base64url(本机回调地址)`，与原版逐参数一致 |
+| 5 | `randomCode` 熵 | ✅ 我们 4 字节（8 hex），原版 2 字节；state 对外可见，故意放大一倍 |
+| 6 | 本机回调地址校验 | ✅ 只认 `127.0.0.1`/`localhost`/`::1` + 显式端口 + 无路径（`TestValidateLocalBase` 11 例） |
+| 7 | 换 token 的 `redirect_uri` 必须与授权请求一致 | ✅ `TestStartSessionMatchesVendorShape` 断言两处逐字相同 |
+| 8 | 回调页（`/oauth2callback`） | ✅ 真实二进制 200/400 + HTML；旧路径保留兼容 |
+| 9 | 粘贴完成（URL 或裸码） | ✅ `ParseCallbackInput` 7 例 + `TestLoginFlowCompleteInput`（含 state 不一致 → `ErrStateMismatch`） |
+| 10 | 真实上游是否接受新的换 token 形状 | ✅ 用伪造授权码打到真实上游，回 `HTTP 400（The code is incorrect or expired.）`——说明 `client_id`/`redirect_uri`/`code_verifier` 形状被接受，只差真码 |
+| 11 | 控制台接线 | ✅ `#authPasteInput` + 「用粘贴的内容完成登录」；`auth-flow.mjs` 23/23（新增空输入/失败原文/成功清空 3 组） |
+| 12 | 日志零泄露 | ✅ 无授权码、无长 state 原文（grep 断言） |
+
+**结果**：`internal/auth`、`internal/api`、`cmd/server` 全绿；UI 23/23、控制台冒烟 44/44；真实二进制端点实测 7 项。
+**未验证**：真实账号在浏览器里点完一整遍（本机没有可用的云端会话）；上游页面是否因云端会话状态给 404（云端侧，非本 URL 构造）。
+**教训（已写进 §5.3 与 R-20）**：契约测试用桩时，桩**不校验** URL 形状，于是"端点写错"可以长时间全绿——凡涉及外部协议，必须有一处断言真实字面量形状。

@@ -1,0 +1,249 @@
+// lifecycle_test.go 在进程内跑完整的启动 → 请求 → 优雅关闭链路。
+//
+// 为什么不做成 shell 冒烟：Windows 上很难从脚本向子进程发 Ctrl+C（需要同控制台组
+// 的 GenerateConsoleCtrlEvent），而 run 已经把信号源抽成可替换的 notifyContext，
+// 因此这里能真实覆盖"监听成功后收到停止信号 → Shutdown → 返回 0"这段代码，
+// 而不是只测纯函数。
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// freeAddr 取一个当前空闲的地址：先监听 0 端口拿到端口号，再立刻释放。
+//
+// 存在极小的竞态窗口（释放到 run 重新监听之间可能被别的进程抢走），
+// 因此生命周期用例失败时会明确提示"可能端口被抢占"，必要时重试。
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("取空闲端口失败: %v", err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatalf("释放端口失败: %v", err)
+	}
+	return addr
+}
+
+// syncBuffer 是可并发读写的缓冲区：run 在后台 goroutine 里写日志，
+// 用例在主 goroutine 里读，必须加锁（否则 -race 会报数据竞争）。
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+// Write 实现 io.Writer。
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// String 返回当前累计输出。
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// waitForHealth 轮询 /healthz 直到服务开始响应或超时。
+func waitForHealth(t *testing.T, baseURL string) *http.Response {
+	t.Helper()
+	client := &http.Client{Timeout: 2 * time.Second}
+	deadline := time.Now().Add(5 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(baseURL + "/healthz")
+		if err == nil {
+			return resp
+		}
+		lastErr = err
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("服务在 5s 内未开始响应: %v", lastErr)
+	return nil
+}
+
+// 完整链路：监听 → /healthz（200 ok，留档库已接入）→ /console/ 资源 → 停止信号 → 返回 0。
+func TestRunLifecycle(t *testing.T) {
+	addr := freeAddr(t)
+
+	// 用可控 context 替换真实信号：cancel 即等价于收到 Ctrl+C/SIGTERM。
+	stopCtx, stopCancel := context.WithCancel(context.Background())
+	defer stopCancel()
+	origNotify := notifyContext
+	notifyContext = func(context.Context, ...os.Signal) (context.Context, context.CancelFunc) {
+		return context.WithCancel(stopCtx)
+	}
+	t.Cleanup(func() { notifyContext = origNotify })
+
+	stdout := &syncBuffer{}
+	stderr := &syncBuffer{}
+	dataDir := t.TempDir()
+	done := make(chan int, 1)
+	go func() {
+		done <- run([]string{"-listen-addr", addr, "-data-dir", dataDir}, stdout, stderr)
+	}()
+
+	baseURL := "http://" + addr
+	resp := waitForHealth(t, baseURL)
+	defer func() { _ = resp.Body.Close() }()
+
+	// 留档库接入后 /healthz 必须是 200 且 database=ok；若库打不开，run 会直接返回 exitConfig。
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("库已接入，/healthz 应为 200，实际 %d", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	for _, want := range []string{`"status":"ok"`, `"database":"ok"`, `"auth_status":"missing"`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("/healthz 应含 %s：%s", want, body)
+		}
+	}
+	if strings.Contains(string(body), "uninitialized") {
+		t.Errorf("库已就绪，不应再报告 uninitialized：%s", body)
+	}
+	// 留档库与日志文件都必须真的落在数据目录里。
+	// 库名是 codefree2api.db（与 §4.2 默认派生一致），不是 gateway.db。
+	for _, name := range []string{"codefree2api.db", "gateway.log"} {
+		if _, err := os.Stat(filepath.Join(dataDir, name)); err != nil {
+			t.Errorf("数据目录缺少 %s: %v", name, err)
+		}
+	}
+
+	// 控制台资源必须能取到（与前端 app.js 的路径契约一致）。
+	cssResp, err := http.Get(baseURL + "/console/app.css")
+	if err != nil {
+		t.Fatalf("取 app.css 失败: %v", err)
+	}
+	_ = cssResp.Body.Close()
+	if cssResp.StatusCode != http.StatusOK {
+		t.Errorf("/console/app.css 应为 200，实际 %d", cssResp.StatusCode)
+	}
+
+	// 触发"收到信号"。
+	stopCancel()
+
+	select {
+	case code := <-done:
+		if code != exitOK {
+			t.Fatalf("优雅关闭应返回 %d，实际 %d\nstdout=%s\nstderr=%s", exitOK, code, stdout.String(), stderr.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("停止后 15s 内未退出\nstdout=%s", stdout.String())
+	}
+
+	out := stdout.String()
+	for _, want := range []string{"已开始监听", "收到退出信号", "已停止。"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("生命周期输出缺少 %q：\n%s", want, out)
+		}
+	}
+	// 端口必须已释放：能重新监听同一地址说明 Shutdown 真的生效了。
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatalf("退出后端口仍被占用（Shutdown 未生效）: %v", err)
+	}
+	_ = ln.Close()
+}
+
+// 停止后不应再有监听：即便有 keep-alive 客户端，Shutdown 也必须让地址立即不可连。
+func TestRunReleasesListenerAfterStop(t *testing.T) {
+	addr := freeAddr(t)
+	stopCtx, stopCancel := context.WithCancel(context.Background())
+	origNotify := notifyContext
+	notifyContext = func(context.Context, ...os.Signal) (context.Context, context.CancelFunc) {
+		return context.WithCancel(stopCtx)
+	}
+	t.Cleanup(func() { notifyContext = origNotify })
+
+	done := make(chan int, 1)
+	go func() { done <- run([]string{"-listen-addr", addr, "-data-dir", t.TempDir()}, io.Discard, io.Discard) }()
+	waitForHealth(t, "http://"+addr).Body.Close()
+
+	stopCancel()
+	select {
+	case code := <-done:
+		if code != exitOK {
+			t.Fatalf("退出码应为 0，实际 %d", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("停止超时")
+	}
+
+	conn, err := net.DialTimeout("tcp", addr, 300*time.Millisecond)
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("退出后仍能建立连接，监听器未释放")
+	}
+}
+
+// 编译期保证 syncBuffer 满足 io.Writer，避免签名漂移后才发现。
+var _ io.Writer = (*syncBuffer)(nil)
+
+// 同一数据目录的第二个实例必须**干净退出**（exitOK + 可读提示），
+// 而不是抢端口失败、也不是带着半打开的库继续跑。
+//
+// UC-OPS-07 的要求包含"提示原因"与"不产生二次副作用"：因此这里除了断言退出码，
+// 还断言提示里出现"已有实例在运行"，并确认第一个实例仍然健康（没被顶掉）。
+func TestSecondInstanceIsRejected(t *testing.T) {
+	addr := freeAddr(t)
+	dataDir := t.TempDir()
+	stopCtx, stopCancel := context.WithCancel(context.Background())
+	defer stopCancel()
+	origNotify := notifyContext
+	notifyContext = func(context.Context, ...os.Signal) (context.Context, context.CancelFunc) {
+		return context.WithCancel(stopCtx)
+	}
+	t.Cleanup(func() { notifyContext = origNotify })
+
+	first := make(chan int, 1)
+	go func() {
+		first <- run([]string{"-listen-addr", addr, "-data-dir", dataDir}, io.Discard, io.Discard)
+	}()
+	waitForHealth(t, "http://"+addr).Body.Close()
+
+	var stdout, stderr syncBuffer
+	secondAddr := freeAddr(t)
+	code := run([]string{"-listen-addr", secondAddr, "-data-dir", dataDir}, &stdout, &stderr)
+
+	if code != exitOK {
+		t.Fatalf("重复启动应以 %d 退出，实际 %d\nstdout=%s\nstderr=%s", exitOK, code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "已有实例在运行") {
+		t.Fatalf("应提示已有实例：\nstdout=%s", stdout.String())
+	}
+	if stderr.String() != "" {
+		t.Errorf("重复启动不该往 stderr 写错误：%s", stderr.String())
+	}
+	// 第二个实例不能占用端口（否则用户会看到"随机端口起来了"的诡异状态）。
+	if ln, err := net.Listen("tcp", secondAddr); err != nil {
+		t.Fatalf("第二个实例不应占用端口 %s: %v", secondAddr, err)
+	} else {
+		_ = ln.Close()
+	}
+	// 第一个实例必须还活着。
+	waitForHealth(t, "http://"+addr).Body.Close()
+
+	stopCancel()
+	select {
+	case code := <-first:
+		if code != exitOK {
+			t.Fatalf("第一个实例应正常退出，实际 %d", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("第一个实例退出超时")
+	}
+}

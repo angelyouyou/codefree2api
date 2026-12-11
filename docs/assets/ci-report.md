@@ -1,0 +1,32 @@
+# 一键构建与测试报告
+
+由 `python3 scripts/ci.py` 生成，平台 `win32`，版本 `1.9.0`，通过 14 / 失败 0 / 跳过 1，用时 135.7s。
+
+跳过＝当前平台无法执行（跨平台产物只验元数据），不是失败；边界见文末。
+
+| # | 步骤 | 结果 | 用时 | 说明 |
+|---|---|---|---|---|
+| 1 | 编码守卫（无 BOM、源码 LF） | 通过 | 65.7s |  |
+| 2 | 需求追踪闭合（128 条 UC 双向） | 通过 | 0.1s |  |
+| 3 | 文档审计（注释规则 / 编号 / 状态列） | 通过 | 1.6s |  |
+| 4 | go vet（含 desktop tag） | 通过 | 0.9s |  |
+| 5 | go vet（-tags desktop） | 通过 | 0.9s |  |
+| 6 | gofmt 无未格式化文件 | 通过 | 0.2s |  |
+| 7 | go test ./... | 通过 | 13.6s |  |
+| 8 | 四平台构建矩阵（win/darwin × amd64/arm64） | 通过 | 5.6s |  |
+| 9 | Windows 资源（.syso 与源图同步 + exe 内 .rsrc 核对） | 通过 | 0.7s |  |
+| 10 | 安装/卸载脚本（临时目录真装真卸，不污染注册表） | 通过 | 10.1s |  |
+| 11 | Windows amd64 桌面包（托盘 + -H windowsgui + 8 个条目） | 通过 | 3.9s |  |
+| 12 | Windows arm64 桌面包（托盘 + -H windowsgui + 8 个条目） | 通过 | 4.1s |  |
+| 13 | macOS .app / DMG | 跳过 | 0.0s | 需要 macOS 的 hdiutil/codesign |
+| 14 | 桌面包冒烟（解压实跑 48 项 + 托盘自检 9 项） | 通过 | 16.7s |  |
+| 15 | 发布归档（四平台 + checksums + 篡改自检） | 通过 | 11.6s |  |
+
+## 平台边界
+
+- macOS 产物：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0），**运行时未执行**。
+- macOS 运行时（菜单栏、open、真机安装、.app/DMG）必须在 macOS 上跑同一条命令复核。
+- macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），真机 launchctl 与登录触发未验。
+- macOS 菜单栏（AppKit/NSStatusItem）**尚未实现**（darwin 的桌面外壳是 stub，R-12）——真机上的菜单栏、.icns 装配、DMG 外观都还没验，见 RTM 的 UC-MAC-01/02/03/06/07。
+- Windows 的 exe 文件图标已进 PE `.rsrc`（第 9 步逐张比对字节，58 项断言），但"资源管理器里看起来对不对"只能人眼看（§9.6 人工验收清单）。
+- 代码签名（Authenticode / codesign / 公证）均未做：Windows 会触发 SmartScreen，macOS 需 `xattr -d com.apple.quarantine`，见《安装指南》§5。

@@ -1,0 +1,316 @@
+# -*- coding: utf-8 -*-
+"""构建矩阵：交叉编译四平台产物，校验产物元数据，并在本机冒烟。
+
+为什么要有这个脚本：`make build-all` 只证明"命令没报错"，而产物是不是真的对应
+`GOOS/GOARCH`、是不是真的 `CGO_ENABLED=0`、是不是真能起来，都需要额外证据。
+交叉编译最容易出的事故是"四个产物其实是同一个架构"或"某个目标悄悄用了 cgo"，
+这类问题在目标平台上才炸，越晚发现越贵。
+
+脚本做四件事：
+
+1. **构建**：windows/amd64、windows/arm64、darwin/amd64、darwin/arm64，统一
+   `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X main.version=<ver>"`。
+2. **元数据校验**：用 `go version -m` 读出每个产物内嵌的 build settings，断言
+   `GOOS`/`GOARCH` 与目标一致、`CGO_ENABLED=0`；再按文件头魔数确认格式
+   （Windows 是 `MZ`，macOS 是 Mach-O）。
+3. **本机冒烟**：只对"能在这台机器上跑"的产物执行——`-version` 输出、
+   起服务、`/healthz` 200、`/v1/models` 非空、优雅退出。跨平台产物只验构建与元数据，
+   运行时行为留给目标平台（文档里必须写清这条边界）。
+4. **留证**：sha256 + 字节数 + 元数据写成 JSON 与 Markdown 表，供文档引用。
+
+用法：
+    python3 scripts/build-matrix.py
+    python3 scripts/build-matrix.py --version 1.9.0 --markdown docs/assets/build-matrix.md
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "src")
+DIST = os.path.join(ROOT, "dist")
+
+# 目标矩阵：与《设计文档》§11.1 的产物矩阵一一对应（顺序即报告顺序）。
+TARGETS = [
+    ("windows", "amd64", "codefree2api-server.exe"),
+    ("windows", "arm64", "codefree2api-server.exe"),
+    ("darwin", "amd64", "codefree2api-server"),
+    ("darwin", "arm64", "codefree2api-server"),
+]
+
+MAGIC = {
+    "windows": b"MZ",
+    "darwin": b"\xcf\xfa\xed\xfe",  # Mach-O 64 位小端（arm64/amd64 均可能，兜底见下）
+}
+
+
+def go_binary(explicit):
+    """定位 go 可执行文件：优先命令行，其次 PATH。"""
+    if explicit:
+        return explicit
+    found = shutil.which("go")
+    if not found:
+        raise SystemExit("找不到 go：请用 --go 指定，或把 Go 加进 PATH")
+    return found
+
+
+def run(cmd, cwd=None, env=None, timeout=600):
+    """执行命令并返回 CompletedProcess；失败时把 stderr 带进异常信息。"""
+    return subprocess.run(
+        cmd, cwd=cwd, env=env, timeout=timeout,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+
+
+def build_target(go, target_os, arch, name, version):
+    """构建单个目标，返回产物路径。"""
+    out_dir = os.path.join(DIST, f"{target_os}-{arch}")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, name)
+    env = dict(os.environ)
+    env.update({"CGO_ENABLED": "0", "GOOS": target_os, "GOARCH": arch})
+    ldflags = f"-s -w -X main.version={version}"
+    proc = run([go, "build", "-trimpath", "-ldflags", ldflags, "-o", out, "./cmd/server"],
+               cwd=SRC, env=env)
+    if proc.returncode != 0:
+        raise SystemExit(f"[构建失败] {target_os}/{arch}\n{proc.stdout}")
+    return out
+
+
+def sha256_of(path):
+    """算产物摘要，用于发布校验（UC-BLD-05 同源）。"""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_settings(go, path):
+    """读 `go version -m` 里内嵌的 build settings（GOOS/GOARCH/CGO_ENABLED 等）。"""
+    proc = run([go, "version", "-m", path])
+    settings = {}
+    for line in proc.stdout.splitlines():
+        fields = line.strip().split("\t")
+        if len(fields) >= 2 and "=" in fields[-1] and not fields[-1].startswith("build\t"):
+            key, _, value = fields[-1].partition("=")
+            settings[key] = value
+    return settings
+
+
+def check_format(path, target_os):
+    """按文件头魔数确认产物格式，防止"四个产物其实是同一个架构"这类事故。"""
+    with open(path, "rb") as handle:
+        head = handle.read(4)
+    if target_os == "windows":
+        return head[:2] == MAGIC["windows"], head[:2].hex()
+    # macOS：64 位 Mach-O 可能是 0xfeedfacf（大小端各一）或通用二进制 0xcafebabe。
+    ok = head in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe")
+    return ok, head.hex()
+
+
+def free_port():
+    """拿一个当前空闲的端口（bind 后立即释放，交给子进程用）。"""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def fetch(url, timeout=2.0):
+    """GET 一个本地 URL，返回 (状态码, 文本)；连接失败返回 (None, 原因)。"""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            return response.status, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as err:  # 非 2xx 也带 body，需要读出来判定
+        return err.code, err.read().decode("utf-8", "replace")
+    except Exception as err:  # noqa: BLE001 - 网络层什么都可能发生，这里只做记录
+        return None, str(err)
+
+
+def wait_ready(base, deadline=15.0):
+    """等 /healthz 能应答（200 或非 200 都算就绪，由断言决定是否合格）。"""
+    limit = time.time() + deadline
+    while time.time() < limit:
+        status, _ = fetch(base + "/healthz", timeout=1.0)
+        if status is not None:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def smoke(go, path, target_os, arch):
+    """在能运行的目标上冒烟：版本输出、启动、健康、模型、退出。
+
+    跨平台产物不在这里跑——那不是"没测"，而是"这台机器测不了"，报告里会标
+    `skipped` 并写明原因，避免把"未执行"读成"通过"。
+    """
+    host_os = run([go, "env", "GOOS"]).stdout.strip()
+    host_arch = run([go, "env", "GOARCH"]).stdout.strip()
+    result = {"ran": False, "reason": ""}
+    if (target_os, arch) != (host_os, host_arch):
+        result["reason"] = f"本机是 {host_os}/{host_arch}，无法运行 {target_os}/{arch} 产物"
+        return result
+    result["ran"] = True
+
+    version_proc = run([path, "-version"])
+    result["version_ok"] = version_proc.returncode == 0
+    result["version_out"] = version_proc.stdout.strip().splitlines()[-1] if version_proc.stdout.strip() else ""
+    if not result["version_ok"]:
+        result["reason"] = "`-version` 执行失败"
+        return result
+
+    port = free_port()
+    data_dir = tempfile.mkdtemp(prefix="cf-build-matrix-")
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [path, "-listen-addr", f"127.0.0.1:{port}", "-data-dir", data_dir],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        base = f"http://127.0.0.1:{port}"
+        result["ready"] = wait_ready(base)
+        if result["ready"]:
+            status, body = fetch(base + "/healthz")
+            payload = json.loads(body) if status and body.strip().startswith("{") else {}
+            result["healthz_status"] = status
+            result["healthz_ok"] = status == 200 and payload.get("status") == "ok"
+            status, body = fetch(base + "/v1/models")
+            result["models_status"] = status
+            try:
+                models = json.loads(body).get("data") or []
+            except Exception:  # noqa: BLE001 - 非法 JSON 直接当 0 条，由断言报错
+                models = []
+            result["models_count"] = len(models)
+            result["models_ok"] = status == 200 and len(models) > 0
+        # 退出：POSIX 用 SIGTERM 验优雅退出（UC-OPS-01）；Windows 只能强杀，
+        # 平台没有可捕获的 SIGTERM，所以这里不把退出码当断言。
+        if os.name == "nt":
+            proc.terminate()
+            result["shutdown"] = "terminate（Windows 无法投递 SIGTERM，退出码不断言）"
+        else:
+            proc.terminate()
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            result["shutdown"] = "SIGTERM"
+            result["exit_code"] = proc.returncode
+            result["exit_ok"] = proc.returncode == 0
+        return result
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+        shutil.rmtree(data_dir, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="四平台构建矩阵 + 产物元数据校验 + 本机冒烟")
+    parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH 里的 go）")
+    parser.add_argument("--version", default="dev", help="写入产物的版本号（-X main.version）")
+    parser.add_argument("--json", help="把结果写成 JSON（默认 dist/build-matrix.json）")
+    parser.add_argument("--markdown", help="把结果写成 Markdown 表（供文档引用）")
+    parser.add_argument("--skip-smoke", action="store_true", help="只构建与校验元数据，不启动服务")
+    args = parser.parse_args()
+
+    go = go_binary(args.go)
+    rows = []
+    failures = []
+
+    for target_os, arch, name in TARGETS:
+        path = build_target(go, target_os, arch, name, args.version)
+        settings = build_settings(go, path)
+        ok_magic, magic_hex = check_format(path, target_os)
+        row = {
+            "target": f"{target_os}/{arch}",
+            "path": os.path.relpath(path, ROOT).replace("\\", "/"),
+            "bytes": os.path.getsize(path),
+            "sha256": sha256_of(path),
+            "goos": settings.get("GOOS", ""),
+            "goarch": settings.get("GOARCH", ""),
+            "cgo": settings.get("CGO_ENABLED", ""),
+            "vcs": settings.get("vcs.revision", ""),
+            "magic": magic_hex,
+            "format_ok": ok_magic,
+        }
+        row["meta_ok"] = row["goos"] == target_os and row["goarch"] == arch and row["cgo"] == "0"
+        row["smoke"] = {"ran": False, "reason": "已跳过（--skip-smoke）"} if args.skip_smoke \
+            else smoke(go, path, target_os, arch)
+        if not row["meta_ok"]:
+            failures.append(f"{row['target']} 元数据不符：GOOS={row['goos']} GOARCH={row['goarch']} CGO={row['cgo']}")
+        if not ok_magic:
+            failures.append(f"{row['target']} 文件头不像 {target_os} 产物（{magic_hex}）")
+        if row["smoke"].get("ran") and not (
+            row["smoke"].get("healthz_ok") and row["smoke"].get("models_ok")
+        ):
+            failures.append(f"{row['target']} 冒烟失败：{json.dumps(row['smoke'], ensure_ascii=False)}")
+        rows.append(row)
+
+    report = {"version": args.version, "go": run([go, "version"]).stdout.strip(), "rows": rows}
+    json_path = args.json or os.path.join(DIST, "build-matrix.json")
+    os.makedirs(os.path.dirname(json_path), exist_ok=True)
+    with open(json_path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(report, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+
+    print(f"Go：{report['go']}")
+    print(f"{'目标':<16}{'字节':>12}  {'CGO':<4}{'元数据':<8}{'格式':<6}冒烟")
+    for row in rows:
+        smoke_state = "跳过" if not row["smoke"].get("ran") else (
+            "通过" if row["smoke"].get("healthz_ok") and row["smoke"].get("models_ok") else "失败"
+        )
+        print(f"{row['target']:<16}{row['bytes']:>12}  {row['cgo']:<4}"
+              f"{'OK' if row['meta_ok'] else 'FAIL':<8}{'OK' if row['format_ok'] else 'FAIL':<6}{smoke_state}")
+    print(f"结果已写入 {os.path.relpath(json_path, ROOT)}")
+
+    if args.markdown:
+        write_markdown(args.markdown, report)
+        print(f"Markdown 已写入 {os.path.relpath(args.markdown, ROOT)}")
+
+    if failures:
+        print("\n失败项：")
+        for item in failures:
+            print(f"  ✗ {item}")
+        return 1
+    print("\n✓ 四平台产物构建成功，元数据与格式校验通过" +
+          ("；本机目标冒烟通过" if any(r["smoke"].get("ran") for r in rows) else "；无本机可运行目标"))
+    return 0
+
+
+def write_markdown(path, report):
+    """生成给文档引用的表格；"未执行"与"通过"必须能一眼区分。"""
+    lines = [
+        "| 目标 | 字节 | sha256（前 16） | GOOS/GOARCH | CGO | 格式 | 本机运行 |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for row in report["rows"]:
+        if not row["smoke"].get("ran"):
+            runtime = f"未执行（{row['smoke'].get('reason', '')}）"
+        elif row["smoke"].get("healthz_ok") and row["smoke"].get("models_ok"):
+            runtime = (f"通过：`/healthz` {row['smoke'].get('healthz_status')}、"
+                       f"`/v1/models` {row['smoke'].get('models_count')} 条、"
+                       f"{row['smoke'].get('shutdown')}")
+        else:
+            runtime = "失败"
+        lines.append(
+            f"| `{row['target']}` | {row['bytes']} | `{row['sha256'][:16]}` | "
+            f"{row['goos']}/{row['goarch']} | {row['cgo']} | "
+            f"{'ok' if row['format_ok'] else 'bad'}（{row['magic']}） | {runtime} |"
+        )
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    raise SystemExit(main())

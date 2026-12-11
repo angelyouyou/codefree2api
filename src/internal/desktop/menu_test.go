@@ -1,0 +1,170 @@
+// menu_test.go 锁死两端共用的菜单内容与自启描述。
+//
+// 这里能测的只有"数据长什么样"，测不到"图标有没有出现在托盘/菜单栏"——后者需要真机。
+// 但菜单内容一旦漂移（少一项、顺序变、勾选状态不对），用户是立刻能感觉到的，
+// 而这恰恰是纯逻辑，值得在 CI 里守住。
+package desktop
+
+import (
+	"strings"
+	"testing"
+)
+
+// 菜单项与顺序固定：两端 GUI 代码各自实现绘制，内容必须来自同一份数据。
+func TestBuildMenu_UC_WIN_01(t *testing.T) {
+	menu := BuildMenu("http://127.0.0.1:8787/console/", "/tmp/data/gateway.log", "authorized", true)
+
+	wantIDs := []string{
+		ActionOpenConsole,
+		ActionOpenDataDir,
+		ActionOpenLog,
+		"", // 分隔线
+		IDStatus,
+		ActionToggleAutostart,
+		"", // 分隔线
+		ActionQuit,
+	}
+	if len(menu.Items) != len(wantIDs) {
+		t.Fatalf("菜单应有 %d 项，实际 %d 项", len(wantIDs), len(menu.Items))
+	}
+	for i, want := range wantIDs {
+		if menu.Items[i].ID != want {
+			t.Fatalf("第 %d 项 ID 应为 %q，实际 %q", i, want, menu.Items[i].ID)
+		}
+	}
+	if !menu.Items[3].Separator || !menu.Items[6].Separator {
+		t.Fatal("第 4、7 项应为分隔线")
+	}
+	if !menu.Items[4].Disabled {
+		t.Fatal("授权状态行必须置灰（只读展示，点了没用）")
+	}
+	if !strings.Contains(menu.Items[4].Label, "authorized") {
+		t.Fatalf("授权状态行应包含当前状态：%q", menu.Items[4].Label)
+	}
+	if !menu.Items[5].Checked {
+		t.Fatal("自启开启时该项应显示勾选")
+	}
+	if !strings.Contains(menu.Items[0].Label, "127.0.0.1:8787") {
+		t.Fatalf("控制台项应带上实际地址：%q", menu.Items[0].Label)
+	}
+	if menu.Items[2].Disabled {
+		t.Fatal("配了日志文件时「打开日志」应可点")
+	}
+}
+
+// 没配日志文件时「打开日志」必须置灰：点了会弹"文件不存在"的系统错误框，
+// 比"看得见但点不动"更糟。这一条同时锁住"置灰而不是隐藏"的选择。
+func TestBuildMenuLogItemDisabledWithoutPath_UC_WIN_01(t *testing.T) {
+	menu := BuildMenu("http://127.0.0.1:1/", "  ", "missing", false)
+	if !menu.Items[2].Disabled {
+		t.Fatal("没有日志文件时「打开日志」应置灰")
+	}
+	if menu.Items[2].ID != ActionOpenLog {
+		t.Fatalf("第 3 项应是打开日志，实际 %q", menu.Items[2].ID)
+	}
+}
+
+// 自启勾选状态必须跟着入参走；未知授权状态要有可读兜底，不能出现空白。
+func TestBuildMenuState_UC_MAC_01(t *testing.T) {
+	menu := BuildMenu("http://127.0.0.1:1/", "", "  ", false)
+	if menu.Items[5].Checked {
+		t.Fatal("自启关闭时不应显示勾选")
+	}
+	if !strings.Contains(menu.Items[4].Label, "unknown") {
+		t.Fatalf("空状态应兜底成 unknown：%q", menu.Items[4].Label)
+	}
+}
+
+// launchd plist 必须包含启动所需的键，且路径里的 XML 元字符要转义。
+func TestLaunchdPlist_UC_MAC_03(t *testing.T) {
+	spec := AutostartSpec{
+		ProgramPath: `/Applications/CodeFree 2API.app/Contents/MacOS/&server`,
+		DataDir:     `/Users/x/Library/Application Support/codefree2api`,
+		ExtraArgs:   []string{"-desktop", "-listen-addr", "127.0.0.1:8787"},
+	}
+	plist, err := LaunchdPlist(spec)
+	if err != nil {
+		t.Fatalf("生成 plist 失败: %v", err)
+	}
+	for _, want := range []string{
+		"<key>Label</key>",
+		"com.codefree2api.agent",
+		"<key>ProgramArguments</key>",
+		"<key>RunAtLoad</key>",
+		"<key>KeepAlive</key>",
+		"<key>SuccessfulExit</key>",
+		"launchd.out.log",
+		"launchd.err.log",
+		"-desktop",
+	} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("plist 缺少 %q", want)
+		}
+	}
+	if strings.Contains(plist, "&server") {
+		t.Error("路径里的 & 必须转义成 &amp;，否则 plist 解析失败")
+	}
+	if !strings.Contains(plist, "&amp;server") {
+		t.Error("转义后的路径未出现在 plist 中")
+	}
+	// RunAtLoad 必须是 true：LaunchAgent 的默认语义就是"登录即起"。
+	if !strings.Contains(plist, "<key>RunAtLoad</key>\n  <true/>") {
+		t.Error("RunAtLoad 应为 true")
+	}
+}
+
+// 计划任务：ONLOGON、当前用户权限、命令行整体带引号（路径含空格时不加必失败）。
+func TestScheduledTaskArgs_UC_WIN_03(t *testing.T) {
+	spec := AutostartSpec{
+		ProgramPath: `C:\Program Files\CodeFree 2API\codefree2api-server.exe`,
+		DataDir:     `C:\Users\x\AppData\Roaming\codefree2api`,
+		ExtraArgs:   []string{"-desktop"},
+	}
+	args, err := ScheduledTaskArgs(spec)
+	if err != nil {
+		t.Fatalf("生成参数失败: %v", err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"/Create", "/TN " + TaskName, "/SC ONLOGON", "/RL LIMITED", "/F"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("参数缺少 %q：%s", want, joined)
+		}
+	}
+	tr := args[indexOf(args, "/TR")+1]
+	if !strings.HasPrefix(tr, `"`) || !strings.HasSuffix(tr, `"`) {
+		t.Errorf("/TR 必须整体带引号：%q", tr)
+	}
+	if !strings.Contains(tr, `-desktop`) {
+		t.Errorf("/TR 应带上 -desktop：%q", tr)
+	}
+
+	if got := strings.Join(ScheduledTaskDeleteArgs(), " "); got != "/Delete /TN codefree2api /F" {
+		t.Errorf("删除参数不符：%s", got)
+	}
+	if got := strings.Join(ScheduledTaskQueryArgs(), " "); got != "/Query /TN codefree2api" {
+		t.Errorf("查询参数不符：%s", got)
+	}
+}
+
+// 缺必填项时必须报错而不是生成一份坏配置（坏配置会静默导致"自启了但起不来"）。
+func TestAutostartSpecValidation_UC_OPS_08(t *testing.T) {
+	if _, err := LaunchdPlist(AutostartSpec{DataDir: "/tmp"}); err == nil {
+		t.Fatal("缺 ProgramPath 应报错")
+	}
+	if _, err := ScheduledTaskArgs(AutostartSpec{ProgramPath: `C:\x.exe`}); err == nil {
+		t.Fatal("缺 DataDir 应报错")
+	}
+	if _, err := LaunchdPlist(AutostartSpec{ProgramPath: "/bin/x", DataDir: "/tmp"}); err != nil {
+		t.Fatalf("完整配置不应报错: %v", err)
+	}
+}
+
+// indexOf 返回首个匹配下标；找不到返回 -1（仅测试使用）。
+func indexOf(items []string, want string) int {
+	for i, item := range items {
+		if item == want {
+			return i
+		}
+	}
+	return -1
+}

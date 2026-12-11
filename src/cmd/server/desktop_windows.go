@@ -1,0 +1,713 @@
+//go:build desktop && windows
+
+// desktop_windows.go 是 Windows 托盘实现（形态 B）。
+//
+// 为什么直接用 syscall 调 Win32 而不是引入第三方托盘库：托盘只需要
+// Shell_NotifyIcon + 一个隐藏窗口 + 一个消息循环，全部是稳定的 Win32 API；
+// 引一个库要多一份 CGO/依赖风险，而这里的体积只有几百行且能静态交叉编译。
+//
+// 线程约束（Win32 的硬要求）：创建窗口的线程必须自己跑消息循环，且不能被 Go 调度器
+// 搬到别的线程上，因此 Run 里先 runtime.LockOSThread 再建窗口，退出前不解锁。
+//
+// 这个文件的代码只做到"编译通过 + 启动不崩 + 菜单可点"的静态保证；图标是否真的出现在
+// 通知区域、点击是否真的打开浏览器，必须在 Windows 桌面上人工验收（UC-WIN-01）。
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"unicode/utf16"
+	"unicode/utf8"
+	"unsafe"
+
+	"codefree2api/internal/desktop"
+)
+
+// Win32 常量（只列本文件用到的）。
+const (
+	wmDestroy = 0x0002
+	wmClose   = 0x0010
+	wmCommand = 0x0111
+
+	// trayWindowClass 是托盘宿主窗口的窗口类名。自检与发布包冒烟都靠它找窗口：
+	// 找到之后才能往消息队列里投 WM_COMMAND，验证"菜单动作真的会被执行"，
+	// 而不是只验证"菜单项长得对"。改这个名字会同时影响两处，所以提成常量。
+	trayWindowClass = "CodeFree2APITray"
+	wmRButtonUp     = 0x0205
+	wmLButtonDbl    = 0x0203
+	wmApp           = 0x8000
+	trayCallbackID  = wmApp + 1
+
+	nimAdd     = 0x00000000
+	nimModify  = 0x00000001
+	nimDelete  = 0x00000002
+	nifMessage = 0x00000001
+	nifIcon    = 0x00000002
+	nifTip     = 0x00000004
+
+	mfString     = 0x00000000
+	mfChecked    = 0x00000008
+	mfGrayed     = 0x00000001
+	mfSeparator  = 0x00000800
+	mfByPosition = 0x0400 // GetMenuString/GetMenuState 的"按位置"标志
+
+	tpmRightButton = 0x0002
+	tpmReturnCmd   = 0x0100
+	tpmNoNotify    = 0x0080
+
+	idiApplication = 32512
+
+	// LoadImageW 相关常量：图标从 .ico 文件加载（IMAGE_ICON + LR_LOADFROMFILE），
+	// 尺寸取系统的小图标度量，避免高 DPI 下被拉伸糊掉。
+	imageIcon      = 1
+	lrLoadFromFile = 0x00000010
+	smCxSmIcon     = 49
+	smCySmIcon     = 50
+	swShowNormal   = 1
+
+	// cpOEMCP 是控制台输出用的 OEM 代码页（中文 Windows = 936）。
+	cpOEMCP = 1
+)
+
+// Win32 函数（LazyDLL：缺符号时报错而不是启动即崩）。
+var (
+	user32   = syscall.NewLazyDLL("user32.dll")
+	shell32  = syscall.NewLazyDLL("shell32.dll")
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+
+	procRegisterClassEx     = user32.NewProc("RegisterClassExW")
+	procCreateWindowEx      = user32.NewProc("CreateWindowExW")
+	procDefWindowProc       = user32.NewProc("DefWindowProcW")
+	procDestroyWindow       = user32.NewProc("DestroyWindow")
+	procGetMessage          = user32.NewProc("GetMessageW")
+	procTranslateMessage    = user32.NewProc("TranslateMessage")
+	procDispatchMessage     = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procPostMessage         = user32.NewProc("PostMessageW")
+	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
+	procAppendMenu          = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu      = user32.NewProc("TrackPopupMenu")
+	procDestroyMenu         = user32.NewProc("DestroyMenu")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	procGetCursorPos        = user32.NewProc("GetCursorPos")
+	procLoadIcon            = user32.NewProc("LoadIconW")
+	procGetModuleHandle     = kernel32.NewProc("GetModuleHandleW")
+	procShellNotifyIcon     = shell32.NewProc("Shell_NotifyIconW")
+	procShellExecute        = shell32.NewProc("ShellExecuteW")
+	procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
+
+	// 自检用的查询接口：能问出"Shell 侧到底有没有这个图标"和"菜单里到底有什么"。
+	procLoadImage              = user32.NewProc("LoadImageW")
+	procGetSystemMetrics       = user32.NewProc("GetSystemMetrics")
+	procShellNotifyIconGetRect = shell32.NewProc("Shell_NotifyIconGetRect")
+	procGetMenuItemCount       = user32.NewProc("GetMenuItemCount")
+	procGetMenuString          = user32.NewProc("GetMenuStringW")
+	procGetMenuState           = user32.NewProc("GetMenuState")
+)
+
+// point 对应 Win32 POINT。
+type point struct {
+	x, y int32
+}
+
+// wndClassEx 对应 WNDCLASSEXW（字段顺序与对齐必须与 Win32 完全一致）。
+type wndClassEx struct {
+	cbSize        uint32
+	style         uint32
+	lpfnWndProc   uintptr
+	cbClsExtra    int32
+	cbWndExtra    int32
+	hInstance     uintptr
+	hIcon         uintptr
+	hCursor       uintptr
+	hbrBackground uintptr
+	lpszMenuName  *uint16
+	lpszClassName *uint16
+	hIconSm       uintptr
+}
+
+// msg 对应 Win32 MSG。
+type msg struct {
+	hwnd     uintptr
+	message  uint32
+	wParam   uintptr
+	lParam   uintptr
+	time     uint32
+	pt       point
+	lPrivate uint32
+}
+
+// notifyIconData 对应 NOTIFYICONDATAW（cbSize 由 unsafe.Sizeof 填入）。
+type notifyIconData struct {
+	cbSize            uint32
+	hWnd              uintptr
+	uID               uint32
+	uFlags            uint32
+	uCallbackMessage  uint32
+	hIcon             uintptr
+	szTip             [128]uint16
+	dwState           uint32
+	dwStateMask       uint32
+	szInfo            [256]uint16
+	uTimeoutOrVersion uint32
+	szInfoTitle       [64]uint16
+	dwInfoFlags       uint32
+	guidItem          [16]byte
+	hBalloonIcon      uintptr
+}
+
+// windowsTray 是 Windows 托盘外壳。
+type windowsTray struct {
+	cfg  desktopConfig
+	mu   sync.Mutex
+	auth string
+	auto bool
+
+	hwnd uintptr
+	// icon 缓存已加载的图标句柄：窗口类与托盘共用同一个，重复 LoadImage 没有意义。
+	icon uintptr
+	// quit 由 Run 注入，用户选择"退出"时调用，触发进程优雅关闭。
+	quit func()
+	// actions 把菜单 ID 映射到动作 ID（菜单每次重建时刷新）。
+	actions map[uintptr]string
+}
+
+// trayInstance 供窗口过程回调访问当前实例（Win32 回调无法带上下文）；
+// 单实例锁保证进程内只有一个托盘，因此用一个原子替换的指针是安全的。
+var (
+	trayInstance   *windowsTray
+	trayInstanceMu sync.Mutex
+)
+
+// newDesktop 在带 desktop 标签的 Windows 构建里返回真实现。
+func newDesktop(cfg desktopConfig) desktopShell {
+	return &windowsTray{cfg: cfg, auth: cfg.AuthStatus, auto: cfg.Autostart, actions: map[uintptr]string{}}
+}
+
+// Enabled 恒为 true：本构建带托盘。
+func (t *windowsTray) Enabled() bool { return true }
+
+// SetAuthStatus 更新授权状态；若托盘已建立则同步刷新提示文字。
+func (t *windowsTray) SetAuthStatus(status string) {
+	t.mu.Lock()
+	t.auth = status
+	t.mu.Unlock()
+	t.refreshTip()
+}
+
+// SetAutostart 更新自启勾选状态。
+func (t *windowsTray) SetAutostart(on bool) {
+	t.mu.Lock()
+	t.auto = on
+	t.mu.Unlock()
+}
+
+// Run 建立隐藏窗口与托盘图标，然后跑消息循环直到窗口销毁或 ctx 结束。
+func (t *windowsTray) Run(ctx context.Context, quit func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	trayInstanceMu.Lock()
+	trayInstance = t
+	trayInstanceMu.Unlock()
+	defer func() {
+		trayInstanceMu.Lock()
+		trayInstance = nil
+		trayInstanceMu.Unlock()
+	}()
+
+	if err := t.createWindow(); err != nil {
+		// GUI 起不来不能拖垮服务：记录后直接返回，进程继续以形态 A 运行。
+		fmt.Fprintf(os.Stderr, "警告：托盘创建失败（%v），继续以无界面方式运行。\n", err)
+		return
+	}
+	if err := t.addIcon(); err != nil {
+		fmt.Fprintf(os.Stderr, "警告：托盘图标添加失败（%v），继续以无界面方式运行。\n", err)
+	}
+
+	// ctx 结束时投递 WM_CLOSE，让消息循环自然退出（不能直接 DestroyWindow 跨线程）。
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-done:
+			return
+		}
+		if t.hwnd != 0 {
+			_, _, _ = procPostMessage.Call(t.hwnd, wmClose, 0, 0)
+		}
+	}()
+
+	t.initActions()
+	t.quit = quit
+	t.messageLoop()
+}
+
+// messageLoop 跑标准 Win32 消息循环，直到收到 WM_QUIT。
+func (t *windowsTray) messageLoop() {
+	var m msg
+	for {
+		ret, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(ret) <= 0 { // 0 = WM_QUIT，-1 = 错误
+			return
+		}
+		_, _, _ = procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		_, _, _ = procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+// createWindow 注册窗口类并创建一个从不显示的窗口（托盘回调的宿主）。
+func (t *windowsTray) createWindow() error {
+	hInst, _, _ := procGetModuleHandle.Call(0)
+	className, err := syscall.UTF16PtrFromString(trayWindowClass)
+	if err != nil {
+		return err
+	}
+	icon := t.iconHandle()
+	wc := wndClassEx{
+		style:         0,
+		lpfnWndProc:   syscall.NewCallback(trayWndProc),
+		hInstance:     hInst,
+		hIcon:         icon,
+		lpszClassName: className,
+		hIconSm:       icon,
+	}
+	wc.cbSize = uint32(unsafe.Sizeof(wc))
+	if ret, _, callErr := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); ret == 0 {
+		return fmt.Errorf("RegisterClassEx 失败：%v", callErr)
+	}
+	hwnd, _, callErr := procCreateWindowEx.Call(
+		0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(className)),
+		0, 0, 0, 0, 0, 0, 0, hInst, 0,
+	)
+	if hwnd == 0 {
+		return fmt.Errorf("CreateWindowEx 失败：%v", callErr)
+	}
+	t.hwnd = hwnd
+	return nil
+}
+
+// iconHandle 返回托盘/窗口图标句柄：优先用内嵌的 .ico，失败才退回系统默认图标。
+//
+// 写临时文件是刻意的取舍：Win32 要从内存造 HICON 得走 CreateIconFromResourceEx 再自己
+// 解析位图与掩码，而 `LoadImageW(..., LR_LOADFROMFILE)` 直接吃 .ico。文件落在数据目录、
+// 每次启动覆盖写，退出不清理也没有副作用（下次覆盖）。
+//
+// 失败一律静默退回默认图标：图标不显示是小事，为它让托盘起不来是大事。
+func (t *windowsTray) iconHandle() uintptr {
+	if t.icon != 0 {
+		return t.icon
+	}
+	if raw := desktop.TrayICO(); len(raw) > 0 && t.cfg.DataDir != "" {
+		if err := os.MkdirAll(t.cfg.DataDir, 0o755); err == nil {
+			path := filepath.Join(t.cfg.DataDir, "tray.ico")
+			if err := os.WriteFile(path, raw, 0o644); err == nil {
+				if p, err := syscall.UTF16PtrFromString(path); err == nil {
+					cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+					cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
+					icon, _, _ := procLoadImage.Call(0, uintptr(unsafe.Pointer(p)), imageIcon, cx, cy, lrLoadFromFile)
+					if icon != 0 {
+						t.icon = icon
+						return icon
+					}
+				}
+			}
+		}
+	}
+	fallback, _, _ := procLoadIcon.Call(0, uintptr(idiApplication))
+	t.icon = fallback
+	return fallback
+}
+
+// addIcon 把图标放进通知区域，并设置提示文字。
+func (t *windowsTray) addIcon() error {
+	icon := t.iconHandle()
+	data := t.iconData()
+	data.uFlags = nifMessage | nifIcon | nifTip
+	data.hIcon = icon
+	copy(data.szTip[:], syscall.StringToUTF16(t.tipText()))
+	if ret, _, callErr := procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data))); ret == 0 {
+		return callErr
+	}
+	return nil
+}
+
+// removeIcon 幂等移除图标（重复移除无害）。
+func (t *windowsTray) removeIcon() {
+	if t.hwnd == 0 {
+		return
+	}
+	data := t.iconData()
+	_, _, _ = procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&data)))
+}
+
+// iconData 拼出托盘数据结构（每次修改都要重新填，Win32 不保存引用）。
+func (t *windowsTray) iconData() notifyIconData {
+	var data notifyIconData
+	data.cbSize = uint32(unsafe.Sizeof(data))
+	data.hWnd = t.hwnd
+	data.uID = 1
+	data.uCallbackMessage = trayCallbackID
+	return data
+}
+
+// tipText 是鼠标悬停提示：版本 + 授权状态，用户不必打开控制台就能看出是否已登录。
+func (t *windowsTray) tipText() string {
+	t.mu.Lock()
+	auth := t.auth
+	t.mu.Unlock()
+	if auth == "" {
+		auth = "unknown"
+	}
+	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", t.cfg.Version, auth)
+}
+
+// refreshTip 把新的提示文字推给通知区域。
+func (t *windowsTray) refreshTip() {
+	if t.hwnd == 0 {
+		return
+	}
+	data := t.iconData()
+	data.uFlags = nifTip
+	copy(data.szTip[:], syscall.StringToUTF16(t.tipText()))
+	_, _, _ = procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
+}
+
+// buildHMENU 把菜单模型变成真的 Win32 菜单，并返回"命令 ID → 动作 ID"的映射。
+//
+// 单独拆出来是为了让 `-desktop-selftest` 能拿同一个 HMENU 去读回来比对：
+// 如果自检另写一份构造逻辑，那它证明的只是"另一份代码能跑"，不是"菜单真的是这个样"。
+func buildHMENU(menu desktop.Menu) (uintptr, map[uintptr]string) {
+	hMenu, _, _ := procCreatePopupMenu.Call()
+	if hMenu == 0 {
+		return 0, nil
+	}
+	actions := map[uintptr]string{}
+	var id uintptr = 1
+	for _, item := range menu.Items {
+		if item.Separator {
+			_, _, _ = procAppendMenu.Call(hMenu, mfSeparator, 0, 0)
+			continue
+		}
+		flags := uintptr(mfString)
+		if item.Disabled {
+			flags |= mfGrayed
+		}
+		if item.Checked {
+			flags |= mfChecked
+		}
+		label, err := syscall.UTF16PtrFromString(item.Label)
+		if err != nil {
+			continue
+		}
+		_, _, _ = procAppendMenu.Call(hMenu, flags, id, uintptr(unsafe.Pointer(label)))
+		actions[id] = item.ID
+		id++
+	}
+	return hMenu, actions
+}
+
+// showMenu 在鼠标位置弹出菜单，并把用户的点击派发出去。
+func (t *windowsTray) showMenu() {
+	t.mu.Lock()
+	menu := menuFor(t.cfg, t.auth, t.auto)
+	t.mu.Unlock()
+
+	hMenu, actions := buildHMENU(menu)
+	if hMenu == 0 {
+		return
+	}
+	defer func() { _, _, _ = procDestroyMenu.Call(hMenu) }()
+
+	t.actions = actions
+
+	var pt point
+	_, _, _ = procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	// 弹出菜单前必须把窗口置前，否则点击菜单外部时菜单不会消失（Win32 的经典坑）。
+	_, _, _ = procSetForegroundWindow.Call(t.hwnd)
+	cmd, _, _ := procTrackPopupMenu.Call(hMenu,
+		tpmRightButton|tpmReturnCmd|tpmNoNotify,
+		uintptr(pt.x), uintptr(pt.y), 0, t.hwnd, 0)
+	if cmd != 0 {
+		t.dispatch(cmd)
+	}
+}
+
+// initActions 在菜单第一次弹出之前就把"命令 ID → 动作"准备好。
+//
+// 为什么需要：命令表过去只在 showMenu 里填，于是"从未弹出过菜单"的进程收到
+// WM_COMMAND 时 dispatch 查不到任何东西——点了没反应，还不报错。真实点击虽然
+// 一定先弹菜单，但外部投递的命令（自动化验收、辅助工具）不该依赖这个顺序。
+func (t *windowsTray) initActions() {
+	menu := menuFor(t.cfg, t.auth, t.auto)
+	if hMenu, actions := buildHMENU(menu); hMenu != 0 {
+		_, _, _ = procDestroyMenu.Call(hMenu)
+		t.actions = actions
+	}
+}
+
+// dispatch 执行菜单动作。
+func (t *windowsTray) dispatch(id uintptr) {
+	action, ok := t.actions[id]
+	if !ok {
+		return
+	}
+	switch action {
+	case desktop.ActionOpenConsole:
+		openTarget(t.cfg.ConsoleURL)
+	case desktop.ActionOpenDataDir:
+		openTarget(t.cfg.DataDir)
+	case desktop.ActionOpenLog:
+		// 与原版托盘的「打开日志」对齐：直接打开日志文件本身，而不是再用资源管理器
+		// 定位一次——用户点这一项要的是"看日志内容"，不是"找文件在哪"。
+		openTarget(t.cfg.LogPath)
+	case desktop.ActionToggleAutostart:
+		next := !t.autostartOn()
+		if err := setAutostart(t.cfg, next); err != nil {
+			fmt.Fprintf(os.Stderr, "警告：设置开机自启失败：%v\n", err)
+			return
+		}
+		t.SetAutostart(next)
+	case desktop.ActionQuit:
+		_, _, _ = procPostMessage.Call(t.hwnd, wmClose, 0, 0)
+		if t.quit != nil {
+			t.quit()
+		}
+	}
+}
+
+// autostartOn 读取当前勾选状态。
+func (t *windowsTray) autostartOn() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.auto
+}
+
+// trayWndProc 是隐藏窗口的窗口过程：托盘事件与菜单命令都在这里分发。
+func trayWndProc(hwnd, message, wParam, lParam uintptr) uintptr {
+	trayInstanceMu.Lock()
+	t := trayInstance
+	trayInstanceMu.Unlock()
+
+	switch uint32(message) {
+	case trayCallbackID:
+		if t == nil {
+			return 0
+		}
+		switch uint32(lParam) & 0xffff {
+		case wmRButtonUp:
+			t.showMenu()
+		case wmLButtonDbl:
+			openTarget(t.cfg.ConsoleURL)
+		}
+		return 0
+	case wmCommand:
+		if t != nil {
+			t.dispatch(wParam & 0xffff)
+		}
+		return 0
+	case wmClose:
+		_, _, _ = procDestroyWindow.Call(hwnd)
+		return 0
+	case wmDestroy:
+		if t != nil {
+			t.removeIcon()
+		}
+		_, _, _ = procPostQuitMessage.Call(0)
+		return 0
+	}
+	ret, _, _ := procDefWindowProc.Call(hwnd, message, wParam, lParam)
+	return ret
+}
+
+// openTarget 用系统默认程序打开 URL 或目录（"打开控制台"与"打开数据目录"的唯一出口）。
+//
+// 为什么是变量：这样测试可以把它换成一个"记账"的函数，断言 dispatch 确实把**正确的目标**
+// 送到了 Shell——这一步过去是空的（菜单项读回来对、命令表也在，但没人证明点下去之后
+// 送出去的是哪个字符串）。换成记账函数还避免了两件副作用：不打断正在用机器的人，
+// 也不会让 CI 里凭空多出浏览器窗口。
+var openTarget = shellExecuteOpen
+
+// shellExecuteOpen 真正调用 ShellExecuteW(verb="open", target)。
+//
+// 参数用 SW_SHOWNORMAL：目标是 URL 时由默认浏览器接管，是目录时由资源管理器接管。
+// 返回的错误被忽略是有意的——ShellExecuteW 的返回值语义按动词与目标而变（>32 才算成功），
+// 失败时通常等于"系统里没有关联程序"，此处无法补救，只能不阻断服务。
+func shellExecuteOpen(target string) {
+	if target == "" {
+		return
+	}
+	verb, err := syscall.UTF16PtrFromString("open")
+	if err != nil {
+		return
+	}
+	file, err := syscall.UTF16PtrFromString(target)
+	if err != nil {
+		return
+	}
+	_, _, _ = procShellExecute.Call(0, uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)), 0, 0, swShowNormal)
+}
+
+// startupScriptPath 返回"启动"文件夹中自启脚本的路径。
+//
+// 为什么还需要这条路：`schtasks /Create /SC ONLOGON` 在受管机器上可能返回
+// "Access is denied"（实测本机普通用户即为如此）。而把脚本放进当前用户的
+// "启动"文件夹**不需要任何权限**，是最稳的兜底。
+func startupScriptPath() (string, error) {
+	base, err := os.UserConfigDir() // Windows 上就是 %APPDATA%
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "codefree2api.cmd"), nil
+}
+
+// startupScriptContent 生成 .cmd 内容：用 start 拉起 GUI 程序，避免留下控制台窗口。
+func startupScriptContent(exe string) string {
+	return "@echo off" + "\r\n" +
+		"rem 由 CodeFree 2API 的托盘菜单生成；删除本文件即可关闭开机自启。" + "\r\n" +
+		`start "" "` + exe + `" -desktop` + "\r\n"
+}
+
+// fileExists 判断路径是否为已存在的普通文件。
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+// autostartEnabled 在计划任务与启动脚本任一处存在时视为已开启。
+func autostartEnabled(_ string) bool {
+	if exec.Command("schtasks.exe", desktop.ScheduledTaskQueryArgs()...).Run() == nil {
+		return true
+	}
+	path, err := startupScriptPath()
+	return err == nil && fileExists(path)
+}
+
+// setAutostart 优先注册计划任务；无权限时退到"启动"文件夹脚本。
+//
+// 顺序不能反：计划任务能随登录启动、也便于集中管理；只有在系统拒绝时才用脚本兜底，
+// 并在 stderr 留一行说明，免得用户以为"勾了自启但其实没生效"。
+func setAutostart(cfg desktopConfig, on bool) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("无法确定自身路径：%w", err)
+	}
+	if on {
+		if err := createTask(exe, cfg.DataDir); err == nil {
+			return nil
+		} else {
+			fmt.Fprintf(os.Stderr, "提示：计划任务创建被拒绝（%v），改用"+"\u201c"+"启动"+"\u201d"+`文件夹脚本。`+"\n", err)
+		}
+		return writeStartupScript(exe)
+	}
+	taskErr := deleteTask()
+	scriptErr := removeStartupScript()
+	if taskErr == nil || scriptErr == nil {
+		return nil
+	}
+	return fmt.Errorf("关闭开机自启失败：计划任务：%v；启动脚本：%v", taskErr, scriptErr)
+}
+
+// createTask 创建登录自启计划任务。
+func createTask(exe, dataDir string) error {
+	args, err := desktop.ScheduledTaskArgs(desktop.AutostartSpec{
+		ProgramPath: exe,
+		DataDir:     dataDir,
+		ExtraArgs:   []string{"-desktop"},
+	})
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command("schtasks.exe", args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("schtasks /Create 失败：%v（输出：%s）", err, trimOutput(out))
+	}
+	return nil
+}
+
+// deleteTask 删除计划任务；任务本不存在不算错误。
+func deleteTask() error {
+	out, err := exec.Command("schtasks.exe", desktop.ScheduledTaskDeleteArgs()...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("schtasks /Delete 失败：%v（输出：%s）", err, trimOutput(out))
+	}
+	return nil
+}
+
+// writeStartupScript 把自启脚本写进当前用户的"启动"文件夹。
+func writeStartupScript(exe string) error {
+	path, err := startupScriptPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("创建启动文件夹失败：%w", err)
+	}
+	if err := os.WriteFile(path, []byte(startupScriptContent(exe)), 0o644); err != nil {
+		return fmt.Errorf("写入启动脚本失败：%w", err)
+	}
+	return nil
+}
+
+// removeStartupScript 删除启动脚本；不存在不算错误。
+func removeStartupScript() error {
+	path, err := startupScriptPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// trimOutput 把 schtasks 输出压成一行，避免警告里出现多行乱码。
+func trimOutput(out []byte) string {
+	text := decodeConsole(out)
+	if len(text) > 200 {
+		text = text[:200] + "…"
+	}
+	text = strings.ReplaceAll(text, "\r", " ")
+	return strings.ReplaceAll(text, "\n", " ")
+}
+
+// decodeConsole 把子进程输出从控制台代码页转成 UTF-8。
+//
+// schtasks.exe 的输出是当前代码页编码（中文 Windows 是 CP936），直接当 UTF-8 打印会得到
+// "����: �ܾ����ʡ�"。用户看到的正是这条提示——自启被组策略拒绝时，它得能读懂。
+//
+// 已经合法的 UTF-8 原样返回，避免把 Go 自己拼的 UTF-8 文本再转一遍。
+func decodeConsole(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+	n, _, _ := procMultiByteToWideChar.Call(
+		uintptr(cpOEMCP), 0,
+		uintptr(unsafe.Pointer(&raw[0])), uintptr(len(raw)),
+		0, 0,
+	)
+	if n == 0 {
+		return string(raw)
+	}
+	buf := make([]uint16, n)
+	if r, _, _ := procMultiByteToWideChar.Call(
+		uintptr(cpOEMCP), 0,
+		uintptr(unsafe.Pointer(&raw[0])), uintptr(len(raw)),
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(n),
+	); r == 0 {
+		return string(raw)
+	}
+	return string(utf16.Decode(buf))
+}

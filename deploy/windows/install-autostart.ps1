@@ -1,0 +1,50 @@
+﻿# install-autostart.ps1 —— 在 Windows 上开启/关闭/查询开机自启。
+#
+# 实际逻辑在程序里（-apply-autostart / -print-autostart status）：计划任务能建就建，
+# 被系统拒绝时自动退到当前用户"启动"文件夹的脚本。本脚本只是给运维一个统一入口，
+# 不再重复一遍判断，避免与托盘菜单行为不一致。
+#
+# 用法：
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1 -Status
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1 -Disable
+[CmdletBinding()]
+param(
+    [string]$Exe = "",
+    [switch]$Disable,
+    [switch]$Status
+)
+
+$ErrorActionPreference = "Stop"
+
+if (-not $Exe) {
+    # 默认认为脚本与 exe 同目录（发布包解压后的形态），其次找 PATH。
+    $candidate = Join-Path $PSScriptRoot "codefree2api-server.exe"
+    if (Test-Path $candidate) {
+        $Exe = $candidate
+    }
+    else {
+        $cmd = Get-Command codefree2api-server.exe -ErrorAction SilentlyContinue
+        if (-not $cmd) {
+            throw "找不到 codefree2api-server.exe：请用 -Exe 指定路径。"
+        }
+        $Exe = $cmd.Source
+    }
+}
+
+if (-not (Test-Path $Exe)) {
+    throw "可执行文件不存在：$Exe"
+}
+
+if ($Status) {
+    & $Exe -print-autostart status
+    exit $LASTEXITCODE
+}
+
+if ($Disable) {
+    & $Exe -apply-autostart off
+}
+else {
+    & $Exe -apply-autostart on
+}
+exit $LASTEXITCODE

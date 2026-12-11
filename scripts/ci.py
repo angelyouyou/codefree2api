@@ -1,0 +1,478 @@
+# -*- coding: utf-8 -*-
+"""一键构建与测试（Windows / macOS / Linux 都能跑，能做哪些事按平台自动裁剪）。
+
+为什么要有这个脚本：Makefile 里每个目标只解决一件事（`build`/`test`/`lint`/`matrix`/
+`release`/`uc-coverage`），"发版前该跑的全都跑一遍"一直靠人按顺序敲命令——顺序错
+（先打包后改代码）、漏一步（忘了 `trace-check`）、或者把交叉编译当成了"macOS 也测过"，
+都不会当场报错。这里把**顺序**、**依赖**（先构建再冒烟）、**失败即停**、以及**结论落在
+哪台机器上有效**固化成一条命令。
+
+平台边界（是"这台机器做不到"，不是"没做"）：
+
+| 步骤 | Windows | macOS | Linux |
+|---|---|---|---|
+| 交叉编译四平台 CLI | ✅ | ✅ | ✅ |
+| 冒烟 windows 二进制 | ✅ | ⛔ 跳过（PE 跑不了） | ⛔ 跳过 |
+| 冒烟 darwin 二进制 | ⛔ 跳过（Mach-O 跑不了） | ✅ | ⛔ 跳过 |
+| Win32 托盘 / `-desktop-selftest` | ✅ | ⛔ 跳过 | ⛔ 跳过 |
+| Windows exe 图标（`.syso` + `.rsrc` 核对） | ✅ | ⛔ 跳过（PE 资源只在 Windows 侧有意义） | ⛔ 跳过 |
+| 安装/卸载脚本（真装真卸） | ✅ | ⛔ 跳过（PowerShell + HKCU） | ⛔ 跳过 |
+| `.app` / DMG 打包 | ⛔ 跳过（需 macOS 工具链） | ✅ | ⛔ 跳过 |
+
+所以"Windows + macOS 一键"指的是**一条命令产出两边的可交付物并跑完本机能跑的全部验证**；
+macOS 的运行时行为（菜单栏交互、`open`、真实安装）只能在 macOS 真机上跑同一个脚本得到，
+这点写在输出末尾的"平台边界"里，不靠读者猜。
+
+用法：
+    python3 scripts/ci.py                  # 本机全量：静态检查 + 单测 + 四平台构建 + 打包 + 冒烟
+    python3 scripts/ci.py --quick          # 只跑静态检查与单测（改文档/小改动时用，约 1 分钟）
+    python3 scripts/ci.py --with-coverage  # 追加 128 条 UC 逐条执行（约 20 分钟）
+    python3 scripts/ci.py --with-release   # 追加四平台发布归档 + checksums + 篡改自检
+    python3 scripts/ci.py --version 1.9.0  # 显式版本号（默认 dev）
+
+退出码：0 全通过（跳过不算失败）；1 有步骤失败；2 环境不满足（如找不到 go）。
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+IS_WIN = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+
+# 步骤结果词表：pass 通过 / fail 失败 / skip 跳过（平台不支持或显式关掉）
+PASS, FAIL, SKIP = "pass", "fail", "skip"
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def setup_stdout():
+    """统一按 UTF-8 输出。
+
+    Windows 上 Python 默认按控制台代码页（cp936）编码，而 PowerShell 7 按 UTF-8 解码子进程
+    输出，两边不一致时中文与符号会变成乱码；显式声明 UTF-8 后 pwsh / CI 日志 / 重定向文件
+    都是一致的（cmd.exe 老控制台需要 `chcp 65001`，README 已写）。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
+def find_bash():
+    """找 bash：Windows 上 Git for Windows 的 bash 足够跑守卫脚本。"""
+    found = shutil.which("bash")
+    if found:
+        return found
+    if IS_WIN:
+        for cand in (
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files (x86)\Git\bin\bash.exe",
+        ):
+            if os.path.exists(cand):
+                return cand
+    return None
+
+
+def find_go(explicit):
+    if explicit:
+        return explicit if os.path.exists(explicit) else None
+    return shutil.which("go")
+
+
+class Step:
+    """一个可执行步骤：命令 + 判定 + 平台适用性。"""
+
+    def __init__(self, sid, title, argv, cwd=None, platforms=None, note="", env=None):
+        self.sid = sid
+        self.title = title
+        self.argv = argv
+        self.cwd = cwd or ROOT
+        self.platforms = platforms  # None=全平台；"win"/"mac"/"unix"
+        self.note = note
+        self.env = env or {}
+
+    def applicable(self):
+        if self.argv is None:
+            return False
+        if self.platforms is None:
+            return True
+        if self.platforms == "win":
+            return IS_WIN
+        if self.platforms == "mac":
+            return IS_MAC
+        if self.platforms == "unix":
+            return not IS_WIN
+        return True
+
+
+def run_step(step, verbose):
+    """执行一步，返回 (结果, 用时秒, 附注)。失败时打印输出尾部便于定位。"""
+    if step.argv is None:
+        return SKIP, 0.0, step.note or "缺少执行环境"
+    if not step.applicable():
+        return SKIP, 0.0, "当前平台无法执行"
+    env = dict(os.environ)
+    env.update(step.env)
+    started = time.time()
+    try:
+        proc = subprocess.run(
+            step.argv,
+            cwd=step.cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except FileNotFoundError as exc:
+        return FAIL, time.time() - started, "命令不存在：%s" % exc
+    except OSError as exc:
+        return FAIL, time.time() - started, "启动失败：%s" % exc
+    cost = time.time() - started
+    out = proc.stdout or ""
+    if verbose:
+        print(out, flush=True)
+    if proc.returncode != 0 and is_go_test_step(step) and windows_unlinkat_noise(out):
+        # 已知 Windows 现象：用例全过，但 go 清理临时二进制时报 unlinkat ... Access is denied，
+        # 于是退出码变 1。判据是"没有 FAIL 行、且只有这一条 go: 报错"，避免把真失败也放过。
+        # 任何跑 `go test` 的步骤都可能撞上它（实测 docaudit 步骤偶发），所以按命令判断而不是按 sid。
+        return PASS, cost, "全部包 ok；退出码 1 来自 Windows 清理临时文件的 unlinkat 噪音"
+    if proc.returncode != 0:
+        tail = "\n".join(out.strip().splitlines()[-25:])
+        log("  退出码 %d，输出尾部：\n%s" % (proc.returncode, tail))
+        return FAIL, cost, "退出码 %d" % proc.returncode
+    return PASS, cost, ""
+
+
+def is_go_test_step(step):
+    """判断该步骤是否在跑 `go test`：只有这类步骤才可能撞上 unlinkat 收尾噪音。
+
+    判据看 argv 而不是 sid：跑 `go test` 的步骤不止 test 一个（docaudit 也是），
+    按 sid 判断会漏掉它们，于是同一份噪音在那些步骤里被判成真失败（实测踩过一次）。
+    """
+    argv = step.argv or []
+    return "test" in argv
+
+
+def windows_unlinkat_noise(out):
+    """识别"测试全过、只是收尾失败"的 Windows 特有输出。"""
+    if "go: unlinkat" not in out or "Access is denied" not in out:
+        return False
+    for line in out.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("FAIL") or stripped.startswith("--- FAIL"):
+            return False
+    return "ok " in out
+
+
+def build_steps(args, go, bash, py):
+    """按依赖顺序铺步骤：静态检查 → 单测 → 构建 → 打包 → 冒烟 →（可选）覆盖/发布。"""
+    steps = []
+    add = steps.append
+
+    # —— 静态检查：顺序无所谓，都很快，失败越早越省钱 ——
+    add(
+        Step(
+            "encoding",
+            "编码守卫（无 BOM、源码 LF）",
+            [bash, "scripts/check-encoding.sh"] if bash else None,
+            note="未找到 bash；Windows 上装 Git for Windows 或用 build 脚本里的 PowerShell 版守卫",
+        )
+    )
+    add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/check-traceability.py"]))
+    add(
+        Step(
+            "docaudit",
+            "文档审计（注释规则 / 编号 / 状态列）",
+            [go, "test", "./internal/docaudit/", "-count=1"],
+            cwd=os.path.join(ROOT, "src"),
+        )
+    )
+    add(Step("vet", "go vet（含 desktop tag）", [go, "vet", "./..."], cwd=os.path.join(ROOT, "src")))
+    add(
+        Step(
+            "vet-desktop",
+            "go vet（-tags desktop）",
+            [go, "vet", "-tags", "desktop", "./..."],
+            cwd=os.path.join(ROOT, "src"),
+        )
+    )
+    add(Step("gofmt", "gofmt 无未格式化文件", [py, "scripts/check-gofmt.py", "--go", go]))
+
+    # —— 单测：--race 需要 cgo 与 C 编译器，默认不开（Windows 无 gcc 时直接报错）——
+    test_argv = [go, "test", "./...", "-count=1"]
+    if args.race:
+        test_argv.append("-race")
+    add(Step("test", "go test ./...%s" % ("（-race）" if args.race else ""), test_argv, cwd=os.path.join(ROOT, "src")))
+
+    if args.quick:
+        return steps
+
+    # —— 四平台构建矩阵：构建 + 元数据校验 + 本机平台冒烟 + 留证 ——
+    matrix_argv = [
+        py,
+        "scripts/build-matrix.py",
+        "--go",
+        go,
+        "--version",
+        args.version,
+        "--json",
+        os.path.join(ROOT, "dist", "build-matrix.json"),
+        "--markdown",
+        os.path.join(ROOT, "docs", "assets", "build-matrix.md"),
+    ]
+    if args.skip_smoke:
+        matrix_argv.append("--skip-smoke")
+    add(Step("matrix", "四平台构建矩阵（win/darwin × amd64/arm64）", matrix_argv))
+
+    # —— Windows exe 图标：既要"生成物与源图同步"，也要"链接后真的进了 .rsrc" ——
+    # 放这里而不是放最前面：它要读矩阵产出的 dist/windows-*/codefree2api-server.exe；
+    # 也不能放到打包之后——图标错了两份桌面包就白打了。
+    add(
+        Step(
+            "winres",
+            "Windows 资源（.syso 与源图同步 + exe 内 .rsrc 核对）",
+            [py, "scripts/check-winres.py", "--go", go],
+            platforms="win",
+        )
+    )
+
+    # —— 安装/卸载脚本：真装一次、逐项查、卸干净 ——
+    # "写了安装脚本"和"能装上"是两件事；这里用临时安装目录 + 临时注册表键跑完整往返，
+    # 不碰用户真实的"应用和功能"。
+    add(
+        Step(
+            "installer",
+            "安装/卸载脚本（临时目录真装真卸，不污染注册表）",
+            [py, "scripts/check-installer.py", "--go", go],
+            platforms="win",
+        )
+    )
+
+    # —— 打包：两边各有各的工具链，缺一边就跳过并写明原因 ——
+    # 两个架构都打：arm64 桌面包能在 amd64 机器上交叉编译出来（PE 头断言机器类型），
+    # 只是跑不了——所以打包做两份，冒烟只做本机能跑的那份。
+    for arch in ("amd64", "arm64"):
+        add(
+            Step(
+                f"package-win-{arch}",
+                f"Windows {arch} 桌面包（托盘 + -H windowsgui + 8 个条目）",
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    os.path.join(ROOT, "build", "windows", "package.ps1"),
+                    "-Version",
+                    args.version,
+                    "-Arch",
+                    arch,
+                    "-OutDir",
+                    os.path.join(ROOT, "dist", "release"),
+                    "-Go",
+                    go,
+                ],
+                platforms="win",
+                note="需要 Windows PowerShell",
+            )
+        )
+    add(
+        Step(
+            "package-mac",
+            "macOS .app / DMG",
+            [
+                bash or "bash",
+                os.path.join(ROOT, "build", "macos", "bundle.sh"),
+                "--version",
+                args.version,
+                "--out",
+                os.path.join(ROOT, "dist", "release"),
+            ],
+            platforms="mac",
+            note="需要 macOS 的 hdiutil/codesign",
+        )
+    )
+
+    # —— 冒烟：只对"这台机器能跑"的产物做，跨平台产物上面已验过元数据 ——
+    add(
+        Step(
+            "smoke",
+            "桌面包冒烟（解压实跑 48 项 + 托盘自检 9 项）",
+            [py, "scripts/check-package-smoke.py", "--port", "7393"],
+            platforms="win",
+        )
+    )
+
+    if args.with_coverage:
+        add(
+            Step(
+                "uc-coverage",
+                "UC 覆盖（128 条逐条执行，约 20 分钟）",
+                [py, "scripts/uc-coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "assets", "uc-coverage.md")],
+            )
+        )
+    if args.with_release:
+        add(
+            Step(
+                "release",
+                "发布归档（四平台 + checksums + 篡改自检）",
+                [py, "scripts/make-release.py", "--version", args.version, "--go", go, "--out", os.path.join(ROOT, "dist", "release")],
+            )
+        )
+    return steps
+
+
+def platform_notes():
+    """把"本机验不了什么"写成明话，免得把交叉编译当成跨平台验证。"""
+    lines = []
+    if IS_WIN:
+        lines.append("macOS 产物：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0），**运行时未执行**。")
+        lines.append("macOS 运行时（菜单栏、open、真机安装、.app/DMG）必须在 macOS 上跑同一条命令复核。")
+    elif IS_MAC:
+        lines.append("Windows 产物：本机只验了构建与元数据（PE、GOOS/GOARCH、CGO=0），**运行时未执行**。")
+        lines.append("Windows 运行时（托盘、-H windowsgui、桌面包冒烟）必须在 Windows 上跑同一条命令复核。")
+    else:
+        lines.append("本机（Linux）两个平台的产物都只验构建与元数据，运行时均未执行。")
+    lines.append("macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），"
+                 "真机 launchctl 与登录触发未验。")
+    lines.append("macOS 菜单栏（AppKit/NSStatusItem）**尚未实现**（darwin 的桌面外壳是 stub，R-12）——"
+                 "真机上的菜单栏、.icns 装配、DMG 外观都还没验，见 RTM 的 UC-MAC-01/02/03/06/07。")
+    if IS_WIN:
+        lines.append("Windows 的 exe 文件图标已进 PE `.rsrc`（第 9 步逐张比对字节，58 项断言），"
+                     "但\"资源管理器里看起来对不对\"只能人眼看（§9.6 人工验收清单）。")
+    lines.append("代码签名（Authenticode / codesign / 公证）均未做：Windows 会触发 SmartScreen，"
+                 "macOS 需 `xattr -d com.apple.quarantine`，见《安装指南》§5。")
+    return lines
+
+
+def main():
+    parser = argparse.ArgumentParser(description="一键构建与测试（Windows / macOS / Linux）")
+    parser.add_argument("--version", default="dev", help="写入产物的版本号（默认 dev）")
+    parser.add_argument("--go", help="go 可执行文件路径（默认 PATH 里的 go）")
+    parser.add_argument("--quick", action="store_true", help="只跑静态检查与单测")
+    parser.add_argument("--race", action="store_true", help="单测加 -race（需要 cgo 与 C 编译器）")
+    parser.add_argument("--skip-smoke", action="store_true", help="构建矩阵不起服务（CI 无端口权限时用）")
+    parser.add_argument("--with-coverage", action="store_true", help="追加 128 条 UC 逐条执行")
+    parser.add_argument("--with-release", action="store_true", help="追加四平台发布归档")
+    parser.add_argument("--json", default=os.path.join(ROOT, "dist", "ci-report.json"), help="结果 JSON 路径")
+    parser.add_argument("--markdown", help="把结果写成 Markdown（如 docs/assets/ci-report.md）")
+    parser.add_argument("--verbose", action="store_true", help="打印每个步骤的完整输出")
+    args = parser.parse_args()
+    setup_stdout()
+
+    go = find_go(args.go)
+    if not go:
+        log("找不到 go：请把 Go 加进 PATH，或用 --go 指定（参见 README 的工具链说明）")
+        return 2
+    bash = find_bash()
+    py = sys.executable
+
+    log("== CodeFree2API 一键构建与测试 ==")
+    log("平台：%s  Python：%s" % (sys.platform, sys.version.split()[0]))
+    log("go：%s" % go)
+    log("bash：%s" % (bash or "未找到（编码守卫将跳过）"))
+
+    steps = build_steps(args, go, bash, py)
+    results = []
+    started = time.time()
+    for i, step in enumerate(steps, 1):
+        log("\n[%d/%d] %s" % (i, len(steps), step.title))
+        status, cost, detail = run_step(step, args.verbose)
+        if status == SKIP and step.note:
+            detail = step.note
+        results.append(
+            {
+                "id": step.sid,
+                "title": step.title,
+                "status": status,
+                "seconds": round(cost, 1),
+                "detail": detail,
+                "command": " ".join(step.argv),
+                "cwd": os.path.relpath(step.cwd, ROOT),
+            }
+        )
+        # 只用 GBK 能编码的符号：Windows 控制台默认 cp936，✓/✗ 会直接抛 UnicodeEncodeError。
+        mark = {PASS: "[通过]", FAIL: "[失败]", SKIP: "[跳过]"}[status]
+        log("  %s（%.1fs）%s" % (mark, cost, ("：" + detail) if detail else ""))
+        if status == FAIL:
+            break
+
+    total = time.time() - started
+    passed = sum(1 for r in results if r["status"] == PASS)
+    failed = sum(1 for r in results if r["status"] == FAIL)
+    skipped = sum(1 for r in results if r["status"] == SKIP)
+
+    log("\n== 汇总：通过 %d，失败 %d，跳过 %d，用时 %.1fs ==" % (passed, failed, skipped, total))
+    if len(results) < len(steps):
+        log("（失败后即停，剩余 %d 步未执行）" % (len(steps) - len(results)))
+    log("\n平台边界：")
+    for line in platform_notes():
+        log("  · " + line)
+
+    report = {
+        "version": args.version,
+        "platform": sys.platform,
+        "go": go,
+        "total_seconds": round(total, 1),
+        "passed": passed,
+        "failed": failed,
+        "skipped": skipped,
+        "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "steps": results,
+    }
+    try:
+        os.makedirs(os.path.dirname(args.json), exist_ok=True)
+        with open(args.json, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        log("\n结果已写入：%s" % os.path.relpath(args.json, ROOT))
+    except OSError as exc:
+        log("结果写入失败（不影响判定）：%s" % exc)
+
+    if args.markdown:
+        write_markdown(args.markdown, report)
+
+    return 1 if failed else 0
+
+
+def write_markdown(path, report):
+    """把一次运行写成可引用的 Markdown 表（供文档 §11 引用）。"""
+    rows = [
+        "| # | 步骤 | 结果 | 用时 | 说明 |",
+        "|---|---|---|---|---|",
+    ]
+    word = {PASS: "通过", FAIL: "失败", SKIP: "跳过"}
+    for idx, step in enumerate(report["steps"], 1):
+        detail = step["detail"].replace("|", "\\|").replace("\n", " ")
+        rows.append(
+            "| %d | %s | %s | %.1fs | %s |"
+            % (idx, step["title"].replace("|", "\\|"), word[step["status"]], step["seconds"], detail)
+        )
+    header = [
+        "# 一键构建与测试报告",
+        "",
+        "由 `python3 scripts/ci.py` 生成，平台 `%s`，版本 `%s`，"
+        "通过 %d / 失败 %d / 跳过 %d，用时 %.1fs。"
+        % (report["platform"], report["version"], report["passed"], report["failed"], report["skipped"], report["total_seconds"]),
+        "",
+        "跳过＝当前平台无法执行（跨平台产物只验元数据），不是失败；边界见文末。",
+        "",
+    ]
+    footer = ["", "## 平台边界", ""] + ["- " + line for line in platform_notes()] + [""]
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(header + rows + footer))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

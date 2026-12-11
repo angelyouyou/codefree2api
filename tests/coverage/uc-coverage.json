@@ -1,0 +1,824 @@
+{
+  "_comment": "UC 自动化归属登记表：由 T-M4-05 建立，scripts/uc-coverage.py 校验并执行。kind=auto 表示 check 通过即视为该 UC 通过；partial 表示主干已自动化、缺口见 note。",
+  "source": "docs/design/design-and-implementation.md §15",
+  "entries": [
+    {
+      "id": "UC-CFG-01",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestLoadDefaults_UC_CFG_01$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-02",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestNonLoopbackWarning_UC_CFG_02$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-03",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestFlagBeatsEnv_UC_CFG_03$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-04",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestFileOnly_UC_CFG_04$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-05",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestEnvBeatsFile_UC_CFG_05$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-06",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestSparseMerge_UC_CFG_06$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-07",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestBaseURLRequiresHTTPS_UC_CFG_07$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-08",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestBaseURLLoopbackAllowed_UC_CFG_08$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-09",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestInvalidYAML_UC_CFG_09$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CFG-10",
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestMissingExplicitConfig_UC_CFG_10$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUTH-01",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run '^(TestAuthorizeURL|TestStartSessionMatchesVendorShape|TestParseCallbackInput|TestLoginFlowCompleteInput)$'",
+      "runnable": true,
+      "note": "授权 URL 形状（上游 /login/oauth/authorize + 上游 redirect_uri + state 编码本机回调）与粘贴解析均断言"
+    },
+    {
+      "id": "UC-AUTH-02",
+      "kind": "auto",
+      "check": "go test ./internal/api -run '^(TestOAuthCallbackSuccess|TestOAuthCallbackNewPath|TestAuthCompleteHandler|TestAuthCompleteHandlerErrors)$'",
+      "runnable": true,
+      "note": "本机回调与粘贴（complete）两条完成路径均断言"
+    },
+    {
+      "id": "UC-AUTH-03",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestOAuthCallbackFailure$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUTH-04",
+      "kind": "partial",
+      "check": "go test ./internal/auth -run ^TestSaveFilePermissions$",
+      "runnable": true,
+      "note": "JSON 字段完整性与 0600 位已断言；Windows 上 POSIX 权限位是模拟值，ACL 实测见 UC-OPS-06"
+    },
+    {
+      "id": "UC-AUTH-05",
+      "kind": "creds",
+      "check": "",
+      "runnable": false,
+      "note": "需要本机 codefree-o 已登录并产出真实 codefree.json，stub 无法替代"
+    },
+    {
+      "id": "UC-AUTH-06",
+      "kind": "partial",
+      "check": "go test ./internal/auth -run ^TestManagerWithoutCredentialIsUnauthenticated$",
+      "runnable": true,
+      "note": "无凭据→未授权 已断言；\"探测到 codefree-o 后自动降级\"需真机安装 codefree-o"
+    },
+    {
+      "id": "UC-AUTH-07",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run ^TestManagerRefreshesExpiringCredential$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUTH-08",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run ^TestManagerRefreshIsSingleFlight$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUTH-09",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run ^TestManagerRefreshFailureMarksExpired$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUTH-10",
+      "kind": "partial",
+      "check": "go test ./internal/auth -run ^TestEnvironmentMode$",
+      "runnable": true,
+      "note": "状态与环境变量取值已断言；\"请求成功\"需真实凭据"
+    },
+    {
+      "id": "UC-AUTH-11",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run ^TestEnvironmentModeWithoutToken$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUTH-12",
+      "kind": "partial",
+      "check": "go test ./cmd/server -run ^TestAuthControllerLogout$",
+      "runnable": true,
+      "note": "本地文件删除与状态切换已断言；调用上游撤销端点需真实 token"
+    },
+    {
+      "id": "UC-AUTH-13",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run ^TestCorruptFileIsReported$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-01",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestModelsList$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-02",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestModelsRefreshOK$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-03",
+      "kind": "partial",
+      "check": "go test ./internal/api -run ^TestChatResolvesAlias$",
+      "runnable": true,
+      "note": "别名→canonical 的转换已断言；\"上游收到哪个 ID\"需抓包，归 UC-DIFF-03"
+    },
+    {
+      "id": "UC-MDL-04",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestChatUnknownModel$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-05",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestModelsRefreshUpstreamFailure$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-06",
+      "kind": "auto",
+      "check": "go test ./internal/model -run ^TestResolveAliasAndCaseInsensitive$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-07",
+      "kind": "partial",
+      "check": "go test ./internal/model -run ^TestCatalogConcurrentAccess$",
+      "runnable": true,
+      "note": "并发正确性已断言；`-race` 需要 C 编译器（UC-OPS-03）"
+    },
+    {
+      "id": "UC-MDL-08",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestConsoleAliasesRoundTrip$",
+      "runnable": true
+    },
+    {
+      "id": "UC-MDL-09",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestConsoleAliasesValidation$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-01",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestChatNonStreamNormalizes$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-02",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestChatStreamSequence$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-03",
+      "kind": "partial",
+      "check": "go test ./internal/api -run ^TestChatNonStreamNormalizes$",
+      "runnable": true,
+      "note": "多轮 messages 拼装已断言；\"上游 body 逐字段一致\"需抓包（UC-DIFF-03）"
+    },
+    {
+      "id": "UC-CHAT-04",
+      "kind": "partial",
+      "check": "go test ./internal/upstream -run ^TestChatNonStream$",
+      "runnable": true,
+      "note": "tools/tool_choice 透传已断言；真实上游返回 tool_calls 的往返需凭据"
+    },
+    {
+      "id": "UC-CHAT-05",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestStreamClientDisconnectReleasesSlot$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-06",
+      "kind": "partial",
+      "check": "go test ./internal/api -run ^TestChatStreamTruncated$",
+      "runnable": true,
+      "note": "本地截断分支已断言；上游真截断（finish_reason=length）需凭据"
+    },
+    {
+      "id": "UC-CHAT-07",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestChatRequestValidation$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-08",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestRateLimitRetryAfter$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-09",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestLimiterQueues$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-10",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestDecodeChunkReasoningAliases$",
+      "runnable": true
+    },
+    {
+      "id": "UC-CHAT-11",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestChatStreamSequence$",
+      "runnable": true,
+      "note": "空 finish_reason 不判结束的用例在该测试内"
+    },
+    {
+      "id": "UC-CHAT-12",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestDecodeChunkUsageOnly$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-01",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesNonStream$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-02",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesStream$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-03",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesGetAndDelete$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-04",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesGetAndDelete$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-05",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesChain$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-06",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesChainMissing$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-07",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesInputItems$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-08",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesInstructions$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-09",
+      "kind": "partial",
+      "check": "go test ./internal/api -run ^TestResponsesStream$",
+      "runnable": true,
+      "note": "事件序列骨架已断言；reasoning_text.delta 需真实 reasoning 响应"
+    },
+    {
+      "id": "UC-RSP-10",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesChainWithoutStore$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-11",
+      "kind": "auto",
+      "check": "go test ./internal/store -run ^TestCleanupRemovesOnlyExpired$",
+      "runnable": true
+    },
+    {
+      "id": "UC-RSP-12",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestResponsesStreamFunctionCall$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-01",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicNonStream$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-02",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicStream$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-03",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicValidation$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-04",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicRequestConversion$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-05",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicToolAndImageConversion$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-06",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicToolAndImageConversion$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-07",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicStopReason$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-08",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicCountTokens$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-09",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicStreamToolUse$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-10",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicStreamUpstreamBroken$",
+      "runnable": true
+    },
+    {
+      "id": "UC-ANT-11",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestAnthropicUpstreamErrors$",
+      "runnable": true
+    },
+    {
+      "id": "UC-DIFF-01",
+      "kind": "creds",
+      "check": "",
+      "runnable": false,
+      "note": "需真实凭据 + 原版二进制逐字段对拍（tests/diff/run.py，32 用例中的 chat_nonstream）"
+    },
+    {
+      "id": "UC-DIFF-02",
+      "kind": "creds",
+      "check": "",
+      "runnable": false,
+      "note": "需真实凭据 + 原版二进制流式事件序列对拍"
+    },
+    {
+      "id": "UC-DIFF-03",
+      "kind": "creds",
+      "check": "",
+      "runnable": false,
+      "note": "需 mitmproxy 抓两版本上游请求（头/体除 nonce/时间戳/签名外一致）"
+    },
+    {
+      "id": "UC-DIFF-04",
+      "kind": "partial",
+      "check": "python tests/diff/run.py --ref <原版二进制>",
+      "runnable": false,
+      "note": "已对拍通过（模型集合一致，登记差异见 tests/diff/expected.json）；重跑需原版二进制"
+    },
+    {
+      "id": "UC-DIFF-05",
+      "kind": "partial",
+      "check": "python tests/diff/run.py --ref <原版二进制>",
+      "runnable": false,
+      "note": "控制台三端点字段结构已对拍；`next_cursor` 取值类型是有意差异（§18.4）"
+    },
+    {
+      "id": "UC-DIFF-06",
+      "kind": "os",
+      "check": "python scripts/uc-coverage.py --run",
+      "runnable": false,
+      "note": "全 UC 双平台回归：本机只有 windows/amd64，macOS 侧未执行"
+    },
+    {
+      "id": "UC-UI-01",
+      "kind": "auto",
+      "check": "node tests/console/smoke.mjs",
+      "runnable": true
+    },
+    {
+      "id": "UC-UI-02",
+      "kind": "gui",
+      "check": "",
+      "runnable": false,
+      "note": "流式增量渲染与 reasoning 灰字需真实浏览器（T-M3-02）"
+    },
+    {
+      "id": "UC-UI-03",
+      "kind": "auto",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true
+    },
+    {
+      "id": "UC-UI-04",
+      "kind": "partial",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true,
+      "note": "环境变量导出与接入片段已断言；Claude Code 真实对话需客户端"
+    },
+    {
+      "id": "UC-UI-05",
+      "kind": "partial",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true,
+      "note": "config.toml 与 models.json 已断言；真实 codex daemon 需真机"
+    },
+    {
+      "id": "UC-UI-06",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestSetupScriptsRejectForeignHost$",
+      "runnable": true
+    },
+    {
+      "id": "UC-UI-07",
+      "kind": "auto",
+      "check": "node tests/console/smoke.mjs",
+      "runnable": true
+    },
+    {
+      "id": "UC-UI-08",
+      "kind": "gui",
+      "check": "",
+      "runnable": false,
+      "note": "Safari 16 / Edge 全功能回归需对应浏览器"
+    },
+    {
+      "id": "UC-MAC-01",
+      "kind": "partial",
+      "check": "go test ./internal/desktop ./cmd/server -run 'UC_MAC_01|UC_WIN_01'",
+      "runnable": true,
+      "note": "菜单模型平台无关、已单测；macOS 菜单栏渲染（AppKit）未实现（R-12）"
+    },
+    {
+      "id": "UC-MAC-02",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "深/浅色与 Retina 渲染需 macOS 菜单栏实现后人工验收（R-12）"
+    },
+    {
+      "id": "UC-MAC-03",
+      "kind": "partial",
+      "check": "go test ./internal/desktop -run ^TestLaunchdPlist_UC_MAC_03$",
+      "runnable": true,
+      "note": "launchd plist 生成已单测（含 RunAtLoad/KeepAlive/日志路径/XML 转义）；launchctl 真实加载需 macOS（R-12）"
+    },
+    {
+      "id": "UC-MAC-04",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "需 macOS 真机验证优雅退出"
+    },
+    {
+      "id": "UC-MAC-05",
+      "kind": "partial",
+      "check": "go test ./internal/autostart -run '^Test(Install|Remove|Enabled)'",
+      "runnable": true,
+      "note": "自启逻辑（写 plist + launchctl unload/load -w + 状态双重判定）已在 internal/autostart 单测 8 例；真机 launchctl 与登录触发需 macOS，未验"
+    },
+    {
+      "id": "UC-MAC-06",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "需 macOS + 签名/DMG（T-M5-01）"
+    },
+    {
+      "id": "UC-MAC-07",
+      "kind": "partial",
+      "check": "",
+      "runnable": false,
+      "note": "断网仍可本地服务由单测覆盖；\"授权状态显示上游不可达\"需 macOS 界面"
+    },
+    {
+      "id": "UC-SEC-01",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^(TestHealthFieldSetAndNoToken|TestRequestLogFieldsAndNoQuery|TestModelsRefreshErrorHasNoToken)$",
+      "runnable": true
+    },
+    {
+      "id": "UC-SEC-02",
+      "kind": "partial",
+      "check": "go test ./internal/auth -run ^TestSaveFilePermissions$",
+      "runnable": true,
+      "note": "POSIX 0600/0700 需 macOS/Linux 复核；Windows 走 ACL，见 UC-OPS-06"
+    },
+    {
+      "id": "UC-SEC-03",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestSetupScriptsRejectForeignHost$",
+      "runnable": true
+    },
+    {
+      "id": "UC-SEC-04",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "需真实外网/防火墙环境验证告警与文档口径"
+    },
+    {
+      "id": "UC-OPS-01",
+      "kind": "partial",
+      "check": "go test ./cmd/server -run ^TestRunReleasesListenerAfterStop$",
+      "runnable": true,
+      "note": "停监听/关库/日志 flush 已断言；Windows 无法投递 SIGTERM，POSIX 上的 10s 退出待 CI"
+    },
+    {
+      "id": "UC-OPS-02",
+      "kind": "auto",
+      "check": "go test ./internal/store -run ^TestOpenReportsCorruptDatabase$",
+      "runnable": true
+    },
+    {
+      "id": "UC-OPS-03",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "`go test -race` 需要 C 编译器，本机无 gcc/clang"
+    },
+    {
+      "id": "UC-OPS-04",
+      "kind": "auto",
+      "check": "go test ./cmd/server -run '^TestRunReportsPortInUse$|^TestListenerPID'",
+      "runnable": true
+    },
+    {
+      "id": "UC-OPS-05",
+      "kind": "auto",
+      "check": "go test ./internal/platform -run ^TestDataDir$",
+      "runnable": true
+    },
+    {
+      "id": "UC-OPS-06",
+      "kind": "partial",
+      "check": "go test ./internal/auth -run ^TestSaveFilePermissions$",
+      "runnable": true,
+      "note": "Windows `icacls` 仅当前用户可读写的断言未做"
+    },
+    {
+      "id": "UC-OPS-07",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "macOS flock 单实例需 macOS 真机"
+    },
+    {
+      "id": "UC-OPS-08",
+      "kind": "partial",
+      "check": "go test ./internal/desktop -run ^TestAutostartSpecValidation_UC_OPS_08$",
+      "runnable": true,
+      "note": "自启规格校验已单测；Windows 实测为“计划任务被拒→启动文件夹脚本”，macOS 侧未运行（R-12）"
+    },
+    {
+      "id": "UC-SET-01",
+      "kind": "auto",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true
+    },
+    {
+      "id": "UC-SET-02",
+      "kind": "partial",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true,
+      "note": "daemon 运行中配置与重启后校验已用替身覆盖；真实 codex daemon 未测"
+    },
+    {
+      "id": "UC-SET-03",
+      "kind": "auto",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true
+    },
+    {
+      "id": "UC-SET-04",
+      "kind": "auto",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true
+    },
+    {
+      "id": "UC-SET-05",
+      "kind": "partial",
+      "check": "bash tests/setup/run.sh",
+      "runnable": true,
+      "note": "`omo` 用替身覆盖调用契约；真实 omo 二进制未测"
+    },
+    {
+      "id": "UC-SET-06",
+      "kind": "auto",
+      "check": "python tests/setup/parity.py",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUT-01",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestModelsNoGatewayAuthByDefault$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUT-02",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestModelsGatewayAuth$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUT-03",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestHealthReportsGatewayAuthWhenEnabled$",
+      "runnable": true
+    },
+    {
+      "id": "UC-AUT-04",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestConsoleStaysOpenWithGatewayAuth$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-01",
+      "kind": "auto",
+      "check": "go test ./internal/store -run ^TestListResponsesPagination$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-02",
+      "kind": "auto",
+      "check": "go test ./internal/store -run ^TestChainAndCascadeDelete$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-03",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestRecordChatSuccess$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-04",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestRecordUpstreamFailure$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-05",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestRecordFailureDoesNotAffectResponse$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-06",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestConsoleRequestHistoryBuckets$",
+      "runnable": true
+    },
+    {
+      "id": "UC-STO-07",
+      "kind": "auto",
+      "check": "go test ./internal/api -run ^TestConsoleDataUnavailable$",
+      "runnable": true
+    },
+    {
+      "id": "UC-BLD-01",
+      "kind": "auto",
+      "check": "python scripts/build-matrix.py --version cov",
+      "runnable": true,
+      "note": "本平台产物 + 启动冒烟在 build-matrix.py 内"
+    },
+    {
+      "id": "UC-BLD-02",
+      "kind": "partial",
+      "check": "python scripts/build-matrix.py --version cov",
+      "runnable": false,
+      "note": "四产物已产出并校验；跨平台运行时由 CI 三 runner 覆盖（T-M4-05 后仍非本机）"
+    },
+    {
+      "id": "UC-BLD-03",
+      "kind": "partial",
+      "check": "powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/cov/win",
+      "runnable": true,
+      "note": "Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12）"
+    },
+    {
+      "id": "UC-BLD-04",
+      "kind": "partial",
+      "check": "go test ./cmd/server -run ^TestStubDesktopRunReturnsImmediately_UC_BLD_04$",
+      "runnable": true,
+      "note": "desktop_stub 已落地（!(desktop && windows) 构建即降级）；本机无 make，仅等价命令实测"
+    },
+    {
+      "id": "UC-BLD-05",
+      "kind": "auto",
+      "check": "python scripts/make-release.py --version cov --out dist/cov/release",
+      "runnable": true
+    },
+    {
+      "id": "UC-WIN-01",
+      "kind": "partial",
+      "check": "go test ./internal/desktop ./cmd/server -run 'UC_WIN_01|UC_MAC_01|UC_BLD_04'",
+      "runnable": true,
+      "note": "菜单模型/地址推导有单测；托盘侧机器证据四处：①`-desktop-selftest` 9 项（图标注册且有屏幕坐标、HMENU 读回逐项一致、命令表早于弹菜单就绪、NIM_DELETE 负向对照、自带图标句柄）；②发布包冒烟按窗口类名投 `WM_COMMAND`（自启真翻转并复原、quit 后进程自己退出 exit=0 且端口释放）；③`TestInitActions_UC_WIN_01`（`-tags desktop`，本脚本不带标签故未纳入批次，CI 的 desktop 作业会跑）；④`TestDispatchOpenActions_SendExactTargets`（同上标签）证明\"打开控制台/数据目录\"交给 Shell 的目标逐字正确，负向对照证明\"授权状态\"与未知 ID 一次都不调 Shell。图标外观、鼠标命中那一下、窗口是否到前台、注销重登仍需人工（§9.6）"
+    },
+    {
+      "id": "UC-WIN-02",
+      "kind": "partial",
+      "check": "powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/cov/win",
+      "runnable": true,
+      "note": "互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6）"
+    },
+    {
+      "id": "UC-WIN-03",
+      "kind": "partial",
+      "check": "go test ./internal/desktop -run ^TestScheduledTaskArgs_UC_WIN_03$",
+      "runnable": true,
+      "note": "schtasks 参数生成已单测；创建/删除真实计划任务的链路本机实测结论为“普通用户被拒绝→退到启动文件夹脚本”，见 R-12"
+    },
+    {
+      "id": "UC-MIG-01",
+      "kind": "os",
+      "check": "python scripts/check-migration.py --bin <本机构建产物>",
+      "runnable": false,
+      "note": "Windows→macOS 双向搬迁需 macOS 真机；本机只验了\"搬目录\"（T-M4-03）"
+    },
+    {
+      "id": "UC-MIG-02",
+      "kind": "auto",
+      "check": "python scripts/check-migration.py --bin <本机构建产物>",
+      "runnable": false,
+      "note": "T-M4-03 已实跑 11/11（换二进制后 data 保留、无迁移报错）；此处不重复执行"
+    },
+    {
+      "id": "UC-MIG-03",
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "macOS→Windows 反向迁移 + ACL 自动修正未实现（R-12/§19.5）"
+    }
+  ]
+}

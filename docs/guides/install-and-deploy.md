@@ -1,0 +1,318 @@
+# 安装、部署与使用指南（Windows / macOS）
+
+面向"拿到一个压缩包，想把它跑起来并接到自己的 AI 客户端"的人。开发、构建、测试流程见
+[设计与实现文档](../design/design-and-implementation.md)，需求与验收状态见 [RTM](../requirements/rtm-ir-sr-ar.md)。
+
+- 适用版本：`1.9.0`
+- 网关默认监听：`http://127.0.0.1:7864`（仅本机回环，不对外）
+- 控制台：`http://127.0.0.1:7864/console/`
+
+---
+
+## 1. 交付物在哪儿
+
+全部产物在本仓库的 `dist/release/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
+发给谁，目前还没有定渠道）：
+
+| 文件 | 形态 | 平台 | 大小 | 状态 |
+|---|---|---|---|---|
+| `codefree2api-1.9.0-windows-amd64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,297,652 B | 已实跑验证（51 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 20 项） |
+| `codefree2api-1.9.0-windows-amd64.zip` | 命令行版 | Windows amd64 | 5,226,990 B | 已实跑验证（`-version` / `/healthz`） |
+| `codefree2api-1.9.0-windows-arm64.zip` | 命令行版 | Windows arm64 | 4,721,731 B | 仅构建 + 元数据（本机 x64 跑不了） |
+| `codefree2api-1.9.0-windows-arm64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 4,787,636 B | 仅构建 + 元数据（PE 头断言 ARM64 + GUI 子系统；未冒烟） |
+| `codefree2api-1.9.0-darwin-amd64.tar.gz` | 命令行版 | macOS Intel | 5,192,313 B | 仅构建 + 元数据（需真机复核） |
+| `codefree2api-1.9.0-darwin-arm64.tar.gz` | 命令行版 | macOS Apple Silicon | 4,849,502 B | 仅构建 + 元数据（需真机复核） |
+| `checksums.txt` / `manifest.json` | 摘要与清单 | 通用 | 416 B / 1,490 B | 打包脚本自校验通过 |
+
+> **Windows 桌面版有两个架构**：`amd64` 与 `arm64`（后者给骁龙 X 这类 ARM 机器）。两者都是
+> `-tags desktop -H windowsgui` 产物，打包脚本会回读 PE 头断言「机器类型对、子系统是 GUI」；
+> 区别只在本机（x64）只能实跑 amd64 那份，arm64 那份靠 PE 头证明没打错架构。
+>
+> **macOS 目前没有 `.app` / `.dmg`**。菜单栏形态的 bundle 与 DMG 需要一个真正的 Mac（`hdiutil`、
+> `codesign`）才能产出与验证，本轮只在 Windows 上交叉编译了 macOS 的**命令行**二进制。
+> 想在 Mac 上出 `.app`：`make app DRY=1` 先看它会做什么，再去掉 `DRY=1` 执行。
+
+归档内容（解压后是一个以版本命名的目录）：
+
+| 归档 | 包内文件 |
+|---|---|
+| Windows 桌面版 zip | `codefree2api-server.exe`、`install.ps1` / `uninstall.ps1`（按用户安装+卸载）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt` |
+| Windows 命令行版 zip | `codefree2api-server.exe`、`README.md`、`快速开始.txt` |
+| macOS 命令行版 tar.gz | `codefree2api-server`、`README.md`、`快速开始.txt`、`install-autostart.sh`、`uninstall-autostart.sh` |
+
+---
+
+## 2. 三条最短路径
+
+### 2.1 Windows 桌面版（推荐个人用户）
+
+1. 把 `codefree2api-1.9.0-windows-amd64-desktop.zip` 解压到任意目录（**不要**放 `C:\Program Files`，
+   放系统目录只会让数据目录权限变麻烦）。
+2. 双击 `codefree2api-server.exe`。**不弹黑窗口、不弹启动框**，任务栏通知区出现托盘图标。
+3. 右键托盘 →「打开控制台」，浏览器打开 `http://127.0.0.1:7864/console/`。
+4. 首次使用点控制台里的「登录 CodeFree」，或按第 3 节让它自动导入。
+
+托盘菜单项：打开控制台 / 打开数据目录 / 打开日志 / 授权状态（只读）/ 开机自动启动 / 退出。
+「打开日志」在没有日志文件时置灰。
+
+打完包自检：`codefree2api-server.exe -desktop-selftest`（退出码 0=通过，1=有失败，
+3=当前会话没有通知区域，例如远程无桌面，不算失败）。
+
+### 2.1.1 用安装脚本装成"正规程序"（可选）
+
+解压后直接双击 exe 就是**绿色版**，功能完全一样。想要"开始菜单有图标、设置里能卸载"就跑一次
+安装脚本（**不需要管理员**，只写当前用户）：
+
+```powershell
+cd <解压目录>
+powershell -ExecutionPolicy Bypass -File install.ps1
+# 想顺手打开开机自启：加 -Autostart
+```
+
+它会做四件事：
+
+| 动作 | 落到哪儿 | 卸载时 |
+| --- | --- | --- |
+| 复制程序与说明 | `%LOCALAPPDATA%\Programs\codefree2api` | 整个目录删除 |
+| 开始菜单快捷方式 | `…\Start Menu\Programs\CodeFree2API 网关.lnk` | 删除 |
+| 登记卸载项（"设置 → 应用"里可见） | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\codefree2api` | 删除 |
+| 可选开机自启 | 走程序自己的 `-apply-autostart`（计划任务或"启动"文件夹） | 先关掉再删 |
+
+卸载：设置 → 应用 → 已安装的应用 → 「CodeFree2API 网关」→ 卸载，
+或运行安装目录里的 `uninstall.ps1`。**卸载默认不删数据**（授权、留档、日志都在
+`%APPDATA%\codefree2api`）；要连数据一起清，加 `-PurgeData`。
+
+> 为什么是 PowerShell 而不是 Inno Setup / NSIS：开发机上没有这两个工具链，写了也编译不出来、
+> 更没法验证，只能算"看起来有安装包"。这份脚本能真装真卸，`scripts/check-installer.py`
+> 会临时装一次、逐项查 20 条断言、再卸干净（不碰你真实的"应用和功能"）。
+
+### 2.2 Windows 命令行版
+
+```powershell
+cd <解压目录>
+.\codefree2api-server.exe                     # 默认 127.0.0.1:7864
+.\codefree2api-server.exe -listen-addr 127.0.0.1:8080 -log-level debug
+```
+
+窗口是正常控制台，`Ctrl+C` 停止。其余与桌面版同源，只是没有托盘。
+
+### 2.3 macOS 命令行版（本轮唯一的 macOS 形态）
+
+```bash
+tar -xzf codefree2api-1.9.0-darwin-arm64.tar.gz      # Apple Silicon；Intel 用 -amd64
+cd codefree2api-1.9.0-darwin-arm64
+./codefree2api-server
+```
+
+首次执行可能被 Gatekeeper 拦（二进制**未签名、未公证**）。浏览器下载的包带 quarantine 标记，
+本机自用可先去掉：`xattr -d com.apple.quarantine ./codefree2api-server`，或到
+「系统设置 → 隐私与安全性 → 仍要打开」点一次。用 `curl` 下载的包通常不带该标记。
+
+然后 `open http://127.0.0.1:7864/console/`。
+
+> 这一版 macOS **没有菜单栏（托盘）形态**：没有 `.app`/`.dmg` 归档，也没有状态栏图标。菜单栏
+> （`NSStatusItem`）需要 macOS SDK + CGO 才能编译，本项目的开发机是 Windows，按 R-12 不在
+> 无法验证的平台上写这类代码——该功能已明确延后到「有 Mac 时」做，实现清单与验收命令见
+> 《设计文档》§9.3（估时 1.5 天）。`.app` 壳可以用本仓库的 `make app` 在 Mac 上打出来，但它同样
+> 没有菜单栏，只是「启动服务 → 打开控制台 → 等退出」的包装。
+>
+> **开机自启则不受影响**：`-apply-autostart on|off` 在 macOS 上已经可用（见第 5 节）。
+
+---
+
+## 3. 首次授权（两个平台一样）
+
+网关本身不存密码，它复用 CodeFree（`www.srdcloud.cn`）的登录态。两条路：
+
+1. **自动导入**：本机装过原版 `codefree2api`/`codefree-o` 且已登录时，`auth_mode=auto`（默认）会在
+   启动时找到本机登录态并导入，控制台显示「已授权」，通常几秒内完成。
+2. **网页授权**：控制台点「登录 CodeFree」，在打开的网页里登录。授权页会把浏览器送回本机的
+   `/oauth2callback`，网关收到后立刻换成自己的授权文件。**如果页面没自动跳回来**（只显示了一串回调
+   地址，或你换了浏览器/端口），把那串地址整个复制下来，粘到授权面板下方的输入框里点「用粘贴的内容
+   完成登录」——直接粘授权码也可以，效果相同。
+
+数据目录（授权、配置、留档库、日志都在这里，**备份它就等于备份全部状态**）：
+
+| 平台 | 默认数据目录 | 授权文件 | 数据库 | 日志 |
+|---|---|---|---|---|
+| Windows | `%APPDATA%\codefree2api\` | `codefree-auth.json` | `codefree2api.db` | `gateway.log` |
+| macOS | `~/Library/Application Support/codefree2api/` | `codefree-auth.json` | `codefree2api.db` | `gateway.log` |
+
+回退规则：如果 exe 同目录已经存在原版的 `data\`（或 `data/`），程序会**沿用那份目录**，避免"升级后
+授权和历史记录看起来丢了"。显式指定用 `-data-dir` 或 `CODEFREE2API_DATA_DIR`。
+
+> **不要把同一份授权同时喂给原版和本程序。** 刷新令牌是一次性的，两边轮流刷新会互相把对方挤下线，
+> 表现为随机 502 / 授权失效。要并行对比，就复制一份授权文件给其中一边，并接受它会先过期。
+
+---
+
+## 4. 接入 AI 客户端
+
+控制台「接入工具」页会按客户端生成可复制的配置/一键命令。手工填的话只有两项：
+
+| 客户端协议 | base_url | 说明 |
+|---|---|---|
+| OpenAI 兼容（Codex、Cursor、Cherry Studio、各类 SDK） | `http://127.0.0.1:7864/v1` | `model` 填 `/v1/models` 里的 ID |
+| Anthropic 兼容（Claude Code 等） | `http://127.0.0.1:7864` | 走 `/v1/messages` |
+| Responses API | `http://127.0.0.1:7864/v1` | `/v1/responses` |
+
+可用模型（`GET /v1/models` 实时给出，含窗口与最大输出）：
+
+| 模型 ID | 总窗口 | 最大输出 |
+|---|---|---|
+| `GLM-4.7` | 200,000 | 16,000 |
+| `DeepSeek-V3.2` | 200,000 | 16,000 |
+| `Qwen3.5-Plus` | 200,000 | 16,000 |
+| `TeleXing` | 256,000 | 24,000 |
+| `Xing4.1-Preview` | 1,048,576 | 131,072 |
+
+一键安装脚本（网关自己提供，只接受本机回环访问）：
+
+```bash
+curl -fsS http://127.0.0.1:7864/setup.sh | sh      # macOS / Linux
+```
+
+```powershell
+curl.exe -fsS http://127.0.0.1:7864/setup.ps1 -o setup.ps1; .\setup.ps1
+```
+
+如果设置了 `api_key`（见第 6 节），客户端里填同一个值即可。
+
+---
+
+## 5. 开机自启
+
+| 形态 | 怎么开 | 落地形式 | 状态 |
+|---|---|---|---|
+| Windows 桌面版 | 托盘勾选「开机自动启动」，或 `codefree2api-server.exe -apply-autostart on`，或包内 `install-autostart.cmd` | 先试计划任务 `codefree2api`（登录触发）；被拒则写「启动」文件夹 `codefree2api.cmd` | 已实测（本机普通用户即走兜底路径） |
+| Windows 命令行版 | `-apply-autostart` **不可用**（无桌面外壳，退出码 2） | 自己建登录计划任务，见下 | 不支持 |
+| macOS 命令行版 | `./codefree2api-server -apply-autostart on`（或包内 `bash install-autostart.sh`，等价） | `~/Library/LaunchAgents/com.codefree2api.agent.plist` + `launchctl load -w` | 逻辑已单测（8 例，含幂等/失败保留/状态判定）；**launchctl 真机未验** |
+| macOS `.app` | `bash install-autostart.sh /Applications/CodeFree\ 2API.app` | 同上 | 同上（`.app` 本身也需 Mac 才能产出） |
+
+> **macOS 上 `-apply-autostart on` 是真能用的**（v1.21 起）：程序自己写 plist 再 `launchctl load -w`，
+> 关掉时先 `unload` 再删文件、再兜底 `launchctl remove`。这段逻辑在 `internal/autostart` 里
+> （无构建标签），因此能在开发机（Windows）上把 8 个分支跑完；真机只剩"launchctl 认不认这份 plist"。
+> 随包的 `install-autostart.sh` 现在只是这条命令的包装，不再自己拼 XML（避免两份配置漂移）。
+>
+> **Windows 命令行版仍然不支持**：它没有桌面外壳，也没有 launchd 那样的"配置即生效"机制，
+> `-apply-autostart` 会明确报错并以退出码 2 结束。
+
+Windows 命令行版想要自启，就自己建一条登录任务（**注意引号**）：
+
+```powershell
+schtasks /Create /TN codefree2api /SC ONLOGON /RL LIMITED /F `
+  /TR "`"<解压目录>\codefree2api-server.exe`" -listen-addr 127.0.0.1:7864"
+schtasks /Delete /TN codefree2api /F        # 取消
+```
+
+只看配置、不落盘：`./codefree2api-server -print-autostart plist`（任何形态都支持，纯生成）。
+
+---
+
+## 6. 端口、鉴权与"别裸奔"
+
+- 默认只监听 `127.0.0.1:7864`，**不提供任何客户端鉴权**——这是本机自用的前提。
+- 要让局域网/容器/其他机器访问，两件事必须同时做：
+  1. 设密钥：`-api-key <值>` 或 `CODEFREE2API_API_KEY`；
+  2. 明确监听地址：`-listen-addr 0.0.0.0:7864`。
+  只改监听不设密钥 = 把上游账号借给整个网段。
+- 上游签名密钥（`CODEFREE_SIGNING_SECRET`）只从环境变量读，绝不写盘。
+- **`-api-key` 保护的是 `/v1/*`，不包括控制台**（`/console/` 与控制台 API 仍免鉴权，与原版一致，见《设计文档》§6.1）。所以不要把 `/console` 直接暴露到公网；要远程用就走 SSH 隧道或反向代理加一层自己的认证。
+- 端口被占用会启动失败，并打印**占用者的 PID**；换端口用 `-listen-addr`。
+
+---
+
+## 7. 升级、迁移、卸载
+
+**升级**：用新 exe 覆盖同名文件即可，数据目录里的授权、配置、留档库都保留（这就是"平铺在数据目录"的好处）。
+从原版迁移过来时，程序优先沿用原版 exe 同目录的 `data\` 与 `config.yaml`。
+
+**迁移**：拷贝数据目录到新机器 → 装新包 → 首次启动前设 `CODEFREE2API_DATA_DIR` 指过去。
+授权文件在 Windows 上带 ACL、在 macOS 上是 `0600`，跨用户拷贝后需要重新授权。
+
+**卸载**（用安装脚本装过的，一条命令即可）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File uninstall.ps1            # 关自启 → 停进程 → 删快捷方式/卸载项/安装目录
+powershell -ExecutionPolicy Bypass -File uninstall.ps1 -PurgeData # 连 %APPDATA%\codefree2api 一起删
+```
+
+绿色版（没跑过 install.ps1）手工三步：
+
+```powershell
+.\codefree2api-server.exe -apply-autostart off     # 1) 先关自启
+# 2) 退出进程（托盘「退出」或 Ctrl+C）
+# 3) 删 exe 目录；确认不再需要历史记录后删 %APPDATA%\codefree2api
+```
+
+macOS 同理：`-apply-autostart off` → 退出 → 删目录与
+`~/Library/Application Support/codefree2api`。
+
+---
+
+## 8. 排障
+
+按顺序问三件事：进程在不在、监听通不通、授权好不好。
+
+```powershell
+.\codefree2api-server.exe -version                                  # 跑的是哪个二进制
+curl.exe -s http://127.0.0.1:7864/healthz                           # 进程/数据库/授权状态
+type %APPDATA%\codefree2api\gateway.log                             # JSON 行日志
+```
+
+```bash
+./codefree2api-server -version
+curl -s http://127.0.0.1:7864/healthz
+tail -f ~/Library/Application\ Support/codefree2api/gateway.log
+```
+
+| 现象 | 多半是什么 | 怎么办 |
+|---|---|---|
+| 双击 exe 没反应，也没有托盘图标 | 桌面版被 SmartScreen/杀软拦了，或该会话没有通知区域 | 右键属性解除锁定；用 `-desktop-selftest` 看退出码（3=无通知区域） |
+| 控制台打不开 | 进程没起来，或端口被占 | 看控制台窗口/日志；换 `-listen-addr 127.0.0.1:8080` |
+| 启动即退出，提示「端口已被占用」 | 同端口已有别的进程（多半是本程序的旧实例） | 提示里直接给出占用者 PID：Windows `taskkill /PID <PID> /F`，macOS/Linux `kill <PID>`；确认那是旧实例再结束，别误杀别的服务 |
+| 控制台显示「未授权」，请求 502 | 上游登录态缺失或过期 | 点「登录 CodeFree」重新授权；确认没有和原版共用同一份授权 |
+| 点「登录 CodeFree」后弹窗停在 `www.srdcloud.cn/404…` | 上游页面按自己的会话判断后给了 404（v1.23 已修正我们发出的授权地址形状；若仍出现，是云端会话/权限问题） | 确认浏览器已登录 `www.srdcloud.cn`；若页面显示了回调地址，直接粘到底部输入框完成登录；否则重新点一次登录 |
+| 授权页登录完没有跳回本机 | 授权页只展示了回调地址（或浏览器拦了本机跳转） | 复制整串回调地址（含 `code=…`）粘到授权面板输入框，点「用粘贴的内容完成登录」 |
+| 聊天请求 200 但 `retCode:9` | 缺少 `Clientversion`（客户端场景） | 用控制台「接入工具」生成的配置，别手写裸请求 |
+| 上游 406 | 签名头不全（缺 `Userid`/`Projectid`） | 同上，用生成的配置 |
+| macOS 首次运行被拦 | 未签名/未公证 | `xattr -d com.apple.quarantine ./codefree2api-server` |
+| macOS 提示「无法验证开发者」后无后续 | 同上，或架构不对（Intel 机器跑了 arm64） | 按 `uname -m` 选 `-amd64` / `-arm64` |
+
+日志默认 `info` 级、JSON 行、超过 10 MiB 轮转为 `gateway.log.1 … .5`；要看上游往返用 `-log-level debug`。
+
+---
+
+## 9. 平台边界（如实清单）
+
+| 项 | Windows | macOS |
+|---|---|---|
+| 命令行形态（构建/单测/`/healthz`） | 已实跑 | 仅构建 + 元数据（`GOOS/GOARCH`、`CGO=0`、Mach-O） |
+| 桌面形态（托盘/菜单栏） | 已实跑 + 自检 9 项 | **菜单栏未实现**：darwin 的 `-tags desktop` 落回 `desktop_stub.go`，行为等同命令行版 |
+| 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；**真机 launchctl 未验** |
+| 安装包 | zip（无安装器） | **未产出 `.app`/`.dmg`**（`build/macos/bundle.sh` 已就绪，但真打包要 macOS 的 `codesign`/`hdiutil`） |
+| 图标/外观 | 托盘图标已嵌；exe 文件图标需 `.syso`（本机无 `windres`） | 未做 `.icns` 实际效果 |
+| 代码签名 | 未签名（SmartScreen 会提示） | 未签名、未公证（Gatekeeper 会拦一次） |
+
+---
+
+## 10. 校验与重打包
+
+```powershell
+certutil -hashfile codefree2api-1.9.0-windows-amd64.zip SHA256     # 与 checksums.txt 比对
+```
+
+```bash
+shasum -a 256 -c checksums.txt
+```
+
+打包是**可复现**的：同一份源码与 Go 版本，连打两次，5 个归档与 `checksums.txt` 逐字节相同
+（zip/tar/gzip 时间戳已钉死）。自己重打：
+
+```bash
+python3 scripts/make-release.py --version 1.9.0 --out dist/release
+python3 scripts/ci.py --with-release          # 一条命令跑完全套并重打归档
+```
+
+`make-release.py` 打完会做三件事：重新打开每个归档、解出二进制重算 sha256 与构建产物比对；
+独立解析 `checksums.txt` 逐条复核；篡改一个字节必须被验出。

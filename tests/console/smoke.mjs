@@ -1,0 +1,225 @@
+// 控制台前端冒烟测试：jsdom + 受控 fetch 桩，验证 §16 行为契约。
+import { readFileSync } from "node:fs";
+import { JSDOM, VirtualConsole } from "jsdom";
+
+const DIR = new URL("../../src/web/console/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const html = readFileSync(DIR + "/index.html", "utf8");
+const appjs = readFileSync(DIR + "/app.js", "utf8");
+
+const errors = [];
+const vc = new VirtualConsole();
+vc.on("jsdomError", (e) => errors.push("jsdomError: " + e.message));
+vc.on("error", (...a) => errors.push("console.error: " + a.join(" ")));
+
+const dom = new JSDOM(html, {
+  url: "http://127.0.0.1:7864/console",
+  runScripts: "outside-only",
+  pretendToBeVisual: true,
+  virtualConsole: vc,
+});
+const { window } = dom;
+
+// 环境补齐
+window.TextEncoder = TextEncoder;
+window.TextDecoder = TextDecoder;
+window.ReadableStream = ReadableStream;
+// jsdom 自带 performance，无需替换
+const dialogs = [];
+window.HTMLDialogElement.prototype.showModal = function () { dialogs.push(this.id); this.open = true; };
+window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+window.confirm = () => true;
+window.open = () => ({ close() {}, location: { assign() {} } });
+
+// fetch 桩
+const calls = [];
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+window.fetch = async (path, init = {}) => {
+  const body = init.body ? JSON.parse(init.body) : null;
+  calls.push({ path, method: init.method || "GET", body });
+
+  if (path === "/healthz") {
+    return json({
+      status: "ok", database: "ok", auth_mode: "oauth", auth_status: "authorized",
+      auth_user_id: "1234567890", auth_expires_at: "2026-03-01T10:00:00Z",
+      auth_refresh_expires_at: "2026-03-31T10:00:00Z",
+      response_retention: "168h", concurrency: { active: 1, limit: 8 },
+      gateway_auth_required: false,
+    });
+  }
+  if (path === "/v1/models") {
+    return json({ object: "list", data: [
+      { id: "deepseek-v4", name: "DeepSeek V4", context_length: 128000, capabilities: { tools: true, reasoning: true } },
+      { id: "glm-5", name: "GLM 5", context_length: 200000 },
+    ] });
+  }
+  if (path.startsWith("/console/api/responses")) {
+    return json({ data: [
+      { id: "resp_a1", model: "deepseek-v4", status: "completed", created_at: "2026-02-20T08:00:00Z", expires_at: "2026-02-27T08:00:00Z" },
+      { id: "resp_b2", model: "glm-5", status: "in_progress", created_at: "2026-02-20T09:00:00Z", previous_response_id: "resp_a1" },
+    ], next_cursor: null });
+  }
+  if (path === "/console/api/model-usage") {
+    return json({ data: [{ model: "deepseek-v4", count: 12 }, { model: "glm-5", count: 3 }] });
+  }
+  if (path === "/console/api/request-history") {
+    return json({ data: [{ bucket: "2026-02-20T08:00:00Z", count: 2 }, { bucket: "2026-02-20T08:05:00Z", count: 5 }] });
+  }
+  if (path === "/console/api/aliases") {
+    if ((init.method || "GET") === "PUT") return json({ ok: true });
+    return json({ data: { fast: "deepseek-v4" } });
+  }
+  if (path === "/console/api/models/refresh") return json({ data: [] });
+  if (path === "/v1/chat/completions") {
+    const chunks = [
+      { choices: [{ delta: { role: "assistant", reasoning_content: "先想" }, finish_reason: "" }] },
+      { choices: [{ delta: { role: "assistant", content: "你好" }, finish_reason: "" }] },
+      { choices: [{ delta: { content: "世界" }, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } },
+    ];
+    const enc = new TextEncoder();
+    const body = new ReadableStream({
+      start(c) {
+        for (const ch of chunks) c.enqueue(enc.encode("data: " + JSON.stringify(ch) + "\n\n"));
+        c.enqueue(enc.encode("data: [DONE]\n\n"));
+        c.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }
+  if (path === "/v1/responses") {
+    const enc = new TextEncoder();
+    const ev = (name, obj) => enc.encode("event: " + name + "\ndata: " + JSON.stringify(obj) + "\n\n");
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(ev("response.created", { response: { id: "resp_new" } }));
+        c.enqueue(ev("response.output_text.delta", { delta: "回答" }));
+        c.enqueue(ev("response.completed", { response: {
+          id: "resp_new", status: "completed", output_text: "回答",
+          usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 }, output: [],
+        } }));
+        c.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }
+  if (path.startsWith("/auth/codefree/status")) return json({ completed: false });
+  if (path === "/auth/codefree/start") return json({ authorization_url: "https://srdcloud.cn/oauth/authorize?x=1", state: "st1" });
+  return json({ error: { message: "unexpected " + path } }, 404);
+};
+
+// 运行 app.js（readyState 已 complete → 直接 boot）
+window.eval(appjs);
+
+const $ = (s) => window.document.querySelector(s);
+const txt = (s) => (($(s) && $(s).textContent) || "").trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond, detail: detail || "" });
+}
+
+await sleep(150);
+
+// 1. 初始视图与壳
+check("初始视图为概览", $("#view-overview").classList.contains("is-active"));
+check("hash 被规范化为 #overview", window.location.hash === "#overview", window.location.hash);
+check("导航高亮概览", $('.nav-item[data-view="overview"]').classList.contains("is-active"));
+
+// 2. /healthz 渲染
+check("health 标题", txt("#healthTitle") === "服务运行中", txt("#healthTitle"));
+check("health chip", txt("#healthChip") === "正常", txt("#healthChip"));
+check("数据库状态", txt("#databaseStatus") === "ok");
+check("授权模式", txt("#authMode") === "oauth");
+check("用户脱敏", txt("#authUser") === "1***0", txt("#authUser"));
+check("并发上限", txt("#concurrencyLimit").includes("8"), txt("#concurrencyLimit"));
+check("保留期", txt("#retentionValue") === "168h");
+check("在线指示", $("#liveIndicator").classList.contains("is-ok"));
+
+// 3. 概览列表
+check("最近请求行", $("#recentActivity").querySelectorAll(".activity-row").length === 2,
+  String($("#recentActivity").querySelectorAll(".activity-row").length));
+check("模型用量行", $("#modelUsage").querySelectorAll(".usage-row").length === 2);
+check("并发柱状图", $("#concurrencyBars").querySelectorAll("span").length === 2);
+check("峰值文案", txt("#concurrencyPeak").includes("峰值 5"), txt("#concurrencyPeak"));
+
+// 4. 模型目录
+check("模型表行数", $("#modelRows").querySelectorAll("tr").length === 2);
+check("模型能力标签", $("#modelRows").textContent.includes("推理"));
+check("chat 模型下拉", $("#chatModel").querySelectorAll("option").length === 2);
+// 别名在进入 models 视图时加载，见下方检查
+
+// 5. 视图切换
+$('.nav-item[data-view="models"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+check("切换到模型目录", $("#view-models").classList.contains("is-active"));
+await sleep(120);
+check("别名渲染", $("#aliasRows").querySelectorAll("tr").length === 1, String($("#aliasRows").querySelectorAll("tr").length));
+check("切换后 hash", window.location.hash === "#models", window.location.hash);
+
+// 6. 授权视图渲染（已授权 → 登录禁用）
+$('.nav-item[data-view="auth"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+check("授权标题", txt("#authPanelTitle") === "已授权", txt("#authPanelTitle"));
+check("登录按钮禁用", $("#loginButton").disabled === true);
+check("退出按钮可用", $("#logoutButton").disabled === false);
+
+// 7. 主题切换
+$("#themeToggle").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+check("暗色类生效", window.document.body.classList.contains("theme-dark"));
+check("主题 cookie 写入", window.document.cookie.includes("console-theme=dark"), window.document.cookie);
+
+// 8. 工具页命令包含 origin
+$('.nav-item[data-view="tools"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+check("curl 命令含基址", txt("#curlManual").includes("http://127.0.0.1:7864/v1/chat/completions"), txt("#curlManual").slice(0, 80));
+check("codex 配置含 model", txt("#codexManual").includes('model = "deepseek-v4"'));
+check("windows 安装命令", $("#windowsSetupCommand").value.includes("setup.ps1"));
+
+// 9. Chat 流式
+$('.nav-item[data-view="chat"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+$("#chatUser").value = "你好";
+$("#chatForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+await sleep(250);
+check("chat 正文聚合", txt("#chatContent") === "你好世界", JSON.stringify(txt("#chatContent")));
+check("chat reasoning 仅一个别名", txt("#chatReasoning") === "先想", JSON.stringify(txt("#chatReasoning")));
+check("chat usage 渲染", txt("#chatUsage").includes("total_tokens"));
+check("chat 耗时", /s$/.test(txt("#chatElapsed")), txt("#chatElapsed"));
+check("chat 请求体 stream", (calls.find((c) => c.path === "/v1/chat/completions") || {}).body.stream === true);
+
+// 10. Responses 流式
+$('.nav-item[data-view="responses"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+$("#responseInput").value = "问一句";
+$("#responsesForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+await sleep(250);
+check("responses 响应 ID", txt("#responseID") === "resp_new", txt("#responseID"));
+check("responses 正文", txt("#responseContent").includes("回答"), txt("#responseContent"));
+check("responses 事件计数", txt("#responseEvents").includes("#3"), txt("#responseEvents"));
+check("responses usage", txt("#responseUsage").includes("total_tokens"));
+check("responses 请求体 store", (calls.find((c) => c.path === "/v1/responses") || {}).body.store === true);
+
+// 11. 历史 + 详情弹窗 + 删除
+$('.nav-item[data-view="history"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(120);
+check("历史行数", $("#historyRows").querySelectorAll("tr").length === 2);
+$("#historySearch").value = "glm";
+$("#historySearch").dispatchEvent(new window.Event("input", { bubbles: true }));
+check("历史筛选", $("#historyRows").querySelectorAll("tr").length === 1, String($("#historyRows").querySelectorAll("tr").length));
+$("#historyRows [data-detail]").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(120);
+check("详情弹窗打开", dialogs.includes("historyDialog"), JSON.stringify(dialogs));
+
+// 12. 别名保存载荷
+$('.nav-item[data-view="models"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+$("#saveAliases").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(80);
+const put = calls.find((c) => c.method === "PUT" && c.path === "/console/api/aliases");
+check("别名 PUT 载荷", put && put.body && put.body.aliases && put.body.aliases.fast === "deepseek-v4", JSON.stringify(put && put.body));
+
+// 13. 错误处理：fetch 失败不应崩溃
+check("无控制台错误", errors.length === 0, errors.join(" | "));
+
+const failed = results.filter((r) => !r.ok);
+for (const r of results) console.log((r.ok ? "PASS " : "FAIL ") + r.name + (r.ok ? "" : "  <- " + r.detail));
+console.log("\n" + (results.length - failed.length) + "/" + results.length + " 通过");
+if (failed.length) process.exitCode = 1;
+dom.window.close();
+process.exit(failed.length ? 1 : 0);

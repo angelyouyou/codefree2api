@@ -1,0 +1,55 @@
+# CodeFree2API 配置文件示例
+# 用法：改名为 config.yaml，放到 exe 同目录或数据目录（默认 %APPDATA%\codefree2api）。
+# 也可以用 --config 参数或 CODEFREE_CONFIG_FILE 环境变量指定路径。
+#
+# 优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
+# 未写的键保持默认值（稀疏合并）；拼错的键会直接报错，不会被静默忽略。
+#
+# 本文件的键集合由 src/internal/config/example_test.go 守住：
+# 上面的 struct 加一个 yaml 键、这里没补，测试就红（不再靠人肉核对）。
+
+# 监听地址。默认 127.0.0.1:7864（仅回环）。
+# 绑定非回环地址且未设 api_key 时，网关将无鉴权暴露到网络，务必配合防火墙或反向代理。
+listen_addr: "127.0.0.1:7864"
+
+# 授权模式：auto / oauth / environment
+auth_mode: "auto"
+
+# 数据目录（配置/授权/留档/日志的根）。默认按平台：%APPDATA%\codefree2api。
+# data_dir: "D:\\codefree2api-data"
+
+# OAuth 授权文件路径。默认 <数据目录>\codefree-auth.json。
+# 与原版互通：里面是 Unix 毫秒时间戳，两边的文件可以互换。
+# auth_file: "./data/codefree-auth.json"
+
+# 是否自动导入本机 codefree-o 的登录授权（auto 模式下）。
+# 默认 false，与原版 -help 里这个 bool flag 的默认值一致；要用就显式写 true。
+import_local_auth: false
+
+# 本机 codefree-o 授权文件路径（import_local_auth 为 true 时读取）。
+# local_auth_file: ""
+
+# 上游服务地址。
+base_url: "https://www.srdcloud.cn"
+
+# 上报给上游的客户端版本号。
+client_version: "1.9.0"
+
+# 留档数据库路径。默认 <数据目录>\codefree2api.db。
+# sqlite_path: "./data/codefree2api.db"
+
+# 响应留档保留时长（Go duration，也可写纯小时数 168）。
+response_retention: 168h
+
+# 上游并发上限。
+max_concurrent: 8
+
+# 网关访问密钥。留空表示不鉴权（仅建议本机使用）。
+# api_key: ""
+
+# 日志文件与级别。默认 <数据目录>\gateway.log、info。
+# log_file: "./data/gateway.log"
+log_level: info
+
+# 注意：凭据（access_token / user_id / project_id）刻意不支持写进本文件，
+# 只能来自环境变量或授权文件，避免 token 被备份/同步到别处。

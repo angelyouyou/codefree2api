@@ -1,0 +1,247 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  GO_VERSION: "1.26"
+
+jobs:
+  guard:
+    name: 仓库守卫（编码 / 编号 / 注释）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: 编码与换行（无 BOM、shell/Go/Python 全 LF）
+        shell: bash
+        run: bash scripts/check-encoding.sh
+      - name: 需求追踪（UC 双向闭合 / 编号零填充 / §15.N 连续）
+        shell: bash
+        run: python scripts/check-traceability.py
+      - name: 注释规范（R1~R4 四条硬规则，含负向用例）
+        shell: bash
+        run: cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
+
+  build:
+    name: 单元测试与构建（${{ matrix.os }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: 单元测试（含 -race，三平台各跑一遍）
+        shell: bash
+        run: cd src && go test ./... -race -count=1
+      - name: 静态检查
+        shell: bash
+        run: |
+          cd src
+          go vet ./...
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: 四平台交叉编译 + 产物元数据校验 + 本机冒烟
+        shell: bash
+        # 矩阵是交叉编译，任一 runner 都能产出四个产物；"本机冒烟"只跑与本机同目标的那一个，
+        # 因此三个 runner 合起来覆盖 windows/amd64 与 darwin/amd64|arm64 的真实启动。
+        run: python scripts/build-matrix.py --version "ci-${{ github.sha }}"
+      - name: 构建本机目标二进制
+        shell: bash
+        run: |
+          cd src
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
+            -o ../dist/host/codefree2api-server${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/server
+      - name: 数据迁移与覆盖升级（搬目录 + 换二进制 + 扫路径泄漏）
+        shell: bash
+        run: |
+          bin="dist/host/codefree2api-server"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          python scripts/check-migration.py --bin "$bin"
+
+  coverage:
+    name: UC 覆盖报告（128 条逐条归属 + 真跑）
+    runs-on: ubuntu-latest
+    needs: [guard]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 安装前端测试依赖
+        run: |
+          npm install --no-audit --no-fund --prefix tests/console
+          npm install --no-audit --no-fund --prefix tests/ui
+      - name: 全量覆盖校验并真跑（auto 必须全绿）
+        shell: bash
+        run: python scripts/uc-coverage.py --run --write docs/assets/uc-coverage.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uc-coverage
+          path: docs/assets/uc-coverage.md
+          if-no-files-found: error
+
+  release:
+    name: 发布打包与 checksums
+    runs-on: ubuntu-latest
+    needs: [guard, build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: 打包四平台并校验 checksums（含篡改反向自检）
+        shell: bash
+        run: python scripts/make-release.py --version "ci-${GITHUB_SHA::7}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: |
+            dist/release/codefree2api-*
+            dist/release/checksums.txt
+            dist/release/manifest.json
+          if-no-files-found: error
+
+  console:
+    name: 控制台前端契约测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 后端契约冒烟（44 项）
+        working-directory: tests/console
+        run: |
+          npm install --no-audit --no-fund
+          node smoke.mjs
+      - name: 授权流程交互（23 项）
+        working-directory: tests/ui
+        run: |
+          npm install --no-audit --no-fund
+          node auth-flow.mjs
+
+  platform-isolation:
+    name: 平台无关包边界检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: internal 核心包不得依赖平台实现
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd src
+          # 只检查已存在的核心包，避免脚手架阶段因目录未建而误红。
+          pkgs=$(go list ./internal/... 2>/dev/null | grep -Ev '/internal/platform$' || true)
+          if [ -z "$pkgs" ]; then
+            echo "尚无 internal 核心包，跳过。"
+            exit 0
+          fi
+          echo "检查包："; echo "$pkgs"
+          bad=$(go list -deps $pkgs | grep -E '(^|/)internal/platform($|/)' || true)
+          if [ -n "$bad" ]; then
+            echo "以下核心包直接依赖了 platform 层，请改为接口注入："; echo "$bad"; exit 1
+          fi
+          echo "边界检查通过：核心包与 platform 层解耦。"
+
+  desktop:
+    name: 形态 B 桌面集成（${{ matrix.os }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # 1) 不带标签：必须退化成形态 A（desktop_stub），任何平台都能编。
+      #    这一条比"带标签能编"更重要——用户用 `go build` 自建时走的就是这条路。
+      - name: 无标签构建（desktop_stub 回退）
+        shell: bash
+        run: |
+          cd src
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
+            -o ../dist/desktop/plain/codefree2api-server ./cmd/server
+          go test ./cmd/server -run 'TestStubDesktopRunReturnsImmediately' -count=1
+
+      # 2) 带 desktop 标签：GUI 代码必须编得过，且 vet 干净。
+      #    注意 Windows 托盘只用 syscall 调 Win32，不需要 CGO；macOS 走 stub，所以这里
+      #    两平台都用 CGO_ENABLED=0，避免把"没有 C 编译器"误判成"桌面代码有问题"。
+      - name: desktop 构建与单测
+        shell: bash
+        run: |
+          cd src
+          CGO_ENABLED=0 go build -trimpath -tags desktop -ldflags "-s -w" \
+            -o ../dist/desktop/tagged/codefree2api-server ./cmd/server
+          go vet -tags desktop ./...
+          go test -tags desktop ./cmd/server ./internal/desktop -count=1
+
+      # 3) 真打包 + 产物自校验（脚本内部断言 PE 子系统 / zip 条目 / 签名存在）。
+      #    "命令没报错"不等于"包是对的"，所以让脚本自己回读产物。
+      - name: 打包（Windows zip）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./build/windows/package.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/release
+
+      - name: 打包（macOS .app + DMG）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash build/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/release
+
+      # 4) 冒烟"发出去的那个 zip"：解压 → 跑 exe → 查 /healthz 与控制台 → 自启真落盘再删掉
+      #    → 原样执行"启动"文件夹里的 .cmd 看服务是否真起来 → -desktop-selftest（问 Shell
+      #    要托盘图标的真实屏幕坐标、把真 HMENU 读回来比对）→ 按窗口类名投 WM_COMMAND
+      #    （自启状态真翻转并复原、quit 后进程自己退出且端口释放）→ plist 能被 plistlib 解析。
+      #    package.ps1 只能证明包的结构对，证明不了包里的 exe 能跑。
+      #    注意：自检退出码 3 = 本 runner 没有交互式会话/通知区域，脚本记"跳过"而不是失败。
+      - name: 打包产物冒烟（解压后真跑）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/check-package-smoke.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            dist/release/*
+            dist/desktop/**
+          if-no-files-found: error
+
+      # 明确不在这里验证的东西：图标长得好不好看、右键菜单弹出来的观感、点"打开控制台/
+      # 打开数据目录/退出"之后的效果、注销重登是否真的触发自启、macOS 菜单栏本身。
+      # 这些需要真人看着屏幕，见《设计文档》§9.5/§9.6（R-12）。

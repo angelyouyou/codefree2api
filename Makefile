@@ -1,0 +1,149 @@
+# CodeFree2API 跨平台构建入口
+# 用法：make <target>，在仓库根执行；Go 命令内部 cd src。
+# Windows 无 make 时用 scripts/dev.ps1 或直接 go build。
+
+SHELL := /bin/bash
+ARCH ?= amd64
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X main.version=$(VERSION)
+GOFLAGS := -trimpath
+
+ifeq ($(OS),Windows_NT)
+	EXE := .exe
+else
+	EXE :=
+endif
+
+HOST_OS   := $(shell cd src && go env GOOS)
+HOST_ARCH := $(shell cd src && go env GOARCH)
+DIST      := dist
+
+.PHONY: all build build-all universal app win-package desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check uc-coverage ci fmt tidy clean help
+
+all: build
+
+## 本平台构建
+build:
+	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
+	  -o ../$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+
+## 全平台 CLI（CGO=0，可在任意机器交叉编译）
+build-all:
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/windows-amd64/codefree2api-server.exe ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/windows-arm64/codefree2api-server.exe ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/darwin-arm64/codefree2api-server   ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/darwin-amd64/codefree2api-server   ./cmd/server
+
+## macOS universal（仅 macOS）
+universal: build-all
+	lipo -create $(DIST)/darwin-arm64/codefree2api-server $(DIST)/darwin-amd64/codefree2api-server \
+	  -output $(DIST)/darwin-universal/codefree2api-server
+
+## macOS .app + DMG（真打包仅 macOS；其他平台用 DRY=1 检查脚本逻辑）
+## 注意：CGO_ENABLED=1 只影响 macOS 上能否链接系统框架；现有 tray 实现是 Windows 专用，
+## macOS 菜单栏尚未实现（R-12），.app 里跑的是形态 A 服务 + 浏览器控制台。
+app:
+	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(DIST)/release" $(if $(DRY),--dry-run,)
+
+## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
+win-package:
+	powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(DIST)/release"
+
+## 桌面外壳编译检查（不需要 Windows 运行时；CI 用）
+desktop-check:
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop $(GOFLAGS) \
+	  -ldflags "$(LDFLAGS)" -o ../$(DIST)/windows-amd64/codefree2api-desktop.exe ./cmd/server
+	cd src && GOOS=darwin GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
+	  -o ../$(DIST)/darwin-arm64/codefree2api-server ./cmd/server
+
+## 四平台构建矩阵：构建 + 元数据/格式校验 + 本机冒烟 + 留证
+matrix:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build-matrix.py \
+	  --version "$(VERSION)" --markdown docs/assets/build-matrix.md
+
+## 发布打包：四平台归档 + checksums.txt + 篡改自检
+release:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/make-release.py --version "$(VERSION)"
+
+## 数据迁移与覆盖升级检查：搬目录 + 换二进制，扫绝对路径泄漏
+migrate-test:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/check-migration.py \
+	  --bin "$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)"
+
+## 测试
+test:
+	cd src && go test ./... -race
+
+## 与原版逐字段对拍（需要原版可执行文件；REF 指向它）
+diff-test:
+	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
+	  -o ../$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py \
+	  --ref "$${REF:?用法：make diff-test REF=/路径/codefree2api-server.exe}" \
+	  --ours "$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
+
+## 同上，但保留临时目录与两边原始结果（排查差异时用）
+diff-test-keep:
+	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
+	  -o ../$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py --keep \
+	  --ref "$${REF:?用法：make diff-test-keep REF=/路径/codefree2api-server.exe}" \
+	  --ours "$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
+
+## 安装器功能测试（隔离 HOME + mock 网关；PYTHON 指向本机 python3）
+setup-test:
+	PYTHON=$${PYTHON:-python3} bash tests/setup/run.sh
+
+## 安装器 Windows 功能测试（PowerShell 版，需 powershell.exe 或 pwsh）
+setup-test-ps1:
+	PYTHON=$${PYTHON:-python3} powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/run.ps1
+
+## 两个安装器的等价性对拍（sh vs ps1，双胞胎 HOME）
+setup-parity:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/setup/parity.py
+
+## UC 覆盖报告：128 条 UC 逐条归属 + 真跑可执行检查 + 写 docs/assets/uc-coverage.md
+uc-coverage:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/uc-coverage.py --run --write docs/assets/uc-coverage.md
+
+## 图标：重画 .ico/.icns/预览图，并重新生成 Windows 资源段（.syso）
+icons:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gen-icons.py
+	cd src && go run ./cmd/winres
+	@echo "提示：改了图标记得一起提交 build/icons/ 与 src/cmd/server/rsrc_windows_*.syso"
+
+## 追踪矩阵守卫：UC 双向闭合 + 编号零填充 + §15.N 连续
+trace-check:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/check-traceability.py
+## 一键：静态检查 → 单测 → 四平台构建 → 打包 → 冒烟（本机平台全量；COVERAGE=1 追加 UC 覆盖，RELEASE=1 追加发布归档）
+ci:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ci.py --version "$(VERSION)" \
+	  $(if $(COVERAGE),--with-coverage,) $(if $(RELEASE),--with-release,)
+
+## 同上但不打包、不起服务（改代码时快速自检）
+ci-quick:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ci.py --quick --version "$(VERSION)"
+
+
+## 质量
+lint:
+	@bash scripts/check-encoding.sh
+	@$(MAKE) --no-print-directory trace-check
+	cd src && go vet ./...
+	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
+	@command -v staticcheck >/dev/null 2>&1 \
+	  && (cd src && staticcheck ./...) \
+	  || echo "staticcheck 未安装，跳过（go install honnef.co/go/tools/cmd/staticcheck@latest）"
+	@cd src && unformatted=$$(gofmt -l .); \
+	  if [ -n "$$unformatted" ]; then echo "gofmt 需要格式化："; echo "$$unformatted"; exit 1; fi
+fmt:
+	cd src && gofmt -w .
+
+tidy:
+	cd src && go mod tidy
+
+clean:
+	rm -rf $(DIST) build/out
+
+help:
+	@grep -E '^## ' Makefile | sed 's/## //'

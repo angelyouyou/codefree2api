@@ -1,0 +1,73 @@
+CodeFree 2API 网关（CLI 形态，macOS amd64/arm64，版本 1.9.0）
+================================================================
+
+本版本是"无界面"形态：解压后是一个命令行程序，适合终端用户与脚本部署。
+本轮**没有**提供 .app / .dmg（需要 macOS 真机跑 make app 才有，见第 9 条）。
+
+1. 解压
+     tar -xzf codefree2api-1.9.0-darwin-arm64.tar.gz     # Apple Silicon
+     tar -xzf codefree2api-1.9.0-darwin-amd64.tar.gz     # Intel
+     cd codefree2api-1.9.0-darwin-arm64
+   包内二进制已是 0755，解压即可执行。
+
+2. 首次执行（Gatekeeper）
+   本二进制**未签名、未公证**。如果它是用浏览器下载的（带 quarantine 标记），
+   第一次运行会被拦。两种正常做法：
+     # 只是本机自用：去掉隔离属性
+     xattr -d com.apple.quarantine ./codefree2api-server
+     # 或者：系统设置 → 隐私与安全性 → 仍要打开（点一次即可）
+   用 curl 直接下载的 tar.gz 通常不带 quarantine 标记，不会拦。
+
+3. 启动
+     ./codefree2api-server
+   默认监听 http://127.0.0.1:7864（仅本机可访问）。
+   换地址：./codefree2api-server --listen-addr 127.0.0.1:8080
+   想放后台：nohup ./codefree2api-server >/dev/null 2>&1 &（或用第 6 条自启）
+
+4. 打开控制台并登录
+     open http://127.0.0.1:7864/console/
+   - 本机装过原版且已登录：网关会自动导入授权，稍等即可；
+   - 否则点控制台里的"登录 CodeFree"完成网页授权。
+   注意：与原版**不要同时使用同一份授权**——刷新令牌是一次性的，
+   两边轮流刷新会把对方挤下线。
+
+5. 数据在哪
+   默认 ~/Library/Application Support/codefree2api/（授权、配置、留档库、日志）。
+   想放到别处：export CODEFREE2API_DATA_DIR=~/cf2api-data
+   或 ./codefree2api-server --data-dir ~/cf2api-data
+
+6. 开机自启（launchd LaunchAgent）
+     ./codefree2api-server -apply-autostart on      # 写 ~/Library/LaunchAgents/com.codefree2api.agent.plist 并 launchctl load
+     ./codefree2api-server -apply-autostart off     # 卸载并删除 plist
+     ./codefree2api-server -print-autostart status  # 查询当前是否生效
+   嫌参数长可以用随包脚本（等价，就是帮你调上面两条）：
+     bash install-autostart.sh
+     bash uninstall-autostart.sh
+   只打印 plist 不落盘：./codefree2api-server -print-autostart plist
+   注意：plist 里记的是**当前这个二进制文件的绝对路径**。把程序挪到别处以后要重新执行一次
+   `-apply-autostart on`，否则登录时会去启动旧路径。
+
+7. 接入客户端
+   OpenAI 兼容：base_url = http://127.0.0.1:7864/v1
+   Anthropic 兼容：base_url = http://127.0.0.1:7864
+   控制台"接入工具"页可复制一键命令；也可直接下载脚本：
+     curl -fsS http://127.0.0.1:7864/setup.sh | sh
+   若设置了 api_key，客户端里填同一个值。
+
+8. 校验下载（推荐）
+     shasum -a 256 -c checksums.txt     # 与两个 tar.gz 放在同一目录
+   或单独看：shasum -a 256 codefree2api-1.9.0-darwin-arm64.tar.gz
+
+9. 想要 .app（菜单栏 / 双击启动）
+   本轮未构建 .app/.dmg。可在 macOS 上从源码打：
+     make app VERSION=1.9.0            # 需要 Xcode 命令行工具、hdiutil、codesign
+   不打算签名时先跑 make app DRY=1 看它会做什么。菜单栏（AppKit）实现见
+   RTM 的 UC-WIN-01，目前仍是手工验收项。
+
+10. 排障三件套
+     ./codefree2api-server -version                  # 确认跑的是哪个二进制
+     curl -s http://127.0.0.1:7864/healthz           # 进程/数据库/授权状态
+     tail -f ~/Library/Application\ Support/codefree2api/gateway.log
+
+完整手册（含端口安全、暴露到局域网的注意事项、常见错误码）在仓库文档里：
+docs/guides/install-and-deploy.md —— 本压缩包内不含 docs/ 目录。

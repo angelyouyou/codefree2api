@@ -1,0 +1,365 @@
+// console_api_test.go 覆盖控制台后端端点（§16.2）：别名读写、响应历史分页、
+// 模型用量、请求分布分桶。用例编号对齐《设计文档》§15（UC-MDL-03/06、UC-UI-07、UC-STO-05）。
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"codefree2api/internal/model"
+	"codefree2api/internal/store"
+)
+
+// fakeConsoleData 是 ConsoleData 的内存实现，便于精确控制分页与时间分布。
+type fakeConsoleData struct {
+	// responses 是按时间倒序的留档。
+	responses []store.StoredResponse
+	// records 是请求摘要。
+	records []store.RequestRecord
+	// usage 是按模型的聚合结果。
+	usage []store.ModelUsage
+	// listErr / historyErr / usageErr 用于注入失败。
+	listErr, historyErr, usageErr error
+}
+
+// ListResponses 按游标位置返回一页（游标就是上一页返回的 next）。
+func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]store.StoredResponse, string, error) {
+	if f.listErr != nil {
+		return nil, "", f.listErr
+	}
+	start := 0
+	if cursor != "" {
+		// 游标格式固定为 "idx:<n>"，只在本测试内使用。
+		if _, err := fmt.Sscanf(cursor, "idx:%d", &start); err != nil {
+			return nil, "", fmt.Errorf("分页游标无效：%w", err)
+		}
+	}
+	if start >= len(f.responses) {
+		return nil, "", nil
+	}
+	end := start + limit
+	if end > len(f.responses) {
+		end = len(f.responses)
+	}
+	next := ""
+	if end < len(f.responses) {
+		next = fmt.Sprintf("idx:%d", end)
+	}
+	return f.responses[start:end], next, nil
+}
+
+// RequestHistory 返回全部记录（时间窗由 handler 过滤）。
+func (f *fakeConsoleData) RequestHistory(limit int) ([]store.RequestRecord, error) {
+	if f.historyErr != nil {
+		return nil, f.historyErr
+	}
+	if limit < len(f.records) {
+		return f.records[:limit], nil
+	}
+	return f.records, nil
+}
+
+// ModelUsage 返回预置聚合结果。
+func (f *fakeConsoleData) ModelUsage() ([]store.ModelUsage, error) {
+	if f.usageErr != nil {
+		return nil, f.usageErr
+	}
+	return f.usage, nil
+}
+
+// newConsoleServer 构造带真实目录（内置兜底）与假留档库的服务。
+func newConsoleServer(t *testing.T, data ConsoleData) (*Server, *model.Catalog) {
+	t.Helper()
+	cat := model.NewCatalog(nil, nil)
+	if data == nil {
+		data = &fakeConsoleData{}
+	}
+	srv := newTestServer(t, func(o *Options) {
+		o.Catalog = cat
+		o.ConsoleData = data
+	})
+	return srv, cat
+}
+
+// doJSON 发起请求并把响应体解析为 JSON 对象。
+func doJSON(t *testing.T, srv *Server, method, target, body string) (int, map[string]any) {
+	t.Helper()
+	var req *http.Request
+	var err error
+	if body == "" {
+		req, err = http.NewRequest(method, target, nil)
+	} else {
+		req, err = http.NewRequest(method, target, strings.NewReader(body))
+	}
+	if err != nil {
+		t.Fatalf("构造请求失败: %v", err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var out map[string]any
+	if strings.Contains(rec.Header().Get("Content-Type"), "json") {
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s %s 响应不是 JSON：%v（%s）", method, target, err, rec.Body.String())
+		}
+	}
+	return rec.Code, out
+}
+
+// TestConsoleAliasesRoundTrip 验证"写入即生效、读取即所见"，并覆盖大小写归一化（UC-MDL-06）。
+func TestConsoleAliasesRoundTrip(t *testing.T) {
+	srv, cat := newConsoleServer(t, nil)
+	target := modelsFirstID(t)
+
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/aliases", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET 别名应为 200，实际 %d", code)
+	}
+	data, ok := out["aliases"].(map[string]any)
+	if !ok || len(data) != 0 {
+		t.Fatalf("初始别名应为空对象，实际 %v", out["aliases"])
+	}
+	// supported 是目录白名单：前端的目标下拉框靠它，不能为空。
+	if supported, ok := out["supported"].([]any); !ok || len(supported) == 0 {
+		t.Fatalf("supported 应为非空数组，实际 %v", out["supported"])
+	}
+
+	// 键给大写，落库应统一为小写：两条不同大小写的键必须收敛成一条。
+	body := fmt.Sprintf(`{"aliases":{"GLM":%q,"glm2":%q}}`, target, target)
+	code, out = doJSON(t, srv, http.MethodPut, "/console/api/aliases", body)
+	if code != http.StatusOK {
+		t.Fatalf("PUT 别名应为 200，实际 %d：%v", code, out)
+	}
+	data = out["aliases"].(map[string]any)
+	if data["glm"] != target {
+		t.Fatalf("别名未写入或未归一化为小写：%v", data)
+	}
+	if _, exists := cat.Aliases()["GLM"]; exists {
+		t.Fatal("目录里不应存在大写键")
+	}
+
+	// 解析验证：别名能解析到 canonical 模型（UC-MDL-03 的核心要求）。
+	m, err := cat.Resolve("GLM")
+	if err != nil || m.ID != target {
+		t.Fatalf("别名解析失败：%v / %v", m.ID, err)
+	}
+
+	// 整体替换：只留一条，另一条必须被删除。
+	code, out = doJSON(t, srv, http.MethodPut, "/console/api/aliases", fmt.Sprintf(`{"aliases":{"glm":%q}}`, target))
+	if code != http.StatusOK {
+		t.Fatalf("第二次 PUT 应为 200，实际 %d", code)
+	}
+	data = out["aliases"].(map[string]any)
+	if len(data) != 1 || data["glm"] != target {
+		t.Fatalf("整体替换应只留一条，实际 %v", data)
+	}
+	if _, err := cat.Resolve("glm2"); err == nil {
+		t.Fatal("被移除的别名不应还能解析")
+	}
+}
+
+// TestConsoleAliasesValidation 覆盖四种必须拒绝的写入。
+func TestConsoleAliasesValidation(t *testing.T) {
+	srv, _ := newConsoleServer(t, nil)
+	target := modelsFirstID(t)
+
+	cases := []struct {
+		name string
+		body string
+		code int
+		want string
+	}{
+		{"目标是未知模型", `{"aliases":{"x":"no-such-model"}}`, http.StatusBadRequest, "无效"},
+		{"别名与模型同名", fmt.Sprintf(`{"aliases":{%q:%q}}`, target, target), http.StatusBadRequest, "不能与别名自身同名"},
+		{"空目标", `{"aliases":{"x":""}}`, http.StatusBadRequest, "不能为空"},
+		{"非 ASCII 别名", `{"aliases":{"模型":"` + target + `"}}`, http.StatusBadRequest, "ASCII"},
+		{"非法 JSON", `{"aliases":`, http.StatusBadRequest, "JSON"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := doJSON(t, srv, http.MethodPut, "/console/api/aliases", tc.body)
+			if code != tc.code {
+				t.Fatalf("应为 %d，实际 %d：%v", tc.code, code, out)
+			}
+			msg := fmt.Sprint(out["error"])
+			if !strings.Contains(msg, tc.want) {
+				t.Fatalf("错误文案应含 %q，实际 %q", tc.want, msg)
+			}
+		})
+	}
+}
+
+// TestConsoleAliasesMethodAndNoCatalog 覆盖方法不匹配的 404 与未装配目录时的 503。
+func TestConsoleAliasesMethodAndNoCatalog(t *testing.T) {
+	srv, _ := newConsoleServer(t, nil)
+	// 方法不匹配统一回 JSON 404（不再走 ServeMux 的 405），与原版一致（§18.3）。
+	if code, _ := doJSON(t, srv, http.MethodPost, "/console/api/aliases", `{}`); code != http.StatusNotFound {
+		t.Fatalf("POST 应为 404，实际 %d", code)
+	}
+
+	bare := newTestServer(t, nil) // 不装配 Catalog
+	if code, _ := doJSON(t, bare, http.MethodGet, "/console/api/aliases", ""); code != http.StatusServiceUnavailable {
+		t.Fatalf("无目录时 GET 应为 503，实际 %d", code)
+	}
+}
+
+// TestConsoleResponsesPagination 验证分页游标、expires_at 推算与 limit 校验。
+func TestConsoleResponsesPagination(t *testing.T) {
+	base := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rows := make([]store.StoredResponse, 0, 3)
+	for i := 0; i < 3; i++ {
+		rows = append(rows, store.StoredResponse{
+			ID:                 fmt.Sprintf("resp_%d", i),
+			CreatedAt:          base.Add(-time.Duration(i) * time.Minute),
+			Model:              "GLM-5.3-TokenPlan",
+			PreviousResponseID: "",
+		})
+	}
+	srv, _ := newConsoleServer(t, &fakeConsoleData{responses: rows})
+
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=2", "")
+	if code != http.StatusOK {
+		t.Fatalf("列表应为 200，实际 %d", code)
+	}
+	items := out["data"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("第一页应 2 条，实际 %d", len(items))
+	}
+	first := items[0].(map[string]any)
+	if first["id"] != "resp_0" || first["status"] != "completed" {
+		t.Fatalf("首条字段不符：%v", first)
+	}
+	// 默认保留 168h：expires_at 必须比 created_at 晚 7 天。
+	created, _ := time.Parse(time.RFC3339, first["created_at"].(string))
+	expires, _ := time.Parse(time.RFC3339, first["expires_at"].(string))
+	if expires.Sub(created) != 168*time.Hour {
+		t.Fatalf("expires_at 应为 created_at + 168h，实际差 %s", expires.Sub(created))
+	}
+	next, _ := out["next_cursor"].(string)
+	if next == "" {
+		t.Fatal("还有第二页，next_cursor 不应为空")
+	}
+
+	code, out = doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=2&cursor="+next, "")
+	if code != http.StatusOK {
+		t.Fatalf("第二页应为 200，实际 %d", code)
+	}
+	if got := len(out["data"].([]any)); got != 1 {
+		t.Fatalf("第二页应 1 条，实际 %d", got)
+	}
+	// 键始终存在（空串表示没有更多），与原版一致：客户端先看键在不在再决定是否翻页。
+	if cur, has := out["next_cursor"]; !has || cur != "" {
+		t.Fatalf("最后一页应返回空 next_cursor，实际 %v（存在=%v）", cur, has)
+	}
+
+	if code, _ := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=abc", ""); code != http.StatusBadRequest {
+		t.Fatalf("非法 limit 应为 400，实际 %d", code)
+	}
+	if code, _ := doJSON(t, srv, http.MethodGet, "/console/api/responses?cursor=garbage", ""); code != http.StatusBadRequest {
+		t.Fatalf("非法游标应为 400，实际 %d", code)
+	}
+}
+
+// TestConsoleDataUnavailable 验证留档库未启用时三个端点统一 503（不假装"没有数据"）。
+func TestConsoleDataUnavailable(t *testing.T) {
+	srv := newTestServer(t, func(o *Options) { o.Catalog = model.NewCatalog(nil, nil) })
+	for _, target := range []string{
+		"/console/api/responses",
+		"/console/api/model-usage",
+		"/console/api/request-history",
+	} {
+		code, out := doJSON(t, srv, http.MethodGet, target, "")
+		if code != http.StatusServiceUnavailable {
+			t.Fatalf("%s 应为 503，实际 %d", target, code)
+		}
+		if !strings.Contains(fmt.Sprint(out["error"]), "留档库") {
+			t.Fatalf("%s 错误文案应说明留档库未启用，实际 %v", target, out["error"])
+		}
+	}
+}
+
+// TestConsoleModelUsage 验证聚合字段映射（data[].count 来自 Requests）。
+func TestConsoleModelUsage(t *testing.T) {
+	srv, _ := newConsoleServer(t, &fakeConsoleData{usage: []store.ModelUsage{
+		{Model: "GLM-5.3-TokenPlan", Requests: 7, PromptTokens: 120, CompletionTokens: 34},
+	}})
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/model-usage", "")
+	if code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d", code)
+	}
+	row := out["data"].([]any)[0].(map[string]any)
+	if row["model"] != "GLM-5.3-TokenPlan" || row["count"].(float64) != 7 {
+		t.Fatalf("字段映射不符：%v", row)
+	}
+	if row["prompt_tokens"].(float64) != 120 || row["completion_tokens"].(float64) != 34 {
+		t.Fatalf("token 字段不符：%v", row)
+	}
+}
+
+// TestConsoleRequestHistoryBuckets 验证 12 个 5 分钟桶、升序、补零与窗口过滤。
+func TestConsoleRequestHistoryBuckets(t *testing.T) {
+	// 固定时钟为 10:07，桶边界 = 10:05，窗口 = 09:10..10:05（12 个桶）。
+	now := time.Date(2026, 12, 9, 10, 7, 30, 0, time.UTC)
+	records := []store.RequestRecord{
+		{ID: "a", TS: now.Add(-30 * time.Second)}, // 10:05 桶
+		{ID: "b", TS: now.Add(-6 * time.Minute)},  // 10:00 桶
+		{ID: "c", TS: now.Add(-11 * time.Minute)}, // 09:55 桶
+		{ID: "d", TS: now.Add(-2 * time.Hour)},    // 窗口外
+		{ID: "e", TS: now.Add(-time.Minute)},      // 10:05 桶
+	}
+	data := &fakeConsoleData{records: records}
+	srv := newTestServer(t, func(o *Options) {
+		o.Catalog = model.NewCatalog(nil, nil)
+		o.ConsoleData = data
+		o.Now = func() time.Time { return now }
+	})
+
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/request-history", "")
+	if code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d", code)
+	}
+	items := out["data"].([]any)
+	if len(items) != 12 {
+		t.Fatalf("应固定 12 个桶，实际 %d", len(items))
+	}
+
+	var total float64
+	prev := ""
+	for i, raw := range items {
+		item := raw.(map[string]any)
+		bucket := item["bucket"].(string)
+		if prev != "" && !(bucket > prev) {
+			t.Fatalf("桶应按时间升序：%s 之后出现 %s", prev, bucket)
+		}
+		prev = bucket
+		total += item["count"].(float64)
+		if i == 11 && bucket != "2026-12-09T10:05:00Z" {
+			t.Fatalf("末桶应为 10:05，实际 %s", bucket)
+		}
+		if i == 0 && bucket != "2026-12-09T09:10:00Z" {
+			t.Fatalf("首桶应为 09:10，实际 %s", bucket)
+		}
+	}
+	if total != 4 {
+		t.Fatalf("窗口内应统计 4 条（窗口外 1 条被过滤），实际 %v", total)
+	}
+
+	// 末桶 = a + e（10:05），其次 b（10:00），再次 c（09:55）。
+	last := items[11].(map[string]any)
+	if last["count"].(float64) != 2 {
+		t.Fatalf("10:05 桶应 2 条，实际 %v", last["count"])
+	}
+	if got := items[10].(map[string]any)["count"].(float64); got != 1 {
+		t.Fatalf("10:00 桶应 1 条，实际 %v", got)
+	}
+	if got := items[9].(map[string]any)["count"].(float64); got != 1 {
+		t.Fatalf("09:55 桶应 1 条，实际 %v", got)
+	}
+}

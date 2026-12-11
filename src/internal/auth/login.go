@@ -1,0 +1,355 @@
+// login.go 编排一次交互式登录：发起授权 → 等待本地回调 → 换 token。
+//
+// 设计要点（§5.3）：
+//   - state → session 的映射放在**内存**里并带 TTL：登录是短生命周期操作，
+//     落盘只会多出一个"过期凭证文件"要清理；
+//   - state **一次性**：用掉即删，重放同一个 state 必然失败；
+//   - 未完成的会话有数量上限：控制台被脚本反复点"登录"时不能无限占内存；
+//   - 换 token 失败时把上游错误原样带出（截断长度），不做"翻译成友好文案"的重写——
+//     排障时需要看到上游到底说了什么。
+//
+// 本文件只做协议编排，不碰文件落盘（由 Manager.SetCredential 负责），
+// 也不依赖 HTTP 路由（由 console/api 层把回调参数喂进来）。
+
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultLoginTTL 是单次登录会话的有效期（用户从打开浏览器到完成授权的时间窗）。
+const DefaultLoginTTL = 10 * time.Minute
+
+// maxPendingLogins 是同时存在的未完成登录会话上限。
+const maxPendingLogins = 8
+
+// ErrLoginExpired 表示登录会话不存在或已过期（用户操作太慢，或网关重启过）。
+var ErrLoginExpired = errors.New("登录会话已失效（超过有效期或服务已重启），请重新发起登录")
+
+// ErrLoginCapReached 表示未完成登录过多（可能是脚本在刷）。
+var ErrLoginCapReached = errors.New("未完成的登录过多，请先完成或等待其超时")
+
+// ErrMissingClientSecret 表示上游要求 client_secret 才能换取 token。
+var ErrMissingClientSecret = errors.New("上游要求 client_secret：请通过 CODEFREE_CLIENT_SECRET 提供")
+
+// ErrMissingCode 表示粘贴回来的内容里找不到授权码。
+var ErrMissingCode = errors.New("没有找到授权码：请粘贴授权页给出的回调地址，或直接粘贴授权码")
+
+// LoginOptions 是构造 LoginFlow 所需的依赖。
+type LoginOptions struct {
+	// ClientID 是 OAuth 客户端 ID；为空用 DefaultClientID。
+	ClientID string
+	// ClientSecret 是客户端密钥；为空表示不提交（公共客户端）。绝不写入代码或日志。
+	ClientSecret string
+	// AuthorizeURL 是授权页端点；为空用 DefaultAuthorizeURL。
+	AuthorizeURL string
+	// RedirectURI 是提交给上游的 redirect_uri；为空用 DefaultRedirectURI。
+	//
+	// 它必须与授权请求里的一致（RFC 6749 §4.1.3），否则换 token 会被上游拒绝。
+	RedirectURI string
+	// TokenURL 是换取令牌端点；为空用 DefaultTokenURL。
+	TokenURL string
+	// HTTP 是 HTTP 客户端；为空用带超时的默认客户端。
+	HTTP *http.Client
+	// Now 提供时钟；nil 用 time.Now。
+	Now func() time.Time
+	// TTL 是会话有效期；0 用 DefaultLoginTTL。
+	TTL time.Duration
+}
+
+// loginSession 是一个等待回调的登录会话。
+type loginSession struct {
+	pkce PKCE
+	// localCallback 是编码进 state 的本机回调地址（排障与日志用）。
+	localCallback string
+	// redirectURI 是提交给上游、换 token 时还要原样重发的那个值。
+	redirectURI string
+	createdAt   time.Time
+}
+
+// LoginFlow 管理未完成的登录会话。
+type LoginFlow struct {
+	opts LoginOptions
+
+	mu       sync.Mutex
+	sessions map[string]loginSession
+}
+
+// NewLoginFlow 创建登录编排器。
+func NewLoginFlow(o LoginOptions) *LoginFlow {
+	if o.ClientID == "" {
+		o.ClientID = DefaultClientID
+	}
+	if o.AuthorizeURL == "" {
+		o.AuthorizeURL = DefaultAuthorizeURL
+	}
+	if o.RedirectURI == "" {
+		o.RedirectURI = DefaultRedirectURI
+	}
+	if o.TokenURL == "" {
+		o.TokenURL = DefaultTokenURL
+	}
+	if o.HTTP == nil {
+		o.HTTP = &http.Client{Timeout: 30 * time.Second}
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.TTL <= 0 {
+		o.TTL = DefaultLoginTTL
+	}
+	return &LoginFlow{opts: o, sessions: make(map[string]loginSession)}
+}
+
+// Start 创建一个登录会话并返回浏览器应打开的授权地址。
+//
+// 需要单独拿到 state 时用 StartSession（API 层要向控制台回传 state 供轮询）。
+func (f *LoginFlow) Start(localBase string) (string, error) {
+	authURL, _, err := f.StartSession(localBase)
+	return authURL, err
+}
+
+// StartSession 创建一个登录会话，返回授权地址与该会话的 state。
+//
+// localBase 形如 http://127.0.0.1:7864（只带 scheme 与 host:port），
+// 网关会拼成 http://…/oauth2callback?from=codefree-o&randomCode=xxxx 并把它编码进 state；
+// 提交给上游的 redirect_uri 则固定是 DefaultRedirectURI（上游已注册的那个地址）。
+// 这样本机端口怎么变都不需要上游配合，也不会把未注册的地址交给上游。
+func (f *LoginFlow) StartSession(localBase string) (string, string, error) {
+	if err := validateLocalBase(localBase); err != nil {
+		return "", "", err
+	}
+	callback, err := localCallbackURL(localBase)
+	if err != nil {
+		return "", "", err
+	}
+	pkce, err := NewPKCE()
+	if err != nil {
+		return "", "", err
+	}
+	// state 由回调地址编码而来：上游页面把它原样带回，网关再按完整串校验一次性。
+	pkce.State = encodeState(callback)
+
+	authURL, err := authorizeURL(f.opts.AuthorizeURL, pkce, f.opts.ClientID, f.opts.RedirectURI)
+	if err != nil {
+		return "", "", err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.opts.Now()
+	// 顺手清理过期会话：登录是低频操作，逐次清理比单开一个清理协程简单且没有泄漏风险。
+	for state, s := range f.sessions {
+		if now.Sub(s.createdAt) > f.opts.TTL {
+			delete(f.sessions, state)
+		}
+	}
+	if len(f.sessions) >= maxPendingLogins {
+		return "", "", ErrLoginCapReached
+	}
+	f.sessions[pkce.State] = loginSession{
+		pkce:          pkce,
+		localCallback: callback,
+		redirectURI:   f.opts.RedirectURI,
+		createdAt:     now,
+	}
+	return authURL, pkce.State, nil
+}
+
+// CallbackURL 返回某个待完成会话的本机回调地址（控制台展示/排障用）。
+func (f *LoginFlow) CallbackURL(state string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.sessions[state]
+	if !ok {
+		return "", false
+	}
+	return s.localCallback, true
+}
+
+// Pending 报告某个 state 是否仍在等待回调（前端轮询用）。
+func (f *LoginFlow) Pending(state string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.sessions[state]
+	if !ok {
+		return false
+	}
+	if f.opts.Now().Sub(s.createdAt) > f.opts.TTL {
+		delete(f.sessions, state)
+		return false
+	}
+	return true
+}
+
+// Complete 处理回调：校验 state（一次性）、用 code + verifier 换 token。
+//
+// state 在校验通过后**立即删除**：即使换 token 失败也不能复用该 state，
+// 否则同一个授权码可能被重复提交（上游通常会拒绝，但本地也不该留这个窗口）。
+func (f *LoginFlow) Complete(ctx context.Context, state, code string) (Credential, error) {
+	if strings.TrimSpace(state) == "" {
+		return Credential{}, ErrStateMismatch
+	}
+	if strings.TrimSpace(code) == "" {
+		return Credential{}, errors.New("回调缺少 code：授权被拒绝或页面未正常返回")
+	}
+
+	f.mu.Lock()
+	s, ok := f.sessions[state]
+	if ok {
+		delete(f.sessions, state)
+	}
+	f.mu.Unlock()
+	if !ok {
+		return Credential{}, ErrStateMismatch
+	}
+	if f.opts.Now().Sub(s.createdAt) > f.opts.TTL {
+		return Credential{}, ErrLoginExpired
+	}
+
+	return f.exchangeCode(ctx, s, code)
+}
+
+// ParseCallbackInput 从用户粘贴的内容里取出 state 与授权码。
+//
+// 为什么需要它：授权页有时只在页面上显示回调 URL（浏览器没跳到本机），
+// 原版客户端因此同时接受"完整回调 URL"和"裸授权码"两种粘贴内容（§5.3）。
+// 这里按同样规则解析：能解析出 code 参数就当 URL 处理，否则整串都当作授权码。
+func ParseCallbackInput(input string) (state, code string, err error) {
+	raw := strings.TrimSpace(input)
+	// 用户从浏览器复制时常带上引号或尖括号。
+	raw = strings.Trim(raw, `"'`+"`")
+	raw = strings.TrimPrefix(raw, "<")
+	raw = strings.TrimSuffix(raw, ">")
+	if raw == "" {
+		return "", "", ErrMissingCode
+	}
+
+	looksLikeURL := strings.Contains(raw, "://")
+	if looksLikeURL || strings.Contains(raw, "code=") {
+		u, perr := url.Parse(raw)
+		if perr != nil {
+			return "", "", fmt.Errorf("%w（解析回调地址失败：%v）", ErrMissingCode, perr)
+		}
+		q := u.Query()
+		if e := strings.TrimSpace(q.Get("error")); e != "" {
+			desc := strings.TrimSpace(q.Get("error_description"))
+			if desc == "" {
+				desc = e
+			}
+			return "", "", fmt.Errorf("上游拒绝了本次授权：%s", desc)
+		}
+		code = strings.TrimSpace(q.Get("code"))
+		state = strings.TrimSpace(q.Get("state"))
+		if code == "" {
+			return "", "", ErrMissingCode
+		}
+		return state, code, nil
+	}
+
+	// 裸授权码：不允许夹带空白（夹带通常意味着用户复制了半句话）。
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return "", "", ErrMissingCode
+	}
+	return "", raw, nil
+}
+
+// CompleteInput 处理"粘贴回来"的登录输入：先解析出 code（可能还有 state），再换 token。
+//
+// state 优先用调用方给的那个（控制台一直持有它）；粘贴的 URL 里若带 state 且两者不一致，
+// 以粘贴内容为准会有被诱导的风险，因此判为不匹配而不是静默采用。
+func (f *LoginFlow) CompleteInput(ctx context.Context, state, input string) (Credential, error) {
+	pastedState, code, err := ParseCallbackInput(input)
+	if err != nil {
+		return Credential{}, err
+	}
+	if pastedState != "" {
+		if state != "" && pastedState != state {
+			return Credential{}, ErrStateMismatch
+		}
+		state = pastedState
+	}
+	return f.Complete(ctx, state, code)
+}
+
+func (f *LoginFlow) exchangeCode(ctx context.Context, s loginSession, code string) (Credential, error) {
+	form := url.Values{}
+	form.Set("grant_type", "authorization_code")
+	form.Set("code", code)
+	form.Set("code_verifier", s.pkce.Verifier)
+	form.Set("client_id", f.opts.ClientID)
+	form.Set("redirect_uri", s.redirectURI)
+	if f.opts.ClientSecret != "" {
+		form.Set("client_secret", f.opts.ClientSecret)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.opts.TokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return Credential{}, fmt.Errorf("构造换取令牌请求失败：%w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := f.opts.HTTP.Do(req)
+	if err != nil {
+		return Credential{}, fmt.Errorf("%w：无法连接上游（%v）", ErrRefreshFailed, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return Credential{}, fmt.Errorf("%w：读取响应失败（%v）", ErrRefreshFailed, err)
+	}
+	var tr tokenResponse
+	decErr := json.Unmarshal(body, &tr)
+
+	if resp.StatusCode != http.StatusOK {
+		detail := firstNonEmpty(strings.TrimSpace(tr.ErrorDescription), strings.TrimSpace(tr.Error), truncate(string(body), 200))
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			// 401/403 常见于"没带 client_secret"或 client_id 不匹配，
+			// 给出可操作的提示比"授权失败"有用得多。
+			return Credential{}, fmt.Errorf("%w（HTTP %d，%s）", ErrMissingClientSecret, resp.StatusCode, detail)
+		}
+		return Credential{}, fmt.Errorf("%w：上游返回 HTTP %d（%s）", ErrRefreshFailed, resp.StatusCode, detail)
+	}
+	if decErr != nil {
+		return Credential{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrRefreshFailed, decErr)
+	}
+	if tr.AccessToken == "" {
+		return Credential{}, fmt.Errorf("%w：响应缺少 cf_token", ErrRefreshFailed)
+	}
+
+	now := f.opts.Now()
+	cred := Credential{
+		AccessToken:  tr.AccessToken,
+		RefreshToken: tr.RefreshToken,
+		UserID:       tr.UserID,
+		ProjectID:    tr.ProjectID,
+		ClientID:     f.opts.ClientID,
+	}
+	if secs := pickExpiresIn(tr); secs > 0 {
+		cred.AccessTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
+	} else if exp, ok := jwtExpiry(tr.AccessToken); ok {
+		cred.AccessTokenExpiresAt = exp
+	}
+	if tr.RefreshTokenExpiresIn > 0 {
+		cred.RefreshTokenExpiresAt = now.Add(time.Duration(tr.RefreshTokenExpiresIn) * time.Second)
+	}
+	return cred, nil
+}
+
+// Sessions 返回当前未完成会话数（控制台展示/测试用）。
+func (f *LoginFlow) Sessions() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.sessions)
+}

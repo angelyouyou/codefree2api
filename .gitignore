@@ -1,0 +1,39 @@
+# 产物
+dist/
+build/out/
+*.exe
+*.app/
+*.dmg
+*.zip
+
+# 本地数据与机密（绝不入库）
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+*.local.json
+codefree-auth.json
+codefree.json
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Go
+vendor/
+*.test
+*.out
+coverage.*
+
+# Python 缓存（脚本在仓库内运行会生成）
+__pycache__/
+*.pyc
+
+# 前端测试依赖（tests/console 仅用 jsdom 做契约冒烟，不入库）
+node_modules/
+pnpm-lock.yaml

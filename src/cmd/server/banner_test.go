@@ -1,0 +1,166 @@
+// banner_test.go 覆盖 cmd/server 里"不依赖网络与信号"的部分：帮助/版本分支、
+// 横幅内容、监听地址到 URL 的换算、配置文件状态描述，以及配置错误时的退出码。
+//
+// 真正的 HTTP 行为由 internal/api 的用例覆盖；进程级冒烟（监听 → curl → 优雅退出）
+// 由 tests/e2e 与《实测记录》承担，避免在这里起真监听导致端口与信号测试不稳定。
+
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"codefree2api/internal/config"
+)
+
+// 帮助与版本必须在配置加载之前生效：配置文件损坏时仍要能看帮助（preflight 的全部意义）。
+func TestPreflightHelpAndVersion(t *testing.T) {
+	for _, arg := range []string{"-h", "--help", "-help"} {
+		var out bytes.Buffer
+		handled, code := preflight([]string{"-config", "不存在.yaml", arg}, &out)
+		if !handled || code != exitOK {
+			t.Fatalf("%s 应被 preflight 处理且返回 0，实际 handled=%v code=%d", arg, handled, code)
+		}
+		if !strings.Contains(out.String(), "用法：") || !strings.Contains(out.String(), "-listen-addr") {
+			t.Fatalf("%s 的帮助内容不完整：%s", arg, out.String())
+		}
+	}
+	for _, arg := range []string{"-version", "--version", "-v"} {
+		var out bytes.Buffer
+		handled, code := preflight([]string{arg}, &out)
+		if !handled || code != exitOK {
+			t.Fatalf("%s 应被 preflight 处理且返回 0", arg)
+		}
+		if !strings.Contains(out.String(), version) || !strings.Contains(out.String(), "codefree2api-server") {
+			t.Fatalf("%s 的版本输出不符：%s", arg, out.String())
+		}
+	}
+	var out bytes.Buffer
+	if handled, _ := preflight([]string{"-listen-addr", "127.0.0.1:1"}, &out); handled {
+		t.Fatal("普通参数不应被 preflight 拦截")
+	}
+}
+
+// 横幅必须把"数据目录来源、配置文件是否真读到、网关鉴权状态、全部告警"都写清楚（SR-018-01）。
+func TestBannerReportsSourcesAndWarnings(t *testing.T) {
+	dir := t.TempDir()
+	// 用真实的加载流程构造配置：只有经过 LoadWith 的 Config 才有 sources 记录，
+	// 而横幅正是靠它告诉用户"这个值来自命令行还是默认值"。
+	cfg, err := config.LoadWith(config.Options{
+		Args:          []string{"-listen-addr", "0.0.0.0:7864", "-data-dir", dir},
+		Getenv:        func(string) string { return "" },
+		DataDirFunc:   func() (string, bool, error) { return dir, false, nil },
+		EnsureDirFunc: func(string) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("准备配置失败: %v", err)
+	}
+
+	var buf bytes.Buffer
+	printBanner(&buf, cfg, "v9.9.9")
+	got := buf.String()
+
+	for _, want := range []string{
+		"CodeFree2API 网关 v9.9.9",
+		"http://0.0.0.0:7864",
+		"http://127.0.0.1:7864/console/", // 0.0.0.0 在展示时必须换成 127.0.0.1
+		"数据目录  " + dir + "（来源：flag）",
+		"不存在，使用默认值",
+		"授权模式  auto（来源：default）",
+		"并发上限  8",
+		"留档保留  168h0m0s",
+		"网关鉴权  未开启",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("横幅缺少 %q：\n%s", want, got)
+		}
+	}
+}
+
+// 未设置 api_key 时横幅必须出现"仅建议本机使用"的提醒，而不是静默放过（UC-AUT-01）。
+func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
+	cfg := &config.Config{ListenAddr: "127.0.0.1:7864", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
+	var buf bytes.Buffer
+	printBanner(&buf, cfg, "dev")
+	if !strings.Contains(buf.String(), "网关鉴权  未开启") {
+		t.Fatalf("未开启鉴权时的提示缺失：%s", buf.String())
+	}
+}
+
+// 两种"配置文件状态"必须能区分：已加载 vs 不存在（后者最容易让人以为配置生效了）。
+func TestConfigFileDescription(t *testing.T) {
+	if got := configFileDescription(&config.Config{}); !strings.Contains(got, "未指定") {
+		t.Errorf("空路径应说明未指定，实际 %q", got)
+	}
+	missing := filepath.Join(t.TempDir(), "nope.yaml")
+	if got := configFileDescription(&config.Config{ConfigFile: missing}); !strings.Contains(got, "不存在") {
+		t.Errorf("缺失文件应标注不存在，实际 %q", got)
+	}
+	real := filepath.Join(t.TempDir(), "config.yaml")
+	if err := writeFile(real, []byte("listen_addr: 127.0.0.1:1234\n")); err != nil {
+		t.Fatalf("准备临时配置文件失败: %v", err)
+	}
+	if got := configFileDescription(&config.Config{ConfigFile: real}); !strings.Contains(got, "已加载") {
+		t.Errorf("存在的文件应标注已加载，实际 %q", got)
+	}
+}
+
+// 监听地址 → URL 的换算：通配地址要换成回环地址，否则浏览器打不开。
+func TestHostForURL(t *testing.T) {
+	cases := map[string]string{
+		"127.0.0.1:7864": "127.0.0.1:7864",
+		"0.0.0.0:7864":   "127.0.0.1:7864",
+		"[::]:7864":      "127.0.0.1:7864",
+		"[::1]:7864":     "[::1]:7864",
+		"localhost:7864": "localhost:7864",
+		"坏地址":            "坏地址",
+	}
+	for in, want := range cases {
+		if got := hostForURL(in); got != want {
+			t.Errorf("hostForURL(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+}
+
+// 配置错误必须以 exitConfig(2) 退出，并且不打印横幅（避免"看起来启动了"）。
+func TestRunRejectsBadConfig(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"-auth-mode", "nonsense", "-listen-addr", "127.0.0.1:0"}, &out, &errOut)
+	if code != exitConfig {
+		t.Fatalf("非法 auth-mode 应以 %d 退出，实际 %d", exitConfig, code)
+	}
+	if !strings.Contains(errOut.String(), "启动失败") {
+		t.Fatalf("错误信息缺失：%s", errOut.String())
+	}
+	if strings.Contains(out.String(), "已开始监听") {
+		t.Fatalf("配置失败时不应进入监听：%s", out.String())
+	}
+}
+
+// 端口占用要给出可读提示，而不是把底层错误直接甩给用户（UC-OPS-04）。
+func TestRunReportsPortInUse(t *testing.T) {
+	// 先用 0 端口拿到一个真实被占用的地址，再让 run 去监听同一端口。
+	addr := occupiedAddr(t)
+	var out, errOut bytes.Buffer
+	code := run([]string{"-listen-addr", addr, "-data-dir", t.TempDir()}, &out, &errOut)
+	if code != exitConfig {
+		t.Fatalf("端口占用应以 %d 退出，实际 %d；stderr=%s", exitConfig, code, errOut.String())
+	}
+	combined := out.String() + errOut.String()
+	if !strings.Contains(combined, "监听") || !strings.Contains(combined, "端口已被占用") {
+		t.Fatalf("端口占用提示缺失：%s", combined)
+	}
+	// 光说"被占用"不够：需求要求给出占用者指引，能查到就必须打出来（UC-OPS-04）。
+	// 占用者是本测试进程自己（occupiedAddr 就地开了监听），所以 PID 必须等于 os.Getpid()。
+	if runtime.GOOS == "windows" {
+		if want := "PID " + strconv.Itoa(os.Getpid()); !strings.Contains(combined, want) {
+			t.Fatalf("端口占用提示缺少占用者 %s：%s", want, combined)
+		}
+	}
+}

@@ -1,0 +1,130 @@
+# CodeFree2API（跨平台网关）
+
+把 SRD Cloud CodeFree（`https://www.srdcloud.cn`）的模型能力暴露为 OpenAI / Responses / Anthropic 三套标准 API 的本地网关。
+
+**单代码库，双平台产物**：Windows（amd64/arm64）+ macOS（Apple Silicon / Intel / universal）。核心逻辑 100% 平台无关，差异仅收敛在桌面集成、数据目录解析、构建打包三处。
+
+## 文档索引
+
+| 文档 | 位置 | 说明 |
+|---|---|---|
+| 逆向分析报告 | [docs/analysis/reverse-engineering-report.md](docs/analysis/reverse-engineering-report.md) | 原版二进制还原的架构、协议、符号 |
+| 设计与实现文档 | [docs/design/design-and-implementation.md](docs/design/design-and-implementation.md) | 19 章完整设计（协议/转换/控制台/构建/测试/迁移） |
+| 需求追踪矩阵 | [docs/requirements/rtm-ir-sr-ar.md](docs/requirements/rtm-ir-sr-ar.md) | IR→SR→AR→UC 全量追踪 + 任务状态（19 IR / 43 SR / 43 AR / 128 UC） |
+| 安装部署与使用指南 | [docs/guides/install-and-deploy.md](docs/guides/install-and-deploy.md) | 拿到压缩包后怎么装、怎么登录、怎么接入客户端、怎么排障 |
+| 工程目录规划 | [docs/design/workspace-layout.md](docs/design/workspace-layout.md) | 本仓库目录职责、准入规则、构建入口 |
+| 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
+| 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起 |
+
+## 快速开始
+
+```bash
+# 构建本平台 CLI 形态
+make build
+
+# 运行（默认 127.0.0.1:7864）
+./dist/$(go env GOOS)-$(go env GOARCH)/codefree2api-server
+
+# 浏览器打开控制台
+open http://127.0.0.1:7864/console      # macOS
+start http://127.0.0.1:7864/console     # Windows
+```
+
+Windows 上没有 `make` 也能一键跑完整套（构建 + 测试 + 打包 + 冒烟）：
+
+```powershell
+python scripts\ci.py                  # 全量（约 2.5 分钟：静态检查→单测→四平台构建→打包→冒烟）
+python scripts\ci.py --quick          # 只跑静态检查与单测
+python scripts\ci.py --with-coverage  # 追加 128 条 UC 逐条执行（约 20 分钟）
+```
+
+macOS 上用同一条命令（`python3 scripts/ci.py`）：本机能跑的那部分自动执行、跑不了的自动跳过
+并写明原因——跨平台产物只验构建与元数据，运行时必须在目标平台复核。
+
+Windows 无 `make` 时：
+
+```powershell
+cd src
+go build -trimpath -ldflags "-s -w" -o ..\dist\windows-amd64\codefree2api-server.exe .\cmd\server
+```
+
+## 双平台产物矩阵
+
+| 产物 | 平台 | CGO | 桌面集成 | 构建机 |
+|---|---|---|---|---|
+| `codefree2api-server` | Windows amd64/arm64 | 0 | 无（形态 A，控制台窗口） | 任意（交叉编译） |
+| `codefree2api-server.exe`（GUI 子系统） | Windows amd64 | 0 | 托盘，无控制台窗口（形态 B） | 任意（`-tags desktop` + `-ldflags "-H windowsgui"`） |
+| `codefree2api-server` | macOS arm64/amd64/universal | 0 | 无（形态 A） | 任意（`universal` 需 macOS 的 `lipo`） |
+| `CodeFree 2API.app` | macOS | 0 | 服务 + 打开控制台（菜单栏待实现） | 真打包仅 macOS |
+| `codefree2api-<ver>-windows-amd64-desktop.zip` | Windows | 0 | 托盘 exe + 自启脚本 + 快速开始 | 任意（需 PowerShell） |
+| `codefree2api-<ver>.dmg` | macOS | 0 | 拖拽安装 | 仅 macOS |
+
+> Windows 托盘**不需要 CGO**：它用 `syscall.NewLazyDLL` 直接调 `user32`/`shell32`。
+> 早期设计假设要链 C 运行时，实际落地后这个约束消失了——`make desktop-check` 因此能在任意平台跑。
+> macOS 菜单栏（AppKit/`NSStatusItem`）确实需要 CGO，且**尚未实现**（R-12）。
+
+详见设计文档 §11 构建、测试与验收。
+
+## 桌面形态与开机自启
+
+自启配置由程序自己生成，脚本只是入口（避免菜单和脚本各写一份、改一处漏一处）：
+
+```powershell
+# 打印将要写入的配置 / 查询当前状态
+.\codefree2api-server.exe -print-autostart plist      # macOS LaunchAgent plist
+.\codefree2api-server.exe -print-autostart schtasks    # Windows 计划任务参数
+.\codefree2api-server.exe -print-autostart status      # 开/未开
+
+# 直接开关（托盘菜单的"开机自动启动"走同一份代码）
+.\codefree2api-server.exe -apply-autostart on
+.\codefree2api-server.exe -apply-autostart off
+```
+
+Windows 先试计划任务；受管机器上普通用户常被拒（`Access is denied`），此时自动改写到
+当前用户"启动"文件夹的 `codefree2api.cmd`，并在 stderr 说明走了兜底路径。
+
+打包与部署脚本：
+
+| 场景 | 命令 |
+| --- | --- |
+| Windows 发布包 | `powershell -NoProfile -ExecutionPolicy Bypass -File build\windows\package.ps1 -Version 1.9.0` |
+| macOS 打包（仅 macOS） | `bash build/macos/bundle.sh --version 1.9.0`；任意平台可加 `--dry-run` 只看结构 |
+| 部署脚本 | `deploy/windows/install-autostart.ps1`、`deploy/macos/{install,uninstall}-autostart.sh`、`deploy/linux/codefree2api.service` |
+| 产物冒烟（解压后真跑） | `python scripts/check-package-smoke.py`（Windows；48 项：包内 exe 起服务、自启落盘、**原样执行"启动"脚本看服务真起来**、**托盘自检 9 项**、**投递 WM_COMMAND 验证菜单动作真执行**、plist/Info.plist 可解析） |
+
+桌面外壳的自检：`codefree2api-server.exe -desktop-selftest` —— 问 Shell 要图标的真实屏幕坐标、
+把真 HMENU 读回来与菜单模型逐项比对、并用"删除后再查必须查不到"做负向对照（9 项，
+退出码 3 = 本会话没有通知区域）。它证明"图标注册了、菜单对了"，不证明"好看/好点"。
+
+桌面外壳的人工验收清单在设计文档 §9.6（**尚未勾选**：图标外观、鼠标点下去那一下、窗口是否到前台等
+只能靠人眼看，自动化测不了）。
+
+## 目录速览
+
+```
+docs/        文档（analysis / requirements / design / adr / assets）
+src/         源码区（Go module 根）
+  cmd/         入口（含平台桌面集成，构建标签隔离）
+  internal/    核心逻辑（全部平台无关）+ platform 平台抽象层
+  web/         内嵌控制台前端（go:embed）
+tests/       测试区（独立 module，replace => ../src）夹具 / e2e / 双平台对拍
+build/       打包资源与脚本（icons/ macos/ windows/）
+deploy/      部署与自启（launchd / 计划任务 / 安装器）
+scripts/     开发辅助脚本（PowerShell + bash 双份）
+dist/        构建产物（不入版本控制）
+```
+
+完整说明见 [docs/design/workspace-layout.md](docs/design/workspace-layout.md)。
+
+## 平台差异边界（重要约束）
+
+只允许以下三处出现平台分支，其余代码必须平台无关：
+
+1. `src/cmd/server/desktop.go` + `desktop_windows.go` + `desktop_stub.go` —— 托盘 / 回退（macOS 菜单栏待实现）；
+   `desktop_selftest_windows.go` + `desktop_selftest_stub.go` —— `-desktop-selftest` 自检（9 项）；`desktop_actions_windows_test.go` / `desktop_shell_open_windows_test.go` —— 命令表时序与"打开"目标字符串的回归；`src/internal/desktop/icons.go` + `scripts/gen-icons.py` —— 图标字节与出图脚本；
+2. `src/internal/platform/*_{windows,darwin,unix}.go` —— 数据目录、单实例锁、自启、通知、开浏览器；
+3. `build/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
+
+## 许可证与合规
+
+本项目为本地互操作网关，凭据与上游私有协议参数由用户自有账号提供。仓库**不得**提交任何 client_secret / signingSecret / token 实值。

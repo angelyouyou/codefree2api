@@ -1,0 +1,106 @@
+{
+  "_comment": "对拍白名单：same=必须一致（只比契约，不比中文文案）；diverged=已登记的有意差异，状态码写死以防漂移。字段说明见《设计与实现文档》§18.3。",
+  "version": 1,
+  "cases": {
+    "healthz": {
+      "mode": "diverged",
+      "reason": "就绪语义不同：原版把'未授权'当未就绪回 503，我们把'进程可用'与'上游已授权'分开，未授权仍回 200 + auth_status=missing",
+      "ref_status": 503,
+      "ours_status": 200,
+      "ours_fields": {
+        "status": "ok",
+        "auth_status": "missing",
+        "auth_user_id": "",
+        "auth_expires_at": null,
+        "auth_refresh_expires_at": null
+      }
+    },
+    "models": {
+      "mode": "diverged",
+      "reason": "目录来源不同：原版目录不可用时回 503，我们用内置兜底目录回 200（客户端启动探测不能被上游拖垮）",
+      "ref_status": 503,
+      "ours_status": 200
+    },
+    "models_query": {
+      "mode": "diverged",
+      "reason": "同 models：查询参数不影响目录来源差异",
+      "ref_status": 503,
+      "ours_status": 200
+    },
+    "chat_bad_json": {
+      "fields": ["error.code", "error.type"]
+    },
+    "chat_missing_model": {
+      "fields": ["error.code", "error.param", "error.type"]
+    },
+    "chat_missing_messages": {
+      "fields": ["error.code", "error.type"]
+    },
+    "chat_unknown_model": {
+      "fields": ["error.code", "error.param", "error.type"]
+    },
+    "chat_no_auth": {
+      "fields": ["error.code", "error.type"]
+    },
+    "chat_wrong_method": {
+      "fields": ["error.code", "error.type"],
+      "not_null": []
+    },
+    "messages_bad_json": {
+      "fields": ["error.type"]
+    },
+    "messages_missing_model": {
+      "fields": ["error.type"]
+    },
+    "messages_no_auth": {
+      "fields": ["error.type"]
+    },
+    "responses_bad_json": {
+      "fields": ["error.code", "error.type"]
+    },
+    "responses_missing_model": {
+      "fields": ["error.code", "error.param", "error.type"]
+    },
+    "responses_get_missing": {
+      "fields": ["error.code", "error.type"]
+    },
+    "responses_delete_missing": {
+      "fields": ["error.code", "error.type"]
+    },
+    "console_index": {},
+    "console_deeplink": {},
+    "console_app_js": {},
+    "console_aliases": {
+      "ignore_key_patterns": ["aliases.*"]
+    },
+    "console_aliases_unknown_target": {
+      "fields": ["error.code", "error.param", "error.type"]
+    },
+    "console_aliases_empty_target": {
+      "fields": ["error.code", "error.param", "error.type"]
+    },
+    "console_model": {},
+    "console_responses": {},
+    "console_request": {},
+    "console_refresh": {
+      "fields": ["error.code"]
+    },
+    "console_api_unknown_post": {
+      "fields": ["error.code", "error.type"]
+    },
+    "unknown_path": {
+      "fields": ["error.code", "error.type"]
+    },
+    "setup_sh": {},
+    "setup_ps1": {},
+    "setup_sh_foreign_host": {
+      "mode": "diverged",
+      "reason": "安全加固：原版对任意 Host 都吐脚本并把该 Host 写进 DEFAULT_ORIGIN（DNS rebinding 洞），我们只允许本机地址，外来 Host 回 403",
+      "ref_status": 200,
+      "ours_status": 403
+    },
+    "options_chat": {
+      "fields": ["error.code", "error.type"]
+    }
+  }
+}

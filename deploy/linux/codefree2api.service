@@ -1,0 +1,33 @@
+# systemd 单元：把 CodeFree 2API 作为 Linux 系统服务运行（形态 A，无 GUI）。
+#
+# 安装：
+#   sudo install -m 0755 codefree2api-server /usr/local/bin/codefree2api-server
+#   sudo install -m 0644 deploy/linux/codefree2api.service /etc/systemd/system/codefree2api.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now codefree2api
+#
+# 说明：签名密钥等敏感配置走 EnvironmentFile，不写进单元文件（单元文件常被复制、
+# 被 git 收进去）。文件权限建议 0600，属主 root 或运行用户。
+[Unit]
+Description=CodeFree 2API gateway
+Documentation=https://github.com/example/codefree2api
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=codefree
+Group=codefree
+ExecStart=/usr/local/bin/codefree2api-server -listen-addr 127.0.0.1:7864 -data-dir /var/lib/codefree2api
+EnvironmentFile=-/etc/codefree2api/env
+Restart=on-failure
+RestartSec=3s
+
+# 收紧权限：只需要写数据目录；其余路径一律只读。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/codefree2api
+
+[Install]
+WantedBy=multi-user.target

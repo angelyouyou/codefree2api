@@ -1,0 +1,439 @@
+// Package auth 管理上游授权：读取/持久化凭据、按需刷新、暴露状态快照。
+//
+// 分层（§14.2）：本包只依赖标准库与 internal/logging 的日志接口，
+// **不 import internal/platform**（私有权限由 cmd/server 注入的 Persist 选项处理）。
+// 它同样不 import internal/api——api 只需要一个函数返回快照，由 cmd/server 适配。
+//
+// 三种模式（§5.5）：
+//   - oauth：用户在浏览器完成 PKCE 授权，凭据落 data/codefree-auth.json；
+//   - environment：凭据从环境变量读（容器/CI 场景），不落盘；
+//   - auto：先看环境变量 → 再看 auth 文件 → 都没有则视为未授权（需要用户在控制台登录）。
+//
+// 安全基线（本包所有代码都必须满足）：
+//   - token **永不**写入日志、永不进入 /healthz（只输出脱敏 user_id 与到期时间）；
+//   - auth 文件原子写（临时文件 + rename）+ 0600，避免半截文件与"他人可读"；
+//   - 刷新失败不 panic、不阻塞请求线程，状态降级为 expired 并保留错误供控制台显示。
+
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// Status 是授权状态字（与 /healthz 的 auth_status 字段同值）。
+type Status string
+
+const (
+	// StatusUnauthenticated 表示没有任何可用凭据（需要用户在控制台登录）。
+	StatusUnauthenticated Status = "unauthenticated"
+	// StatusAuthorized 表示 access token 有效。
+	StatusAuthorized Status = "authorized"
+	// StatusExpired 表示曾有凭据但已过期且刷新失败（需要重新登录）。
+	StatusExpired Status = "expired"
+	// StatusEnvironment 表示凭据来自环境变量（environment 模式）。
+	StatusEnvironment Status = "environment"
+)
+
+// Mode 是授权模式。
+type Mode string
+
+const (
+	// ModeAuto 自动：环境变量优先，其次 auth 文件（默认）。
+	ModeAuto Mode = "auto"
+	// ModeEnvironment 只认环境变量。
+	ModeEnvironment Mode = "environment"
+	// ModeOAuth 只认 auth 文件（浏览器 PKCE 登录产生的凭据）。
+	ModeOAuth Mode = "oauth"
+)
+
+// ParseMode 把配置里的字符串转成 Mode；非法值返回错误（与 config.Validate 的规则一致）。
+func ParseMode(s string) (Mode, error) {
+	switch Mode(s) {
+	case ModeAuto:
+		return ModeAuto, nil
+	case ModeEnvironment:
+		return ModeEnvironment, nil
+	case ModeOAuth:
+		return ModeOAuth, nil
+	default:
+		return "", fmt.Errorf("未知授权模式：%q（可选 auto / environment / oauth）", s)
+	}
+}
+
+// Credential 是一组上游凭据（§5.5 的 OAuthCredential）。
+type Credential struct {
+	// AccessToken 是上游访问令牌（cf_token）。
+	AccessToken string
+	// AccessTokenExpiresAt 是访问令牌过期时间；零值表示未知。
+	AccessTokenExpiresAt time.Time
+	// RefreshToken 是刷新令牌（cf_refresh_token）。
+	RefreshToken string
+	// RefreshTokenExpiresAt 是刷新令牌过期时间；零值表示未知。
+	RefreshTokenExpiresAt time.Time
+	// UserID 是上游用户 ID（输出时必须脱敏）。
+	UserID string
+	// ProjectID 是上游项目 ID。
+	ProjectID string
+	// ClientID 是产生该凭据的客户端 ID（用于刷新时带 client_id）。
+	ClientID string
+}
+
+// Snapshot 是给 /healthz 与控制台用的只读状态快照。
+type Snapshot struct {
+	// Status 是状态字。
+	Status Status
+	// UserID 是上游用户 ID（未脱敏，调用方负责脱敏）。
+	UserID string
+	// ExpiresAt 是访问令牌过期时间；零值表示未知。
+	ExpiresAt time.Time
+	// RefreshExpiresAt 是刷新令牌过期时间；零值表示未知。
+	RefreshExpiresAt time.Time
+	// LastError 是最近一次刷新失败的摘要（供控制台提示，可能为空）。
+	LastError string
+}
+
+// Logger 是本包需要的日志能力（与 logging.Logger 的方法子集一致）。
+type Logger interface {
+	// Debug 记录调试日志。
+	Debug(msg string, args ...any)
+	// Info 记录信息日志。
+	Info(msg string, args ...any)
+	// Warn 记录告警日志。
+	Warn(msg string, args ...any)
+	// Error 记录错误日志。
+	Error(msg string, args ...any)
+}
+
+// nopLogger 是"静默"日志器实现。
+type nopLogger struct{}
+
+// Debug 丢弃调试日志。
+func (nopLogger) Debug(string, ...any) {}
+
+// Info 丢弃信息日志。
+func (nopLogger) Info(string, ...any) {}
+
+// Warn 丢弃告警日志。
+func (nopLogger) Warn(string, ...any) {}
+
+// Error 丢弃错误日志。
+func (nopLogger) Error(string, ...any) {}
+
+// ErrNoCredential 表示当前没有任何可用凭据。
+var ErrNoCredential = errors.New("尚无可用凭据：请先在控制台完成登录")
+
+// ErrRefreshFailed 表示刷新令牌失败（需要用户重新登录）。
+var ErrRefreshFailed = errors.New("上游授权刷新失败")
+
+// ErrRefreshTokenExpired 表示刷新令牌本身已过期，无法再换取 access token。
+var ErrRefreshTokenExpired = errors.New("刷新令牌已过期，请重新登录")
+
+// DefaultRefreshMargin 是提前刷新的安全余量（§5.5 的 ~60s）。
+const DefaultRefreshMargin = 60 * time.Second
+
+// Options 是构造 Manager 所需的依赖。
+type Options struct {
+	// Path 是 auth 文件路径（environment 模式下忽略）。
+	Path string
+	// Mode 是授权模式；零值按 ModeAuto 处理。
+	Mode Mode
+	// ClientID / ClientSecret 是上游 OAuth 客户端参数；为空时用内置默认值。
+	ClientID string
+	// ClientSecret 是 OAuth 客户端密钥（刷新 authorization_code 时需要）。
+	ClientSecret string
+	// TokenURL 是换取/刷新令牌的端点；为空时用 DefaultTokenURL。
+	TokenURL string
+	// HTTP 是 HTTP 客户端；为空时用带超时的默认客户端。
+	HTTP *http.Client
+	// Logger 是日志器；nil 表示静默（测试默认）。
+	Logger Logger
+	// Now 提供时钟；nil 用 time.Now。
+	Now func() time.Time
+	// Getenv 读取环境变量；nil 用 os.Getenv。
+	Getenv func(string) string
+	// RefreshMargin 是提前刷新余量；0 用 DefaultRefreshMargin。
+	RefreshMargin time.Duration
+}
+
+// Manager 持有当前凭据并负责刷新。
+//
+// 两把锁是刻意的：mu 保护状态（读多写少、临界区极短），refreshMu 负责单飞
+// （把并发刷新合并成一次网络请求）。若只用一把锁把网络请求包进去，
+// 所有读状态的健康检查都会被一次慢刷新阻塞。
+type Manager struct {
+	opts Options
+
+	mu       sync.Mutex
+	cred     Credential
+	haveCred bool
+	status   Status
+	lastErr  error
+	// fileStatus 记录"落盘凭据"的原始状态，用于区分 environment 与文件来源。
+	fromEnv bool
+
+	refreshMu sync.Mutex
+}
+
+// NewManager 读取环境变量或 auth 文件并构造 Manager。
+//
+// 文件不存在**不是错误**（首次启动的正常状态）；只有文件存在但不可解析时才报错，
+// 因为那通常意味着用户手工改坏了文件，静默忽略会让"登录了却还是未授权"无从排查。
+func NewManager(o Options) (*Manager, error) {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Getenv == nil {
+		o.Getenv = getenv
+	}
+	if o.Mode == "" {
+		o.Mode = ModeAuto
+	}
+	if o.RefreshMargin <= 0 {
+		o.RefreshMargin = DefaultRefreshMargin
+	}
+	if o.HTTP == nil {
+		o.HTTP = &http.Client{Timeout: 30 * time.Second}
+	}
+	if o.TokenURL == "" {
+		o.TokenURL = DefaultTokenURL
+	}
+	if o.Logger == nil {
+		// 静默日志器：调用点不必到处判空（Options.Logger 的文档承诺"nil 表示静默"）。
+		o.Logger = nopLogger{}
+	}
+	m := &Manager{opts: o, status: StatusUnauthenticated}
+
+	// environment 模式（以及 auto 模式下的环境变量优先）：
+	// 显式给了 access token 就以它为准，避免"环境变量与文件不一致"时行为不可预测。
+	if o.Mode == ModeEnvironment || o.Mode == ModeAuto {
+		if cred, ok := credentialFromEnv(o.Getenv, o.Now()); ok {
+			m.cred, m.haveCred, m.fromEnv, m.status = cred, true, true, StatusEnvironment
+			return m, nil
+		}
+		if o.Mode == ModeEnvironment {
+			return m, nil // 只有未授权状态，不读文件
+		}
+	}
+
+	if o.Path == "" {
+		return m, nil
+	}
+	cred, present, err := LoadFile(o.Path)
+	if err != nil {
+		return nil, err
+	}
+	if !present {
+		return m, nil
+	}
+	m.cred, m.haveCred = cred, true
+	m.status = m.statusForLocked(o.Now())
+	return m, nil
+}
+
+// Snapshot 返回当前状态；若 access token 即将过期则**先尝试刷新**（阻塞到刷新结束）。
+//
+// 为什么在"读状态"时刷新：/healthz 与控制台都会周期性调用它，这是唯一能保证
+// "用户看到 expired 时确实已经没有可用 token"的时机；后台定时器会带来额外的协程生命周期。
+func (m *Manager) Snapshot(ctx context.Context) Snapshot {
+	if m.needsRefresh() {
+		if err := m.Refresh(ctx, false); err != nil {
+			// 刷新失败已经把状态置为 expired，这里只是避免把错误再抛给健康检查。
+			m.opts.Logger.Warn("授权刷新失败", "err", err)
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.snapshotLocked()
+}
+
+// Status 返回当前状态快照，**不触发刷新**（供日志/首屏使用）。
+func (m *Manager) Status() Snapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.snapshotLocked()
+}
+
+// Credential 返回当前凭据与其是否存在的标志（上游客户端用它取 access token）。
+func (m *Manager) Credential() (Credential, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.haveCred {
+		return Credential{}, false
+	}
+	return m.cred, true
+}
+
+// Refresh 刷新 access token。
+//
+// force=false 时若凭据仍然新鲜则直接返回 nil（调用方无需判断）；
+// force=true 用于"用户点了重新登录/手动刷新"。
+func (m *Manager) Refresh(ctx context.Context, force bool) error {
+	// 单飞：并发调用会排队，只有第一个真正发请求；后续进入时状态已被更新。
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+
+	m.mu.Lock()
+	if !m.haveCred {
+		m.mu.Unlock()
+		return ErrNoCredential
+	}
+	if m.fromEnv {
+		// 环境变量模式的凭据由外部管理，网关不去刷新（刷了也无处写回）。
+		m.mu.Unlock()
+		return nil
+	}
+	if !force && !m.needsRefreshLocked() {
+		m.mu.Unlock()
+		return nil
+	}
+	cred := m.cred
+	m.mu.Unlock()
+
+	if cred.RefreshToken == "" {
+		err := fmt.Errorf("%w：没有刷新令牌", ErrRefreshFailed)
+		m.setError(err)
+		return err
+	}
+	if !cred.RefreshTokenExpiresAt.IsZero() && !m.opts.Now().Before(cred.RefreshTokenExpiresAt) {
+		err := fmt.Errorf("%w：刷新令牌已于 %s 过期", ErrRefreshTokenExpired,
+			cred.RefreshTokenExpiresAt.Format(time.RFC3339))
+		m.setError(err)
+		return err
+	}
+
+	next, err := m.doRefresh(ctx, cred)
+	if err != nil {
+		m.setError(err)
+		return err
+	}
+	// 落盘失败不阻断本次请求：内存里已有新 token，只是重启后需要重新刷新。
+	if saveErr := SaveFile(m.opts.Path, next); saveErr != nil {
+		m.opts.Logger.Warn("授权凭据落盘失败", "path", m.opts.Path, "err", saveErr)
+	}
+	m.mu.Lock()
+	m.cred, m.haveCred, m.lastErr = next, true, nil
+	m.status = m.statusForLocked(m.opts.Now())
+	m.mu.Unlock()
+	m.opts.Logger.Info("授权已刷新", "expires_at", formatTime(next.AccessTokenExpiresAt), "user_id_present", next.UserID != "")
+	return nil
+}
+
+// SetCredential 安装一组新凭据（登录回调/导入成功后调用），并落盘。
+//
+// 落盘在返回前完成：否则"登录成功但重启又未授权"会让用户以为登录没生效。
+func (m *Manager) SetCredential(cred Credential) error {
+	if cred.AccessToken == "" {
+		return errors.New("凭据缺少 access_token")
+	}
+	if m.opts.Path == "" {
+		return errors.New("未配置 auth 文件路径，无法保存凭据")
+	}
+	if err := SaveFile(m.opts.Path, cred); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.cred, m.haveCred, m.fromEnv, m.lastErr = cred, true, false, nil
+	m.status = m.statusForLocked(m.opts.Now())
+	m.mu.Unlock()
+	m.opts.Logger.Info("授权凭据已更新", "expires_at", formatTime(cred.AccessTokenExpiresAt))
+	return nil
+}
+
+// Logout 删除本地凭据并把状态置为未授权。
+//
+// 上游撤销（network）由调用方决定是否执行：本方法只保证本地不再持有 token，
+// 因为"用户点了退出"必须无条件生效，不能因为上游不可达而失败。
+func (m *Manager) Logout(ctx context.Context) error {
+	m.mu.Lock()
+	m.cred, m.haveCred, m.fromEnv, m.lastErr = Credential{}, false, false, nil
+	m.status = StatusUnauthenticated
+	path := m.opts.Path
+	m.mu.Unlock()
+
+	if path == "" {
+		return nil
+	}
+	if err := RemoveFile(path); err != nil {
+		return err
+	}
+	m.opts.Logger.Info("已退出登录并删除本地凭据", "path", path)
+	return nil
+}
+
+// needsRefresh 在锁外判断是否需要刷新（先快速看状态，避免每次都抢锁）。
+func (m *Manager) needsRefresh() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.needsRefreshLocked()
+}
+
+// needsRefreshLocked 判断凭据是否过期或即将过期。
+func (m *Manager) needsRefreshLocked() bool {
+	if !m.haveCred || m.fromEnv {
+		return false
+	}
+	if m.cred.AccessToken == "" {
+		return true
+	}
+	// 过期时间未知时不做主动刷新：盲目刷新会浪费上游配额，且可能把有效 token 换掉。
+	if m.cred.AccessTokenExpiresAt.IsZero() {
+		return false
+	}
+	return !m.opts.Now().Add(m.opts.RefreshMargin).Before(m.cred.AccessTokenExpiresAt)
+}
+
+// statusForLocked 依据凭据推导状态字。
+func (m *Manager) statusForLocked(now time.Time) Status {
+	if !m.haveCred {
+		return StatusUnauthenticated
+	}
+	if m.fromEnv {
+		return StatusEnvironment
+	}
+	if m.cred.AccessTokenExpiresAt.IsZero() {
+		return StatusAuthorized
+	}
+	if now.Before(m.cred.AccessTokenExpiresAt) {
+		return StatusAuthorized
+	}
+	return StatusExpired
+}
+
+// snapshotLocked 组装快照（调用方持锁）。
+func (m *Manager) snapshotLocked() Snapshot {
+	s := Snapshot{
+		Status:           m.status,
+		UserID:           m.cred.UserID,
+		ExpiresAt:        m.cred.AccessTokenExpiresAt,
+		RefreshExpiresAt: m.cred.RefreshTokenExpiresAt,
+	}
+	if m.lastErr != nil {
+		s.LastError = m.lastErr.Error()
+	}
+	return s
+}
+
+// setError 记录刷新失败并把状态降级为 expired（未授权状态保持未授权）。
+func (m *Manager) setError(err error) {
+	m.mu.Lock()
+	m.lastErr = err
+	if m.haveCred {
+		m.status = StatusExpired
+	}
+	userID := m.cred.UserID
+	m.mu.Unlock()
+	m.opts.Logger.Error("授权刷新失败", "err", err, "user_id_present", userID != "")
+}
+
+// formatTime 统一时间格式（零值输出空串，便于日志与前端判断"未知"）。
+func formatTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
