@@ -465,6 +465,8 @@ gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过�
 |---|---|---|
 | 1 | 上一版发出的 `redirect_uri` | ❌ 本机地址 `http://127.0.0.1:<port>/login/oauth-srdcloud-redirect`——本机随机端口不可能在上游注册 |
 | 2 | 上一版发出的授权端点 | ❌ `/oauth/authorize`——上游 SPA 路由表里没有这个路径，服务端一律回 200 外壳再被前端渲染成 404 |
+| 2b | 路由表实测（复算方法） | ✅ 抓 `https://www.srdcloud.cn/js/app.2e947c4e.js`（2,327,901 B），正则取 `{'path':'…'}` 得 **29 条**路由；含 oauth 的 10 条里 `/login/oauth/authorize` 与 `/login/oauth-srdcloud-redirect` 都在，**`/oauth/authorize` 不在**（`grep "oauth/authorize"` 的 3 次命中全在 `/login/oauth/authorize` 内部）。bundle 里上游自己的拼法 `(codeUrl\|\|'/')+'login/oauth/authorize?…'` 与我们同构 |
+| 2c | 服务端不区分路径（排除"服务端 404"） | ✅ `curl` 直取旧/新两个路径均为 HTTP 200、0 跳转、同一份外壳（`<title>研发云，一站式云上开发</title>`），所以 404 只能是前端路由分支 |
 | 3 | 权威形状来源 | ✅ 本机原版 `codefree-o` 1.12.0，用空 `OPENCODE_TEST_HOME` + `BROWSER=echo` 触发登录提示，逐字符取到 URL 与两条中文提示 |
 | 4 | 更正后的端点/参数 | ✅ `/login/oauth/authorize` + `redirect_uri=https://www.srdcloud.cn/login/oauth-srdcloud-redirect` + `state=base64url(本机回调地址)`，与原版逐参数一致 |
 | 5 | `randomCode` 熵 | ✅ 我们 4 字节（8 hex），原版 2 字节；state 对外可见，故意放大一倍 |
