@@ -1621,6 +1621,14 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
    表现为 `signal arrived during cgo execution` 直接崩掉（`go test` 报 FAIL，不是断言失败）。
    现在约束与 `desktop_stub.go` 逐字一致；`desktop_test.go` 里那条 stub 用例也改成**先判 `Enabled()`
    再调 setter**，不在真外壳上从测试 goroutine 碰窗口系统。
+10. **AppKit 必须在进程主线程上，`runtime.LockOSThread` 不等于主线程**。`run()` 原来是
+    `go desk.Run(...)`，`Run` 里 `LockOSThread` 只是"钉住当前这个 goroutine 所在的线程"，
+    而那是运行时随便给的 M，不是进程主线程。macOS runner 上的真实表现是 `NSException` → `SIGABRT`，
+    栈顶是 `cf_macos_status_item_create`（`libc++abi: terminating due to uncaught exception`）。
+    现在 `run()` 看 `desktopNeedsMainThread`（darwin=true，windows/stub=false）：macOS 上主 goroutine
+    进 AppKit 事件循环，服务与优雅关闭搬到另一个 goroutine，两边共用同一个 `ctx`/`quit`。
+    另外 `.m` 的每个入口都加了 `@catch`：无图形会话时降级成"打印 + 继续以无界面方式运行"，
+    而不是 abort（`-desktop-selftest` 因此能按约定回退出码 3，而不是把没测记成通过）。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与

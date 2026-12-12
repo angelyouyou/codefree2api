@@ -272,3 +272,10 @@ func cfMacRebuildMenu() {
 		b.rebuildMenu()
 	}
 }
+
+// desktopNeedsMainThread 说明桌面外壳是否**必须**在进程主线程上跑。
+// AppKit 只能用在主线程；`runtime.LockOSThread` 只能"钉住当前线程"，从 goroutine 里钉住的
+// 并不是主线程——第一次真跑就是这样崩的（NSException → SIGABRT，栈里是
+// cf_macos_status_item_create 从 run() 的 goroutine 里被调用）。
+// 因此 run() 看到这个常量就把主 goroutine 让给事件循环，服务侧的收尾搬到另一个 goroutine。
+const desktopNeedsMainThread = true

@@ -429,8 +429,62 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// 显式要桌面形态却落到 stub：必须说出来，不能让用户以为托盘在后台。
 		fmt.Fprintf(stderr, "提示：本构建不含桌面外壳（需要 -tags desktop 且 Windows），已按无界面方式运行；控制台：%s\n", consoleAddr)
 	}
+	// awaitAndShutdown 是"服务侧"的收尾：等信号 / 等 Serve 报错 / 等菜单退出，然后优雅关闭。
+	// 抽成闭包是为了让 macOS 分支能把主 goroutine 让给 AppKit 事件循环（见下面的说明）。
+	awaitAndShutdown := func() int {
+		select {
+		case err := <-serveErr:
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				lg.Error("服务异常退出", "err", err)
+				fmt.Fprintf(stderr, "服务异常退出：%v\n", err)
+				return exitRuntime
+			}
+			return exitOK
+		case <-ctx.Done():
+			fmt.Fprintln(stdout, "收到退出信号，正在关闭（等待在途请求，最多 10s）…")
+		case <-quit:
+			fmt.Fprintln(stdout, "从桌面菜单退出，正在关闭（等待在途请求，最多 10s）…")
+			stop()
+		}
+
+		// 9) 优雅关闭：先停监听并等待在途请求，超时后强制断开。
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+		defer cancel()
+		if err := hs.Shutdown(shutdownCtx); err != nil {
+			lg.Error("优雅关闭超时，强制退出", "err", err)
+			fmt.Fprintf(stderr, "优雅关闭超时，强制退出：%v\n", err)
+			_ = hs.Close()
+			return exitRuntime
+		}
+
+		// 等待 Serve goroutine 收尾，确保监听器确实已释放（否则退出码会抢跑）。
+		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			lg.Error("关闭期间错误", "err", err)
+			fmt.Fprintf(stderr, "关闭期间错误：%v\n", err)
+			return exitRuntime
+		}
+		// 等清理 goroutine 收尾，避免关闭库与清理并发进行（Close 后 Ping 会失败但不致命）。
+		<-cleanupDone
+		<-catalogDone
+		lg.Info("服务已停止")
+		fmt.Fprintln(stdout, "已停止。")
+		return exitOK
+	}
+
 	if desk.Enabled() {
-		go desk.Run(ctx, func() { quitOnce.Do(func() { close(quit) }) })
+		quitFn := func() { quitOnce.Do(func() { close(quit) }) }
+		if desktopNeedsMainThread {
+			// AppKit 只能在进程主线程上用，而 Go 里只有主 goroutine 确定跑在主线程
+			// （runtime.LockOSThread 只是"钉住当前线程"，从 goroutine 里钉住的不是主线程）。
+			// 所以主 goroutine 进事件循环，服务与关闭流程交给另一个 goroutine：
+			// 两边都受同一个 ctx/quit 约束，谁先触发都能正常收尾。
+			// 这是 macOS 与 Windows 唯一的结构差异——Windows 的消息循环可以在任意 OS 线程上跑。
+			result := make(chan int, 1)
+			go func() { result <- awaitAndShutdown() }()
+			desk.Run(ctx, quitFn)
+			return <-result
+		}
+		go desk.Run(ctx, quitFn)
 		lg.Info("桌面外壳已启动", "console_url", consoleAddr)
 		// 授权状态用轮询同步给菜单：auth.Manager 没有变更回调，
 		// 为一个只影响菜单文案的展示加订阅机制不划算；5s 一次的开销可以忽略。
@@ -453,41 +507,5 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}()
 	}
 
-	select {
-	case err := <-serveErr:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			lg.Error("服务异常退出", "err", err)
-			fmt.Fprintf(stderr, "服务异常退出：%v\n", err)
-			return exitRuntime
-		}
-		return exitOK
-	case <-ctx.Done():
-		fmt.Fprintln(stdout, "收到退出信号，正在关闭（等待在途请求，最多 10s）…")
-	case <-quit:
-		fmt.Fprintln(stdout, "从桌面菜单退出，正在关闭（等待在途请求，最多 10s）…")
-		stop()
-	}
-
-	// 9) 优雅关闭：先停监听并等待在途请求，超时后强制断开。
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-	defer cancel()
-	if err := hs.Shutdown(shutdownCtx); err != nil {
-		lg.Error("优雅关闭超时，强制退出", "err", err)
-		fmt.Fprintf(stderr, "优雅关闭超时，强制退出：%v\n", err)
-		_ = hs.Close()
-		return exitRuntime
-	}
-
-	// 等待 Serve goroutine 收尾，确保监听器确实已释放（否则退出码会抢跑）。
-	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		lg.Error("关闭期间错误", "err", err)
-		fmt.Fprintf(stderr, "关闭期间错误：%v\n", err)
-		return exitRuntime
-	}
-	// 等清理 goroutine 收尾，避免关闭库与清理并发进行（Close 后 Ping 会失败但不致命）。
-	<-cleanupDone
-	<-catalogDone
-	lg.Info("服务已停止")
-	fmt.Fprintln(stdout, "已停止。")
-	return exitOK
+	return awaitAndShutdown()
 }

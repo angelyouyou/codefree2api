@@ -4,8 +4,11 @@
 // retain/release 配对），ARC 会让"谁持有"这件事在 cgo 边界上变得看不出来。
 // 每个入口都带 @autoreleasepool，避免 AppKit 在 Go 调用的线程上堆积临时对象。
 //
-// 所有函数都假定调用方已在主线程（Go 侧用 runtime.LockOSThread 保证）；
+// 所有函数都假定调用方在**进程主线程**上（Go 侧靠 run() 把主 goroutine 让给事件循环来保证，
+// 见 desktopNeedsMainThread）；光有 runtime.LockOSThread 不够——它只钉住当前线程，不保证是主线程。
 // 唯一例外是 cf_macos_schedule_rebuild，它自己把工作转回主线程。
+// 每个入口都兜了 @catch：AppKit 在无图形会话里抛 NSException，而 ObjC 未捕获异常会 abort 进程，
+// 那会把"这台机器起不了菜单栏"变成"服务崩了"。
 //
 // 为什么这里必须有 `//go:build desktop && cgo`：
 //   Go 对**目标平台上的**非 Go 源文件有硬规则——只要目录里出现 .m 而本次构建没开 cgo，
@@ -19,6 +22,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <dispatch/dispatch.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -52,9 +56,17 @@ static void ensure_app(void) {
 
 void cf_macos_init(void) {
 	@autoreleasepool {
-		ensure_app();
-		if (gTarget == nil) {
-			gTarget = [[CFMenuTarget alloc] init];
+		@try {
+			ensure_app();
+			if (gTarget == nil) {
+				gTarget = [[CFMenuTarget alloc] init];
+			}
+		} @catch (NSException *e) {
+			// 没有 WindowServer 会话时（CI、SSH、launchd 早期）AppKit 会抛 NSException，
+			// 而 ObjC 未捕获异常默认让进程 abort——那会把"这台机器起不了菜单栏"
+			// 变成"服务崩了"。这里降级成打印 + 继续，由 Go 侧按无界面运行处理。
+			fprintf(stderr, "菜单栏初始化失败（%s）：%s\n",
+			        [[e name] UTF8String], [[e reason] UTF8String]);
 		}
 	}
 }
@@ -68,6 +80,7 @@ int cf_macos_activation_policy(void) {
 
 void *cf_macos_status_item_create(const char *tooltip, const char *fallback_title) {
 	@autoreleasepool {
+		@try {
 		ensure_app();
 		NSStatusItem *item = [[NSStatusBar systemStatusBar]
 		    statusItemWithLength:NSVariableStatusItemLength];
@@ -99,6 +112,13 @@ void *cf_macos_status_item_create(const char *tooltip, const char *fallback_titl
 		}
 		gItem = item;
 		return (void *)item;
+		} @catch (NSException *e) {
+			// NSStatusBar 在无 GUI 会话里会抛 NSException（实测 macOS runner 上就是这条）。
+			// 兜住它，返回 NULL，让 Go 侧走"继续以无界面方式运行"的既有降级路径。
+			fprintf(stderr, "菜单栏图标创建失败（%s）：%s\n",
+			        [[e name] UTF8String], [[e reason] UTF8String]);
+			return NULL;
+		}
 	}
 }
 
@@ -172,9 +192,16 @@ void cf_macos_status_item_attach_menu(void *itemPtr, void *menuPtr) {
 }
 
 void cf_macos_run(void) {
-	@autoreleasepool {
-		ensure_app();
-		[NSApp run];
+	@try {
+		@autoreleasepool {
+			ensure_app();
+			[NSApp run];
+		}
+	} @catch (NSException *e) {
+		// 事件循环自己抛异常的情况：打印后返回，Go 侧看到 Run 回来了就继续服务，
+		// 不会把整个进程带崩（与"没有菜单栏"同一种降级）。
+		fprintf(stderr, "菜单栏事件循环异常退出（%s）：%s\n",
+		        [[e name] UTF8String], [[e reason] UTF8String]);
 	}
 }
 

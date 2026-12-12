@@ -768,3 +768,8 @@ func decodeConsole(raw []byte) string {
 	}
 	return string(utf16.Decode(buf))
 }
+
+// desktopNeedsMainThread 说明桌面外壳是否**必须**在进程主线程上跑。
+// Windows 的窗口消息循环可以在任意 OS 线程上运行（Run 里自己 LockOSThread 即可），
+// 所以这里是 false，run() 照旧用 goroutine 起托盘。
+const desktopNeedsMainThread = false
