@@ -1431,6 +1431,13 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 | 弹菜单前 `SetForegroundWindow` | 不置前时点击菜单外部菜单不会消失（Win32 经典坑） |
 | `TrackPopupMenu` 用 `TPM_RETURNCMD` | 让 `WM_COMMAND` 走返回值而不是消息队列，分发逻辑更直白 |
 | `WM_CLOSE` → `DestroyWindow` → `WM_DESTROY` → `PostQuitMessage` | 跨线程不能直接 `DestroyWindow`，所以 ctx 结束时是 `PostMessage(WM_CLOSE)` |
+| 收到 `TaskbarCreated` 广播要重新 `NIM_ADD` | 图标是 Shell 侧的登记项，`explorer.exe` 重启或任务栏重建后登记全丢（v1.26 补，见下） |
+
+**v1.26 补「任务栏重建后图标自己回来」**：`explorer.exe` 重启（任务管理器结束进程再启动、系统更新、会话解锁）之后，通知区域里所有第三方图标都会消失，因为它们只是 Shell 侧的登记项，不在进程里。Win32 对此的正解是监听系统注册消息 `RegisterWindowMessageW("TaskbarCreated")`——Explorer 重建任务栏时会向所有顶层窗口广播，收到后重新 `Shell_NotifyIconW(NIM_ADD)` 即可。修复前本实现没有订阅这条消息（`grep TaskbarCreated` 为空），所以图标一旦消失只能重启程序。
+
+实现要点三条：① 注册消息编号是**运行期分配**的（`0xC000–0xFFFF` 区段），必须 `RegisterWindowMessageW` 现取，不能写死常量，因此它只能放在 `switch` 之前用 `if` 比对（`case` 只吃编译期常量）；② 重加之前先 `NIM_DELETE`，因为同一个 `hWnd+uID` 重复 `NIM_ADD` 会失败，而删一条不存在的登记只是返回失败、无害；③ 失败一律静默——图标不显示是体验问题，不值得在窗口过程里弹错或让托盘线程崩掉。两条新单测（`-tags desktop`）：`TestResolveTaskbarCreatedMessage_UC_WIN_01` 断言编号非零、落在注册消息区段、重复调用不漂移（拿到 0 就等于这条修复是死代码），`TestReAddIcon_NoWindowIsNoop_UC_WIN_01` 断言窗口未建时是空操作。**边界**：本用例证明不了"Explorer 真的重启后图标回来了"，那要真去结束 `explorer.exe`——留给 §9.6 的人工清单。
+
+**哪个产物带托盘，必须分清（v1.26 踩过的坑）**：`dist/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 产物，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面外壳已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
 
 菜单内容（`internal/desktop.BuildMenu`，固定顺序）：
 `打开控制台（含地址）` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。

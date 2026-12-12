@@ -45,6 +45,11 @@ const (
 	wmApp           = 0x8000
 	trayCallbackID  = wmApp + 1
 
+	// taskbarCreatedName 是 Explorer 在任务栏重建后广播的注册消息名。
+	// 图标是 Shell 侧的登记项，任务栏一重建（explorer.exe 重启、会话解锁）就全没了；
+	// 收到这个消息必须重新 Shell_NotifyIcon(NIM_ADD)，否则用户只能重启程序才找得回图标。
+	taskbarCreatedName = "TaskbarCreated"
+
 	nimAdd     = 0x00000000
 	nimModify  = 0x00000001
 	nimDelete  = 0x00000002
@@ -89,6 +94,7 @@ var (
 	procGetMessage          = user32.NewProc("GetMessageW")
 	procTranslateMessage    = user32.NewProc("TranslateMessage")
 	procDispatchMessage     = user32.NewProc("DispatchMessageW")
+	procRegisterWindowMsg   = user32.NewProc("RegisterWindowMessageW")
 	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
 	procPostMessage         = user32.NewProc("PostMessageW")
 	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
@@ -185,6 +191,30 @@ var (
 	trayInstance   *windowsTray
 	trayInstanceMu sync.Mutex
 )
+
+// taskbarCreatedMsg 是 RegisterWindowMessageW("TaskbarCreated") 的返回值，0 表示没注册上。
+// 注册消息的编号由系统分配（0xC000–0xFFFF 区段），所以必须运行期查，不能写死常量。
+var taskbarCreatedMsg uint32
+
+// resolveTaskbarCreatedMessage 取"任务栏已重建"广播消息的编号，取到后缓存。
+//
+// RegisterWindowMessageW 对同一个名字返回同一个编号且引用计数只增不减，重复调用无副作用；
+// 拆成独立函数是为了让测试能验证"真的注册上了"（返回 0 就等于这个健壮性修复是空的）。
+func resolveTaskbarCreatedMessage() uint32 {
+	if taskbarCreatedMsg != 0 {
+		return taskbarCreatedMsg
+	}
+	name, err := syscall.UTF16PtrFromString(taskbarCreatedName)
+	if err != nil {
+		return 0
+	}
+	id, _, _ := procRegisterWindowMsg.Call(uintptr(unsafe.Pointer(name)))
+	if id == 0 {
+		return 0
+	}
+	taskbarCreatedMsg = uint32(id)
+	return taskbarCreatedMsg
+}
 
 // newDesktop 在带 desktop 标签的 Windows 构建里返回真实现。
 func newDesktop(cfg desktopConfig) desktopShell {
@@ -292,6 +322,8 @@ func (t *windowsTray) createWindow() error {
 		return fmt.Errorf("CreateWindowEx 失败：%v", callErr)
 	}
 	t.hwnd = hwnd
+	// 注册"任务栏已重建"的广播消息编号：失败不影响托盘，只是 Explorer 重启后图标不回来。
+	_ = resolveTaskbarCreatedMessage()
 	return nil
 }
 
@@ -347,6 +379,22 @@ func (t *windowsTray) removeIcon() {
 	}
 	data := t.iconData()
 	_, _, _ = procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&data)))
+}
+
+// reAddIcon 在任务栏重建后重新登记图标并补回提示文字。
+//
+// 为什么先删再加：Explorer 重启后 Shell 侧未必留下干净状态，NIM_DELETE 对不存在的登记
+// 返回失败但无害，先删能保证后面的 NIM_ADD 不会撞 uID 冲突（同一 hWnd+uID 重复添加会失败）。
+// 失败一律静默：图标不显示是体验问题，不值得为它在窗口过程里弹错误。
+func (t *windowsTray) reAddIcon() {
+	if t.hwnd == 0 {
+		return
+	}
+	t.removeIcon()
+	if err := t.addIcon(); err != nil {
+		return
+	}
+	t.refreshTip()
 }
 
 // iconData 拼出托盘数据结构（每次修改都要重新填，Win32 不保存引用）。
@@ -496,6 +544,15 @@ func trayWndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	trayInstanceMu.Lock()
 	t := trayInstance
 	trayInstanceMu.Unlock()
+
+	// 任务栏重建的广播消息编号是运行期分配的，不能用 case 常量匹配，只能先比对。
+	// 这一条必须在 switch 之前：否则它会落到 DefWindowProc，图标就再也不回来了。
+	if msg := uint32(message); taskbarCreatedMsg != 0 && msg == taskbarCreatedMsg {
+		if t != nil {
+			t.reAddIcon()
+		}
+		return 0
+	}
 
 	switch uint32(message) {
 	case trayCallbackID:
