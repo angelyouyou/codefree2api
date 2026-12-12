@@ -666,7 +666,7 @@ OAuthCredential {
   **文件格式与原版逐字段同形（R-16，v1.21）**：`access_token_expires_at`/`refresh_token_expires_at` 写 **Unix 毫秒整数**（原版实测值如 `1796893570952`）。我们最初写 RFC3339 字符串，两边共用数据目录时**互相把对方的文件读成"已过期"**（表现为"刚登录完就过期"）。读取端做兼容：毫秒整数、秒整数、RFC3339 字符串都接受（历史文件不废），写出端只写毫秒。`store_interop_test.go` 用原版真实值 `1796893570952` ↔ `2026-12-10T09:06:10.952Z` 双向断言；本版新增 `cf_token` / `cf_refresh_token` / `cf_token_expires_at` / `cf_refresh_expires_at` 四个字段（同样是毫秒）；
 - **刷新（两条链各自判断，互不阻塞）**：`Snapshot()`/`Refresh()` 先看哪条链快到期（提前 60s 余量）→ `refreshMu` 串行化 → 分别发请求。cf 链失败**不会**把已经成功的标准链丢弃（标准链那半照样落盘），只有两条都失败才置 `expired`；
 - **导入**（auto 模式）：定位本机 codefree-o 的 `codefree.json` → AES-256-GCM 解密 refresh token（密钥派生自机器/安装特征，需抓包/逆向确认 `decryptLocalRefreshToken` 细节；macOS 下 codefree-o 同样存在 `~/.codefree-o`，逻辑可复用）→ `exchangeLegacyAccessToken` 换取网关凭据；
-- **登出**：`Logout` → 调上游撤销 + 删除本地文件（`remove CodeFree authorization`）。
+- **登出**：`Logout` → 撤销（**尽力而为**：上游没有撤销接口，见 §5.5.3）+ 安全擦除本地文件（零覆盖后删除），状态变未授权。
 
 ### 5.5.2 cf 令牌链（2026-12-12 实测，chat 能通的关键）
 
@@ -745,7 +745,40 @@ OAuthCredential {
 | 文件含 2h 后过期 token | `authorized` | `auth_user_id=u***6`（脱敏）、`auth_expires_at=2026-12-09T17:01:25Z`；响应与日志**均无 token 原文**（脚本 grep 断言） |
 | 文件损坏 | 启动即失败 | 退出码 2，stderr 给出文件路径与「可删除该文件后重新登录」 |
 
-**未落地（M1 剩余）**：控制台「登录」按钮 + 2s 轮询 ≤180 次的前端接线（后端端点已全部可用，见 §5.3.1）；codefree-o 本地导入（`🔶 延后`，见 §17 #2）；Windows 上 `0600` 只是接口约定，真正的 ACL 收紧见 §9.1（**当前 Windows 上 auth 文件对其他同机用户仍可读，这是已知缺口**）；上游 revoke 调用。
+**未落地（M1 剩余）**：控制台「登录」按钮 + 2s 轮询 ≤180 次的前端接线（后端端点已全部可用，见 §5.3.1）；codefree-o 本地导入（`🔶 延后`，见 §17 #2）；Windows 上 `0600` 只是接口约定，真正的 ACL 收紧见 §9.1（**当前 Windows 上 auth 文件对其他同机用户仍可读，这是已知缺口**）。
+
+### 5.5.3 登出与上游撤销（2026-12-12：上游**没有**撤销接口，改用"本地硬保证"）
+
+**要回答的问题**：用户点「退出登录」时，我们能不能让上游立刻作废令牌？
+
+**结论：不能。上游没有 token 撤销接口。** 三条独立证据：
+
+| 证据 | 做法 | 结果 |
+|---|---|---|
+| 候选端点探测 | 对 `srdcloud.cn` 打 14 条最可能的撤销/登出路径（`/oauth/revoke`、`/oauth/revoke_token`、`/oauth/logout`、`/logout`、`/oauth/token/revoke`、`/user/logout`、`/session/logout`、`/sso/logout`、`/user/session`、`/oauth2/revoke`、`/token/revoke`、`/account/logout`、`/unifyAccountLogout.do`、`/oauth/access_token/revoke`） | **全部 501**：`{"Status":501,"Detail":"接口调用失败,可能原因:接口未定义或接口版本不正确"}`——API 网关明确说"没有这个接口"，不是权限问题 |
+| 换 token 端点是否兼做撤销 | 用 `grant_type=revoke / revoke_token / logout / invalidate_token` 打 `/oauth/access_token` | 一律 **400** `{"error":"Not Found","error_description":"Not Found."}`——该端点只认 `authorization_code`/`refresh_token`/`refresh_x_cf_token` |
+| 原版二进制 | 扫 `codefree2api-server.exe` 全量字符串 | 上游端点只有 **2 个**：`/api/usercenterbackend/oauth/access_token` 与 `/api/usercenterbackend/user`；有 `handleCodeFreeLogout` 与 `upstream.(*OAuthAuthenticator).Logout`，但**没有任何 revoke URL** ⇒ 原版登出同样只动本地 |
+| 前端 bundle | 抓 `js/app.2e947c4e.js`（2,327,901 B）找 `/api/...` 路径 | 混淆后只暴露 `/api/usercenterbackend` 基址；`logout` 的唯一命中是第三方 IdP（`open.e.189.cn`）的统一点，与本服务无关 |
+
+**因此本项目的登出语义（已落地 `internal/auth/logout.go`）**：
+
+1. **硬保证是本地**：先把内存状态清空（`epoch++` 作废进行中的刷新），再**零覆盖** auth 文件、然后删除（`secureRemove`）——直接 unlink 只去掉目录项，令牌仍可能留在磁盘块里；
+2. **撤销是尽力而为、默认关闭**：只有配置了 `CODEFREE_REVOKE_URL` 才按 RFC 7009 形状（`token` + `token_type_hint=refresh_token` + `client_id` + `client_secret`）发一次，5s 超时；失败**不阻断**登出，只记 `warn`。这个开关是给"上游将来补接口"或"接自建代理"留的口子，不配就一个请求都不发；
+3. **environment 模式不删不撤销**：凭据由环境变量管理，删了重启又回来，反而让人以为登出没生效——只清内存状态并在日志里说明；
+4. **与刷新的竞态**：刷新在网络上跑着时用户点登出，刷新回来若照旧落盘就等于把凭据写回去。`Manager.epoch` 专门处理它：刷新捕获出发时的代数，落盘前发现代数变了就返回 `ErrLoggedOut`，**不写盘、不改状态**。
+
+**真实二进制验证（2026-12-12，用真实凭据的副本做，避免销毁唯一凭据）**：
+
+| 步骤 | 结果 |
+|---|---|
+| 登出前 `/healthz` | `auth_status=authorized` |
+| `POST /auth/codefree/logout` | **200** `{"status":"ok"}` |
+| 登出后 `/healthz` | `auth_status=missing`（外部契约值），auth 文件**已不存在** |
+| 登出后再发 chat | **502** `upstream_auth_required`「尚未登录 CodeFree：请打开控制台完成授权后再试」（与原版对拍口径一致，见 §18.5；不是 crash） |
+| 配一个不可达的 `CODEFREE_REVOKE_URL` 再登出 | 仍 **200**、文件已删；日志两条：`已退出登录并安全擦除本地凭据` + `上游撤销未成功（本地凭据已清除）`（带 `dial tcp ... connection refused` 原文） |
+| 登出是否影响上游会话 | **不影响**（上游没有撤销接口），所以"登出后旧令牌在别处仍可用"是上游的固有性质，必须写进文档而不是假装做到了 |
+
+**回归（6 例，`internal/auth/logout_test.go`）**：配端点时撤销形状（token/token_type_hint/client_id/client_secret）；未配端点时**零请求**；撤销 500 时登出仍成功且文件已删；**登出与刷新撞车**（刷新在飞、登出先到 → `ErrLoggedOut`、文件不复活、内存无令牌）；`secureRemove` 覆盖后删除 + 对不存在文件视作成功；`TestSetCredentialAndLogout` 原有的状态机断言。
 
 ---
 
@@ -916,7 +949,22 @@ message_start → content_block_start(thinking) → content_block_delta(thinking
 
 `count_tokens` 对"你是助手"+"hello world" 返回 `{"input_tokens":7}`，且**不触发任何上游调用**；缺 `max_tokens` 返回 Anthropic 形状 `{"type":"error","error":{"type":"invalid_request_error",...}}`。
 
-**未验证**：真实 Anthropic SDK 客户端（claude-code 等）直连；官方 SDK 对 `thinking` 块 `signature` 字段的要求（本网关不产出 signature，若 SDK 强校验需补）；真实账号下的工具往返。
+**真实账号实测（2026-12-12，v1.24）**：`/v1/messages` 非流式 **200**（`content=[thinking,text]`、
+`stop_reason=end_turn`、`usage{35,3}`）；流式 **200**（事件序列 `message_start → content_block_start →
+content_block_delta → content_block_stop → message_delta → message_stop`）；`count_tokens` **200**
+（`{"input_tokens":9}`）；**工具往返 200**（`stop_reason=tool_use`，`tool_use` 块 `name=get_weather`、
+`input={"city":"杭州"}`），流式工具往返同样 200 且逐片发 `input_json_delta`（`{"city": "杭州"` + `"}` 两片）。
+
+**同轮修掉一个 schema 缺口**：Claude 把 thinking 块的 `signature` 当**必填字段**（SDK 会原样回传给上游），
+而我们的"思维链"是上游 `reasoning_content`，没有 Anthropic 的签名。此前**不产出** signature，
+真接 Claude SDK 时会因缺字段报错。现在给一个**确定性占位**（`sha256(thinking)` 的 base64，见
+`thinkingSignature`）：同一段思考永远得到同一签名，既满足 schema，又不会让客户端因为"签名变了"判缓存失效；
+流式则在 `content_block_stop` 之前补一条 `signature_delta`。回归：`TestAnthropicStream` 断言事件序列含
+`signature_delta` 且签名可复现，`TestAnthropicToolUse` 断言 thinking 块带非空 `signature`。
+
+**仍未验证**：真实 Anthropic SDK 客户端（claude-code 等）直连（本机没有安装）；`thinking` 的 `signature`
+是我们造的占位串，**上游不会认**——如果将来客户端把它回传给 Anthropic 官方端点校验，必须换成真实签名，
+本项目只服务于"客户端 → 本网关 → 上游"这一条路。
 
 ### 6.4 Responses API 转换要点
 
@@ -969,7 +1017,14 @@ message_start → content_block_start(thinking) → content_block_delta(thinking
 | 流式事件序 | `response.created → response.reasoning_text.delta → response.output_item.added → response.output_text.delta ×2 → response.output_item.done → response.completed → [DONE]` |
 | `DELETE` | `{"id":…,"object":"response.deleted","deleted":true}`；删除后 GET → 404 |
 
-**未验证**：真实 OpenAI SDK 客户端（`openai` npm/pip 的 `responses.create`）直连；`previous_response_id` 跨进程重启（当前由 SQLite 保证，但未做重启后实测）。
+**真实账号实测（2026-12-12，v1.24）**：`/v1/responses` 非流式 **200**（`output_text` 有值、`usage{35,64,99}`、
+`status=incomplete` + `incomplete_details.reason=max_output_tokens` 是 `max_output_tokens=64` 的正确结果）；
+流式 **200**（3537 B，15 个事件：`response.created` → `response.reasoning_text.delta`* → `response.output_text.delta`
+→ `response.completed`（带 `sequence_number=15`）→ `data: [DONE]`）；`store=true` create **200** → `GET
+/v1/responses/{id}` **200**（id 一致、`status=incomplete`）→ `DELETE` **200** → 再 `GET` **404**
+（`response_not_found`）。
+
+**仍未验证**：真实 OpenAI SDK 客户端（`openai` npm/pip 的 `responses.create`）直连；`previous_response_id` 跨进程重启（当前由 SQLite 保证，但未做重启后实测）。
 
 > 流式 `function_call` 增量已于 2026-12-09 补齐并实测（UC-RSP-12，事件序见 §5.6.1 末表）。
 
@@ -2269,7 +2324,7 @@ Client        api/App         upstream.Client      srdcloud
 | UC-AUTH-09 | P1 | 刷新失败（refresh token 作废） | 请求返回 auth_expired 401；控制台提示重新登录；不 panic |
 | UC-AUTH-10 | P1 | environment 模式：填对凭据 | 请求成功；Status 显示 environment |
 | UC-AUTH-11 | P1 | environment 模式：缺 user_id | 启动或首次请求报配置错误 |
-| UC-AUTH-12 | P2 | 控制台"退出登录" | 调用上游撤销 + 删除本地文件，状态变"未授权" |
+| UC-AUTH-12 | P2 | 控制台"退出登录" | **上游没有撤销接口**（§5.5.3：14 条候选路径全 501）→ 撤销只在上报了 `CODEFREE_REVOKE_URL` 时尽力而为；硬保证是**零覆盖后删除**本地文件 + 状态变"未授权"；刷新在飞时结果作废（`ErrLoggedOut`） |
 | UC-AUTH-13 | P2 | auth 文件被外部篡改为非法 JSON | 网关不 crash：置为未授权，等待重新授权 |
 
 ### 15.3 模型目录（model）
@@ -2311,9 +2366,9 @@ UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**UC-CH
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-RSP-01 | P0 | 非流式 create（input=字符串） | 200，含 id/status=completed/output[]/usage |
-| UC-RSP-02 | P0 | 流式 create | 事件序列：response.created → output_item.added → output_text.delta* → output_item.done → response.completed |
-| UC-RSP-03 | P0 | store=true 记录 id → GET /v1/responses/{id} | 取回与 create 响应一致 |
+| UC-RSP-01 | P0 | 非流式 create（input=字符串） | 200，含 id/status=completed（截断时 `incomplete`+`max_output_tokens`）/output[]/usage；**2026-12-12 真实账号已实测** |
+| UC-RSP-02 | P0 | 流式 create | 事件经 `data:` 的 `type` 字段区分：`response.created` → `response.reasoning_text.delta`* / `response.output_text.delta`* → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 15 个事件**（实现不额外发 `output_item.added/done`，OpenAI SDK 以 `type` 为准） |
+| UC-RSP-03 | P0 | store=true 记录 id → GET /v1/responses/{id} | 取回与 create 响应一致；**真实账号实测**（200 → DELETE 200 → 再 GET 404 `response_not_found`） |
 | UC-RSP-04 | P0 | DELETE /v1/responses/{id} → 再 GET | 删除成功（204/200），再取 404 |
 | UC-RSP-05 | P0 | create 带 previous_response_id | Chain 拼接历史，上游 body 含上下文（对拍） |
 | UC-RSP-06 | P0 | previous_response_id 指向已删除/不存在 | 明确 invalid_input 错误，不静默丢上下文 |

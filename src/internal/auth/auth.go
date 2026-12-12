@@ -164,6 +164,10 @@ type Options struct {
 	ClientSecret string
 	// TokenURL 是换取/刷新令牌的端点；为空时用 DefaultTokenURL。
 	TokenURL string
+	// RevokeURL 是撤销令牌的端点（RFC 7009 形状）；为空表示**不撤销**。
+	// 上游目前没有这个接口（§5.5.3 实测 14 条候选路径全部 501），
+	// 所以默认留空：登出只做本地安全擦除。将来上游补了接口可用它接上。
+	RevokeURL string
 
 	// HTTP 是 HTTP 客户端；为空时用带超时的默认客户端。
 	HTTP *http.Client
@@ -192,6 +196,9 @@ type Manager struct {
 	lastErr  error
 	// fileStatus 记录"落盘凭据"的原始状态，用于区分 environment 与文件来源。
 	fromEnv bool
+	// epoch 是"登出代数"：每次 Logout 自增。正在飞行的刷新会带着旧序号回来，
+	// 发现序号变了就丢弃结果，避免把刚删掉的凭据又写回磁盘（见 logout.go 的说明）。
+	epoch uint64
 
 	refreshMu sync.Mutex
 }
@@ -312,6 +319,7 @@ func (m *Manager) Refresh(ctx context.Context, force bool) error {
 	}
 	now := m.opts.Now()
 	cred := m.cred
+	epoch := m.epoch
 	needCf := m.cfNeedsRefreshLocked(cred, now)
 	if force && (cred.CfToken != "" || cred.CfRefreshToken != "") {
 		// 手动刷新时只要本地有 cf 令牌就一并续期（用户点"刷新令牌"就是想要全新的两套）。
@@ -372,6 +380,13 @@ func (m *Manager) Refresh(ctx context.Context, force bool) error {
 	}
 
 	if next != cred {
+		m.mu.Lock()
+		loggedOut := m.epoch != epoch
+		m.mu.Unlock()
+		if loggedOut {
+			// 刷新期间用户点了登出：结果必须作废，否则等于把刚擦掉的凭据又写回去。
+			return ErrLoggedOut
+		}
 		// 落盘失败不阻断本次请求：内存里已有新 token，只是重启后需要重新刷新。
 		if saveErr := SaveFile(m.opts.Path, next); saveErr != nil {
 			m.opts.Logger.Warn("授权凭据落盘失败", "path", m.opts.Path, "err", saveErr)
@@ -444,26 +459,10 @@ func (m *Manager) SetCredential(cred Credential) error {
 	return nil
 }
 
-// Logout 删除本地凭据并把状态置为未授权。
+// Logout 撤销（尽力而为）并清除本地凭据，把状态置为未授权。
 //
-// 上游撤销（network）由调用方决定是否执行：本方法只保证本地不再持有 token，
-// 因为"用户点了退出"必须无条件生效，不能因为上游不可达而失败。
-func (m *Manager) Logout(ctx context.Context) error {
-	m.mu.Lock()
-	m.cred, m.haveCred, m.fromEnv, m.lastErr = Credential{}, false, false, nil
-	m.status = StatusUnauthenticated
-	path := m.opts.Path
-	m.mu.Unlock()
-
-	if path == "" {
-		return nil
-	}
-	if err := RemoveFile(path); err != nil {
-		return err
-	}
-	m.opts.Logger.Info("已退出登录并删除本地凭据", "path", path)
-	return nil
-}
+// 实现与"为什么上游撤销默认关闭"见 logout.go：上游目前没有撤销接口，
+// 登出的硬保证是**本地安全擦除**，撤销只在配置了 RevokeURL 时尝试。
 
 // needsRefresh 在锁外判断是否需要刷新（先快速看状态，避免每次都抢锁）。
 func (m *Manager) needsRefresh() bool {

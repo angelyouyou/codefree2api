@@ -511,5 +511,29 @@ gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过�
 
 **本批遗留（诚实边界）**：`/user` 返回里 `cf_token` 与 `x_cf_token` 的语义差别（
 后者是 chat 用的，前者只出现在同一个响应里，实测两者同时存在但只验证了 `x_cf_token` 可用）；
-`refresh_x_cf_token` 之外的撤销接口仍未实现（`Logout` 只删本地）；
+`refresh_x_cf_token` 之外的撤销接口**经复核确认上游不存在**（见 20 批 1~6 行），登出因此只做本地硬保证；
 codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍报 "refresh token has expired"（时间戳来自本机文件，非本轮引入）。
+
+## 20. 第十三批复核（Responses/Anthropic 真实账号验收 + 登出撤销负结果，2026-12-12）
+
+口径：**同一真实账号**（用户 373814，`auth_status=authorized`）在真实二进制上验收；
+"撤销"一事先证伪再落地，避免把"没做的接口"写成"做了"。
+
+| # | 复核点 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | `/v1/responses` 非流式 | ✅ 200，`output_text` 有值、`usage{35,64,99}`；截断时 `status=incomplete` + `incomplete_details.reason=max_output_tokens`（`max_output_tokens=64` 的正确表现） | `rsp-out.json` |
+| 2 | `/v1/responses` 流式 | ✅ 200，3537 B；`response.created`(seq 0) → `response.reasoning_text.delta`×12 → `response.output_text.delta` → `response.completed`(seq 15) → `data: [DONE]`；只发 `data:` 行、事件类型在 JSON 的 `type` 里（OpenAI SDK 按 `type` 分派） | `rsp-s-out.txt` |
+| 3 | `store` 全链 | ✅ create 200（`resp_51235891dfa00674`）→ GET 200（同 id / `status=incomplete`）→ DELETE 200 → 再 GET **404** `{"code":"response_not_found"}` | `rsp-store-out.json`、`rsp-get2.json` |
+| 4 | `/v1/messages` 非流式 | ✅ 200，`content=[thinking,text]`、`stop_reason=end_turn`、`usage{input 35, output 3}` | `ant-out.json` |
+| 5 | `/v1/messages` 流式 | ✅ 200，786 B；`message_start → content_block_start → content_block_delta → content_block_stop → message_delta → message_stop` | `ant-s-out.txt` |
+| 6 | `count_tokens` | ✅ 200 `{"input_tokens":9}`，不调上游 | `ant-tok.json` |
+| 7 | Anthropic 工具往返（非流式/流式） | ✅ 均 200；`stop_reason=tool_use`、`tool_use.name=get_weather`、`input={"city":"杭州"}`；流式发两片 `input_json_delta`（`{"city": "杭州` + `"}`） | `ant-tool-out.json`、`ant-tool-s-out.txt` |
+| 8 | thinking 块的 `signature` | ✅ 已补：非流式带 `signature`（`sha256(thinking)` 的 base64 占位，确定性可复现），流式在 `content_block_stop` 前补 `signature_delta` | 代码 `api/anthropic.go` 的 `thinkingSignature`；`TestAnthropicStream`（事件序 + 可复现）、`TestAnthropicToolUse`（非空签名） |
+| 9 | 上游撤销接口是否存在 | ❌ **不存在**（三条独立证据）：① 14 条候选路径（`/oauth/revoke`、`/oauth/revoke_token`、`/oauth/logout`、`/logout`、`/oauth/token/revoke`、`/user/logout`、`/session/logout`、`/sso/logout`、`/user/session`、`/oauth2/revoke`、`/token/revoke`、`/account/logout`、`/unifyAccountLogout.do`、`/oauth/access_token/revoke`）全部 **501**「接口未定义或接口版本不正确」；② 换 token 端点对 `grant_type=revoke/revoke_token/logout/invalidate_token` 一律 **400** `{"error":"Not Found"}`；③ 原版二进制只用 `/api/usercenterbackend/oauth/access_token` 与 `/api/usercenterbackend/user` 两个上游端点，**没有任何 revoke URL**（前端 bundle 里 `logout` 的唯一命中是第三方 IdP `open.e.189.cn`，与本服务无关） | §5.5.3 证据表 |
+| 10 | 登出落地 | ✅ `internal/auth/logout.go`：`epoch++` 作废在飞刷新 → 零覆盖 + 删除（`secureRemove`）→ 仅配置 `CODEFREE_REVOKE_URL` 时按 RFC 7009 尝试撤销（5s 超时、失败只 `warn`）；environment 模式不删不撤销 | `TestLogoutRevokesUpstreamWhenConfigured`、`TestLogoutWithoutRevokeURLSkipsNetwork`、`TestLogoutSucceedsWhenRevokeFails`、`TestLogoutDiscardsInFlightRefresh`、`TestSecureRemoveOverwritesThenDeletes` |
+| 11 | 登出与刷新撞车（原实现真 bug） | ✅ 已修：刷新捕获出发时代的 `epoch`，落盘前发现变了就返回 `ErrLoggedOut`，**不写盘、不改状态**；否则"点了登出，令牌又被写回去" | `TestLogoutDiscardsInFlightRefresh`（断言 `ErrLoggedOut`、文件不复活、内存无令牌） |
+| 12 | 登出真实链路（用真实凭据**副本**） | ✅ 登出前 `authorized` → `POST /auth/codefree/logout` **200** `{"status":"ok"}` → 后 `missing`、auth 文件消失 → chat **502** `upstream_auth_required`（与原版口径一致，非 crash） | 真实二进制 + `data-logout` 副本 |
+| 13 | 撤销失败时的降级 | ✅ 配不可达 `CODEFREE_REVOKE_URL` 再登出：仍 **200**、文件已删；日志 `已退出登录并安全擦除本地凭据` + `上游撤销未成功（本地凭据已清除）`（含 `dial tcp … connection refused` 原文） | `data-logout2` 副本的 `gateway.log` |
+| 14 | 诚实边界 | ⚠️ 登出**不会**让上游旧令牌失效（上游没有该能力）；thinking 的 `signature` 是占位串，上游不认，仅供客户端 schema 形状；原凭据未被销毁（测的是副本） | 本节第 9、10 行 |
+
+**本批改判**：第十二批"`refresh_x_cf_token` 之外的撤销接口仍未实现"→ **改为"上游不存在撤销接口，已按本地硬保证落地 + 预留 `CODEFREE_REVOKE_URL`"**。

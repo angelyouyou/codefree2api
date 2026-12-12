@@ -94,6 +94,12 @@ func TestAnthropicNonStream(t *testing.T) {
 	if strings.Join(kinds, ",") != "thinking,tool_use" {
 		t.Fatalf("内容块类型不符: %v", kinds)
 	}
+	// thinking 块必须带非空 signature：Claude 的 schema 把它当必填字段，
+	// SDK 回传历史时也原样带着它。
+	thinkingBlock := content[0].(map[string]any)
+	if sig, _ := thinkingBlock["signature"].(string); sig == "" {
+		t.Fatalf("thinking 块缺 signature: %v", thinkingBlock)
+	}
 	block := content[1].(map[string]any)
 	if block["name"] != "get_weather" {
 		t.Errorf("工具名不符: %v", block)
@@ -252,12 +258,30 @@ func TestAnthropicStream(t *testing.T) {
 	}
 	want := []string{
 		"message_start",
-		"content_block_start", "content_block_delta", "content_block_stop", // thinking
+		// thinking 块：delta 之后必须补 signature_delta（Claude schema 要求 thinking 带 signature）
+		"content_block_start", "content_block_delta", "content_block_delta", "content_block_stop",
 		"content_block_start", "content_block_delta", "content_block_delta", "content_block_stop", // text
 		"message_delta", "message_stop",
 	}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("事件顺序不符:\n实际 %v\n期望 %v", order, want)
+	}
+	// thinking 块的 signature 不能为空，且必须与文本一致地可复现。
+	for _, e := range events {
+		if e.Event != "content_block_delta" {
+			continue
+		}
+		d, _ := e.Data["delta"].(map[string]any)
+		if d["type"] != "signature_delta" {
+			continue
+		}
+		sig, _ := d["signature"].(string)
+		if sig == "" {
+			t.Fatal("signature_delta 的 signature 不能为空")
+		}
+		if again := thinkingSignature("想"); sig != again {
+			t.Fatalf("signature 应确定性可复现: %q vs %q", sig, again)
+		}
 	}
 	// start/stop 必须成对且 index 递增。
 	starts, stops := 0, 0

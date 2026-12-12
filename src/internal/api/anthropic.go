@@ -19,6 +19,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -528,7 +530,13 @@ func (s *Server) writeAnthropicOnce(w http.ResponseWriter, body io.Reader, model
 	if len(up.Choices) > 0 {
 		m := up.Choices[0].Message
 		if r := firstNonNil(m.ReasoningContent, m.Reasoning, m.ReasonContent); r != "" {
-			content = append(content, map[string]any{"type": "thinking", "thinking": r})
+			// signature 在 Claude 的 schema 里是必填字段（SDK 会把它原样回传）。
+			// 我们的"思维链"是上游 reasoning_content，Upstream 没有可验签的签名，
+			// 所以给一个**确定性**占位串：同一段 thinking 永远得到同一个 signature，
+			// 既满足 schema，又不会让客户端因为"签名变了"而判缓存失效。
+			content = append(content, map[string]any{
+				"type": "thinking", "thinking": r, "signature": thinkingSignature(r),
+			})
 		}
 		if m.Content != nil && *m.Content != "" {
 			content = append(content, map[string]any{"type": "text", "text": *m.Content})
@@ -698,6 +706,8 @@ type anthropicStreamState struct {
 	kind string
 	// sawTool 标记是否出现过工具调用（用于兜底 stop_reason）。
 	sawTool bool
+	// think 累积本块思维链文本，关闭时用来算 signature。
+	think strings.Builder
 	// toolIndex 记录 tool_use 块的序号（供参数增量使用）。
 	toolIndex map[int]bool
 }
@@ -712,6 +722,7 @@ func (st *anthropicStreamState) delta(chunk *chatChunk) error {
 				return err
 			}
 		}
+		st.think.WriteString(chunk.Delta.Reasoning)
 		return writeAnthropicEvent(st.w, st.f, "content_block_delta", map[string]any{
 			"type": "content_block_delta", "index": st.index,
 			"delta": map[string]any{"type": "thinking_delta", "thinking": chunk.Delta.Reasoning},
@@ -787,12 +798,33 @@ func (st *anthropicStreamState) closeBlock() {
 	if !st.open {
 		return
 	}
+	// thinking 块在 stop 之前必须补一条 signature_delta，否则 Claude SDK 认为
+	// 这个思考块不完整（schema 要求 thinking 块带 signature）。
+	if st.kind == "thinking" {
+		_ = writeAnthropicEvent(st.w, st.f, "content_block_delta", map[string]any{
+			"type": "content_block_delta", "index": st.index,
+			"delta": map[string]any{"type": "signature_delta", "signature": thinkingSignature(st.think.String())},
+		})
+	}
 	_ = writeAnthropicEvent(st.w, st.f, "content_block_stop", map[string]any{
 		"type": "content_block_stop", "index": st.index,
 	})
 	st.open = false
 	st.kind = ""
+	st.think.Reset()
 	st.index++
+}
+
+// thinkingSignature 生成 thinking 块的占位签名。
+//
+// 为什么是"占位"而不是真签名：signature 是 Anthropic 用来校验"思考块确实由模型产生"的
+// 不透明串，只有 Anthropic 自己能签。我们转发的 thinking 来自上游 DeepSeek 的
+// reasoning_content，没有对应签名；但 Claude 的 schema 把 signature 当必填字段，
+// 缺了 SDK 会报错，所以给一个确定性占位：sha256(文本) 的 base64。
+// 我们自己的入站转换会忽略 signature（历史 thinking 不回传上游），因此它只影响 schema 校验。
+func thinkingSignature(thinking string) string {
+	sum := sha256.Sum256([]byte(thinking))
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 // writeAnthropicEvent 写一条带 event: 名的 SSE 事件。

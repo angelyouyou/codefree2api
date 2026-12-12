@@ -28,6 +28,11 @@ const (
 	EnvExpiresIn = "CODEFREE_ACCESS_TOKEN_EXPIRES_IN"
 	// EnvClientSecret 是 OAuth client secret 环境变量（不落代码）。
 	EnvClientSecret = "CODEFREE_CLIENT_SECRET"
+	// EnvRevokeURL 是撤销端点环境变量（RFC 7009 形状）。
+	//
+	// 上游**没有**撤销接口（§5.5.3：14 条候选路径全部 501），所以默认不撤销；
+	// 这个变量是给"上游将来补了接口"或"用户接自建代理"留的口子，不配就不发请求。
+	EnvRevokeURL = "CODEFREE_REVOKE_URL"
 )
 
 // credentialFromEnv 从环境变量组装凭据；没有 access token 时返回 ok=false。

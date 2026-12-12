@@ -178,6 +178,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Path:         cfg.AuthFile,
 		Mode:         auth.Mode(cfg.AuthMode),
 		ClientSecret: os.Getenv(auth.EnvClientSecret),
+		RevokeURL:    os.Getenv(auth.EnvRevokeURL),
 		TokenURL:     authTokenURL,
 		Logger:       lg,
 	})
