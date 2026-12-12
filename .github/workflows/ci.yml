@@ -94,10 +94,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: 安装前端测试依赖
-        run: |
-          npm install --no-audit --no-fund --prefix tests/console
-          npm install --no-audit --no-fund --prefix tests/ui
+      # 不用 `npm install --prefix tests/console`：在 Windows runner 上 npm 会把
+      # prefix 解析回仓库根，然后报 `<repo>\package.json` 不存在（ENOENT），
+      # 让人误以为是"依赖装不上"。改成进目录装，路径歧义消失。
+      - name: 安装前端测试依赖（tests/console）
+        working-directory: tests/console
+        run: npm install --no-audit --no-fund
+      - name: 安装前端测试依赖（tests/ui）
+        working-directory: tests/ui
+        run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（auto 必须全绿）
         shell: bash
         run: python scripts/uc-coverage.py --run --write docs/assets/uc-coverage.md
