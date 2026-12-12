@@ -298,3 +298,59 @@ func TestStandardRefreshAdoptsCfFieldsWhenRotated(t *testing.T) {
 		t.Fatalf("没换发时应沿用旧 cf 令牌与旧过期时间: %+v", got)
 	}
 }
+
+// 两条链同时续期、且**标准刷新也换了 cf 令牌**时，采纳标准刷新那一组（后发的）。
+//
+// 边界说明（2026-12-12 实测）：真实上游的标准刷新响应**不带** cf 字段，
+// 所以本用例只有自建/桩服务器才触发——它保护的是"上游将来补回 cf 字段"或
+// "用户接自建代理"的情形：那种时候若因为"本轮 cf 分支已续过"而丢弃后发的一组，
+// 落盘的可能正是已被服务端作废的旧令牌（续期时 400 invalid_client）。
+func TestStandardRefreshCfTokensWinOverCfBranch(t *testing.T) {
+	clock := newClock()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch r.PostForm.Get("grant_type") {
+		case "refresh_x_cf_token":
+			// cf 分支：先换发第二组。
+			_, _ = w.Write([]byte(`{"x_cf_token":"xc-branch","x_cf_token_expires_in":"1800",` +
+				`"x_cf_refresh_token":"xr-branch","x_cf_refresh_token_expires_in":"604800"}`))
+		default:
+			// 标准刷新：后换发第三组，也是服务端最终认可的那组。
+			_, _ = w.Write([]byte(`{"access_token":"at-2","expires_in":"86400","refresh_token":"rt-2",` +
+				`"refresh_token_expires_in":"864000","x_cf_token":"xc-standard","x_cf_token_expires_in":"1800",` +
+				`"x_cf_refresh_token":"xr-standard","x_cf_refresh_token_expires_in":"604800"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	path := authPath(t)
+	writeAuthFile(t, path, Credential{
+		AccessToken: "at-1", RefreshToken: "rt-1",
+		AccessTokenExpiresAt: clock.Now().Add(-time.Minute), // 两条链都过期 → 两个分支都跑
+		CfToken:              "xc-old", CfTokenExpiresAt: clock.Now().Add(-time.Minute),
+		CfRefreshToken: "xr-old", CfRefreshExpiresAt: clock.Now().Add(time.Hour),
+	})
+	m, err := NewManager(Options{Path: path, TokenURL: srv.URL, Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Refresh(context.Background(), false); err != nil {
+		t.Fatalf("两条链都应刷新成功：%v", err)
+	}
+	cred, _ := m.Credential()
+	if cred.CfToken != "xc-standard" || cred.CfRefreshToken != "xr-standard" {
+		t.Fatalf("应采纳标准刷新（后发）的 cf 令牌，实际 cf=%q cf_refresh=%q",
+			cred.CfToken, cred.CfRefreshToken)
+	}
+	if cred.AccessToken != "at-2" || cred.RefreshToken != "rt-2" {
+		t.Fatalf("标准链也应更新：%+v", cred)
+	}
+	// 落盘的也必须是同一组（否则重启后用到的是被作废的令牌）。
+	onDisk, _, err := LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if onDisk.CfRefreshToken != "xr-standard" {
+		t.Fatalf("落盘应为最新 cf 刷新令牌，实际 %q", onDisk.CfRefreshToken)
+	}
+}

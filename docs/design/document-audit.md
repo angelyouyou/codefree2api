@@ -507,7 +507,7 @@ gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过�
 | 14 | 回归防线 | ✅ 新增 `internal/auth/cf_test.go` 7 例；改 `TestDoChatHeaders` 断言"chat 不发 Authorization"；全仓 `go test ./...` 全绿 |
 | 15 | 文档诚实性 | ✅ 更正 §5.2 表头 H-01/H-02、重写 §5.3 步骤 4~6 与 §5.5（双链）、新增 §5.5.2；UC-CHAT-06 由"未验证"改"已实测"；RE 报告回调 state 一句改正 |
 | 16 | 原版二进制佐证（用户建议用 REA 参考原版） | ✅ 直接扫描 `codefree2api-server.exe`（14,334,464 B）：`/api/usercenterbackend/user`、`refresh_x_cf_token`、`x_cf_token`×4、`x_cf_refresh_token`×3、`X-Cf-Token`、`codechat/v1/completions` 全部命中——原版与抓包得出的链路**同构**，不是我们独有的实现选择 |
-| 17 | 标准刷新顺带换发 cf 令牌 | ✅ 原版二进制里同时有 `refresh_cf_token_expires_in`，故本实现也解析：标准刷新响应**真的换发** cf 令牌时按自身有效期采纳，没换发时沿用旧值且**不推进过期时间**（`TestStandardRefreshAdoptsCfFieldsWhenRotated` 两种情形） |
+| 17 | 标准刷新是否顺带换发 cf 令牌 | ✅ **已实测澄清（2026-12-12，真实账号）**：标准刷新（`grant_type=refresh_token`）的响应顶层只有 `access_token/expires_in/refresh_token/refresh_token_expires_in/token_type/scope/id_token/info/ori_session_id/ori_token/uid/state`，**不含任何 cf 字段**——所以"标准刷新能顺带续 cf 链"不成立。代码仍保留解析（原版二进制里有 `refresh_cf_token_expires_in`，属防御性兼容）：真的换了新 cf 令牌才按自身有效期采纳，没换发就沿用旧值且**不推进过期时间**（`TestStandardRefreshAdoptsCfFieldsWhenRotated` 两情形 + `TestStandardRefreshCfTokensWinOverCfBranch` 保护"后发优先"） |
 
 **本批遗留（诚实边界）**：`/user` 返回里 `cf_token` 与 `x_cf_token` 的语义差别（
 后者是 chat 用的，前者只出现在同一个响应里，实测两者同时存在但只验证了 `x_cf_token` 可用）；
@@ -536,4 +536,9 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 13 | 撤销失败时的降级 | ✅ 配不可达 `CODEFREE_REVOKE_URL` 再登出：仍 **200**、文件已删；日志 `已退出登录并安全擦除本地凭据` + `上游撤销未成功（本地凭据已清除）`（含 `dial tcp … connection refused` 原文） | `data-logout2` 副本的 `gateway.log` |
 | 14 | 诚实边界 | ⚠️ 登出**不会**让上游旧令牌失效（上游没有该能力）；thinking 的 `signature` 是占位串，上游不认，仅供客户端 schema 形状；原凭据未被销毁（测的是副本） | 本节第 9、10 行 |
 
-**本批改判**：第十二批"`refresh_x_cf_token` 之外的撤销接口仍未实现"→ **改为"上游不存在撤销接口，已按本地硬保证落地 + 预留 `CODEFREE_REVOKE_URL`"**。
+| 15 | 标准刷新能否"顺带"救回 cf 链 | ❌ **不能**（2026-12-12 真实账号实测）：`grant_type=refresh_token` 返回 200，顶层只有 `access_token/expires_in/refresh_token/refresh_token_expires_in/token_type/scope/id_token/info/ori_session_id/ori_token/uid/state`，**没有任何 cf 字段**；据此纠正第 12 批第 17 行的说法（见 §5.5.4） | `std-refresh.json` 的字段清单 |
+| 16 | cf 链 `invalid_client` 后如何恢复 | ⚠️ **只能重新登录**：cf 刷新令牌被上游提前作废（本例在成功续期后约 1 小时内），`/user` 又只认刚签发的 JWT；代码侧降级为 `expired` + 提示重登，不无意义重试 | §5.5.4 的三行负结果表 |
+| 17 | Anthropic `signature` 的端到端形状 | ✅ 用**本地桩上游**经真实二进制验证：非流式 `thinking.signature = base64(sha256(thinking))` 且工具往返得到 `tool_use get_weather{"city":"杭州"}`；流式事件序 `message_start → cbs(thinking) → thinking_delta×2 → signature_delta → content_block_stop → cbs(text) → text_delta×2 → stop → message_delta → message_stop`，`signature_delta` **在 stop 之前**且签名等于 `sha256(累积 thinking)` | `stub_upstream.py` + `chk_stub.py`（临时脚本，不入库）；单测 `TestAnthropicStream`/`TestAnthropicToolUse` 覆盖同一断言 |
+| 18 | 真实账号上重验 `signature` 为何改走桩 | ⚠️ 真实账号的 cf 链在 05:19 后失效（第 16 行），要重验必须由用户重新扫码登录；`signature` 是**网关侧**纯变换（与上游无关），桩上游足以证明形状 | 本次会话 |
+
+**本批改判**：第十二批"`refresh_x_cf_token` 之外的撤销接口仍未实现"→ **改为"上游不存在撤销接口，已按本地硬保证落地 + 预留 `CODEFREE_REVOKE_URL`"**；第十二批第 17 行"标准刷新顺带换发 cf 令牌"→ **改为"实测标准刷新不返回 cf 字段，代码仅作防御性兼容"**。

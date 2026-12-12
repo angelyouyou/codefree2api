@@ -715,6 +715,12 @@ OAuthCredential {
 | 流式 `stream:true` | **HTTP 200**，逐条 `data:` 分片（2801 B），无 `[DONE]` 伪造 |
 | 把 `cf_token_expires_at` 改成过期后重启 | 启动后首个请求自动续期，**cf 与 cf_refresh 两个令牌都轮换**，chat 仍 200 |
 
+**续期的边界（2026-12-12 补测，详见 §5.5.4）**：上面那条"自动续期成功"只说明**当次**能续；
+实测同一天里 cf 刷新令牌会在成功续期后约 1 小时内被上游**提前作废**（再续期固定
+`400 invalid_client`），而标准刷新**不会**顺带发新 cf 令牌，`/user` 也只认刚签发的 JWT
+——因此 cf 链一旦作废，**唯一恢复路径是用户重新登录**。这条边界必须写在用户文档里，
+不能承诺"续期能一直续下去"。
+
 
 ### 5.5.1 已落地实现（`internal/auth`，2026-12-09）
 
@@ -779,6 +785,26 @@ OAuthCredential {
 | 登出是否影响上游会话 | **不影响**（上游没有撤销接口），所以"登出后旧令牌在别处仍可用"是上游的固有性质，必须写进文档而不是假装做到了 |
 
 **回归（6 例，`internal/auth/logout_test.go`）**：配端点时撤销形状（token/token_type_hint/client_id/client_secret）；未配端点时**零请求**；撤销 500 时登出仍成功且文件已删；**登出与刷新撞车**（刷新在飞、登出先到 → `ErrLoggedOut`、文件不复活、内存无令牌）；`secureRemove` 覆盖后删除 + 对不存在文件视作成功；`TestSetCredentialAndLogout` 原有的状态机断言。
+
+### 5.5.4 cf 链失效的可恢复性（2026-12-12 负结果：只能重新登录）
+
+**现象**：真实账号在 04:49:56 成功续期过一次（`cf_token_expires_at` = +30 min，落盘含新的 `x_cf_refresh_token`），到 05:19 cf 令牌过期后，下一次续期直接拿到
+`HTTP 400 {"error":"invalid_client","error_description":"Client authentication failed."}`，即**落盘的 cf 刷新令牌已被上游作废**。
+
+**能不能用标准链救回来？不能**（同轮实测，见下表）：
+
+| 尝试 | 做法 | 结果 |
+|---|---|---|
+| 用 cf 刷新令牌续期 | `grant_type=refresh_x_cf_token` + `x_cf_refresh_token` + `client_secret` | **400 invalid_client**（令牌已作废；注意错误文案说的是"client authentication"，很容易被误判成 client_secret 写错） |
+| 用标准刷新"顺带"拿回 cf 令牌 | `grant_type=refresh_token` + 真实 `refresh_token` | **200**，但响应顶层**只有** `access_token/expires_in/refresh_token/refresh_token_expires_in/token_type/scope/id_token/info/ori_session_id/ori_token/uid/state`，**一个 cf 字段都没有** |
+| 重新走 `/user` 取 cf | 该接口只认"刚签发几秒的 JWT" | 老 JWT → 401 `Bad credentials`（§5.5.2 已证） |
+
+**结论与实现**：cf 链一旦 `invalid_client`，**唯一恢复路径是用户在控制台重新登录**（重新走 PKCE，登录流程里会立刻 `GET /user` 取新 cf 令牌）。代码侧已经按这个事实处理：
+- `renewCfToken` 失败返回 `ErrCfTokenUnavailable`，`/healthz` 的状态降级为 `expired`，控制台提示"重新登录"，**不会**反复无意义重试；
+- 标准刷新成功但 cf 链坏着时，`next.CfToken` 沿用旧值（**不推进过期时间**），避免把"已失效"伪装成"还有效 30 分钟"；
+- 标准刷新响应里若真带 cf 字段（自建代理/上游将来补回），以"是否换了新 cf 令牌"为准采纳后发的那组（`TestStandardRefreshCfTokensWinOverCfBranch`），不再因为"本轮 cf 分支已续过"而丢弃。
+
+**运维含义（写进安装指南的边界）**：`x_cf_refresh_token` 虽然名义 7 天有效，但**上游会提前作废**（本例在成功续期后约 1 小时内作废）。所以"长期不重启、只靠自动续期"并不可靠，用户遇到 `expired` 时应当重新登录；这也是原版客户端"隔一段时间要点一次登录"的同一个原因。
 
 ---
 

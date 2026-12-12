@@ -369,8 +369,21 @@ func (m *Manager) Refresh(ctx context.Context, force bool) error {
 			next.RefreshTokenExpiresAt = ref.RefreshTokenExpiresAt
 			next.UserID = firstNonEmpty(ref.UserID, next.UserID)
 			next.ProjectID = firstNonEmpty(ref.ProjectID, next.ProjectID)
-			// 顺序上 cf 链在前：本轮已经续过 cf 令牌时，不能被标准刷新的旧值覆盖回去。
-			if !needCf {
+			// cf 链的采纳判据：**只看"标准刷新是否换了新 cf 令牌"，不看本轮是否续过 cf**。
+			//
+			// 实测（2026-12-12，真实账号）：标准刷新（grant=refresh_token）的响应里
+			// **不带** cf 字段（顶层只有 access_token/refresh_token/id_token/info/…），
+			// 所以这条分支在真实上游上不会改变任何东西；保留它是因为"上游将来补回、
+			// 或用户接自建代理"时可能出现 cf 令牌，而那时后发的一组才是服务端认可的那组
+			// ——绝不能因为"本轮 cf 分支已经续过"就丢掉它（那会把作废的令牌当新的用）。
+			if ref.CfToken != "" && ref.CfToken != cred.CfToken {
+				next.CfToken = ref.CfToken
+				next.CfTokenExpiresAt = ref.CfTokenExpiresAt
+				if ref.CfRefreshToken != "" {
+					next.CfRefreshToken = ref.CfRefreshToken
+					next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
+				}
+			} else if !needCf {
 				next.CfToken = firstNonEmpty(ref.CfToken, next.CfToken)
 				next.CfTokenExpiresAt = ref.CfTokenExpiresAt
 				next.CfRefreshToken = firstNonEmpty(ref.CfRefreshToken, next.CfRefreshToken)
