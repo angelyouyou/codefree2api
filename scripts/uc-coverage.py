@@ -227,6 +227,12 @@ def run_command(cmd, cwd, timeout, env=None):
     elapsed = time.time() - started
     if proc.returncode == 0:
         return True, "通过", elapsed
+    if proc.returncode == 3:
+        # 约定：脚本自己用 3 表示"本环境跑不了"（缺 bash/powershell 之类）。
+        # 这和"用例失败"必须分开——混在一起会让缺工具看起来像产品坏了。
+        lines = [line for line in ((proc.stdout or "") + (proc.stderr or "")).splitlines() if line.strip()]
+        reason = lines[-1][:120] if lines else "脚本声明本环境无法执行"
+        return None, reason, elapsed
     if _is_transient_cleanup_failure(proc.stdout, proc.stderr):
         return True, "通过（清理临时测试二进制时被占用，测试本体已 ok）", elapsed
     tail = (proc.stdout or "") + (proc.stderr or "")

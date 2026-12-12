@@ -76,7 +76,11 @@ jobs:
 
   coverage:
     name: UC 覆盖报告（128 条逐条归属 + 真跑）
-    runs-on: ubuntu-latest
+    # 这台 job 跑的是仓库里的 86 批 go test + 15 个脚本检查，其中不少检查是本机
+    # Windows 环境写成的（sh/ps1 对等、计划任务、DACL 等）。放在 ubuntu 上会有两类
+    # 噪音：缺 powershell 被当成"用例失败"，以及根本验不了 Windows 侧的用例。
+    # 所以宿主固定 windows-latest；Linux 侧的诚实信号由单元测试矩阵（三平台）提供。
+    runs-on: windows-latest
     needs: [guard]
     steps:
       - uses: actions/checkout@v4

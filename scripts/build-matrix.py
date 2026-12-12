@@ -136,8 +136,19 @@ def fetch(url, timeout=2.0):
         return None, str(err)
 
 
-def wait_ready(base, deadline=15.0):
-    """等 /healthz 能应答（200 或非 200 都算就绪，由断言决定是否合格）。"""
+READY_DEADLINE = float(os.environ.get("CODEFREE_WAIT_READY", "60"))
+
+
+def wait_ready(base, deadline=None):
+    """等 /healthz 能应答（200 或非 200 都算就绪，由断言决定是否合格）。
+
+    默认 60 s 而不是 15 s：CI 机器上首次运行一个刚链接出来的二进制，冷缓存 +
+    Defender 扫描 + `-race` 解析可以让启动慢到十几秒。写死 15 s 的后果是本机一直绿、
+    runner 上稳定红——那读起来像"产品起不来"，其实只是预算不够。用
+    CODEFREE_WAIT_READY 可以在特别慢的机器上继续放宽。
+    """
+    if deadline is None:
+        deadline = READY_DEADLINE
     limit = time.time() + deadline
     while time.time() < limit:
         status, _ = fetch(base + "/healthz", timeout=1.0)
@@ -145,6 +156,25 @@ def wait_ready(base, deadline=15.0):
             return True
         time.sleep(0.2)
     return False
+
+
+def startup_diag(proc):
+    """就绪失败时给出能读的原因：退出码 + 子进程输出尾部。
+
+    只打印"未就绪"是不够的——那个二进制到底崩了、还是只是慢，一行输出就能分开。
+    """
+    if proc is None:
+        return "进程未创建"
+    if proc.poll() is None:
+        return "进程仍在运行但 /healthz 在 %.0f s 内无应答（可能只是慢，可用 CODEFREE_WAIT_READY 放宽）" % READY_DEADLINE
+    tail = ""
+    try:
+        out, _ = proc.communicate(timeout=5)
+        out = (out or "").strip().splitlines()
+        tail = out[-1] if out else "（无输出）"
+    except Exception:  # noqa: BLE001
+        tail = "（读取输出失败）"
+    return "进程已退出（exit=%s）：%s" % (proc.returncode, tail[:160])
 
 
 def smoke(go, path, target_os, arch):
@@ -178,6 +208,8 @@ def smoke(go, path, target_os, arch):
         )
         base = f"http://127.0.0.1:{port}"
         result["ready"] = wait_ready(base)
+        if not result["ready"]:
+            result["reason"] = startup_diag(proc)
         if result["ready"]:
             status, body = fetch(base + "/healthz")
             payload = json.loads(body) if status and body.strip().startswith("{") else {}

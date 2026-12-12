@@ -79,8 +79,17 @@ def parse(raw):
         return raw
 
 
-def wait_ready(base, deadline=15.0):
-    """等服务起来（/healthz 有应答即算就绪，合格与否由断言判断）。"""
+READY_DEADLINE = float(os.environ.get("CODEFREE_WAIT_READY", "60"))
+
+
+def wait_ready(base, deadline=None):
+    """等服务起来（/healthz 有应答即算就绪，合格与否由断言判断）。
+
+    与 build-matrix 同一口径：默认 60 s，可用 CODEFREE_WAIT_READY 放宽。写死 15 s
+    会让 CI 机器上"刚链接出来的二进制 + 冷缓存"变成稳定失败，而本机一直是绿的。
+    """
+    if deadline is None:
+        deadline = READY_DEADLINE
     limit = time.time() + deadline
     while time.time() < limit:
         status, _ = request(base + "/healthz", timeout=1.0)
@@ -106,9 +115,23 @@ class Server:
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         if not wait_ready(self.base):
+            diag = self._startup_diag()
             self.__exit__(None, None, None)
-            raise SystemExit(f"服务未就绪：{self.binary} @ {self.data_dir}")
+            raise SystemExit(f"服务未就绪：{self.binary} @ {self.data_dir}\n  {diag}")
         return self
+
+    def _startup_diag(self):
+        """就绪失败时说清楚是"崩了"还是"只是慢"，附带子进程输出尾部。"""
+        if self.proc is None:
+            return "进程未创建"
+        if self.proc.poll() is None:
+            return "进程仍在运行但 /healthz 在 %.0f s 内无应答（可能只是慢，可用 CODEFREE_WAIT_READY 放宽）" % READY_DEADLINE
+        try:
+            out, _ = self.proc.communicate(timeout=5)
+        except Exception:  # noqa: BLE001
+            return "进程已退出（exit=%s），输出读取失败" % self.proc.returncode
+        lines = (out or "").strip().splitlines()
+        return "进程已退出（exit=%s）：%s" % (self.proc.returncode, (lines[-1] if lines else "（无输出）")[:200])
 
     def __exit__(self, *exc):
         if self.proc and self.proc.poll() is None:

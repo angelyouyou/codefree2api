@@ -617,3 +617,24 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 而注释说的 `Persist` 选项在代码里并不存在——又一处文档自述不实）。
 **遗留**：Actions 的 Go 版本、`setup-go` 缓存键、runner 上的 `-race` 时长都只验到"能跑通"，
 未做长时间稳定性观察；`.github/workflows/ci.yml` 的 job 划分仍有三平台重复跑同一份单测的成本。
+
+## 24. 第十七批复核（2026-12-12 第六轮：第二轮 CI 复核）
+
+第二轮跑完，3 个 job 转绿（包边界、控制台契约、仓库守卫），剩下 5 个红全是
+"**本机环境替我们把问题挡住了**"，不是产品功能坏了。
+
+| # | 复核点 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | `四平台交叉编译…本机冒烟`（windows/macos） | ❌ 就绪预算写死 15 s；runner 上"刚链接的二进制 + 冷缓存 + macOS 首次运行检查"超出预算，报出来是 `ready:false`——像产物起不来 | `scripts/build-matrix.py`：默认 60 s + `CODEFREE_WAIT_READY`，失败打印退出码与输出尾部 |
+| 2 | `数据迁移与覆盖升级`（ubuntu） | ❌ 同一类：`服务未就绪` 也是 15 s 预算 | `scripts/check-migration.py` 同步改；本机 11 项复跑通过 |
+| 3 | 形态 B 桌面集成（windows） | ❌ 自启只认"启动文件夹脚本"。GitHub Windows runner 上 schtasks **成功**（有权限），脚本不存在 ⇒ 假红 | 改为脚本存在性 + `schtasks /Query /TN codefree2api` 两条一起判；落在计划任务时跳过"原样执行登录脚本"；新增"关闭后计划任务已删除" |
+| 4 | 形态 B 桌面集成（macos） | ❌ `bundle.sh: line 146: VERSION）: unbound variable`——macOS 自带 bash 3.2 把紧跟的中文 `）` 当成变量名的一部分（`set -u` 直接退出）；Windows 的 Git Bash 同一行无事 | heredoc 里 `$VERSION` → `${VERSION}`；同文件另两处 `$ICON_SRC`/`$APP_DIR` 一起加花括号；`bash -n` + `--no-sign` 组装后 `快速开始.txt` 渲染为 `dev` |
+| 5 | UC 覆盖 job | ❌ 两个问题叠加：① `parity.py` 只探测 `powershell`，Linux runner 只有 `pwsh` ⇒ 直接非零退出，UC-SET-06 记成失败；② 这 128 条里的脚本检查多数按 Windows 环境写成，放 ubuntu 上本来也验不了 | `parity.py` 依次探测 `powershell→pwsh→powershell.exe`，都缺则 **exit 3**；`uc-coverage.py` 把 3 记"环境跳过"；job 改 `runs-on: windows-latest`（Linux 侧信号由三平台单测矩阵提供） |
+| 6 | 清理与残留 | ⚠️ 上一轮失败留下的实例占着 7865/7393（`terminate` 之后仍在监听），把下一轮变成"起不来"的假红 | 冒烟改 `pick_free_port()` + `stop_process()`（terminate→kill→taskkill /T），并用"端口是否释放"做断言；本轮实测自动改用 7866，收尾断言通过 |
+| 7 | 本机复核 | ✅ 迁移检查 11 项 / 对等检查 31 项 / 结果矩阵四平台 + 本机冒烟 / 桌面包冒烟 **54 项 0 失败** | 见《设计文档》§11 第 10–13 条 |
+
+**本批改判**：把"CI 红 = 产品坏"这条默认假设改成"先分环境因素"。四处都是同一类错误——
+**预算/路径/工具名写成了本机的事实**。也说明"本机 17 步全绿"只能证明本机能跑通，
+跨平台信号必须靠 runner，而 runner 的第一次红几乎必然要花一轮去修"测试自身的可移植性"。
+**遗留**：macOS 真机上的菜单栏、DMG 外观、签名仍未验（R-12）；Ubuntu 上 UC 覆盖不再跑，
+"Linux 侧 UC 全绿"这件事**没有**被验证过（诚实地说是没测，不是通过）。

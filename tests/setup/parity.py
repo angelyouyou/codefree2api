@@ -294,12 +294,28 @@ def main():
     parser.add_argument("--powershell", default=None)
     args = parser.parse_args()
 
-    bash = args.bash or shutil.which("bash") or r"C:\Program Files\Git\bin\bash.exe"
-    powershell = args.powershell or shutil.which("powershell") or "powershell.exe"
+    bash = args.bash or shutil.which("bash") or shutil.which("bash.exe") or r"C:\Program Files\Git\bin\bash.exe"
+    # PowerShell 三个候选：Windows 上是 powershell.exe；Linux/macOS 的 runner 只有 pwsh（PowerShell 7）。
+    # 只探测一个名字会在 Linux 上把"工具没装"变成"用例失败"——那两件事的结论完全不同。
+    powershell = args.powershell
+    if powershell is None:
+        for candidate in ("powershell", "pwsh", "powershell.exe"):
+            found = shutil.which(candidate)
+            if found:
+                powershell = found
+                break
+    if powershell is None:
+        powershell = ""
+    missing = []
     if not Path(bash).exists() and shutil.which(bash) is None:
-        raise SystemExit(f"找不到 bash：{bash}")
-    if shutil.which(powershell) is None and not Path(powershell).exists():
-        raise SystemExit(f"找不到 powershell：{powershell}")
+        missing.append("bash")
+    if not powershell or (shutil.which(powershell) is None and not Path(powershell).exists()):
+        missing.append("powershell/pwsh")
+    if missing:
+        # 退出码 3 = "本环境跑不了"，与 check-package-smoke.py 同一约定；
+        # uc-coverage.py 会把 3 记成"环境跳过"而不是失败。
+        print("跳过：本环境缺少 " + "、".join(missing) + "，无法做 sh/ps1 对等验证")
+        raise SystemExit(3)
 
     work = Path(tempfile.mkdtemp(prefix="cf2api-parity-"))
     gateway, origin = start_gateway(work)

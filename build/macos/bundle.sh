@@ -144,7 +144,7 @@ STOP
 
 quickstart_text() {
     cat <<TXT
-CodeFree 2API（macOS，版本 $VERSION）
+CodeFree 2API（macOS，版本 ${VERSION}）
 
 1. 双击 CodeFree 2API.app：会启动服务，并在浏览器打开控制台。
 2. 退出：在应用包内运行 Contents/MacOS/stop（或在终端 kill 对应进程）。
@@ -172,7 +172,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  $APP_NAME/Contents/Resources/com.codefree2api.agent.plist"
     echo "  $APP_NAME/Contents/Resources/快速开始.txt"
     if [ -n "$ICON_SRC" ]; then
-        echo "[dry-run] 图标来源：$ICON_SRC（$(wc -c < "$ICON_SRC" | tr -d ' ') 字节）"
+        echo "[dry-run] 图标来源：${ICON_SRC}（$(wc -c < "$ICON_SRC" | tr -d ' ') 字节）"
     else
         echo "[dry-run] 图标来源：❌ 找不到 build/icons/Icon.icns（真打包会报错）"
     fi
@@ -186,7 +186,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$ASSEMBLE_ONLY" -eq 1 ]; then
         echo "[dry-run] 签名：跳过（--no-sign；仅组装目录 + 结构校验）"
     else
-        echo "[dry-run] 签名：codesign --force --deep --sign - $APP_DIR（ad-hoc，需 macOS）"
+        echo "[dry-run] 签名：codesign --force --deep --sign - ${APP_DIR}（ad-hoc，需 macOS）"
     fi
     echo "[dry-run] 完成（未写任何文件）。"
     exit 0

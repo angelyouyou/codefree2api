@@ -429,6 +429,24 @@ def check_menu_commands(rep, exe, data_dir, meta):
             rep.check("菜单命令派发实例已清理（端口释放）", False, "port=%d 仍被占用" % port)
 
 
+def scheduled_task_exists():
+    """自启是不是以计划任务形式存在（`schtasks /Query /TN codefree2api`）。
+
+    为什么要问这个：自启有两条落地路径——有权限时注册计划任务，被拒绝时退回"启动"
+    文件夹里的 .cmd。冒烟原来只认后者，在 GitHub 的 Windows runner 上（schtasks 成功）
+    就假红成"没有产物"。
+    """
+    try:
+        proc = subprocess.run(
+            ["schtasks", "/Query", "/TN", "codefree2api"],
+            capture_output=True,
+            timeout=60,
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    return proc.returncode == 0
+
+
 def kill_pid(pid):
     subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -541,18 +559,33 @@ def main():
             existed = os.path.exists(startup)
             code, out, err = run("-apply-autostart", "on", "-data-dir", data_dir)
             rep.check("开启自启：退出码 0", code == 0, (out.strip()[:60] + " / " + err.strip()[:100]).strip())
-            rep.check("开启后系统里有产物（启动脚本）", os.path.exists(startup), startup)
+            # 两条路径都算成功：有权限时写计划任务，被组策略/无权限拒绝时退回"启动"文件夹脚本。
+            # 只认其中一条会把"另一条真能用"判成失败——GitHub 的 Windows runner 上 schtasks 是
+            # 成功的（有权限），脚本却只找 Startup\codefree2api.cmd，于是假红。
+            script_ok = os.path.exists(startup)
+            task_ok = scheduled_task_exists()
+            rep.check(
+                "开启后系统里有产物（启动脚本或计划任务）",
+                script_ok or task_ok,
+                "脚本=%s 计划任务=%s" % (script_ok, task_ok),
+            )
             if err.strip():
                 print("    stderr 提示：" + err.strip().splitlines()[0][:160])
             if args.skip_logon_run:
                 print("  --   跳过「原样执行自启脚本」（--skip-logon-run）")
-            else:
+            elif script_ok:
                 check_logon_script(rep, startup, exe, data_dir)
+            else:
+                # 计划任务形状是 `schtasks /Create … /SC ONLOGON`，上面已按参数逐项断言；
+                # 这里不真的 /Run 它（那会以当前用户身份起一个常驻实例，可能与冒烟自己抢端口）。
+                print("  --   本轮自启落在计划任务上，未原样执行登录脚本（参数形状已在上面校验）")
+                rep.check("自启落在计划任务上且任务存在（替代原样执行）", task_ok, "TN=codefree2api")
             code, out, err = run("-print-autostart", "status", "-data-dir", data_dir)
             rep.check("status 报「已开启」", "已开启" in out, out.strip())
             code, out, err = run("-apply-autostart", "off", "-data-dir", data_dir)
             rep.check("关闭自启：退出码 0", code == 0, err.strip()[:120])
             rep.check("关闭后启动脚本已删除", not os.path.exists(startup))
+            rep.check("关闭后计划任务已删除", not scheduled_task_exists())
             if existed:
                 print("    ! 测试前已存在同名启动脚本，已被本次测试覆盖，请人工确认")
             code, out, err = run("-print-autostart", "status", "-data-dir", data_dir)

@@ -2065,6 +2065,18 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
     `stop_process()`：`terminate → kill → taskkill /F /T` 逐级加码，最后**用端口是否释放**判"真收干净"，
     并把它做成断言（`主实例已清理（端口释放）` / `自启载荷实例已清理`）。残留从此是显式红项，
     而不是"看起来是别的东西坏了"。
+11. **就绪预算别写死 15 s**。`scripts/build-matrix.py` 与 `scripts/check-migration.py` 原来都只等 15 s，
+    本机够、runner 上不够（刚链接出来的二进制 + 冷缓存 + macOS 首次运行检查）。表现是一条
+    `ready:false`，读起来像"产物起不来"。现在默认 60 s，可用 `CODEFREE_WAIT_READY` 再放宽，并且失败时
+    打印子进程的退出码与输出尾部——"崩了"和"只是慢"必须能分开。
+12. **自启有两条落地路径，冒烟必须两条都认**。有权限时注册计划任务（`schtasks /Create … /SC ONLOGON`），
+    被组策略/权限拒绝时退回"启动"文件夹脚本。冒烟原来只找 `Startup\codefree2api.cmd`，于是在 GitHub 的
+    Windows runner 上（schtasks 成功、脚本不存在）假红成"没有产物"。现在脚本存在性与 `schtasks /Query`
+    两条一起判，落在计划任务时**显式跳过**"原样执行登录脚本"（不 `/Run`，避免与冒烟自己抢端口）。
+13. **macOS 自带 bash 3.2 会把紧跟其后的中文当成变量名的一部分**。`bundle.sh` 的 heredoc 里写着
+    `版本 $VERSION）`，在 macOS 上就变成 `VERSION）: unbound variable`（`set -u` 当场退出）；同一行在
+    Windows 的 Git Bash 上没问题，所以本机一直是绿的。凡是"变量后面紧跟中文标点"的地方一律写成
+    `${VERSION}`——这是"本机能跑 ≠ 目标平台能跑"最便宜的一个例子。
 
 调用方式（Windows 本机无 `make`，直接调脚本；`make` 目标只是同一行的封装）：
 
