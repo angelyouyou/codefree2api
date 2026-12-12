@@ -535,10 +535,38 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 12 | 登出真实链路（用真实凭据**副本**） | ✅ 登出前 `authorized` → `POST /auth/codefree/logout` **200** `{"status":"ok"}` → 后 `missing`、auth 文件消失 → chat **502** `upstream_auth_required`（与原版口径一致，非 crash） | 真实二进制 + `data-logout` 副本 |
 | 13 | 撤销失败时的降级 | ✅ 配不可达 `CODEFREE_REVOKE_URL` 再登出：仍 **200**、文件已删；日志 `已退出登录并安全擦除本地凭据` + `上游撤销未成功（本地凭据已清除）`（含 `dial tcp … connection refused` 原文） | `data-logout2` 副本的 `gateway.log` |
 | 14 | 诚实边界 | ⚠️ 登出**不会**让上游旧令牌失效（上游没有该能力）；thinking 的 `signature` 是占位串，上游不认，仅供客户端 schema 形状；原凭据未被销毁（测的是副本） | 本节第 9、10 行 |
-
 | 15 | 标准刷新能否"顺带"救回 cf 链 | ❌ **不能**（2026-12-12 真实账号实测）：`grant_type=refresh_token` 返回 200，顶层只有 `access_token/expires_in/refresh_token/refresh_token_expires_in/token_type/scope/id_token/info/ori_session_id/ori_token/uid/state`，**没有任何 cf 字段**；据此纠正第 12 批第 17 行的说法（见 §5.5.4） | `std-refresh.json` 的字段清单 |
 | 16 | cf 链 `invalid_client` 后如何恢复 | ⚠️ **只能重新登录**：cf 刷新令牌被上游提前作废（本例在成功续期后约 1 小时内），`/user` 又只认刚签发的 JWT；代码侧降级为 `expired` + 提示重登，不无意义重试 | §5.5.4 的三行负结果表 |
 | 17 | Anthropic `signature` 的端到端形状 | ✅ 用**本地桩上游**经真实二进制验证：非流式 `thinking.signature = base64(sha256(thinking))` 且工具往返得到 `tool_use get_weather{"city":"杭州"}`；流式事件序 `message_start → cbs(thinking) → thinking_delta×2 → signature_delta → content_block_stop → cbs(text) → text_delta×2 → stop → message_delta → message_stop`，`signature_delta` **在 stop 之前**且签名等于 `sha256(累积 thinking)` | `stub_upstream.py` + `chk_stub.py`（临时脚本，不入库）；单测 `TestAnthropicStream`/`TestAnthropicToolUse` 覆盖同一断言 |
 | 18 | 真实账号上重验 `signature` 为何改走桩 | ⚠️ 真实账号的 cf 链在 05:19 后失效（第 16 行），要重验必须由用户重新扫码登录；`signature` 是**网关侧**纯变换（与上游无关），桩上游足以证明形状 | 本次会话 |
 
 **本批改判**：第十二批"`refresh_x_cf_token` 之外的撤销接口仍未实现"→ **改为"上游不存在撤销接口，已按本地硬保证落地 + 预留 `CODEFREE_REVOKE_URL`"**；第十二批第 17 行"标准刷新顺带换发 cf 令牌"→ **改为"实测标准刷新不返回 cf 字段，代码仅作防御性兼容"**。
+
+## 21. 第十四批复核（2026-12-12 第三轮：重新登录后真账号全绿）
+
+第一轮把真实账号的 cf 链跑死（§5.5.4 负结果），按结论请用户重新扫码授权，链立刻恢复；随后把
+①里"真账号验收"的每一项重跑一遍，这次预算给够（`max_tokens`/`max_output_tokens`=512），
+顺带把 `previous_response_id` 只在 `store:true` 下可用这条边界钉死。
+
+| # | 复核点 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | 恢复路径 | ✅ `/healthz` 由 `expired` → `authorized`，`user_id` 不变（`3***4`），重登立即可用；设计文档 §5.5.4 的结论成立 | `login-verify.log`、`/healthz` |
+| 2 | chat 非流式 | ✅ 200、`finish_reason=stop`、`content` 含"收到"、`reasoning_content` 有值、`usage{42,80,122}` | `v2-chat-out.json` |
+| 3 | chat 流式 | ✅ 200、36 个分片、拼接 `content` = "我是由…助手。收到"（推理段在前，正文在后） | `v2-chat-s-out.txt` |
+| 4 | Responses 非流式 | ✅ 200、`status=completed`、`output=[message(output_text)]`、`usage{42,104,146}` | `v2-rsp-out.json` |
+| 5 | Responses 流式 | ✅ 200、42 个事件（`created → reasoning_text.delta×36 → output_item.added → output_text.delta×2 → output_item.done → completed`），`usage{42,155,197}` | `v2-rsp-s-out.txt` |
+| 6 | `output_item.added/done` 何时出现 | ✅ 只在真有正文增量时才发（`responses.go` 里 `chunk.Delta.Content != ""` 才开条目）；v1.24 那轮 15 个事件是因为推理段吃满预算、无正文——已在 UC-RSP-02 更正旧表述 | 代码 + 两轮实测对比 |
+| 7 | `store:true` + `previous_response_id` | ✅ 200，`id=resp_44ccf00668a48787`，`GET /v1/responses/{id}` 200；追问"我刚才让你说的是哪两个字"回答 `收到`（回填父 id） | `v3-rsp-*.json` |
+| 8 | `previous_response_id` 指向 `store:false` 的响应 | ✅ **400** `invalid_request_error`：`previous_response_id "resp_…" 不存在`（不静默丢上下文） | `v2-rsp-prev-out.json` |
+| 9 | `max_output_tokens` 太小 | ✅ `status=incomplete` + `incomplete_details.reason=max_output_tokens`，`usage{35,64,99}`（正确透传，不是缺陷） | `v-rsp.json` |
+| 10 | Anthropic 非流式 | ✅ 200、`content=[thinking(28 字), text("收到")]`、`signature` **44 字符**、`stop_reason=end_turn`、`usage{35,18}` | `v-ant.json` |
+| 11 | Anthropic 流式 | ✅ 200、13 个事件；`signature_delta` 在位置 6、`content_block_stop` 在位置 7——**签名先于块关闭** | `v-ant-s.txt` |
+| 12 | Anthropic 工具 | ✅ `stop_reason=tool_use`、`tool_use.name=get_weather`、`input={"city":"杭州"}` | `v-ant-tool.json` |
+| 13 | `count_tokens` | ✅ 200、`{"input_tokens":1}`，不触发上游调用 | `v-ct.json` |
+| 14 | 诚实边界（新发现） | ⚠️ `output_tokens_details.reasoning_tokens` **恒为 0**：上游 usage 没有 reasoning 计数，不臆造；`reasoning_text` 增量本身真实发出（36 片） | §6.4 |
+| 15 | 仍需人/外部环境 | ⚠️ 真实 OpenAI/Anthropic SDK 直连、`previous_response_id` 跨进程重启、`thinking.signature` 被客户端回传校验——都不在本轮范围 | §6.3、§6.4 |
+
+**本批改判**：UC-RSP-02 的"实现不额外发 `output_item.added/done`"→ **改为"真有正文块时才发"**（旧表述把
+"预算吃满、没正文"这一轮的特例当成了实现的固定行为）。
+**遗留**：`signature` 仍是确定性占位（`base64(sha256(thinking))`），能满足 schema 但上游不认；
+真实 Anthropic SDK 直连仍未验。

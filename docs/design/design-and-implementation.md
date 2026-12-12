@@ -806,6 +806,11 @@ OAuthCredential {
 
 **运维含义（写进安装指南的边界）**：`x_cf_refresh_token` 虽然名义 7 天有效，但**上游会提前作废**（本例在成功续期后约 1 小时内作废）。所以"长期不重启、只靠自动续期"并不可靠，用户遇到 `expired` 时应当重新登录；这也是原版客户端"隔一段时间要点一次登录"的同一个原因。
 
+**恢复路径已验证（同日第三轮）**：按上面的结论让用户在 Edge 里重新扫码授权，`/healthz` 立刻从 `expired` 回到
+`authorized`（`user_id` 不变），随后 chat / Responses / Anthropic 的七项请求**全部 200**（明细见 §6.3、§6.4 的
+"重新登录后复验"）。也就是说"cf 链作废 ⇒ 重登 ⇒ 立即可用"这条唯一恢复路径是**实测走通**的，
+不是推测。
+
 ---
 
 ### 5.6 Client 并发闸
@@ -981,6 +986,13 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
 （`{"input_tokens":9}`）；**工具往返 200**（`stop_reason=tool_use`，`tool_use` 块 `name=get_weather`、
 `input={"city":"杭州"}`），流式工具往返同样 200 且逐片发 `input_json_delta`（`{"city": "杭州"` + `"}` 两片）。
 
+**重新登录后复验 signature（2026-12-12 同日第二轮，真实账号）**：cf 链作废（§5.5.4）后用浏览器重登，
+再跑一遍四组：非流式 `content=[thinking(28 字), text("收到")]`、`thinking.signature` **44 字符**
+（正是 `base64(sha256(thinking))` 的长度）、`stop_reason=end_turn`、`usage{35,18}`；流式 **13 个事件**，
+`content_block_delta ×5` 里最后一条是 `signature_delta`（位置 6），紧接 `content_block_stop`（位置 7）
+——**签名在块关闭之前**，与 SDK 期望一致；工具往返 `stop_reason=tool_use`、`tool_use.name=get_weather`、
+`input={"city":"杭州"}`；`count_tokens` → `{"input_tokens":1}`。
+
 **同轮修掉一个 schema 缺口**：Claude 把 thinking 块的 `signature` 当**必填字段**（SDK 会原样回传给上游），
 而我们的"思维链"是上游 `reasoning_content`，没有 Anthropic 的签名。此前**不产出** signature，
 真接 Claude SDK 时会因缺字段报错。现在给一个**确定性占位**（`sha256(thinking)` 的 base64，见
@@ -1049,6 +1061,20 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
 → `response.completed`（带 `sequence_number=15`）→ `data: [DONE]`）；`store=true` create **200** → `GET
 /v1/responses/{id}` **200**（id 一致、`status=incomplete`）→ `DELETE` **200** → 再 `GET` **404**
 （`response_not_found`）。
+
+**重新登录后复验（2026-12-12 同日第二轮，真实账号，`max_output_tokens=512`）**：
+
+| 项 | 结果 |
+|---|---|
+| 非流式 | `200`、`status=completed`、`output=[message(output_text)]`、`usage{42,104,146}`（`output_text` 含"收到"） |
+| 流式 | `200`、**42 个事件**：`response.created` → `response.reasoning_text.delta`×36 → `response.output_item.added` → `response.output_text.delta`×2 → `response.output_item.done` → `response.completed`（usage `{42,155,197}`） |
+| `store:true` | `200`、`id=resp_44ccf00668a48787`、`store=true`；`GET /v1/responses/{id}` **200**（`output_text` 一致） |
+| `previous_response_id` 续问 | **200**，响应回填 `previous_response_id`，文本 `收到`——**说明上下文真的带过去了**（问的是"我刚才让你说的是哪两个字"） |
+| `previous_response_id` 指向 `store:false` 的响应 | **400** `invalid_request_error`：`previous_response_id "resp_…" 不存在`（不静默丢上下文，符合 §6.4 的设计决定） |
+| `max_output_tokens=16` 时 | `finish=length` / `status=incomplete` + `incomplete_details.reason=max_output_tokens`——上游推理段先吃满预算，属正确透传（首轮 v1.24 的 `usage{35,64,99}` 就是这种情形） |
+
+**诚实边界**：`output_tokens_details.reasoning_tokens` 恒为 **0**——上游 `usage` 里没有 reasoning 计数，
+我们不臆造；`reasoning_text` 增量本身是真实发出的（36 片），只是"计费口径"无法对上。
 
 **仍未验证**：真实 OpenAI SDK 客户端（`openai` npm/pip 的 `responses.create`）直连；`previous_response_id` 跨进程重启（当前由 SQLite 保证，但未做重启后实测）。
 
@@ -2393,10 +2419,10 @@ UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**UC-CH
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
 | UC-RSP-01 | P0 | 非流式 create（input=字符串） | 200，含 id/status=completed（截断时 `incomplete`+`max_output_tokens`）/output[]/usage；**2026-12-12 真实账号已实测** |
-| UC-RSP-02 | P0 | 流式 create | 事件经 `data:` 的 `type` 字段区分：`response.created` → `response.reasoning_text.delta`* / `response.output_text.delta`* → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 15 个事件**（实现不额外发 `output_item.added/done`，OpenAI SDK 以 `type` 为准） |
+| UC-RSP-02 | P0 | 流式 create | 事件经 `data:` 的 `type` 字段区分：`response.created` → `response.reasoning_text.delta`* → `response.output_item.added` → `response.output_text.delta`* → `response.output_item.done` → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 42 个事件**（2026-12-12 第二轮；v1.24 首轮是 15 个事件，因为当时推理段吃满预算、没有正文增量，`output_item.added/done` 只在真有正文块时才发） |
 | UC-RSP-03 | P0 | store=true 记录 id → GET /v1/responses/{id} | 取回与 create 响应一致；**真实账号实测**（200 → DELETE 200 → 再 GET 404 `response_not_found`） |
 | UC-RSP-04 | P0 | DELETE /v1/responses/{id} → 再 GET | 删除成功（204/200），再取 404 |
-| UC-RSP-05 | P0 | create 带 previous_response_id | Chain 拼接历史，上游 body 含上下文（对拍） |
+| UC-RSP-05 | P0 | create 带 previous_response_id | Chain 拼接历史，上游 body 含上下文（对拍）；**真实账号实测**：`store:true` 建立父响应后追问"我刚才让你说的是哪两个字"，回答 `收到`（响应回填父 id）；父响应是 `store:false` 时返回 400 `previous_response_id "…" 不存在` |
 | UC-RSP-06 | P0 | previous_response_id 指向已删除/不存在 | 明确 invalid_input 错误，不静默丢上下文 |
 | UC-RSP-07 | P1 | input=items 数列（message/reasoning/function_call/function_call_output 混合） | 全部正确转为 Chat messages（单元对拍固定样本） |
 | UC-RSP-08 | P1 | instructions 顶层字段 | 并入 system 消息且顺序正确 |
