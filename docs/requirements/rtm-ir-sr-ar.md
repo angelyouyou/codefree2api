@@ -2,7 +2,7 @@
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
 > 文档版本：**v1.29.5**（2026-12-12）
-> - **v1.29.5：把 §3/附录 A 里 22 处陈旧的「待开发」按代码事实清账（2026-12-12）**：用户问「还有未完成的需求吗」，查下来发现**文档比代码落后得多**——§3（AR 分配表）与附录 A 有 22 条状态仍写着「待开发」，而实现早在 T-M1~M5 落地：控制台四文件注入、`/setup.sh`+`/setup.ps1` 全套动作（备份清单/active-manifest/restore、claude-codefree 启动器、OmO 双验证）、api-key 双模式、Makefile 构建目标、`HardenFile/HardenDir`、并发闸门与 `Shutdown`、端口占用包装、CI 矩阵与 `compare.py` 归一化器、`tool_choice` 透传、`previous_response_id` 链、environment 凭据模式。逐条给出可指认的证据后改写，并把**两处偏差如实写出来**：① AR-017-03 原计划的 `versioninfo.json` 没有采用，图标改由 `cmd/winres` 直接注入 PE `.rsrc`；② AR-019-01 原计划的 `tests/e2e` 目录没有建，双平台 UC 执行由 `scripts/ci.py` + `build-matrix.py` + `check-package-smoke.py` + `tests/setup` 承担。另收口两条：SR-006-01（60s 提前刷新 + 单飞，有「并发刷新合并为 1 次」的断言）改关闭；UC-UI-08（Safari/Edge 真机回归）改 `⏸ 等待环境`——代码侧无缺口，缺的是能跑 Safari 的机器。清账后剩余未完成只有三类：**codefree-o 自动导入（明确延后 M1）**、**macOS 菜单栏 NSStatusItem（R-12，等 Mac）**、以及一批**只能真机/人工验**的项（Mac 上的 DMG 外观、双击 `open`、launchctl 登录触发、Finder 图标观感、Safari/Edge 回归、Windows↔macOS 实机互拷、代码签名与公证）。
+> - **v1.29.5：把 §3/附录 A 里 22 处陈旧的「待开发」按代码事实清账（2026-12-12）**：用户问「还有未完成的需求吗」，查下来发现**文档比代码落后得多**——§3（AR 分配表）与附录 A 有 22 条状态仍写着「待开发」，而实现早在 T-M1~M5 落地：控制台四文件注入、`/setup.sh`+`/setup.ps1` 全套动作（备份清单/active-manifest/restore、claude-codefree 启动器、OmO 双验证）、api-key 双模式、Makefile 构建目标、`HardenFile/HardenDir`、并发闸门与 `Shutdown`、端口占用包装、CI 矩阵与 `compare.py` 归一化器、`tool_choice` 透传、`previous_response_id` 链、environment 凭据模式。逐条给出可指认的证据后改写，并把**两处偏差如实写出来**：① AR-017-03 原计划的 `versioninfo.json` 没有采用，图标改由 `cmd/winres` 直接注入 PE `.rsrc`；② AR-019-01 原计划的 `tests/e2e` 目录没有建，双平台 UC 执行由 `scripts/ci.py` + `build-matrix.py` + `check-package-smoke.py` + `tests/setup` 承担。另收口两条：SR-006-01（60s 提前刷新 + 单飞，有「并发刷新合并为 1 次」的断言）改关闭；UC-UI-08（Safari/Edge 真机回归）改 `⏸ 等待环境`——代码侧无缺口，缺的是能跑 Safari 的机器。清账后剩余未完成只有三类：**codefree-o 自动导入（明确延后 M1）**、**macOS 菜单栏 NSStatusItem（R-12，等 Mac）**、以及一批**只能真机/人工验**的项（Mac 上的 DMG 外观、双击 `open`、launchctl 登录触发、Finder 图标观感、Safari/Edge 回归、Windows↔macOS 实机互拷、代码签名与公证）。**追加**：同一轮里又发现 5 处仍落后的状态并订正——A-06（`handleDeleteResponse` 早已落地，真实账号 DELETE 200 → 再 GET 404）、A-11（`GET/PUT /console/api/aliases` 与前端都已接）、A-45（exe 文件图标已由 `cmd/winres` 注入 `rsrc_windows_*.syso`，`check-exe-icon.py` 58 项断言）、SR-013-02（`.app` 图标 v1.28 已接线）、SR-003-01（Anthropic 面已真实账号验收）。
 > 文档版本：**v1.29.4**（2026-12-12）
 > - **v1.29.4：首次 GitHub Actions 全绿（2026-12-12）**：提交 `b9a0144` 触发的 run `48986093610` 10 个 job 全部 success（仓库守卫、控制台契约、平台边界、三平台单测、两平台桌面包集成、UC 覆盖、发布打包），从 14:33:17Z 到 14:39:58Z 共 6 分 41 秒；产物 `release-b9a0144…`（20.0 MB）、`desktop-windows-latest`（16.2 MB）、`desktop-macos-latest`（20.4 MB）、`uc-coverage`（6.9 KB）。全绿的路径是四轮才走完的：run#2 五处环境假设错、run#3 一处真缺陷 + 一处检查假绿、run#4/5 同一真缺陷的剩余 4 个同类字段。**这不等于「产品已在 macOS 真机验证」**——真机菜单栏、DMG 外观、签名仍未验（R-12），Linux 侧的 UC 覆盖真跑也仍未验（UC job 在 windows-latest 上跑）。
 > - **v1.29.3：第三轮 CI 复核——一条真缺陷 + 一处检查自身的假绿（2026-12-12）**：v1.29.2 推上去后 8 个 job 只剩 3 个红：UC 覆盖（npm 路径解析，已单独修）与 ubuntu/macOS 的 `数据迁移与覆盖升级`。后者查出来是**真缺陷**：`store` 在"留档库已就绪"日志里写了库文件的**绝对路径**，而 `gateway.log` 就在数据目录里——目录一搬，旧机器路径就跟着过去了，这正是 UC-MIG-01/03 要防的事。更值得记的是**为什么本机与 Windows runner 一直绿**：Windows 上进程把 `C:\...\Temp\cf-migrate-xxxx` 解析成 8.3 短名（`CONSTA~1\...\CF864F~1`），而检查按长路径做字节扫描，扫不到 ⇒ 同一处泄漏在 Linux/macOS 红、Windows 绿，纯属运气。两处都改：① 产品侧日志只记文件名（`file` 字段；绝对路径还会顺带泄露用户名，本不该进日志，位置由 `-data-dir` 决定）；② 检查侧把路径的**长名/短名/两种分隔符**都当针（`windows_short_path()` 走 `GetShortPathNameW`），扫不到短名就说明检查自己是瞎的。新增 `TestOpenLogsNoAbsolutePath` 钉住"日志不含数据目录绝对路径"；负向对照实测：造一个用短名写出的泄漏文件，新扫描能命中，干净文件不误报。本机 11 项迁移检查复跑全过，`gateway.log` 首行确认为 `{"msg":"留档库已就绪","file":"codefree2api.db",...}`。
@@ -129,7 +129,7 @@
 | SR-011-01 | 四级优先级正确；yaml 稀疏合并；非法配置启动失败并明示 | IR-011 | ✅ 关闭（`src/internal/config` 4 文件、25 用例全绿，UC-CFG-01~10 逐条对应测试，语句覆盖率 84.9%；`go vet` 干净，五平台交叉编译通过） |
 | SR-012-01 | /healthz 实测字段集（§16.2）；日志/健康检查零 token、零提示词 | IR-012 | ✅ 关闭（`/healthz` 十项字段齐全、`gateway_auth_required` 按需出现、用户 ID 脱敏；`internal/logging` 提供 JSON 行 + 大小轮转 + 敏感键脱敏，真实二进制实测 6 行全合法 JSON 且 `api-key` 原文未出现） |
 | SR-013-01 | 形态 A：**Windows amd64/arm64 + macOS arm64/amd64/universal**，干净系统免运行库可运行 | IR-013 | 联调（四平台 CGO=0 产物与元数据已实测，宿主冒烟通过；跨平台运行时与 universal 合并待目标平台） |
-| SR-013-02 | 形态 B：**Windows 托盘+`-H windowsgui` 无控制台窗口**；**macOS 菜单栏（无 Dock）+深浅色图标+bundle+DMG** | IR-013 | 验收（Windows 侧：托盘图标已内嵌并由自检证明非默认句柄、菜单结构读回比对一致、`Subsystem=2`、自启载荷真执行；Toast 需求取消——`Shell_NotifyIcon` 气泡在 Win10+ 已成通知中心；**macOS 菜单栏未实现、`.app` 图标未接线**，见 R-12） |
+| SR-013-02 | 形态 B：**Windows 托盘+`-H windowsgui` 无控制台窗口**；**macOS 菜单栏（无 Dock）+深浅色图标+bundle+DMG** | IR-013 | 验收（Windows 侧：托盘图标已内嵌并由自检证明非默认句柄、菜单结构读回比对一致、`Subsystem=2`、自启载荷真执行；Toast 需求取消——`Shell_NotifyIcon` 气泡在 Win10+ 已成通知中心；**macOS 菜单栏未实现**，见 R-12；`.app` 图标已于 v1.28 接线——`build/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，结构由「.app 结构校验（7 项 + 3 个负向对照）」保证，缺的只是 Finder 里人眼看一眼） |
 | SR-014-01 | Windows `data/`（auth+sqlite）拷到 mac 后直接可用；反向亦可 | IR-014 | 联调（同机异路径搬移 + 无路径绑定已实测，§19；真实跨平台待 mac 机器） |
 | SR-014-02 | 覆盖升级：替换二进制，data 保留，配置兼容 | IR-014 | ✅ 关闭（§19.3 第 4~11 项：换目录换二进制后数据原样可用；**R-18** 起覆盖原版目录也不再启动失败——识别到原版留档库就原文件不动、改用 `<base>-v2.db`，`store_test.go` 断言原文件哈希不变） |
 | SR-015-01 | 回环默认；非回环告警；非 https 上游拒绝（回环例外） | IR-015 | ✅ 关闭（`validateBaseURL` 强制 https、回环放行；非回环 + 空 `api_key` 必发"无鉴权暴露"告警；UC-CFG-02/07/08 各有断言） |
@@ -208,7 +208,7 @@
 | SR-001-02 | AR-001-02 | UC-DIFF-01, UC-DIFF-02, UC-DIFF-03 | T-M4-01 | — | ✅ 关闭（错误面 32 用例 + 成功面已对真实云端实测：非流式 `content="收到"` + usage、流式 15 分片 `[DONE]`；头/体对拍见 §5.2/§5.4.1。`UC-DIFF-01~03` 的**归一化 diff 双平台同跑**属 `SR-019-01`，故后者保持联调） |
 | SR-002-01 | AR-002-01 | UC-RSP-01, UC-RSP-02, UC-RSP-07, UC-RSP-08, UC-RSP-09, UC-RSP-12 | T-M2-02 | — | 联调（created→output_item.added→output_text.delta→output_item.done→completed 实测通过；流式 `function_call` 增量 UC-RSP-12 已于 2026-12-09 补齐实测，§5.6.1） |
 | SR-002-02 | AR-002-02 | UC-RSP-03, UC-RSP-04, UC-RSP-05, UC-RSP-06, UC-RSP-10, UC-RSP-11 | T-M2-02 | — | 联调（链式回填 + GET/DELETE 均已落地；级联删除待开放 HTTP 端点后验证） |
-| SR-003-01 | AR-003-01 | UC-ANT-01, UC-ANT-02, UC-ANT-03, UC-ANT-04, UC-ANT-06, UC-ANT-10 | T-M2-03 | — | 开发中（已落地，待真实账号验收） |
+| SR-003-01 | AR-003-01 | UC-ANT-01, UC-ANT-02, UC-ANT-03, UC-ANT-04, UC-ANT-06, UC-ANT-10 | T-M2-03 | — | ✅ 关闭（v1.29.5 复核：2026-12-12 真实账号非流式 200 `content=[thinking,text]`、`stop_reason=end_turn`；流式事件序完整，与 §2 表同一验收结论） |
 | SR-003-02 | AR-003-02 | UC-ANT-05, UC-ANT-07, UC-ANT-09, UC-ANT-11 | T-M2-03 | — | 联调（tools/tool_use/tool_result/stop_reason 均有用例） |
 | SR-003-03 | AR-003-03 | UC-ANT-08 | T-M2-03 | — | ✅ 关闭 |
 | SR-004-01 | AR-004-01 | UC-MDL-01, UC-MDL-02, UC-MDL-05, UC-MDL-07 / UC-DIFF-04 | T-M0-01 | — | ✅ 关闭（真实云端 E-03 返回 5 个模型并逐字段核对；E-02 空数组降为兜底；`TestParseClientModels*` 6 例，§5.1.2） |
@@ -351,12 +351,12 @@
 | A-03 | 上游对拍逐字段一致（§11.2-3） | SR-001-02 | UC-DIFF-01~03 | ✅ 关闭（错误面 32 用例 + 成功面真实云端实测；头全集 §5.2、密钥出处 §5.4） |
 | A-04 | /v1/responses 全事件机（§6.4） | SR-002-01 | UC-RSP-01, UC-RSP-02 | ✅ 关闭（2026-12-12 真实账号实测非流式 + 流式 15 事件 + `[DONE]`） |
 | A-05 | previous_response_id 链（§6.4） | SR-002-02 | UC-RSP-05, UC-RSP-06 | ✅ 关闭（v1.29.5 复核：`previous_response_id` 链式留档 + 级联删除，UC-RSP-05/06） |
-| A-06 | store/GET/DELETE 级联（§6.4） | SR-002-02 | UC-RSP-03, UC-RSP-04 / UC-STO-02 | 开发中（存储层级联已实测；HTTP 端点待 M2） |
+| A-06 | store/GET/DELETE 级联（§6.4） | SR-002-02 | UC-RSP-03, UC-RSP-04 / UC-STO-02 | ✅ 关闭（v1.29.5 复核：`handleDeleteResponse` 已落地，真实账号 DELETE 200 → 再 GET 404 `response_not_found`；存储层级联由 UC-STO-02 用例覆盖） |
 | A-07 | /v1/messages 流式事件机（§6.4） | SR-003-01 | UC-ANT-01, UC-ANT-02, UC-ANT-04 | ✅ 关闭（2026-12-12 真实账号实测非流式 + 流式事件序） |
 | A-08 | Anthropic tools 往返 + stop_reason（§6.4） | SR-003-02 | UC-ANT-05, UC-ANT-07 | ✅ 关闭（2026-12-12 真实账号工具往返 200，含流式 `input_json_delta`） |
 | A-09 | count_tokens 近似估算（§6.4） | SR-003-03 | UC-ANT-08 | ✅ 关闭 |
 | A-10 | 模型目录发现/刷新/兜底（§7） | SR-004-01 | UC-MDL-01, UC-MDL-02, UC-MDL-05 | ✅ 关闭（E-03 真实目录 5 个模型 + 每小时同步 + 手动刷新 + 空响应回退内置表） |
-| A-11 | 别名管理（§7） | SR-004-02 | UC-MDL-03, UC-MDL-04 / UC-UI-07 | 开发中（Catalog/Store 侧已就位，前端与 HTTP 端点待 M3） |
+| A-11 | 别名管理（§7） | SR-004-02 | UC-MDL-03, UC-MDL-04 / UC-UI-07 | ✅ 关闭（v1.29.5 复核：`GET/PUT /console/api/aliases` 在 `console_api.go`，前端 `app.js` 已接；`console_api_test.go` 有读写用例，`check-migration.py` 用别名做持久化验证） |
 | A-12 | OAuth PKCE 弹窗+轮询（§16.3） | SR-005-01 | UC-AUTH-01~04 | ✅ 关闭（v1.23 起：`/login/oauth/authorize` 权威 URL + base64url `state` + `GET /oauth2callback` + 粘贴回调；2026-12-12 真实账号浏览器整遍走通，`authorized`/`user_id=373814`） |
 | A-13 | codefree-o 自动导入（§5.5） | SR-005-02 | UC-AUTH-05,06 | 🔶 延后 M1 |
 | A-14 | environment 凭据模式（§5.5） | SR-005-03 | UC-AUTH-10,11 | ✅ 关闭（v1.29.5 复核：`auth.AuthModeEnvironment` + `internal/auth/env.go`） |
@@ -390,6 +390,6 @@
 | **A-42** | **单实例锁（§9.1/§9.4）** | **SR-018-02** | **UC-OPS-07 / UC-WIN-02** | ✅ 关闭（§9.5 记录跨平台实现差异与 macOS 未运行时验证） |
 | **A-43** | **开机自启统一接口（计划任务/launchd）（§9.4）** | **SR-018-03** | **UC-WIN-03 / UC-MAC-03 / UC-OPS-08** | 联调（Windows 开/关/查实测；macOS `launchctl` 未运行） |
 | **A-44** | **双平台全 UC 回归 + 归一化对拍（§11.2）** | **SR-019-01,02** | **UC-DIFF-06 / UC-DIFF-01~06** | 联调（覆盖报告落地并真跑；双平台与真实凭据侧未完成） |
-| **A-45** | **Windows zip 解压即用 + 无控制台窗口（§9.1/§11.1）** | **SR-013-02** | **UC-BLD-03 / UC-WIN-02** | 验收（打包脚本实测 + PE `Subsystem=2` 断言；**托盘图标已内嵌**并由自检证明拿到的是自带 `.ico` 句柄；仍缺 exe 文件图标（需 `.syso`）与干净机器复验） |
+| **A-45** | **Windows zip 解压即用 + 无控制台窗口（§9.1/§11.1）** | **SR-013-02** | **UC-BLD-03 / UC-WIN-02** | 验收（打包脚本实测 + PE `Subsystem=2` 断言；托盘图标与 **exe 文件图标均已内嵌**——后者由 `cmd/winres` 生成 `rsrc_windows_*.syso`，`check-exe-icon.py` 逐张比对 58 项断言；剩下的只有「干净机器上跑一遍」这一步人工复验） |
 
 **附录 A 审计结论**：45 个功能点全部映射到 SR/UC，无遗漏、无重复实现归属；《设计文档》§4~§18 每个行为章节均被 ≥1 个功能点覆盖。
