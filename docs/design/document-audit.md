@@ -565,6 +565,9 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 13 | `count_tokens` | ✅ 200、`{"input_tokens":1}`，不触发上游调用 | `v-ct.json` |
 | 14 | 诚实边界（新发现） | ⚠️ `output_tokens_details.reasoning_tokens` **恒为 0**：上游 usage 没有 reasoning 计数，不臆造；`reasoning_text` 增量本身真实发出（36 片） | §6.4 |
 | 15 | 仍需人/外部环境 | ⚠️ 真实 OpenAI/Anthropic SDK 直连、`previous_response_id` 跨进程重启、`thinking.signature` 被客户端回传校验——都不在本轮范围 | §6.3、§6.4 |
+| 16 | 目录里 5 个模型是否都能用 | ✅ 逐个打 `chat`：`DeepSeek-V4.1-Flash-1017-TokenPlan`/`GLM-5.3-TokenPlan`/`Qwen3.8-27B-TokenPlan`/`TeleXing4.0-29B-A4B` 全部 **200 `stop`**，`Xing4.1-Preview` **200 `length`**（64 预算被 239 字推理吃满）；跨面抽测：Responses 走 GLM **200**、messages 走 Qwen **200**（`blocks=[text]`）、count_tokens 走 Xing4.1 **200** `{input_tokens:10}` | §5.1 模型矩阵表 |
+| 17 | 不存在的模型 | ✅ **400** `model_not_found`（`param=model`），不落成 500 | `m-bogus-out.json` |
+| 18 | 各家 `usage` 形状差异 | ⚠️ `prompt_tokens_details` 只有 DeepSeek/GLM 有，Qwen/TeleXing 上游就没给——网关**原样透传不补齐** | §5.1 |
 
 **本批改判**：UC-RSP-02 的"实现不额外发 `output_item.added/done`"→ **改为"真有正文块时才发"**（旧表述把
 "预算吃满、没正文"这一轮的特例当成了实现的固定行为）。

@@ -296,6 +296,22 @@ codefree2api/
 > `model.Model` 的字段注释（`ContextWindow` 是**总**窗口、另有 `MaxInputTokens`）自相矛盾。
 > 依据是同一份 E-03 真实响应 + 原版 `/v1/models` 的对拍：5 个模型逐项相等（见下表）。
 
+**模型矩阵实测（2026-12-12，真实账号，`/v1/models` 报 5 个模型全部逐条打一遍）**
+
+| 模型 | chat | 特征 | Responses | messages / count_tokens |
+|---|---|---|---|---|
+| `DeepSeek-V4.1-Flash-1017-TokenPlan` | **200** `stop`，思维链 44 字 + 正文"好"，`usage{35,28,63}` | 有 `prompt_tokens_details.audio_tokens/cached_tokens` | **200** `completed` | **200**（`thinking`+`text`、`signature` 44 字符） |
+| `GLM-5.3-TokenPlan` | **200** `stop`，无思维链，`usage{18,3,21}` | 有 `prompt_tokens_details` | **200**（`max_output_tokens=128` 时 `incomplete`：推理段吃满预算） | — |
+| `Qwen3.8-27B-TokenPlan` | **200** `stop`，`usage{17,2,19}` | **无** `prompt_tokens_details`（上游就没给） | — | **200**，`blocks=[text]`、`usage{15,28}` |
+| `TeleXing4.0-29B-A4B` | **200** `stop`，`usage{9,2,11}` | **无** `prompt_tokens_details` | — | — |
+| `Xing4.1-Preview` | **200** `length`（`max_tokens=64` 时推理 239 字先吃满预算） | 推理很重，预算给小必截断 | — | count_tokens **200** `{"input_tokens":10}` |
+| `not-a-real-model` | **400** `{"error":{"message":"模型不存在：not-a-real-model","type":"invalid_request_error","code":"model_not_found","param":"model"}}` | 失败口径明确，不落成 500 | — | — |
+
+**诚实边界**：这一轮只验"同一提示能否正常答复 + 三条兼容面的路由是否正确"；5 个模型的
+`tools`/视觉/长上下文**没有**逐个跑（`tools` 接受的结论来自更早一轮的目录探测）；各家 `usage`
+字段形状不同（`prompt_tokens_details` 只在部分模型出现），网关**原样透传、不补齐**——补出来的字段
+会让客户端以为"缓存命中统计"是真的。
+
 ### 5.1.1 请求体与响应字段实测对照（2026-12-09，经运行中的原版网关 14 组探针）
 
 **请求体 = OpenAI Chat Completions 兼容格式，宽松解析**。以下字段逐个实测均返回 **200**（模型 `DeepSeek-V4.1-Flash-1017-TokenPlan`，`max_tokens=8`）：
