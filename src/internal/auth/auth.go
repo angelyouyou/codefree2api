@@ -1,7 +1,8 @@
 // Package auth 管理上游授权：读取/持久化凭据、按需刷新、暴露状态快照。
 //
 // 分层（§14.2）：本包只依赖标准库与 internal/logging 的日志接口，
-// **不 import internal/platform**（私有权限由 cmd/server 注入的 Persist 选项处理）。
+// **不 import internal/platform**（私有权限由 cmd/server 调用 SetHardener 注入，
+// 见 perms.go；CI 的「平台无关包边界检查」会跑 `go list -deps` 验证这一点）。
 // 它同样不 import internal/api——api 只需要一个函数返回快照，由 cmd/server 适配。
 //
 // 三种模式（§5.5）：

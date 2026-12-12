@@ -14,7 +14,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"codefree2api/internal/platform"
 )
+
+// usePlatformHardener 注入真实的平台实现（SaveFile 本身不再 import platform，见 perms.go）。
+//
+// 这不算绕过分层门禁：门禁只跑 `go list -deps`，看的是**非测试**代码的依赖；
+// 而"端到端验证 DACL 真的落地"这件事必须在测试里拿到真实的 HardenFile。
+func usePlatformHardener(t *testing.T) {
+	t.Helper()
+	restore := SetHardener(Hardener{File: platform.HardenFile, Dir: platform.HardenDir})
+	t.Cleanup(restore)
+}
 
 // icaclsPrincipals 把 `icacls <path>` 输出解析成「主体 → 权限」的列表。
 func icaclsPrincipals(t *testing.T, path string) []string {
@@ -41,6 +53,7 @@ func icaclsPrincipals(t *testing.T, path string) []string {
 
 // TestSaveFileHardensACL 验证 SaveFile 落盘的凭据文件只有三条非继承 ACE。
 func TestSaveFileHardensACL(t *testing.T) {
+	usePlatformHardener(t)
 	dir := filepath.Join(t.TempDir(), "data")
 	path := filepath.Join(dir, "codefree-auth.json")
 	cred := Credential{

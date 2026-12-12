@@ -130,6 +130,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 
+	// 4.05) 把平台层的"权限收紧"实现注入 auth。
+	//     为什么不放在 auth 里直接 import platform：§14.2 的分层约束（CI 的「平台无关包
+	//     边界检查」用 `go list -deps` 验证核心包不依赖平台实现）。auth 只需要"收紧权限"
+	//     这个动作，注入两个函数即可。
+	//     **这一步必须在任何一次凭据落盘之前完成**，否则 Windows 上用的是默认
+	//     `os.Chmod`（只翻只读位，等于没收紧）。
+	restoreHardener := auth.SetHardener(auth.Hardener{
+		File: platform.HardenFile,
+		Dir:  platform.HardenDir,
+	})
+	defer restoreHardener()
+
 	// 4.1) 配置告警进结构化日志。横幅只写到 stdout，而桌面形态（`-H windowsgui`）
 	//     没有控制台——不落日志的话，"数据目录回退""import_local_auth 不生效"这类
 	//     告警在托盘模式下等于不存在，用户遇到怪行为时翻日志也找不到线索。

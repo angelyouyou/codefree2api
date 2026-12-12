@@ -155,23 +155,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
       - name: internal 核心包不得依赖平台实现
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd src
-          # 只检查已存在的核心包，避免脚手架阶段因目录未建而误红。
-          pkgs=$(go list ./internal/... 2>/dev/null | grep -Ev '/internal/platform$' || true)
-          if [ -z "$pkgs" ]; then
-            echo "尚无 internal 核心包，跳过。"
-            exit 0
-          fi
-          echo "检查包："; echo "$pkgs"
-          bad=$(go list -deps $pkgs | grep -E '(^|/)internal/platform($|/)' || true)
-          if [ -n "$bad" ]; then
-            echo "以下核心包直接依赖了 platform 层，请改为接口注入："; echo "$bad"; exit 1
-          fi
-          echo "边界检查通过：核心包与 platform 层解耦。"
+        # 与本地 `python scripts/ci.py` 同源同判据：一份实现，两处调用，避免漂移。
+        run: python scripts/check-package-boundary.py --go go
 
   desktop:
     name: 形态 B 桌面集成（${{ matrix.os }}）
@@ -185,6 +175,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
 
       # 1) 不带标签：必须退化成形态 A（desktop_stub），任何平台都能编。
       #    这一条比"带标签能编"更重要——用户用 `go build` 自建时走的就是这条路。

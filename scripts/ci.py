@@ -192,6 +192,13 @@ def build_steps(args, go, bash, py):
     add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/check-traceability.py"]))
     add(
         Step(
+            "boundary",
+            "包边界（internal 核心包不依赖 platform 层）",
+            [py, "scripts/check-package-boundary.py", "--go", go],
+        )
+    )
+    add(
+        Step(
             "docaudit",
             "文档审计（注释规则 / 编号 / 状态列）",
             [go, "test", "./internal/docaudit/", "-count=1"],
@@ -346,7 +353,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "smoke",
-            "桌面包冒烟（解压实跑 51 项 + 托盘自检 9 项）",
+            "桌面包冒烟（解压后逐项实跑 + 托盘自检 9 项；断言数看输出）",
             [py, "scripts/check-package-smoke.py", "--port", "7393"],
             platforms="win",
         )

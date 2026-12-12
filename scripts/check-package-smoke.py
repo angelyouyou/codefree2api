@@ -140,6 +140,55 @@ def port_in_use(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def pick_free_port(preferred, span=40):
+    """优先用 preferred；被占用就往上找一个空闲端口，并说明为什么换。
+
+    为什么不能写死端口：冒烟一旦在某一步失败，`finally` 里未必收得干净（实测
+    terminate 之后进程还活着），下一次运行就会在"端口被占"上再红一遍，看起来
+    像产品坏了、其实是上次的残留。固定端口会把一次偶发失败放大成连续失败。
+    """
+    if not port_in_use(preferred):
+        return preferred
+    for candidate in range(preferred + 1, preferred + span):
+        if not port_in_use(candidate):
+            print("  --   端口 %d 已被占用（大概率是上次失败留下的实例），改用 %d" % (preferred, candidate))
+            return candidate
+    raise RuntimeError("端口 %d-%d 全被占用，无法继续" % (preferred, preferred + span - 1))
+
+
+def stop_process(proc, port=None):
+    """尽力把冒烟起的子进程收干净，并回报"到底收干净了没有"。
+
+    只调 terminate 是不够的：GUI 子系统的托盘版在启动阶段有可能不响应，实测会留下
+    常驻实例占用端口。这里按 terminate → kill → taskkill /T 逐级加码，最后用端口
+    是否释放作为"真收干净"的判据。
+    """
+    if proc is None:
+        return True
+    for attempt in (proc.terminate, proc.kill):
+        try:
+            attempt()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            proc.wait(timeout=10)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    if proc.poll() is None:
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            timeout=60,
+        )
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if port is None or not port_in_use(port):
+            return True
+        time.sleep(0.25)
+    return port is None or not port_in_use(port)
+
+
 def check_logon_script(rep, script_path, exe, data_dir):
     """原样执行"启动"文件夹里的 .cmd，看服务是否真起来。
 
@@ -189,7 +238,7 @@ def check_logon_script(rep, script_path, exe, data_dir):
         return
 
     print("  --   默认端口 7864 已被占用（本机常驻实例），改用隔离端口验证自启载荷")
-    probe = 7865
+    probe = pick_free_port(7865)
     proc = subprocess.Popen(
         [exe, "-desktop", "-listen-addr", "127.0.0.1:%d" % probe, "-data-dir", data_dir],
         stdout=subprocess.DEVNULL,
@@ -210,11 +259,8 @@ def check_logon_script(rep, script_path, exe, data_dir):
         rep.check("自启载荷（同一 exe + -desktop）在隔离端口上起得来", alive, "port=%d" % probe)
         rep.check("该变体未验证默认端口 7864（已被占用，见上方跳过说明）", True, "如实记录")
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        cleaned = stop_process(proc, probe)
+        rep.check("自启载荷实例已清理（端口释放）", cleaned, "port=%d" % probe)
 
 
 def check_menu_commands(rep, exe, data_dir, meta):
@@ -378,12 +424,9 @@ def check_menu_commands(rep, exe, data_dir, meta):
                   (body.strip().splitlines() or [""])[-1][:120])
     finally:
         log.close()
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        cleaned = stop_process(proc, port)
+        if not cleaned:
+            rep.check("菜单命令派发实例已清理（端口释放）", False, "port=%d 仍被占用" % port)
 
 
 def kill_pid(pid):
@@ -516,8 +559,10 @@ def main():
             rep.check("status 报「未开启」", "未开启" in out, out.strip())
 
         # 4) 包里的 exe 真能起服务
+        # 端口不能用写死值：上一次失败留下的实例会让这一次在"起不来"上假红。
+        port = pick_free_port(args.port)
         proc = subprocess.Popen(
-            [exe, "-listen-addr", "127.0.0.1:%d" % args.port, "-data-dir", data_dir],
+            [exe, "-listen-addr", "127.0.0.1:%d" % port, "-data-dir", data_dir],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -526,28 +571,25 @@ def main():
         try:
             for _ in range(80):
                 try:
-                    with urllib.request.urlopen("http://127.0.0.1:%d/healthz" % args.port, timeout=2) as r:
+                    with urllib.request.urlopen("http://127.0.0.1:%d/healthz" % port, timeout=2) as r:
                         status_code = r.status
                         body = json.loads(r.read().decode("utf-8"))
                         break
                 except Exception:  # noqa: BLE001
                     time.sleep(0.25)
-            rep.check("包内 exe 能起服务且 /healthz=200", status_code == 200, "alive=%s" % (proc.poll() is None))
+            rep.check("包内 exe 能起服务且 /healthz=200", status_code == 200, "port=%d alive=%s" % (port, proc.poll() is None))
             if status_code == 200:
                 rep.check("healthz 含 auth_status", "auth_status" in body, str(body)[:100])
             try:
-                with urllib.request.urlopen("http://127.0.0.1:%d/console/" % args.port, timeout=5) as r:
+                with urllib.request.urlopen("http://127.0.0.1:%d/console/" % port, timeout=5) as r:
                     html = r.read(200).decode("utf-8", "replace").lower()
             except Exception as exc:  # noqa: BLE001
                 rep.check("控制台首页返回 HTML", False, repr(exc))
             else:
                 rep.check("控制台首页返回 HTML", "<!doctype" in html or "<html" in html, html[:40])
         finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            cleaned = stop_process(proc, port)
+            rep.check("主实例已清理（端口释放）", cleaned, "port=%d" % port)
 
         # 4.5) 托盘自检：问 Shell 图标在不在、把菜单读回来比对
         selftest_meta = {}

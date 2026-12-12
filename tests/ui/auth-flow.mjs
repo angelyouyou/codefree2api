@@ -9,7 +9,8 @@
 import { readFileSync } from "node:fs";
 import { JSDOM, VirtualConsole } from "jsdom";
 
-const DIR = "C:/Users/constantine/Documents/code/codefree2api/src/web/console";
+// 路径一律相对本脚本解析：写成绝对路径会让 CI（Linux/macOS runner）直接 ENOENT。
+const DIR = new URL("../../src/web/console/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const html = readFileSync(DIR + "/index.html", "utf8");
 const appjs = readFileSync(DIR + "/app.js", "utf8");
 

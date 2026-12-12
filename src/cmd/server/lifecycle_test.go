@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"codefree2api/internal/auth"
 	"codefree2api/internal/platform"
 )
 
@@ -94,11 +95,26 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// bootTimeout 是"等服务开始响应"的预算。
+//
+// 为什么不写死 5s：CI 上这三个用例跑的是 `go test -race`，竞态检测让编译器插桩、
+// 加上 runner 的冷启动与 SQLite 首次建库，实测启动会越过 5s（v1.29 首次上 GitHub
+// Actions 就是四条生命周期用例一起红在 "5s 内未开始响应"）。超时属于环境预算，
+// 不属于被测行为，所以给足并允许用环境变量再放宽。
+var bootTimeout = func() time.Duration {
+	if v := os.Getenv("CODEFREE_TEST_BOOT_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return 30 * time.Second
+}()
+
 // waitForHealth 轮询 /healthz 直到服务开始响应或超时。
 func waitForHealth(t *testing.T, baseURL string) *http.Response {
 	t.Helper()
 	client := &http.Client{Timeout: 2 * time.Second}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(bootTimeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
 		resp, err := client.Get(baseURL + "/healthz")
@@ -108,7 +124,7 @@ func waitForHealth(t *testing.T, baseURL string) *http.Response {
 		lastErr = err
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("服务在 5s 内未开始响应: %v", lastErr)
+	t.Fatalf("服务在 %s 内未开始响应: %v（若是 -race/冷缓存环境，可用 CODEFREE_TEST_BOOT_TIMEOUT 放宽）", bootTimeout, lastErr)
 	return nil
 }
 
@@ -137,6 +153,12 @@ func TestRunLifecycle(t *testing.T) {
 	baseURL := "http://" + addr
 	resp := waitForHealth(t, baseURL)
 	defer func() { _ = resp.Body.Close() }()
+
+	// 运行中必须已经注入平台层的权限收紧实现：忘了注入时 Windows 上凭据文件
+	// 只会 chmod（等于不收紧），而日志和 /healthz 都看不出来。
+	if !auth.HardenerInjected() {
+		t.Errorf("run 期间应已注入 auth 的 Hardener（否则 Windows 上凭据权限等于没收紧）")
+	}
 
 	// 留档库接入后 /healthz 必须是 200 且 database=ok；若库打不开，run 会直接返回 exitConfig。
 	if resp.StatusCode != http.StatusOK {

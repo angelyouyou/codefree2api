@@ -196,14 +196,36 @@ func TestACLCheckerCatchesRelaxedFile(t *testing.T) {
 
 // TestACLCheckerCatchesInheritedFile 是第二个负向对照：继承来的 ACE 必须被判红
 // （"断开继承"本身是收紧的一部分，否则父目录一改宽，凭据文件跟着变宽）。
+//
+// 构造方式必须是**自证**的：不能指望 `%TEMP%` 本身带着可继承 ACE——GitHub 的
+// Windows runner 上 `D:\a\_temp` 是受保护 DACL，新建文件拿不到继承 ACE，于是
+// "未收紧的文件一定有继承 ACE"这个前提不成立，用例会假红（v1.29 首次上 Actions
+// 就红在这里）。改成先用我们自己的 HardenDir 造一个"可继承的私有父目录"，再让它
+// 的子文件继承——这样无论环境默认 ACL 长什么样，继承都一定存在。
 func TestACLCheckerCatchesInheritedFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "inherited.json")
-	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+	parent := filepath.Join(t.TempDir(), "inheritable")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatalf("准备目录失败：%v", err)
+	}
+	if err := HardenDir(parent); err != nil {
+		t.Fatalf("HardenDir 失败：%v", err)
+	}
+	child := filepath.Join(parent, "inherited.json")
+	if err := os.WriteFile(child, []byte("{}"), 0o600); err != nil {
 		t.Fatalf("准备文件失败：%v", err)
 	}
-	_ = dir
-	bad := aclViolations(readACL(t, path), currentUserPrincipal(t), false)
+	// 前置条件自检：子文件确实继承了 ACE，否则后面的断言没有意义。
+	entries := readACL(t, child)
+	inherited := 0
+	for _, e := range entries {
+		if e.Inherited {
+			inherited++
+		}
+	}
+	if inherited == 0 {
+		t.Fatalf("前置条件不成立：子文件没有继承 ACE（entries=%v）", entries)
+	}
+	bad := aclViolations(entries, currentUserPrincipal(t), false)
 	foundInherited := false
 	for _, msg := range bad {
 		if strings.Contains(msg, "继承") {
@@ -211,6 +233,6 @@ func TestACLCheckerCatchesInheritedFile(t *testing.T) {
 		}
 	}
 	if !foundInherited {
-		t.Fatalf("负向对照失败：未收紧的文件应当有继承 ACE，判据却没提继承；实际判据输出：%v", bad)
+		t.Fatalf("负向对照失败：子文件带 %d 条继承 ACE，判据却没提继承；实际判据输出：%v", inherited, bad)
 	}
 }

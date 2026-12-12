@@ -597,3 +597,23 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 **只剩 UC-SEC-04（防火墙/入站规则）**——那是安装层动作，不在进程内。
 **遗留**：第二账号真机验证、FAT32 卷上的行为（预期是启动即报错，未实测）、
 `codefree2api.db`/日志文件的显式 DACL。
+
+## 23. 第十六批复核（2026-12-12 第五轮：仓库上云 + 首次 CI 复核）
+
+推送这件事本身暴露了"本机全绿"的边界：本机是 Windows、没开 `-race`，而 GitHub 上跑的是
+三平台 × `-race`。5 个 job 红，逐个查到 4 个真缺陷（不是环境噪音）。
+
+| # | 复核点 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | 分层门禁（`internal 核心包不得依赖 platform`） | ❌ 真违规：v1.29 让 `internal/auth` 直接 import `internal/platform`，本机门禁**没有这一条**，一推就红 | Actions job `platform-isolation`；本地 `go list -deps` 复现 |
+| 2 | 修复方式 | ✅ 改成注入：`auth.Hardener{File,Dir}` + `cmd/server` 启动早期 `SetHardener(platform.HardenFile, platform.HardenDir)`；默认实现是 POSIX `chmod`（Windows 上不足），故 `run` 用例断言 `HardenerInjected()` | `internal/auth/perms.go`、`perms_test.go`（3 例） |
+| 3 | 门禁口径对齐 | ✅ 新增 `scripts/check-package-boundary.py`（`go list -deps` 真依赖图，间接依赖也算），本地 CI 第 2 步与 Actions job **同一份实现**；默认门禁 16 → 17 步 | 本机 17 步 16 通过/1 跳过/0 失败（126.1 s）；负向对照（把 platform 重新 import 回去 → exit 1） |
+| 4 | UI 契约脚本 | ❌ `tests/ui/auth-flow.mjs` 硬编码 `C:/Users/constantine/...`，Linux/macOS runner 直接 `ENOENT` | 改 `new URL(..., import.meta.url)` 相对解析 |
+| 5 | 生命周期用例 | ❌ 4 条用例写死 5 s 启动预算，`-race` 的 CI 上必超时（本机无 race ⇒ 一直绿） | 改 30 s + `CODEFREE_TEST_BOOT_TIMEOUT`，失败信息点明 race/冷缓存 |
+| 6 | ACL 负向对照 | ❌ 前提不成立：GitHub Windows runner 的 `D:\a\_temp` 是受保护 DACL，新文件**没有**继承 ACE ⇒ 判据返回空、用例假红 | 改"先用 `HardenDir` 造可继承父目录"并加前置自检 |
+| 7 | 上云结果 | ✅ `main` 14 提交 / 219 文件（仓库公开）；远端 `main` = 本地 `c31a532`；`.git/config` 无凭据残留（token 只走进程环境变量） | `git ls-remote`、GitHub API 文件树 219 blobs |
+
+**本批改判**：`internal/auth` 的"不 import platform"从**声明**变成**有门禁的约束**（此前只是注释里的一句话，
+而注释说的 `Persist` 选项在代码里并不存在——又一处文档自述不实）。
+**遗留**：Actions 的 Go 版本、`setup-go` 缓存键、runner 上的 `-race` 时长都只验到"能跑通"，
+未做长时间稳定性观察；`.github/workflows/ci.yml` 的 job 划分仍有三平台重复跑同一份单测的成本。

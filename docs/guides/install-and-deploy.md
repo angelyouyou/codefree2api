@@ -16,7 +16,7 @@
 
 | 文件 | 形态 | 平台 | 大小 | 状态 |
 |---|---|---|---|---|
-| `codefree2api-1.9.0-windows-amd64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,297,652 B | 已实跑验证（51 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 20 项） |
+| `codefree2api-1.9.0-windows-amd64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,297,652 B | 已实跑验证（53 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 20 项） |
 | `codefree2api-1.9.0-windows-amd64.zip` | 命令行版 | Windows amd64 | 5,226,990 B | 已实跑验证（`-version` / `/healthz`） |
 | `codefree2api-1.9.0-windows-arm64.zip` | 命令行版 | Windows arm64 | 4,721,731 B | 仅构建 + 元数据（本机 x64 跑不了） |
 | `codefree2api-1.9.0-windows-arm64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 4,787,636 B | 仅构建 + 元数据（PE 头断言 ARM64 + GUI 子系统；未冒烟） |

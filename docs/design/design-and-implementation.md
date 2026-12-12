@@ -862,11 +862,19 @@ OAuthCredential {
 **调用点**（缺一处就等于没做，所以逐条列出来）：
 
 1. `platform.EnsureDir`：数据目录 `MkdirAll(0700)` 后立刻 `HardenDir`；
-2. `auth.SaveFile`：**先** `HardenDir(目录)` → `os.CreateTemp` → **再** `HardenFile(临时文件)` → 写内容 → `Sync` → `Rename`。
+2. `auth.SaveFile`：**先** 收紧目录 → `os.CreateTemp` → **再** 收紧临时文件 → 写内容 → `Sync` → `Rename`。
    顺序不能反：Windows 上新文件继承**目录**的 ACE，而目录里也放 `codefree2api.db`、`gateway.log`，
    "先建文件再改目录"会留下一个别人可读的时间窗；
 3. `cmd/server/run.go` 启动时对**已存在**的 auth 文件补一次 `HardenFile`：老版本写下的文件带着继承 DACL，
    不补的话升级用户要等到下一次令牌轮换才收紧（cf 令牌 30 分钟、JWT 24 小时，可能很久）。
+
+**为什么第 2 条是"注入"而不是直接 import**（v1.29 首次上 Actions 后修正）：`internal/auth` 是核心包，§14.2 的分层约束要求
+它不依赖 `internal/platform`，且这条约束有门禁（`scripts/check-package-boundary.py`，本地 CI 与 GitHub 的
+`platform-isolation` job 跑的是同一份实现）。所以 auth 侧只声明一个两函数的钩子
+（`auth.Hardener{File, Dir}`，`internal/auth/perms.go`），由 `cmd/server` 在启动早期用
+`auth.SetHardener(platform.HardenFile, platform.HardenDir)` 接线；默认实现是 POSIX `chmod`，
+在 Windows 上**不足以**收紧 DACL，因此 `run` 生命周期用例会断言 `auth.HardenerInjected()`——"忘了注入"
+不会变成静默的安全降级。v1.29 首版曾让 auth 直接 import platform，首次上 GitHub Actions 就被这道门禁拦下。
 
 **机器证据（2026-12-12，本机真实数据目录，不是临时目录）**：
 
@@ -878,9 +886,14 @@ OAuthCredential {
 **单元证据（5 例 + 2 个负向对照，`internal/platform`）**：`HardenFile` 后 ACE 恰 3 条且非继承；
 重复收紧幂等（仍是 3 条，不叠加）；目录 ACE 带 `(OI)(CI)` 且**新建子文件自动继承同一套私有 ACE**；
 负向对照① 手动 `icacls /grant *S-1-1-0:(R)` 把文件放开给 `Everyone` → 判据必须报红；
-负向对照② 未收紧（有继承 ACE）的文件 → 判据必须报"存在继承来的 ACE"。没有这两个对照，
+负向对照② 带继承 ACE 的文件 → 判据必须报"存在继承来的 ACE"。没有这两个对照，
 "判据永远返回 OK"也能让正向用例通过。端到端还有 `internal/auth` 的 `TestSaveFileHardensACL`：
 走一遍真实 `SaveFile`，再用 `icacls` 读回文件与目录。
+
+> 负向对照② 的构造方式在 v1.29 首次上 Actions 后改过：原先直接对一个 `t.TempDir()` 新建文件断言"未收紧 ⇒ 必有继承 ACE"，
+> 这个前提只在"父目录的可继承 ACE 足够宽"时成立。GitHub 的 Windows runner 上 `D:\a\_temp` 是受保护 DACL，
+> 新文件拿不到任何继承 ACE，于是判据返回空、用例假红。现在改成先用 `HardenDir` 造一个可继承的私有父目录，
+> 再让子文件继承——继承由我们自己保证，与环境默认 ACL 无关，并加了"确实有继承 ACE"的前置自检。
 
 **诚实边界**：
 
@@ -1856,16 +1869,21 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 | `go test ./...` | ✅ | ✅ | ✅ | 默认不开 `-race`（Windows 无 gcc） |
 | 四平台构建矩阵 + 元数据校验 | ✅ | ✅ | ✅ | `CGO=0` 全平台交叉 |
 | 本机平台产物冒烟 | ✅ windows | ✅ darwin | ⛔ 跳过 | 只跑能在这台机器上执行的产物 |
-| Windows 桌面包 + 51 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
+| Windows 桌面包 + 兜底冒烟（逐项实跑，本轮 53 项）+ 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
 | macOS `.app` / DMG | ⛔ 跳过 | ✅ | ⛔ 跳过 | 需要 `hdiutil`/`codesign` |
 
 "跳过"不算失败，但会在汇总里单列——**跨平台产物只验了构建与元数据，运行时行为必须在目标
 平台跑同一条命令**。每次运行写 `dist/ci-report.json`，加 `--markdown docs/assets/ci-report.md`
 可留成文档可引用的表（本仓库的最近一次：[`docs/assets/ci-report.md`](../assets/ci-report.md)）。
 
-实测（2026-12-11，windows/amd64 构建机，Go 1.26.12）：`--quick` 7 步全过约 120 s（编码守卫占 60–90 s）；
-默认全量 **16 步**（15 通过 + 1 跳过 = macOS 签名/DMG）约 140 s；加 `--with-coverage` 变 **17 步**、
+实测（2026-12-12，windows/amd64 构建机，Go 1.26.12）：`--quick` 8 步全过约 120 s（编码守卫占 60–90 s）；
+默认全量 **17 步**（16 通过 + 1 跳过 = macOS 签名/DMG）约 126 s；加 `--with-coverage` 变 **18 步**、
 约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+> **v1.29 变化**：默认步数 **16 → 17**，新增第 2 步「包边界（internal 核心包不依赖 platform 层）」——
+> 判据来自 `go list -deps` 的真实依赖图（间接依赖也算），实现为 `scripts/check-package-boundary.py`，
+> 与 GitHub Actions 的 `platform-isolation` job **同源**（一份实现两处调用，避免本地绿、CI 红的漂移）。
+> 加这一步的直接原因：v1.29 首版让 `internal/auth` 直接 import `internal/platform`，本地门禁没有这条，
+> 一推到 GitHub 就被拦下。
 > **v1.28 变化**：默认步数 **14 → 16**（`--list` 可打印真实 sid 列表）。新增「macOS .app 离线组装（`--no-sign`）」与
 > 「`.app` 结构校验（7 项 + 3 个负向对照）」，Windows 上**不再跳过** `.app` 组装——只剩「签名 / DMG」必须 macOS。
 > 另有 `--only <sid,...>`：只重跑刚改的几步，未选中的步骤显式记为「按 --only 过滤」的跳过，汇总数字不会假装全跑过。
@@ -1881,7 +1899,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 >    网关时，投出去的 `WM_COMMAND` 会打在别的进程上——它就真退出了、还把开机自启打开
 >    （v1.28 实测踩到：`%APPDATA%\…\Startup\codefree2api.cmd` 多出来一条）。现在按
 >    「窗口类名 + 子进程 PID」枚举匹配（`EnumWindows` + `GetWindowThreadProcessId`）。
-> 结论：这条 16 步流水线现在**可以在网关运行中整跑**（本轮实测 15 通过 / 1 跳过 / 0 失败，111.7 s）。
+> 结论：这条 17 步流水线现在**可以在网关运行中整跑**（本轮实测 16 通过 / 1 跳过 / 0 失败，126.1 s）。
 Windows 上 `go test ./...` 会在收尾报 `go: unlinkat … Access is denied` 并以 1 退出，脚本按
 "无 FAIL 行且只有这一条 go: 报错"识别为**已知噪音**并记进备注——否则一键脚本在 Windows 上永远红。
 
@@ -1997,7 +2015,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 
 `package.ps1` 只能证明"包的结构对"，证明不了"包里的 exe 起得来"——这两件事经常一起被当成"打包通过"。
 `check-package-smoke.py` 就是补这一段的：它跑的是**解压后的产物**，不是 `dist/` 里的中间文件。
-CI 的 Windows 作业在打包之后立刻调用它（真实跑 51 项，见 §9.5）。
+CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随用例增删，本轮 53 项，见 §9.5）。
 
 四条容易踩的坑，都已在脚本里修掉并写在注释里：
 
@@ -2041,6 +2059,12 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑 51 项，见 §9
    - `TestConfigExampleImportLocalAuthOff`：示例里 `import_local_auth` 必须显式 `false`，
      与默认值、与原版 `-help` 的 flag 默认值三者一致（示例写成 `true` 会让"复制示例"和"不写"
      产生不同行为，这种不一致最难查）。
+10. **端口不能写死，清理要能自证**。v1.29 首次上 CI 后本机复跑撞到"假红"：上一轮失败留在
+    7865/7393 上的实例（`terminate` 之后实测仍在监听）让下一轮在"起得来"上失败，看起来像产品坏了。
+    现在三处端口都走 `pick_free_port()`（被占用就往上找，并打印换端口的原因），子进程收尾走
+    `stop_process()`：`terminate → kill → taskkill /F /T` 逐级加码，最后**用端口是否释放**判"真收干净"，
+    并把它做成断言（`主实例已清理（端口释放）` / `自启载荷实例已清理`）。残留从此是显式红项，
+    而不是"看起来是别的东西坏了"。
 
 调用方式（Windows 本机无 `make`，直接调脚本；`make` 目标只是同一行的封装）：
 
