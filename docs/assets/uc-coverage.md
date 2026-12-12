@@ -1,6 +1,6 @@
 # UC 覆盖报告（§15 全量 128 条）
 
-> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-11 12:51，耗时 980.8s。
+> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-12 17:36，耗时 559.0s。
 
 > 判定口径：`自动可跑` = 指向的测试/脚本执行通过即认为该用例通过；`部分自动化` = 主干已断言、缺口写在备注里；其余四类是**当前无法在 CI 里证明**的用例，按原因分类，不做"已通过"表述。
 
@@ -8,8 +8,8 @@
 
 | 归属 | 条数 | 占比 | 含义 |
 |---|---|---|---|
-| 自动可跑 | 83 | 65% | `auto` |
-| 部分自动化 | 30 | 23% | `partial` |
+| 自动可跑 | 86 | 67% | `auto` |
+| 部分自动化 | 27 | 21% | `partial` |
 | 需要真实凭据 | 4 | 3% | `creds` |
 | 需要目标平台真机 | 9 | 7% | `os` |
 | 需要真实界面/浏览器 | 2 | 2% | `gui` |
@@ -22,7 +22,7 @@
 |---|---|---|---|---|---|---|---|
 | ANT | 11 | 0 | 0 | 0 | 0 | 0 | 11 |
 | AUT | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
-| AUTH | 8 | 4 | 1 | 0 | 0 | 0 | 13 |
+| AUTH | 9 | 3 | 1 | 0 | 0 | 0 | 13 |
 | BLD | 2 | 3 | 0 | 0 | 0 | 0 | 5 |
 | CFG | 10 | 0 | 0 | 0 | 0 | 0 | 10 |
 | CHAT | 9 | 3 | 0 | 0 | 0 | 0 | 12 |
@@ -30,9 +30,9 @@
 | MAC | 0 | 4 | 0 | 3 | 0 | 0 | 7 |
 | MDL | 7 | 2 | 0 | 0 | 0 | 0 | 9 |
 | MIG | 1 | 0 | 0 | 2 | 0 | 0 | 3 |
-| OPS | 3 | 3 | 0 | 2 | 0 | 0 | 8 |
+| OPS | 4 | 2 | 0 | 2 | 0 | 0 | 8 |
 | RSP | 11 | 1 | 0 | 0 | 0 | 0 | 12 |
-| SEC | 2 | 1 | 0 | 1 | 0 | 0 | 4 |
+| SEC | 3 | 0 | 0 | 1 | 0 | 0 | 4 |
 | SET | 4 | 2 | 0 | 0 | 0 | 0 | 6 |
 | STO | 7 | 0 | 0 | 0 | 0 | 0 | 7 |
 | UI | 4 | 2 | 0 | 0 | 2 | 0 | 8 |
@@ -55,7 +55,7 @@
 | UC-AUTH-01 | P0 | 自动可跑 | `go test ./internal/auth -run '^(TestAuthorizeURL|TestStartSessionMatchesVendorShape|TestParseCallbackInput|TestLoginFlowCompleteInput)$'` | ✅ 通过 | 授权 URL 形状（上游 /login/oauth/authorize + 上游 redirect_uri + state 编码本机回调）与粘贴解析均断言 |
 | UC-AUTH-02 | P0 | 自动可跑 | `go test ./internal/api -run '^(TestOAuthCallbackSuccess|TestOAuthCallbackNewPath|TestAuthCompleteHandler|TestAuthCompleteHandlerErrors)$'` | ✅ 通过 | 本机回调与粘贴（complete）两条完成路径均断言 |
 | UC-AUTH-03 | P0 | 自动可跑 | `go test ./internal/api -run ^TestOAuthCallbackFailure$` | ✅ 通过 |  |
-| UC-AUTH-04 | P0 | 部分自动化 | `go test ./internal/auth -run ^TestSaveFilePermissions$` | ✅ 通过 | JSON 字段完整性与 0600 位已断言；Windows 上 POSIX 权限位是模拟值，ACL 实测见 UC-OPS-06 |
+| UC-AUTH-04 | P0 | 自动可跑 | `go test ./internal/auth -run '^(TestSaveFilePermissions|TestSaveFileHardensACL)$'` | ✅ 通过 | JSON 字段完整性（access/refresh/cf + 四个毫秒时间）与落盘权限均断言：POSIX 侧断 0600 位；Windows 侧用 icacls 读回 DACL，要求恰有 3 条非继承 ACE（当前用户 / SYSTEM / 管理员） |
 | UC-AUTH-05 | P0 | 需要真实凭据 | `—` | — | 需要本机 codefree-o 已登录并产出真实 codefree.json，stub 无法替代 |
 | UC-AUTH-06 | P1 | 部分自动化 | `go test ./internal/auth -run ^TestManagerWithoutCredentialIsUnauthenticated$` | ✅ 通过 | 无凭据→未授权 已断言；"探测到 codefree-o 后自动降级"需真机安装 codefree-o |
 | UC-AUTH-07 | P0 | 自动可跑 | `go test ./internal/auth -run ^TestManagerRefreshesExpiringCredential$` | ✅ 通过 |  |
@@ -131,7 +131,7 @@
 | UC-MAC-06 | P2 | 需要目标平台真机 | `—` | — | 需 macOS + 签名/DMG（T-M5-01） |
 | UC-MAC-07 | P2 | 部分自动化 | `—` | — | 断网仍可本地服务由单测覆盖；"授权状态显示上游不可达"需 macOS 界面 |
 | UC-SEC-01 | P0 | 自动可跑 | `go test ./internal/api -run ^(TestHealthFieldSetAndNoToken|TestRequestLogFieldsAndNoQuery|TestModelsRefreshErrorHasNoToken)$` | ✅ 通过 |  |
-| UC-SEC-02 | P0 | 部分自动化 | `go test ./internal/auth -run ^TestSaveFilePermissions$` | ✅ 通过 | POSIX 0600/0700 需 macOS/Linux 复核；Windows 走 ACL，见 UC-OPS-06 |
+| UC-SEC-02 | P0 | 自动可跑 | `go test ./internal/auth -run '^(TestSaveFilePermissions|TestSaveFileHardensACL)$'` | ✅ 通过 | 凭据文件与数据目录均为私有权限：POSIX chmod 0600/0700；Windows 走 DACL（SE_DACL_PROTECTED + 仅当前用户/SYSTEM/管理员），由 icacls 实测断言；macOS 真机复核仍在 M5 清单里 |
 | UC-SEC-03 | P0 | 自动可跑 | `go test ./internal/api -run ^TestSetupScriptsRejectForeignHost$` | ✅ 通过 |  |
 | UC-SEC-04 | P1 | 需要目标平台真机 | `—` | — | 需真实外网/防火墙环境验证告警与文档口径 |
 | UC-OPS-01 | P0 | 部分自动化 | `go test ./cmd/server -run ^TestRunReleasesListenerAfterStop$` | ✅ 通过 | 停监听/关库/日志 flush 已断言；Windows 无法投递 SIGTERM，POSIX 上的 10s 退出待 CI |
@@ -139,7 +139,7 @@
 | UC-OPS-03 | P2 | 需要目标平台真机 | `—` | — | `go test -race` 需要 C 编译器，本机无 gcc/clang |
 | UC-OPS-04 | P1 | 自动可跑 | `go test ./cmd/server -run '^TestRunReportsPortInUse$|^TestListenerPID'` | ✅ 通过 |  |
 | UC-OPS-05 | P0 | 自动可跑 | `go test ./internal/platform -run ^TestDataDir$` | ✅ 通过 |  |
-| UC-OPS-06 | P1 | 部分自动化 | `go test ./internal/auth -run ^TestSaveFilePermissions$` | ✅ 通过 | Windows `icacls` 仅当前用户可读写的断言未做 |
+| UC-OPS-06 | P1 | 自动可跑 | `go test ./internal/platform -run '^Test(Harden|ACLChecker)'` | ✅ 通过 | HardenFile/HardenDir 在 Windows 上写 DACL、POSIX 上 chmod；5 个用例含 2 个负向对照（放开给 Everyone / 保留继承 ACE 都必须被判红），防止"检查器永远说 OK" |
 | UC-OPS-07 | P1 | 需要目标平台真机 | `—` | — | macOS flock 单实例需 macOS 真机 |
 | UC-OPS-08 | P1 | 部分自动化 | `go test ./internal/desktop -run ^TestAutostartSpecValidation_UC_OPS_08$` | ✅ 通过 | 自启规格校验已单测；Windows 实测为“计划任务被拒→启动文件夹脚本”，macOS 侧未运行（R-12） |
 | UC-SET-01 | P0 | 自动可跑 | `bash tests/setup/run.sh` | ✅ 通过 |  |
@@ -164,7 +164,7 @@
 | UC-BLD-03 | P0 | 部分自动化 | `powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/cov/win` | ✅ 通过 | Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12） |
 | UC-BLD-04 | P0 | 部分自动化 | `go test ./cmd/server -run ^TestStubDesktopRunReturnsImmediately_UC_BLD_04$` | ✅ 通过 | desktop_stub 已落地（!(desktop && windows) 构建即降级）；本机无 make，仅等价命令实测 |
 | UC-BLD-05 | P1 | 自动可跑 | `python scripts/make-release.py --version cov --out dist/cov/release` | ✅ 通过 |  |
-| UC-WIN-01 | P0 | 部分自动化 | `go test ./internal/desktop ./cmd/server -run 'UC_WIN_01|UC_MAC_01|UC_BLD_04'` | ✅ 通过 | 菜单模型/地址推导有单测；托盘侧机器证据四处：①`-desktop-selftest` 9 项（图标注册且有屏幕坐标、HMENU 读回逐项一致、命令表早于弹菜单就绪、NIM_DELETE 负向对照、自带图标句柄）；②发布包冒烟按窗口类名投 `WM_COMMAND`（自启真翻转并复原、quit 后进程自己退出 exit=0 且端口释放）；③`TestInitActions_UC_WIN_01`（`-tags desktop`，本脚本不带标签故未纳入批次，CI 的 desktop 作业会跑）；④`TestDispatchOpenActions_SendExactTargets`（同上标签）证明"打开控制台/数据目录"交给 Shell 的目标逐字正确，负向对照证明"授权状态"与未知 ID 一次都不调 Shell。图标外观、鼠标命中那一下、窗口是否到前台、注销重登仍需人工（§9.6）。**v1.26 追加**：⑤`TestResolveTaskbarCreatedMessage_UC_WIN_01` + `TestReAddIcon_NoWindowIsNoop_UC_WIN_01`（均 `-tags desktop`）守住"Explorer 重启后图标自愈"的两个前提（注册消息编号真拿到且落在 `0xC000–0xFFFF`、窗口未建时重加图标是空操作）；**注意"Explorer 真重启后图标是否复活"仍属人工项**——这两条单测断不出来 |
+| UC-WIN-01 | P0 | 部分自动化 | `go test ./internal/desktop ./cmd/server -run 'UC_WIN_01|UC_MAC_01|UC_BLD_04'` | ✅ 通过 | 菜单模型/地址推导有单测；托盘侧机器证据四处：①`-desktop-selftest` 9 项（图标注册且有屏幕坐标、HMENU 读回逐项一致、命令表早于弹菜单就绪、NIM_DELETE 负向对照、自带图标句柄）；②发布包冒烟按窗口类名投 `WM_COMMAND`（自启真翻转并复原、quit 后进程自己退出 exit=0 且端口释放）；③`TestInitActions_UC_WIN_01`（`-tags desktop`，本脚本不带标签故未纳入批次，CI 的 desktop 作业会跑）；④`TestDispatchOpenActions_SendExactTargets`（同上标签）证明"打开控制台/数据目录"交给 Shell 的目标逐字正确，负向对照证明"授权状态"与未知 ID 一次都不调 Shell。图标外观、鼠标命中那一下、窗口是否到前台、注销重登仍需人工（§9.6） |
 | UC-WIN-02 | P0 | 部分自动化 | `powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/cov/win` | ✅ 通过 | 互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6） |
 | UC-WIN-03 | P0 | 部分自动化 | `go test ./internal/desktop -run ^TestScheduledTaskArgs_UC_WIN_03$` | ✅ 通过 | schtasks 参数生成已单测；创建/删除真实计划任务的链路本机实测结论为“普通用户被拒绝→退到启动文件夹脚本”，见 R-12 |
 | UC-MIG-01 | P0 | 需要目标平台真机 | `python scripts/check-migration.py --bin <本机构建产物>` | — | Windows→macOS 双向搬迁需 macOS 真机；本机只验了"搬目录"（T-M4-03） |

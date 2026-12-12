@@ -141,6 +141,27 @@ cd codefree2api-1.9.0-darwin-arm64
 回退规则：如果 exe 同目录已经存在原版的 `data\`（或 `data/`），程序会**沿用那份目录**，避免"升级后
 授权和历史记录看起来丢了"。显式指定用 `-data-dir` 或 `CODEFREE2API_DATA_DIR`。
 
+**权限（v1.29 起两平台都真的收紧）**：数据目录一律由程序自己改成"仅当前用户可访问"——macOS/Linux 是
+`chmod 0700`，Windows 是写一份**受保护的 DACL**（断开继承，只保留当前用户 + `SYSTEM` +
+`Administrators`）。凭据文件 `codefree-auth.json` 更严：`0600` / 同样的三条 ACE。
+
+自己核对（Windows）：
+
+```powershell
+icacls "$env:APPDATA\codefree2api\codefree-auth.json"
+# 正常输出三行，都不带 (I)：
+#   NT AUTHORITY\SYSTEM:(F)
+#   BUILTIN\Administrators:(F)
+#   <你的账号>:(F)
+```
+
+看到 `(I)` 说明文件被父目录的权限覆盖着（例如刚从别的机器/别的盘拷过来），重启一次程序会让它
+自动修正；`gateway.log` 里应出现「授权文件权限已收紧」。
+
+> **数据目录不要放在 FAT32/exFAT 的 U 盘上**：这两种文件系统没有 ACL，程序无法把权限收紧到
+> "仅当前用户"，此时会**明确报错**（而不是假装成功）。便携场景请用 NTFS 格式化的盘，或接受
+> "靠物理保管"这一唯一保护。
+
 > **不要把同一份授权同时喂给原版和本程序。** 刷新令牌是一次性的，两边轮流刷新会互相把对方挤下线，
 > 表现为随机 502 / 授权失效。要并行对比，就复制一份授权文件给其中一边，并接受它会先过期。
 
@@ -228,7 +249,10 @@ schtasks /Delete /TN codefree2api /F        # 取消
 从原版迁移过来时，程序优先沿用原版 exe 同目录的 `data\` 与 `config.yaml`。
 
 **迁移**：拷贝数据目录到新机器 → 装新包 → 首次启动前设 `CODEFREE2API_DATA_DIR` 指过去。
-授权文件在 Windows 上带 ACL、在 macOS 上是 `0600`，跨用户拷贝后需要重新授权。
+权限不用手工修：拷过来的文件会带着源机器的 DACL/权限位，而本程序启动时会对数据目录和
+`codefree-auth.json` 各做一次收紧（Windows 重写 DACL、macOS/Linux 重设 `0700`/`0600`），
+`gateway.log` 里能看到「授权文件权限已收紧」。**但令牌本身不跨用户有效**：上游把刷新令牌
+与设备/会话绑定，换人使用仍应重新登录一次。
 
 **卸载**（用安装脚本装过的，一条命令即可）：
 

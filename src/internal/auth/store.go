@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"codefree2api/internal/platform"
 )
 
 // fileVersion 是当前 auth 文件格式版本。
@@ -183,6 +185,11 @@ func SaveFile(path string, cred Credential) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("创建授权文件目录 %s 失败：%w", dir, err)
 	}
+	// 目录必须在写文件**之前**收紧：Windows 上新文件会继承目录的 ACE，
+	// 先建文件再改目录等于把一个短暂的"别人可读"窗口留在那。POSIX 侧就是 chmod 0700。
+	if err := platform.HardenDir(dir); err != nil {
+		return fmt.Errorf("收紧授权文件目录 %s 的权限失败：%w", dir, err)
+	}
 	payload := authFile{
 		Version:               fileVersion,
 		UserID:                cred.UserID,
@@ -212,7 +219,9 @@ func SaveFile(path string, cred Credential) error {
 	defer func() { _ = os.Remove(tmpName) }()
 
 	// 先收紧权限再写内容：反过来的话，内容在 0644 的窗口里可能已被其他进程读到。
-	if err := tmp.Chmod(0o600); err != nil {
+	// 这里调 platform.HardenFile 而不是 tmp.Chmod：Windows 上 Chmod 只动只读位，
+	// 真正把 DACL 换成"仅当前用户 + SYSTEM + 管理员"的是 HardenFile（《设计文档》§5.5.5）。
+	if err := platform.HardenFile(tmpName); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("设置临时文件权限失败：%w", err)
 	}

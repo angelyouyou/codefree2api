@@ -68,11 +68,13 @@ func ExecutableDir() (string, error) {
 	return filepath.Dir(exe), nil
 }
 
-// EnsureDir 以 0700 创建目录（含父级），已存在则直接返回。
+// EnsureDir 以 0700 创建目录（含父级），并在两个平台上**真正**收紧权限。
 //
 // 为什么是 0700 而不是 0755：同目录下会放 codefree-auth.json（内含 access/refresh
 // token）。目录若对其他用户可读，等于把上游凭据交给同机所有账号。
-// Windows 上 0700 只影响只读位，真正的权限收紧还需要 ACL 步骤（见 §9.1）。
+// POSIX 上 0700 直接生效；Windows 上 0700 只影响只读位，真正的收紧由 HardenDir
+// 写 DACL 完成（SE_DACL_PROTECTED + 仅 SYSTEM/管理员/当前用户）。失败会**返回错误**
+// 而不是静默降级——"以为收紧了其实没收紧"比"登录失败"更糟。
 func EnsureDir(dir string) error {
 	if dir == "" {
 		return ErrNoDataDir
@@ -80,5 +82,5 @@ func EnsureDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return nil
+	return HardenDir(dir)
 }

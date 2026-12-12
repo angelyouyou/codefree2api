@@ -84,10 +84,10 @@
     },
     {
       "id": "UC-AUTH-04",
-      "kind": "partial",
-      "check": "go test ./internal/auth -run ^TestSaveFilePermissions$",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run '^(TestSaveFilePermissions|TestSaveFileHardensACL)$'",
       "runnable": true,
-      "note": "JSON 字段完整性与 0600 位已断言；Windows 上 POSIX 权限位是模拟值，ACL 实测见 UC-OPS-06"
+      "note": "JSON 字段完整性（access/refresh/cf + 四个毫秒时间）与落盘权限均断言：POSIX 侧断 0600 位；Windows 侧用 icacls 读回 DACL，要求恰有 3 条非继承 ACE（当前用户 / SYSTEM / 管理员）"
     },
     {
       "id": "UC-AUTH-05",
@@ -569,10 +569,10 @@
     },
     {
       "id": "UC-SEC-02",
-      "kind": "partial",
-      "check": "go test ./internal/auth -run ^TestSaveFilePermissions$",
+      "kind": "auto",
+      "check": "go test ./internal/auth -run '^(TestSaveFilePermissions|TestSaveFileHardensACL)$'",
       "runnable": true,
-      "note": "POSIX 0600/0700 需 macOS/Linux 复核；Windows 走 ACL，见 UC-OPS-06"
+      "note": "凭据文件与数据目录均为私有权限：POSIX chmod 0600/0700；Windows 走 DACL（SE_DACL_PROTECTED + 仅当前用户/SYSTEM/管理员），由 icacls 实测断言；macOS 真机复核仍在 M5 清单里"
     },
     {
       "id": "UC-SEC-03",
@@ -621,10 +621,10 @@
     },
     {
       "id": "UC-OPS-06",
-      "kind": "partial",
-      "check": "go test ./internal/auth -run ^TestSaveFilePermissions$",
+      "kind": "auto",
+      "check": "go test ./internal/platform -run '^Test(Harden|ACLChecker)'",
       "runnable": true,
-      "note": "Windows `icacls` 仅当前用户可读写的断言未做"
+      "note": "HardenFile/HardenDir 在 Windows 上写 DACL、POSIX 上 chmod；5 个用例含 2 个负向对照（放开给 Everyone / 保留继承 ACE 都必须被判红），防止\"检查器永远说 OK\""
     },
     {
       "id": "UC-OPS-07",

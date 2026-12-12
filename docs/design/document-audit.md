@@ -575,3 +575,25 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 "预算吃满、没正文"这一轮的特例当成了实现的固定行为）。
 **遗留**：`signature` 仍是确定性占位（`base64(sha256(thinking))`），能满足 schema 但上游不认；
 真实 Anthropic SDK 直连仍未验。
+
+## 22. 第十五批复核（2026-12-12 第四轮：Windows 凭据权限落地 + 配置告警进日志）
+
+用户批准的第三轮（"会改 internal/auth 的落盘路径"那一项）。复核口径是"文档里说的权限收紧，代码里到底有没有"，
+所以先查证、再实现、最后用系统自带的 `icacls` 把权限读回来验。
+
+| # | 复核点 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | 文档里的权限承诺 | ⚠️ **两处硬伤**：① 引用指向 `§9.1`，而那一节讲的是桌面分层与构建标签，与文件权限无关；② 文档写的入口 `platform.SetPrivateFile` 在代码里**从来不存在**（全仓 grep 零命中） | `grep SetPrivateFile` |
+| 2 | 升级前的真实权限 | ⚠️ `icacls` 三条 ACE 全带 `(I)`＝继承自 `%APPDATA%`；`os.Chmod(0o600)` 在 Windows 上只翻只读位 ⇒ v1.28 之前"凭据 0600"**在 Windows 上没兑现** | `icacls %APPDATA%\codefree2api\codefree-auth.json` |
+| 3 | 收紧后（真实数据目录） | ✅ 三条 `(F)`、**无 `(I)`**（DACL 受保护），`gateway.log` 记「授权文件权限已收紧」；同一实例 `/healthz` 仍 `authorized`、chat 200 | 同上 + `acl-live.ps1` 输出 |
+| 4 | 数据目录 | ✅ `(OI)(CI)(F)` 三条无 `(I)`；目录里**新建**的子文件自动继承同一套私有 ACE（不依赖调用方记得收紧） | `TestHardenDirSetsInheritablePrivateACL` |
+| 5 | 负向对照（判据本身可信） | ✅ ① `icacls /grant *S-1-1-0:(R)` 把文件放开给 Everyone → 判据报「不该出现的 ACE」；② 未收紧的文件 → 判据报「存在继承来的 ACE」 | 2 例，故意先复现坏状态 |
+| 6 | 端到端而不是只测 helper | ✅ `TestSaveFileHardensACL` 走一遍真实 `SaveFile`，再用 `icacls` 读回**文件和目录**两条；另有失败路径用例（不可建目录时必须报错） | `internal/auth` |
+| 7 | 同轮新发现的缺口 | ⚠️ 配置告警只走 `printBanner`（stdout），桌面形态 `-H windowsgui` 没有控制台 ⇒「数据目录回退」「`import_local_auth=true` 不生效」这类告警**等于不存在**；已改为 `run.go` 4.1 步同时写结构化日志 | `TestRunLogsConfigWarnings` |
+| 8 | 文档同步 | ✅ §4.2 权限表改写成"两平台真实动作 + 断言方式"；新增 §5.5.5（含 DACL 五步、三处调用点、真实 `icacls` 前后对比、诚实边界）；RTM 的 IR-006/IR-015/SR-006-02/A-16/UC-OPS-06 + 变更日志 v1.29；安装指南 §3 加"自己核对 `icacls`"与"别放 FAT32" | 本文件 §22 |
+| 9 | 诚实边界 | ⚠️ 只测单机单账号（"第二个 OS 账号读不到"未做真机验证）；FAT32/exFAT 无 ACL，此时**明确报错**而非假装成功；`Administrators`/root 永远可读（目标是同机普通账号隔离）；`codefree2api.db`/`gateway.log` 仍只靠目录 `0700` 的继承结果，未单独收紧 | §5.5.5 |
+
+**本批改判**：IR-006/IR-015 里「Windows ACL 收紧单列/未做」的措辞删除；IR-015 未闭合项收敛到
+**只剩 UC-SEC-04（防火墙/入站规则）**——那是安装层动作，不在进程内。
+**遗留**：第二账号真机验证、FAT32 卷上的行为（预期是启动即报错，未实测）、
+`codefree2api.db`/日志文件的显式 DACL。

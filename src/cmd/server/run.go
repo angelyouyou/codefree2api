@@ -130,6 +130,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 
+	// 4.1) 配置告警进结构化日志。横幅只写到 stdout，而桌面形态（`-H windowsgui`）
+	//     没有控制台——不落日志的话，"数据目录回退""import_local_auth 不生效"这类
+	//     告警在托盘模式下等于不存在，用户遇到怪行为时翻日志也找不到线索。
+	//     banner 已经打印过一遍，这里不是重复：两条通道各自都可能被单独查看。
+	for _, warn := range cfg.Warnings() {
+		lg.Warn("配置告警", "warning", warn)
+	}
+
 	// 4.5) 单实例锁。必须在打开库与监听端口之前：
 	//     - 若先开库再失败，会留下 WAL/SHM 文件，用户会误以为"上次启动成功了"；
 	//     - 若先监听再失败，端口占用错误会盖住真正原因（重复启动）。
@@ -204,6 +212,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"expires_at", snap.ExpiresAt,
 		"refresh_expires_at", snap.RefreshExpiresAt,
 		"user_id_present", snap.UserID != "")
+	// 5.2.1) 升级后第一次启动：给"老版本写下的授权文件"补一次权限收紧。
+	//        SaveFile 只保证**新写**的文件是私有的；旧文件仍带着从用户目录继承来的 DACL
+	//        （同机其他账号可读）。这里只收紧已存在的文件，失败不阻断启动——但必须留日志，
+	//        否则"以为收紧了其实没收紧"就是不可查的。
+	if cfg.AuthFile != "" {
+		if _, statErr := os.Stat(cfg.AuthFile); statErr == nil {
+			if hardenErr := platform.HardenFile(cfg.AuthFile); hardenErr != nil {
+				lg.Warn("授权文件权限收紧失败", "auth_file", cfg.AuthFile, "err", hardenErr)
+			} else {
+				lg.Info("授权文件权限已收紧", "auth_file", cfg.AuthFile)
+			}
+		}
+	}
+
 	// 桌面外壳（-H windowsgui）没有控制台，横幅看不见；这条告警必须进日志文件，
 	// 否则"auto 不导登录态"这件事在托盘形态下彻底静默。
 	if note := cfg.AuthModeNote(); note != "" {

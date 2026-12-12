@@ -157,7 +157,17 @@ codefree2api/
 2. 平台默认用户目录（上表）；
 3. exe 同目录 `data/`（只读介质或沙箱环境兜底，此时打印提示）。
 
-**文件权限**：auth 文件 macOS/Linux 为 `0600`；Windows 用 ACL 移除继承、仅当前用户完全控制（`platform.SetPrivateFile`）。
+**文件权限（v1.29 起两平台都真的收紧，见 §5.5.5）**：凭据文件与数据目录一律"仅当前用户可访问"，
+入口是 `platform.HardenFile(path)` / `platform.HardenDir(dir)`（`internal/platform/securefile_*.go`）：
+
+| 平台 | 实际动作 | 断言方式 |
+|---|---|---|
+| macOS / Linux | `chmod 0600`（文件）/ `0700`（目录），`EnsureDir` 也用 0700 创建 | `os.Stat().Mode().Perm()` 直接断言 |
+| Windows | `SetNamedSecurityInfoW` 写入**受保护** DACL（`SE_DACL_PROTECTED`：断开父目录继承）+ 三条 `FILE_ALL_ACCESS` ACE：`NT AUTHORITY\SYSTEM`、`BUILTIN\Administrators`、当前用户 SID；目录带 `(OI)(CI)` | 用系统自带 `icacls` 把权限**读回来**：必须恰 3 条、且**没有任何 `(I)` 标记** |
+
+调用点固定三处：`platform.EnsureDir`（数据目录）、`auth.SaveFile`（**先**收紧目录 → `CreateTemp` → **再**收紧临时文件 → 才写内容 → `Rename`）、
+启动时对**已存在**的 auth 文件补一次 `HardenFile`（覆盖"老版本写下的文件还带着继承 DACL"这条升级路径）。
+收紧失败一律返回错误、不静默降级——"以为收紧了其实没收紧"比"登录失败"更难查。
 
 **与原版的互操作（R-17，v1.21 实测后定稿）**：原版是"绿色版"，数据与配置都在 **exe 同目录**。为了让"把我们的 exe 放进原版文件夹"和"把整个文件夹搬到 U 盘"都能用，第 3 级不是无条件生效，而是**存在才用**：
 
@@ -752,7 +762,7 @@ OAuthCredential {
 | 刷新令牌已过期 | **不发请求**，直接返回 `ErrRefreshTokenExpired` | 省一次必然失败的往返，并把文案定成"请重新登录" |
 | HTTP 400 / `invalid_grant` | 映射为 `ErrRefreshTokenExpired` | 与"网络抖动"区分开；后者才值得自动重试 |
 | 响应缺 cf 令牌 | **登录仍成功**，cf 令牌留空 | 授权码已消费，让用户重跑浏览器的代价远大于"暂无会话令牌"；chat 会用上游原文提示重登（v1.24 改判，见 §5.5.2） |
-| 落盘 | 临时文件 + `Chmod(0600)` + `Sync` + `Rename`；失败只告警 | 强杀不留半截 JSON；落盘失败不阻断本次请求（内存里已是新 token） |
+| 落盘 | 临时文件 + `platform.HardenFile`（POSIX `chmod 0600` / Windows DACL）+ `Sync` + `Rename`；失败只告警 | 强杀不留半截 JSON；落盘失败不阻断本次请求（内存里已是新 token） |
 | 落盘失败语义 | `Warn` 后继续 | 用户当前请求优先；代价只是重启后要多刷一次 |
 | environment 模式 | 不刷新、不落盘 | 凭据由外部注入管理，刷了也无处写回 |
 | 损坏文件 | 启动失败（退出码 2）+ 建议「可删除该文件后重新登录」 | 静默降级成"未授权"会让用户以为登录没生效，无从排查 |
@@ -767,7 +777,7 @@ OAuthCredential {
 | 文件含 2h 后过期 token | `authorized` | `auth_user_id=u***6`（脱敏）、`auth_expires_at=2026-12-09T17:01:25Z`；响应与日志**均无 token 原文**（脚本 grep 断言） |
 | 文件损坏 | 启动即失败 | 退出码 2，stderr 给出文件路径与「可删除该文件后重新登录」 |
 
-**未落地（M1 剩余）**：控制台「登录」按钮 + 2s 轮询 ≤180 次的前端接线（后端端点已全部可用，见 §5.3.1）；codefree-o 本地导入（`🔶 延后`，见 §17 #2）；Windows 上 `0600` 只是接口约定，真正的 ACL 收紧见 §9.1（**当前 Windows 上 auth 文件对其他同机用户仍可读，这是已知缺口**）。
+**未落地（M1 剩余）**：控制台「登录」按钮 + 2s 轮询 ≤180 次的前端接线（后端端点已全部可用，见 §5.3.1）；codefree-o 本地导入（`🔶 延后`，见 §17 #2）。**Windows 上 `0600` 只是接口约定的问题已在 v1.29 闭合**：私有权现在落到 DACL 上，实测与断言见 §5.5.5。
 
 ### 5.5.3 登出与上游撤销（2026-12-12：上游**没有**撤销接口，改用"本地硬保证"）
 
@@ -826,6 +836,59 @@ OAuthCredential {
 `authorized`（`user_id` 不变），随后 chat / Responses / Anthropic 的七项请求**全部 200**（明细见 §6.3、§6.4 的
 "重新登录后复验"）。也就是说"cf 链作废 ⇒ 重登 ⇒ 立即可用"这条唯一恢复路径是**实测走通**的，
 不是推测。
+
+### 5.5.5 凭据文件权限：POSIX `chmod` + Windows DACL（v1.29 闭合 R-18 / UC-OPS-06）
+
+**要回答的问题**：`codefree-auth.json` 里是 access/refresh/cf 三套令牌，同机的**其他账号**能不能读？
+
+**POSIX 侧没有悬念**（`0600` + 目录 `0700`，内核按 mode 位判权），有问题的是 Windows：
+`os.Chmod(0o600)` 在 Windows 上**只翻转只读位**，读写仍由继承来的 DACL 决定。也就是说 v1.28 之前
+"凭据文件 0600"这句话在 Windows 上是**没兑现的**——文件从 `%APPDATA%` 继承了 `Users` 一类 ACE，
+只是恰好 `%APPDATA%` 本身按用户隔离，才没在单机单账号场景里暴露出来。
+
+**实现**（`internal/platform/securefile_windows.go`，纯 `syscall`，不引第三方依赖）：
+
+| 步骤 | 做法 | 为什么 |
+|---|---|---|
+| 取身份 | `OpenCurrentProcessToken` → `GetTokenUser().User.Sid` | ACL 认的是 SID；用户名可能被改、可能带域前缀 |
+| 拼 ACL | SDDL `D:P(A;{OI}{CI};FA;;;SY)(…;BA)(…;<当前用户 SID>)` | `D:P` = 受保护 DACL（不继承父目录）；`FA` = 完全控制 |
+| 解析 | `advapi32!ConvertStringSecurityDescriptorToSecurityDescriptorW` | 手拼 `SECURITY_DESCRIPTOR`/ACE 的偏移与对齐极易错，且错法的表现是"设置成功但没生效" |
+| 应用 | `advapi32!SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL\|PROTECTED_DACL, …)` | 只动 DACL，不动 owner/group/SACL，避免把文件改成"别人的" |
+| 释放 | `kernel32!LocalFree` | 系统分配的描述符，不释放就是每次调用泄漏 |
+
+保留 `SYSTEM` 与 `Administrators` 的理由是"别把运维路堵死"：断掉它们会让系统备份/服务读取失败，
+真出问题时只能 `takeown` 硬抢；而这两个身份本来就高于当前用户，收紧它们没有安全收益。
+
+**调用点**（缺一处就等于没做，所以逐条列出来）：
+
+1. `platform.EnsureDir`：数据目录 `MkdirAll(0700)` 后立刻 `HardenDir`；
+2. `auth.SaveFile`：**先** `HardenDir(目录)` → `os.CreateTemp` → **再** `HardenFile(临时文件)` → 写内容 → `Sync` → `Rename`。
+   顺序不能反：Windows 上新文件继承**目录**的 ACE，而目录里也放 `codefree2api.db`、`gateway.log`，
+   "先建文件再改目录"会留下一个别人可读的时间窗；
+3. `cmd/server/run.go` 启动时对**已存在**的 auth 文件补一次 `HardenFile`：老版本写下的文件带着继承 DACL，
+   不补的话升级用户要等到下一次令牌轮换才收紧（cf 令牌 30 分钟、JWT 24 小时，可能很久）。
+
+**机器证据（2026-12-12，本机真实数据目录，不是临时目录）**：
+
+| 时点 | `icacls %APPDATA%\codefree2api\codefree-auth.json` | 说明 |
+|---|---|---|
+| 升级前（旧构建） | `NT AUTHORITY\SYSTEM:(I)(F)` / `BUILTIN\Administrators:(I)(F)` / `CONSTANTINE\constantine:(I)(F)` | 三条都是 `(I)`＝继承，权限来自身份目录 |
+| 新构建启动后 | `NT AUTHORITY\SYSTEM:(F)` / `BUILTIN\Administrators:(F)` / `CONSTANTINE\constantine:(F)` | `(I)` 消失 ⇒ DACL 已受保护；`gateway.log` 同步记 `授权文件权限已收紧` |
+
+**单元证据（5 例 + 2 个负向对照，`internal/platform`）**：`HardenFile` 后 ACE 恰 3 条且非继承；
+重复收紧幂等（仍是 3 条，不叠加）；目录 ACE 带 `(OI)(CI)` 且**新建子文件自动继承同一套私有 ACE**；
+负向对照① 手动 `icacls /grant *S-1-1-0:(R)` 把文件放开给 `Everyone` → 判据必须报红；
+负向对照② 未收紧（有继承 ACE）的文件 → 判据必须报"存在继承来的 ACE"。没有这两个对照，
+"判据永远返回 OK"也能让正向用例通过。端到端还有 `internal/auth` 的 `TestSaveFileHardensACL`：
+走一遍真实 `SaveFile`，再用 `icacls` 读回文件与目录。
+
+**诚实边界**：
+
+- **只测了单机单账号**。"另一个 OS 账号读不到"需要第二账号真机验证，本轮没做（没有第二个可登录账号）；
+- **FAT32/exFAT 不支持 ACL**：数据目录若在这类卷上，`SetNamedSecurityInfoW` 会失败，
+  `SaveFile`/`EnsureDir` 会**明确报错**而不是假装成功——这是有意的取舍，写进安装指南；
+- **POSIX 侧仍是 POSIX**：`chmod` 只对属主/组/其他人生效，root 永远能读；Windows 侧 `Administrators` 同理。
+  安全目标写的是"同机普通账号之间隔离"，不是"防管理员"。
 
 ---
 
@@ -2287,8 +2350,10 @@ func (a *App) ServeHTTP(w, r)           // 直接挂到 http.Server
 // 数据目录：显式 → 平台用户目录 → exe 同目录 data/ 回退
 func DataDir(explicit string, log *slog.Logger) (dir string, fallback bool, err error)
 
-// 私有文件权限：macOS/Linux chmod 0600；Windows 移除 ACL 继承并仅授当前用户
-func SetPrivateFile(path string) error
+// 私有权限：POSIX chmod 0600/0700；Windows 写受保护 DACL（当前用户 + SYSTEM + 管理员）
+// 实际签名见 internal/platform/securefile_windows.go 与 securefile_unix.go（§5.5.5）
+func HardenFile(path string) error
+func HardenDir(dir string) error
 
 // 单实例锁：已存在实例时返回 ErrAlreadyRunning（含 "端口/实例已在运行" 中文原因）
 type Singleton interface{ Acquire() error; Release() error }
@@ -3294,7 +3359,11 @@ python3 scripts/check-traceability.py    # make trace-check，已并入 make lin
 - **真实 macOS ↔ Windows 双向迁移**：本机只有 Windows，`UC-MIG-01/03` 只能说"数据无路径绑定 + 同机
   异路径搬移可用"，不能说"mac 上验证过"。真正的跨平台验证需要 mac 机器（或 CI 的 macOS runner）各跑一遍。
 - **Windows ACL 自动修正**：`UC-MIG-03` 要求"mac 数据拷入 Windows 后 ACL 自动修正"，本轮只验证了
-  文件可读、服务可起，未逐项断言 ACL 继承与拒绝项（需要 `icacls` 断言，见 §9 的权限设计）。
+  文件可读、服务可起。**v1.29 起"ACL 自动修正"不再是空话**：启动流程会对数据目录
+  （`platform.EnsureDir`）与已存在的 auth 文件（`run.go` 5.2.1 步）各跑一次
+  `HardenDir`/`HardenFile`，把源机器带过来的宽 DACL 换成"仅当前用户 + SYSTEM + 管理员"，
+  机器证据见 §5.5.5。仍未断言的是"WAL/SHM/日志文件在迁移后也立刻收紧"这种边角——
+  `codefree2api.db` 仍是 `MkdirAll(0700)` 的继承结果，只有 auth 文件与目录被显式收紧。
 - **覆盖升级的 schema 版本升级路径**：本轮是"同版本二进制换路径"，没有跨 schema 版本迁移。
   > **v1.28 订正**：上面这句原写「尚未实现 `user_version` 递增迁移」，与 R-13 的结论**互相矛盾**——
   > `internal/store/schema.go` 一直有 `schema_migrations` 表 + 顺序迁移 + 事务化 `migrate()` + 「版本超前拒绝启动」，

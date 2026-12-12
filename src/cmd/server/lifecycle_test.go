@@ -227,6 +227,50 @@ func TestRunReleasesListenerAfterStop(t *testing.T) {
 	}
 }
 
+// 配置告警必须同时进结构化日志：桌面形态没有控制台，横幅看不见。
+//
+// 这条用例的存在理由很具体：`import_local_auth=true 目前不生效` 这类告警原先只走
+// printBanner → stdout，`-H windowsgui` 下 stdout 是黑洞，用户翻 gateway.log 一无所获。
+func TestRunLogsConfigWarnings(t *testing.T) {
+	addr := freeAddr(t)
+	useFakeSingleton(t)
+	stopCtx, stopCancel := context.WithCancel(context.Background())
+	defer stopCancel()
+	origNotify := notifyContext
+	notifyContext = func(context.Context, ...os.Signal) (context.Context, context.CancelFunc) {
+		return context.WithCancel(stopCtx)
+	}
+	t.Cleanup(func() { notifyContext = origNotify })
+
+	dataDir := t.TempDir()
+	done := make(chan int, 1)
+	go func() {
+		done <- run([]string{"-listen-addr", addr, "-data-dir", dataDir, "-import-local-auth"}, io.Discard, io.Discard)
+	}()
+	waitForHealth(t, "http://"+addr).Body.Close()
+
+	stopCancel()
+	select {
+	case code := <-done:
+		if code != exitOK {
+			t.Fatalf("退出码应为 0，实际 %d", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("停止超时")
+	}
+
+	logBytes, err := os.ReadFile(filepath.Join(dataDir, "gateway.log"))
+	if err != nil {
+		t.Fatalf("读日志失败：%v", err)
+	}
+	logText := string(logBytes)
+	for _, want := range []string{"配置告警", "import_local_auth=true 目前不生效"} {
+		if !strings.Contains(logText, want) {
+			t.Errorf("日志里应出现 %q，实际日志：\n%s", want, logText)
+		}
+	}
+}
+
 // 编译期保证 syncBuffer 满足 io.Writer，避免签名漂移后才发现。
 var _ io.Writer = (*syncBuffer)(nil)
 

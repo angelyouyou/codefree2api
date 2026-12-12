@@ -390,7 +390,9 @@ func TestSaveFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Windows 的 Chmod 只影响只读位，0600 无法通过 Mode() 验证；
-	// 真正的收紧要靠 ACL（设计 §9.1，尚未实现）。这里分平台断言，避免假绿/假红。
+	// v1.29 起真正的收紧由 platform.HardenFile 写 DACL 完成（《设计文档》§5.5.5），
+	// 那条路径的断言在 store_acl_windows_test.go 里用 icacls 读回做。这里仍分平台，
+	// 避免"用 Mode() 断言 Windows 权限"这种假绿/假红。
 	if runtime.GOOS == "windows" {
 		if info.Mode().Perm()&0o200 == 0 {
 			t.Fatalf("文件不该是只读（写入需要可写位）：%v", info.Mode().Perm())
