@@ -193,7 +193,6 @@ func TestDoChatHeaders(t *testing.T) {
 		HeaderSubService:     SubServiceChat,
 		HeaderModelName:      "deepseek-v4",
 		HeaderSessionID:      "sess-9",
-		HeaderAuthorization:  "Bearer tok-abc",
 		HeaderCfToken:        "tok-abc",
 		HeaderUserID:         "u-1",
 		HeaderProjectID:      "p-1",
@@ -204,6 +203,11 @@ func TestDoChatHeaders(t *testing.T) {
 	}
 	if got.Body == "" || !strings.Contains(got.Body, `"deepseek-v4"`) {
 		t.Errorf("请求体未透传: %q", got.Body)
+	}
+	// 实测（2026-12-12 抓包）真实客户端的 chat 请求不带 Authorization：
+	// 只发 X-Cf-Token，避免 JWT 过期后把本来可用的 chat 请求拖下水。
+	if v := got.Header.Get(HeaderAuthorization); v != "" {
+		t.Errorf("chat 请求不该发 Authorization，实际 %q", v)
 	}
 
 	// 非 chat：业务头应缺席。

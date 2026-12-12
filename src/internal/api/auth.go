@@ -40,6 +40,8 @@ type AuthControl interface {
 	Completed(state string) bool
 	// Complete 用回调参数完成登录并持久化凭据。
 	Complete(ctx context.Context, state, code string) error
+	// CompleteByRandomCode 在上游回调没带 state 时按 randomCode 完成登录。
+	CompleteByRandomCode(ctx context.Context, randomCode, code string) error
 	// CompleteInput 用用户粘贴的回调 URL 或授权码完成登录。
 	CompleteInput(ctx context.Context, state, input string) error
 	// Logout 删除本地凭据。
@@ -172,7 +174,20 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	state := q.Get("state")
 	code := q.Get("code")
-	if err := s.auth.Complete(r.Context(), state, code); err != nil {
+	// 真实上游回调只带 code + 我们自己的 randomCode，不带 state（见 §5.3 实测）。
+	// state 缺失时按 randomCode 定位会话，否则真实浏览器流程永远 400。
+	var err error
+	if strings.TrimSpace(state) == "" {
+		err = s.auth.CompleteByRandomCode(r.Context(), q.Get("randomCode"), code)
+	} else {
+		err = s.auth.Complete(r.Context(), state, code)
+	}
+	if err != nil {
+		// 把失败原因写进日志：浏览器侧只看到一张错误页，排障必须能从服务端看到"哪一步失败"。
+		// 错误信息由 auth 层构造，里面只有上游状态码与上游返回的短文本，不含 code/token。
+		if s.opts.Logger != nil {
+			s.opts.Logger.Warn("CodeFree 授权回调失败", "err", err.Error(), "path", r.URL.Path)
+		}
 		status := http.StatusBadRequest
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			status = http.StatusGatewayTimeout

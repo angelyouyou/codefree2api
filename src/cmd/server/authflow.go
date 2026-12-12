@@ -74,6 +74,22 @@ func (c *authController) Complete(ctx context.Context, state, code string) error
 	return nil
 }
 
+// CompleteByRandomCode 处理上游只带回 code + randomCode（不带 state）的真实回调。
+func (c *authController) CompleteByRandomCode(ctx context.Context, randomCode, code string) error {
+	if c.flow == nil || c.mgr == nil {
+		return ErrAuthDisabled
+	}
+	usedState, cred, err := c.flow.CompleteByRandomCode(ctx, randomCode, code)
+	if err != nil {
+		return err
+	}
+	if err := c.mgr.SetCredential(cred); err != nil {
+		return err
+	}
+	c.markCompleted(usedState)
+	return nil
+}
+
 // CompleteInput 处理"粘贴回调 URL / 授权码"这种不经过本机回调的完成路径。
 func (c *authController) CompleteInput(ctx context.Context, state, input string) error {
 	if c.flow == nil || c.mgr == nil {

@@ -58,6 +58,11 @@ type LoginOptions struct {
 	RedirectURI string
 	// TokenURL 是换取令牌端点；为空用 DefaultTokenURL。
 	TokenURL string
+	// UserInfoURL 是取 x_cf_token 的用户信息端点（§5.5 第二步）。
+	//
+	// 为空表示**跳过**这一步：本包的单元测试默认不联网，
+	// 生产路径由 cmd/server 注入（见 authEndpoints）。
+	UserInfoURL string
 	// HTTP 是 HTTP 客户端；为空用带超时的默认客户端。
 	HTTP *http.Client
 	// Now 提供时钟；nil 用 time.Now。
@@ -71,6 +76,8 @@ type loginSession struct {
 	pkce PKCE
 	// localCallback 是编码进 state 的本机回调地址（排障与日志用）。
 	localCallback string
+	// randomCode 是回调地址里的本机随机串：上游只把它原样带回，是回调期唯一可用的会话标识。
+	randomCode string
 	// redirectURI 是提交给上游、换 token 时还要原样重发的那个值。
 	redirectURI string
 	createdAt   time.Time
@@ -98,6 +105,7 @@ func NewLoginFlow(o LoginOptions) *LoginFlow {
 	if o.TokenURL == "" {
 		o.TokenURL = DefaultTokenURL
 	}
+
 	if o.HTTP == nil {
 		o.HTTP = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -159,6 +167,7 @@ func (f *LoginFlow) StartSession(localBase string) (string, string, error) {
 	f.sessions[pkce.State] = loginSession{
 		pkce:          pkce,
 		localCallback: callback,
+		randomCode:    callbackRandomCode(callback),
 		redirectURI:   f.opts.RedirectURI,
 		createdAt:     now,
 	}
@@ -217,6 +226,46 @@ func (f *LoginFlow) Complete(ctx context.Context, state, code string) (Credentia
 	}
 
 	return f.exchangeCode(ctx, s, code)
+}
+
+// CompleteByRandomCode 处理"上游没把 state 带回来"的真实回调。
+//
+// 实测（2026-12-11，真实账号）：上游 `/login/oauth-srdcloud-redirect` 把浏览器送回本机时
+// 只带 `code`，我们自己拼进回调地址的 `from`/`randomCode` 原样保留，**`state` 不会出现**。
+// 因此回调必须能只靠 randomCode 定位会话；state 存在时仍走更严格的 Complete。
+// 返回被消费的 state，好让上层把"已完成"标到前端正在轮询的那条会话上。
+func (f *LoginFlow) CompleteByRandomCode(ctx context.Context, randomCode, code string) (string, Credential, error) {
+	if strings.TrimSpace(code) == "" {
+		return "", Credential{}, errors.New("回调缺少 code：授权被拒绝或页面未正常返回")
+	}
+	if strings.TrimSpace(randomCode) == "" {
+		return "", Credential{}, ErrStateMismatch
+	}
+
+	f.mu.Lock()
+	var (
+		s   loginSession
+		key string
+		ok  bool
+	)
+	for k, cand := range f.sessions {
+		if cand.randomCode == randomCode {
+			s, key, ok = cand, k, true
+			break
+		}
+	}
+	if ok {
+		delete(f.sessions, key)
+	}
+	f.mu.Unlock()
+	if !ok {
+		return "", Credential{}, ErrStateMismatch
+	}
+	if f.opts.Now().Sub(s.createdAt) > f.opts.TTL {
+		return key, Credential{}, ErrLoginExpired
+	}
+	cred, err := f.exchangeCode(ctx, s, code)
+	return key, cred, err
 }
 
 // ParseCallbackInput 从用户粘贴的内容里取出 state 与授权码。
@@ -324,25 +373,50 @@ func (f *LoginFlow) exchangeCode(ctx context.Context, s loginSession, code strin
 	if decErr != nil {
 		return Credential{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrRefreshFailed, decErr)
 	}
-	if tr.AccessToken == "" {
-		return Credential{}, fmt.Errorf("%w：响应缺少 cf_token", ErrRefreshFailed)
+	if tok := tr.accessToken(); tok == "" {
+		// 只打印字段名，不打值：值里可能有令牌，字段名足以定位"上游换了响应结构"。
+		return Credential{}, fmt.Errorf("%w：响应缺少 access_token（顶层字段：%s；info 字段：%s）",
+			ErrRefreshFailed, jsonKeys(body), tr.infoKeys())
+	}
+	userID, projectID := tr.ids()
+	if userID == "" {
+		// 上游签名头里的 userId 必须来自登录结果（缺了会被 406 拒绝）；
+		// projectId 不是必需项：上游客户端的默认值是 "0"（见 upstream.DefaultProjectID），
+		// 参考实现落盘的凭据里也只有 user_id、没有 project_id（2026-12-11 核对）。
+		return Credential{}, fmt.Errorf("%w：响应里没有用户 ID（顶层字段：%s；info：%s；id_token 声明：%s）",
+			ErrRefreshFailed, jsonKeys(body), tr.infoKeys(), tr.idTokenClaims())
 	}
 
 	now := f.opts.Now()
 	cred := Credential{
-		AccessToken:  tr.AccessToken,
-		RefreshToken: tr.RefreshToken,
-		UserID:       tr.UserID,
-		ProjectID:    tr.ProjectID,
+		AccessToken:  tr.accessToken(),
+		CfToken:      tr.cfToken(),
+		RefreshToken: tr.refreshToken(),
+		UserID:       userID,
+		ProjectID:    projectID,
 		ClientID:     f.opts.ClientID,
 	}
-	if secs := pickExpiresIn(tr); secs > 0 {
+	if secs := tr.expiresIn(); secs > 0 {
 		cred.AccessTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
-	} else if exp, ok := jwtExpiry(tr.AccessToken); ok {
+	} else if exp, ok := jwtExpiry(tr.accessToken()); ok {
 		cred.AccessTokenExpiresAt = exp
 	}
-	if tr.RefreshTokenExpiresIn > 0 {
-		cred.RefreshTokenExpiresAt = now.Add(time.Duration(tr.RefreshTokenExpiresIn) * time.Second)
+	if secs := tr.refreshExpiresIn(); secs > 0 {
+		cred.RefreshTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
+	}
+
+	// 第二步：用刚拿到的 access_token 换 CodeFree 会话令牌（chat 的 X-Cf-Token 只认它）。
+	//
+	// 这一步失败**不让登录失败**：授权码已经消费掉了，重试必须重新走一遍浏览器，
+	// 对用户来说"登录成功但暂时取不到会话令牌"要好过"整次登录作废"。
+	// 缺失时 Manager.Refresh 会在下一次请求前用 cf 刷新令牌或同一个 JWT 再补。
+	if f.opts.UserInfoURL != "" {
+		if set, err := fetchCfToken(ctx, f.opts.HTTP, f.opts.UserInfoURL, cred.AccessToken, now); err == nil {
+			cred.CfToken = set.Token
+			cred.CfTokenExpiresAt = set.TokenExpiresAt
+			cred.CfRefreshToken = set.RefreshToken
+			cred.CfRefreshExpiresAt = set.RefreshExpiresAt
+		}
 	}
 	return cred, nil
 }

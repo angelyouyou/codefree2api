@@ -18,7 +18,9 @@ import (
 
 // 请求头名（§5.2 H-01…H-16）。
 const (
-	// HeaderAuthorization 是 `Bearer <cf_token>`。
+	// HeaderAuthorization 是 `Bearer <access_token>`。
+	//
+	// 保留常量供其它端点（如用户信息接口）复用：chat 端点**不发**这个头，见 Do 的说明。
 	HeaderAuthorization = "Authorization"
 	// HeaderCfToken 是上游另一处读取的 token 头。
 	HeaderCfToken = "X-Cf-Token"
@@ -120,6 +122,16 @@ type Credentials interface {
 	AccessToken(ctx context.Context) string
 	// Identity 返回 user_id / project_id（可能为空，空了就不发对应头）。
 	Identity() (userID, projectID string)
+}
+
+// CfTokenProvider 是 Credentials 的可选扩展：提供上游 `X-Cf-Token` 头要的 x_cf_token。
+//
+// 为什么单独一个接口：x_cf_token 与 access_token 在上游是**两种令牌**（前者登录时
+// 一次性下发、后者到期可刷新）。只实现 Credentials 的调用方自动退化为"用 access_token
+// 顶替"，保持向后兼容。
+type CfTokenProvider interface {
+	// CfToken 返回 x_cf_token；为空表示没有单独的值（用 access_token 顶替）。
+	CfToken(ctx context.Context) string
 }
 
 // staticCredentials 是测试与"单 token"场景的简易实现。
@@ -331,9 +343,18 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	if c.clientVersion != "" {
 		h.Set(HeaderClientVersion, c.clientVersion)
 	}
-	if token := c.credentialToken(ctx); token != "" {
-		h.Set(HeaderAuthorization, "Bearer "+token)
-		h.Set(HeaderCfToken, token)
+	// 凭据头：只发 `X-Cf-Token`，**不发** `Authorization`。
+	//
+	// 实测（2026-12-12 抓包，参考程序）：真实客户端的 chat 请求只有 `X-Cf-Token`，
+	// 没有任何 `Authorization`。原实现会把 access_token（JWT）塞进 Authorization，
+	// 虽然上游容忍，但 JWT 24h 就会失效而 x_cf_token 可以续期 7 天——
+	// 一旦 JWT 链断掉，多余的 Authorization 反而会让本来可用的 chat 请求被拒。
+	cfToken := c.cfToken(ctx)
+	if cfToken == "" {
+		cfToken = c.credentialToken(ctx)
+	}
+	if cfToken != "" {
+		h.Set(HeaderCfToken, cfToken)
 	}
 	var userID, projectID string
 	if c.creds != nil {
@@ -452,6 +473,15 @@ func (c *Client) credentialToken(ctx context.Context) string {
 		return ""
 	}
 	return strings.TrimSpace(c.creds.AccessToken(ctx))
+}
+
+// cfToken 取独立的 x_cf_token；凭据实现没提供时返回空串（调用方再退回 access_token）。
+func (c *Client) cfToken(ctx context.Context) string {
+	provider, ok := c.creds.(CfTokenProvider)
+	if !ok || provider == nil {
+		return ""
+	}
+	return strings.TrimSpace(provider.CfToken(ctx))
 }
 
 // encodeQuery 用稳定的键序拼查询串（便于日志与断言对比）。

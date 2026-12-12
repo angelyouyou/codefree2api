@@ -55,13 +55,20 @@ type tokenServer struct {
 }
 
 // newTokenServer 启动假端点；handler 为 nil 时返回成功响应。
+//
+// 默认响应刻意用**真实上游的形状**（2026-12-11 实测）：标准 OAuth 2.0 字段 +
+// info 对象里的用户/项目 ID。早期版本的假响应是 cf_* 字段，把"上游字段名"这件事
+// 掩盖了整整一版，所以默认值必须是真实形状，兼容形状另开用例。
 func newTokenServer(t *testing.T, handler func(w http.ResponseWriter, r *http.Request)) *tokenServer {
 	t.Helper()
 	ts := &tokenServer{lastForm: map[string]string{}}
 	if handler == nil {
 		handler = func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"cf_token":"new-token","cf_token_expires_in":3600,"cf_refresh_token":"new-refresh","cf_refresh_token_expires_in":86400}`))
+			_, _ = w.Write([]byte(`{"access_token":"new-token","expires_in":"3600","token_type":"Bearer","scope":"all",` +
+				`"refresh_token":"new-refresh","refresh_token_expires_in":"86400",` +
+				`"uid":"u-1","state":"st","id_token":"id.tok.en","ori_token":"ori","ori_session_id":"sess",` +
+				`"info":{"user_id":"u-1","project_id":"p-1","nick_name":"tester"}}`))
 		}
 	}
 	ts.handler = handler

@@ -8,12 +8,14 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,19 +30,269 @@ const DefaultTokenURL = "https://www.srdcloud.cn/api/usercenterbackend/oauth/acc
 // 需要在 environment 模式下用完整授权流程时，通过 CODEFREE_CLIENT_SECRET 注入。
 const DefaultClientID = "2542334461226y3rzqmr"
 
-// tokenResponse 是上游令牌端点的响应（字段名来自实测，含兼容别名）。
+// tokenResponse 是上游令牌端点的响应。
+//
+// 2026-12-11 用真实账号实测：上游返回的是**标准 OAuth 2.0** 结构
+// （access_token / expires_in / refresh_token / refresh_token_expires_in / token_type /
+// scope / id_token / info / ori_session_id / ori_token / uid / state），
+// 并不存在 cf_token。cf_* 字段名是本项目自己 API 的对外字段，早期实现误当成了上游字段，
+// 因此保留为兼容别名（老部署/自建测试服务器仍可能返回它）。
 type tokenResponse struct {
-	AccessToken           string `json:"cf_token"`
-	AccessTokenExpiresIn  int64  `json:"cf_token_expires_in"`
-	RefreshToken          string `json:"cf_refresh_token"`
-	RefreshTokenExpiresIn int64  `json:"cf_refresh_token_expires_in"`
+	AccessToken           string  `json:"access_token"`
+	AccessTokenExpiresIn  flexInt `json:"expires_in"`
+	RefreshToken          string  `json:"refresh_token"`
+	RefreshTokenExpiresIn flexInt `json:"refresh_token_expires_in"`
+	TokenType             string  `json:"token_type"`
+	Scope                 string  `json:"scope"`
+	UID                   string  `json:"uid"`
+	// IDToken 是上游签发的身分令牌（JWT）；真实响应里 info 是空串，ID 只剩这里可挖。
+	IDToken string `json:"id_token"`
+	// OriToken / OriSessionID 是上游原样回传的会话标识（目前不参与签名，保留备查）。
+	OriToken     string `json:"ori_token"`
+	OriSessionID string `json:"ori_session_id"`
+	// Info 是上游附带的用户信息（真实响应里是空字符串，形态见 decodeInfoObject）。
+	Info json.RawMessage `json:"info"`
+
+	// XCfToken / XCfRefreshToken 是 grant=refresh_x_cf_token 的字段名，
+	// 也出现在用户信息接口的响应里（cf.go 单独定义，这里保留同一套别名）。
+	XCfToken        string `json:"x_cf_token"`
+	XCfRefreshToken string `json:"x_cf_refresh_token"`
+
+	// CfToken 等是兼容别名（见上）。
+	CfToken            string  `json:"cf_token"`
+	CfTokenExpiresIn   flexInt `json:"cf_token_expires_in"`
+	CfRefreshToken     string  `json:"cf_refresh_token"`
+	CfRefreshExpiresIn flexInt `json:"cf_refresh_token_expires_in"`
 	// XCfTokenExpiresIn 是旧版字段名（实测同时出现，取其一即可）。
-	XCfTokenExpiresIn int64  `json:"x_cf_token_expires_in"`
-	UserID            string `json:"user_id"`
-	ProjectID         string `json:"project_id"`
+	XCfTokenExpiresIn flexInt `json:"x_cf_token_expires_in"`
+	UserID            string  `json:"user_id"`
+	ProjectID         string  `json:"project_id"`
 	// Error / ErrorDescription 是 OAuth 标准错误字段。
 	Error            string `json:"error"`
 	ErrorDescription string `json:"error_description"`
+}
+
+// flexInt 是"数字或数字字符串"都能吃的整数。
+//
+// 真实上游（2026-12-11 实测）把 expires_in 写成字符串 `"7200"`；
+// 用 int64 直接解会把一次成功登录判成"响应不是合法 JSON"。
+// 解析不出来时按 0 处理（退化为用 JWT 的 exp 或"过期时间未知"），不阻断登录。
+type flexInt int64
+
+// UnmarshalJSON 实现 json.Unmarshaler（容忍 number / string / null / 小数）。
+func (f *flexInt) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "null" || s == "" {
+		*f = 0
+		return nil
+	}
+	s = strings.Trim(s, `"`)
+	if s == "" {
+		*f = 0
+		return nil
+	}
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		*f = flexInt(v)
+		return nil
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil {
+		*f = flexInt(int64(v))
+		return nil
+	}
+	*f = 0
+	return nil
+}
+
+// tokenInfo 是上游 info 对象里网关需要的两个 ID。
+//
+// 字段名可能有多种写法（下划线/驼峰），全部收进来按优先级取第一个非空值。
+type tokenInfo struct {
+	UserID     string `json:"user_id"`
+	UserIDAlt  string `json:"userId"`
+	UID        string `json:"uid"`
+	ID         string `json:"id"`
+	ProjectID  string `json:"project_id"`
+	ProjectAlt string `json:"projectId"`
+	PID        string `json:"pid"`
+}
+
+// accessToken 返回访问令牌（标准字段优先，cf_token 兜底）。
+func (t tokenResponse) accessToken() string {
+	return firstNonEmpty(t.AccessToken, t.CfToken)
+}
+
+// refreshToken 返回刷新令牌（同上）。
+func (t tokenResponse) refreshToken() string {
+	return firstNonEmpty(t.RefreshToken, t.CfRefreshToken)
+}
+
+// cfToken 返回上游 `X-Cf-Token` 头要的 x_cf_token。
+//
+// 只有 grant=refresh_x_cf_token 的响应带它（`x_cf_token` 字段，同时镜像到 access_token）；
+// 授权码换取与标准刷新的响应里没有，登录时由 /api/usercenterbackend/user 单独下发。
+// 拿 access_token（JWT）顶替会被上游判 `xCfToken is invalid for cfToken hmac validation`。
+func (t tokenResponse) cfToken() string {
+	return firstNonEmpty(t.XCfToken, t.CfToken)
+}
+
+// expiresIn 返回访问令牌剩余秒数（两套字段取第一个非零值）。
+func (t tokenResponse) expiresIn() int64 {
+	for _, v := range []flexInt{t.AccessTokenExpiresIn, t.XCfTokenExpiresIn, t.CfTokenExpiresIn} {
+		if v > 0 {
+			return int64(v)
+		}
+	}
+	return 0
+}
+
+// refreshExpiresIn 返回刷新令牌剩余秒数。
+func (t tokenResponse) refreshExpiresIn() int64 {
+	for _, v := range []flexInt{t.RefreshTokenExpiresIn, t.CfRefreshExpiresIn} {
+		if v > 0 {
+			return int64(v)
+		}
+	}
+	return 0
+}
+
+// ids 从响应里取出用户 ID 与项目 ID（info → id_token 声明 → 顶层字段）。
+//
+// info 的形态在不同部署里不一样（对象 / JSON 字符串 / base64url / JWT 载荷），
+// 真实响应（2026-12-11）里 info 是空字符串，因此 id_token 的声明必须一起看。
+func (t tokenResponse) ids() (userID, projectID string) {
+	userID, projectID = t.idsFromInfo()
+	if userID == "" || projectID == "" {
+		u, p := t.idsFromIDToken()
+		userID = firstNonEmpty(userID, u)
+		projectID = firstNonEmpty(projectID, p)
+	}
+	userID = firstNonEmpty(userID, t.UID, t.UserID)
+	projectID = firstNonEmpty(projectID, t.ProjectID)
+	return userID, projectID
+}
+
+// idsFromIDToken 从 id_token 的声明里取用户/项目 ID。
+func (t tokenResponse) idsFromIDToken() (userID, projectID string) {
+	payload, ok := jwtPayload(t.IDToken)
+	if !ok {
+		return "", ""
+	}
+	var claims tokenInfo
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return "", ""
+	}
+	return firstNonEmpty(claims.UserID, claims.UserIDAlt, claims.UID, claims.ID),
+		firstNonEmpty(claims.ProjectID, claims.ProjectAlt, claims.PID)
+}
+
+// idTokenClaims 返回 id_token 的声明字段名（诊断用，不打值）。
+func (t tokenResponse) idTokenClaims() string {
+	payload, ok := jwtPayload(t.IDToken)
+	if !ok {
+		return "缺失"
+	}
+	return jsonKeys(payload)
+}
+
+// idsFromInfo 只从 info 里取 ID（不参与顶层兜底）。
+func (t tokenResponse) idsFromInfo() (userID, projectID string) {
+	if len(t.Info) == 0 {
+		return "", ""
+	}
+	if info, ok := decodeInfoObject(t.Info); ok {
+		return firstNonEmpty(info.UserID, info.UserIDAlt, info.UID, info.ID),
+			firstNonEmpty(info.ProjectID, info.ProjectAlt, info.PID)
+	}
+	return "", ""
+}
+
+// decodeInfoObject 尽力把 info 解成用户信息对象。
+//
+// 支持的形态：JSON 对象、JSON 字符串里再套一个 JSON 对象、base64url(JSON)、JWT 载荷。
+func decodeInfoObject(raw json.RawMessage) (tokenInfo, bool) {
+	var info tokenInfo
+	if err := json.Unmarshal(raw, &info); err == nil {
+		if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
+			return info, true
+		}
+	}
+	// 字符串形态：先去掉引号，再依次尝试 JSON / base64url / JWT 载荷。
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return tokenInfo{}, false
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return tokenInfo{}, false
+	}
+	if err := json.Unmarshal([]byte(s), &info); err == nil {
+		if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
+			return info, true
+		}
+	}
+	if decoded, ok := decodeBase64URL(s); ok {
+		if err := json.Unmarshal(decoded, &info); err == nil {
+			if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
+				return info, true
+			}
+		}
+	}
+	if payload, ok := jwtPayload(s); ok {
+		if err := json.Unmarshal(payload, &info); err == nil {
+			if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
+				return info, true
+			}
+		}
+	}
+	return tokenInfo{}, false
+}
+
+// decodeBase64URL 解 base64url（有无 padding 都认）。
+func decodeBase64URL(s string) ([]byte, bool) {
+	s = strings.TrimRight(s, "=")
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+// jwtPayload 取出 JWT 的中间段（不验签；只用于读信息）。
+func jwtPayload(tok string) ([]byte, bool) {
+	parts := strings.Split(tok, ".")
+	if len(parts) < 2 {
+		return nil, false
+	}
+	return decodeBase64URL(parts[1])
+}
+
+// infoKeys 返回 info 的形状描述（诊断用；只报类型/长度，绝不打印值）。
+func (t tokenResponse) infoKeys() string {
+	if len(t.Info) == 0 {
+		return "缺失"
+	}
+	raw := strings.TrimSpace(string(t.Info))
+	switch {
+	case strings.HasPrefix(raw, "{"):
+		return "对象(" + jsonKeys(t.Info) + ")"
+	case strings.HasPrefix(raw, `"`):
+		var s string
+		if err := json.Unmarshal(t.Info, &s); err != nil {
+			return "字符串(无法解码)"
+		}
+		shape := "字符串"
+		switch {
+		case strings.HasPrefix(strings.TrimSpace(s), "{"):
+			shape = "字符串内 JSON"
+		case strings.Count(s, ".") == 2:
+			shape = "字符串内 JWT"
+		default:
+			shape = "字符串(非 JSON)"
+		}
+		return shape + "，长度 " + strconv.Itoa(len(s))
+	default:
+		return "非对象类型"
+	}
 }
 
 // doRefresh 用 refresh_token 换新的 access token。
@@ -92,26 +344,29 @@ func (m *Manager) doRefresh(ctx context.Context, cred Credential) (Credential, e
 	if decErr != nil {
 		return Credential{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrRefreshFailed, decErr)
 	}
-	if tr.AccessToken == "" {
-		return Credential{}, fmt.Errorf("%w：响应缺少 cf_token", ErrRefreshFailed)
+	if tok := tr.accessToken(); tok == "" {
+		return Credential{}, fmt.Errorf("%w：响应缺少 access_token（顶层字段：%s；info 字段：%s）",
+			ErrRefreshFailed, jsonKeys(body), tr.infoKeys())
 	}
+	infoUserID, infoProjectID := tr.ids()
 
 	now := m.opts.Now()
 	next := Credential{
-		AccessToken:  tr.AccessToken,
-		RefreshToken: firstNonEmpty(tr.RefreshToken, cred.RefreshToken),
-		UserID:       firstNonEmpty(tr.UserID, cred.UserID),
-		ProjectID:    firstNonEmpty(tr.ProjectID, cred.ProjectID),
+		AccessToken:  tr.accessToken(),
+		CfToken:      firstNonEmpty(tr.cfToken(), cred.CfToken),
+		RefreshToken: firstNonEmpty(tr.refreshToken(), cred.RefreshToken),
+		UserID:       firstNonEmpty(infoUserID, cred.UserID),
+		ProjectID:    firstNonEmpty(infoProjectID, cred.ProjectID),
 		ClientID:     clientID,
 	}
-	if secs := pickExpiresIn(tr); secs > 0 {
+	if secs := tr.expiresIn(); secs > 0 {
 		next.AccessTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
-	} else if exp, ok := jwtExpiry(tr.AccessToken); ok {
+	} else if exp, ok := jwtExpiry(tr.accessToken()); ok {
 		// 上游没给 expires_in 时，退而读 JWT 的 exp（不验签，只读声明）。
 		next.AccessTokenExpiresAt = exp
 	}
-	if tr.RefreshTokenExpiresIn > 0 {
-		next.RefreshTokenExpiresAt = now.Add(time.Duration(tr.RefreshTokenExpiresIn) * time.Second)
+	if secs := tr.refreshExpiresIn(); secs > 0 {
+		next.RefreshTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
 	} else {
 		next.RefreshTokenExpiresAt = cred.RefreshTokenExpiresAt
 	}
@@ -120,15 +375,7 @@ func (m *Manager) doRefresh(ctx context.Context, cred Credential) (Credential, e
 
 // pickExpiresIn 取"令牌有效期秒数"，兼容旧字段名。
 func pickExpiresIn(tr tokenResponse) int64 {
-	if tr.AccessTokenExpiresIn > 0 {
-		return tr.AccessTokenExpiresIn
-	}
-	if tr.XCfTokenExpiresIn > 0 {
-		return tr.XCfTokenExpiresIn
-	}
-	// 有些上游把秒数写成字符串（"3600"），JSON 解到 int64 会失败但这里读到的是 0，
-	// 因此额外尝试从原始字符串里解析（见 parseExpiresInString 的调用点说明）。
-	return 0
+	return tr.expiresIn()
 }
 
 // jwtExpiry 读取 JWT 的 exp 声明（不验证签名，仅用于显示与提前刷新）。
@@ -174,4 +421,23 @@ func truncate(s string, max int) string {
 		return s
 	}
 	return s[:max] + "…"
+}
+
+// jsonKeys 返回 JSON 对象的顶层字段名（排序后），用于诊断"响应结构变了"。
+//
+// 刻意只暴露字段名：值里可能含有令牌，写进日志等于把凭据落盘。
+func jsonKeys(body []byte) string {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		return "非 JSON 对象"
+	}
+	if len(m) == 0 {
+		return "空对象"
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, ",")
 }

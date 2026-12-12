@@ -60,6 +60,22 @@ func (c authCredentials) AccessToken(ctx context.Context) string {
 	return cred.AccessToken
 }
 
+// CfToken 返回上游 `X-Cf-Token` 头要的 x_cf_token（与 access_token 是两种令牌）。
+//
+// 和 AccessToken 一样先走 Snapshot：它会按需触发刷新，因此这里拿到的总是
+// "尽量新鲜"的 cf 令牌（x_cf_token 只有 30 分钟，不刷新就会在第二次请求时过期）。
+func (c authCredentials) CfToken(ctx context.Context) string {
+	if c.mgr == nil {
+		return ""
+	}
+	_ = c.mgr.Snapshot(ctx)
+	cred, ok := c.mgr.Credential()
+	if !ok {
+		return ""
+	}
+	return cred.CfToken
+}
+
 // Identity 返回 user_id / project_id（缺失时为空，请求就不发对应头）。
 func (c authCredentials) Identity() (string, string) {
 	if c.mgr == nil {
@@ -104,6 +120,28 @@ func newUpstreamClient(cfg *config.Config, mgr *auth.Manager, lg appLogger) (*up
 		lg.Debug("签名密钥已就绪", "source", source)
 	}
 	return client, nil
+}
+
+// authEndpoints 按 base-url 推导授权端点。
+//
+// 为什么不能写死：`-base-url` 可以指向自建/假上游（联调与端到端测试都靠它），
+// 那时换 token 与取 x_cf_token 也必须跟着走同一个主机，否则测试会打到真实云端。
+func authEndpoints(cfg *config.Config) (tokenURL, userInfoURL string) {
+	tokenURL, userInfoURL = auth.DefaultTokenURL, auth.DefaultUserInfoURL
+	if cfg == nil {
+		return tokenURL, userInfoURL
+	}
+	base := strings.TrimSpace(cfg.BaseURL)
+	if base == "" || base == upstream.DefaultBaseURL {
+		return tokenURL, userInfoURL
+	}
+	if u, err := upstream.Endpoint(base, "/api/usercenterbackend/oauth/access_token"); err == nil {
+		tokenURL = u
+	}
+	if u, err := upstream.Endpoint(base, "/api/usercenterbackend/user"); err == nil {
+		userInfoURL = u
+	}
+	return tokenURL, userInfoURL
 }
 
 // syncCatalog 拉一次上游目录并写入 model.Catalog。

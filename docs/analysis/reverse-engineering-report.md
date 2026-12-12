@@ -153,7 +153,7 @@ StartAuthorization
        ↓ 上游页面按 redirect_uri 回到自己的 /login/oauth-srdcloud-redirect
        ↓ 再按 state 里编码的地址跳到本机
 handleCodeFreeCallback（/oauth2callback ← 旧地址 /login/oauth-srdcloud-redirect）
-  ├─ 校验 state（"CodeFree OAuth state mismatch" 防 CSRF）
+  ├─ 用 randomCode 反查会话（2026-12-12 实测：回调不带 state）
   ├─ exchangeCode：POST /api/usercenterbackend/oauth/access_token（grant=authorization_code + code_verifier）
   ├─ 获取 cf_token / cf_refresh_token / *_expires_in
   └─ saveCredential → data/codefree-auth.json（临时文件原子写 + 0600）

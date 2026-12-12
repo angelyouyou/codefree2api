@@ -66,9 +66,25 @@ func ParseMode(s string) (Mode, error) {
 }
 
 // Credential 是一组上游凭据（§5.5 的 OAuthCredential）。
+//
+// 上游有**两条互相独立的令牌链**（2026-12-12 抓包确认）：
+//   - 标准 OAuth 链：AccessToken（JWT，24h）+ RefreshToken（10d），只用于身份接口；
+//   - CodeFree 会话链：CfToken（x_cf_token，30min）+ CfRefreshToken（7d），chat 只认它。
 type Credential struct {
-	// AccessToken 是上游访问令牌（cf_token）。
+	// AccessToken 是上游访问令牌（OAuth 响应里的 access_token，JWT 形态）。
 	AccessToken string
+	// CfToken 是上游 `X-Cf-Token` 头要的 x_cf_token（登录后由 /api/usercenterbackend/user 下发）。
+	//
+	// 实测（2026-12-12，真实账号）：上游对两个头分开校验——`Authorization: Bearer`
+	// 吃 access_token，而 `X-Cf-Token` 只接受 CodeFree 会话令牌
+	// （拿 access_token 去打会被判 `xCfToken is invalid for cfToken hmac validation`）。
+	CfToken string
+	// CfTokenExpiresAt 是 x_cf_token 过期时间；零值表示未知。
+	CfTokenExpiresAt time.Time
+	// CfRefreshToken 是 x_cf_refresh_token：grant=refresh_x_cf_token 用它续期（每次轮换）。
+	CfRefreshToken string
+	// CfRefreshExpiresAt 是 x_cf_refresh_token 过期时间；零值表示未知。
+	CfRefreshExpiresAt time.Time
 	// AccessTokenExpiresAt 是访问令牌过期时间；零值表示未知。
 	AccessTokenExpiresAt time.Time
 	// RefreshToken 是刷新令牌（cf_refresh_token）。
@@ -148,6 +164,7 @@ type Options struct {
 	ClientSecret string
 	// TokenURL 是换取/刷新令牌的端点；为空时用 DefaultTokenURL。
 	TokenURL string
+
 	// HTTP 是 HTTP 客户端；为空时用带超时的默认客户端。
 	HTTP *http.Client
 	// Logger 是日志器；nil 表示静默（测试默认）。
@@ -202,6 +219,7 @@ func NewManager(o Options) (*Manager, error) {
 	if o.TokenURL == "" {
 		o.TokenURL = DefaultTokenURL
 	}
+
 	if o.Logger == nil {
 		// 静默日志器：调用点不必到处判空（Options.Logger 的文档承诺"nil 表示静默"）。
 		o.Logger = nopLogger{}
@@ -268,10 +286,15 @@ func (m *Manager) Credential() (Credential, bool) {
 	return m.cred, true
 }
 
-// Refresh 刷新 access token。
+// Refresh 刷新令牌。
 //
-// force=false 时若凭据仍然新鲜则直接返回 nil（调用方无需判断）；
-// force=true 用于"用户点了重新登录/手动刷新"。
+// 两条链分别判断（§5.5）：
+//   - x_cf_token 即将过期 → 用 x_cf_refresh_token 走 refresh_x_cf_token（chat 的关键路径）；
+//     没有可用的 cf 刷新令牌时，退回"用 access_token 调 /user"（只在登录后立刻有效）。
+//   - access_token 即将过期 → 走标准 refresh_token 授权。
+//
+// 两条链互不阻塞：cf 链失败不会阻止标准链已经拿到的新令牌落盘，反之亦然。
+// force=false 时若两条链都还新鲜则直接返回 nil；force=true 用于"用户点了重新登录/手动刷新"。
 func (m *Manager) Refresh(ctx context.Context, force bool) error {
 	// 单飞：并发调用会排队，只有第一个真正发请求；后续进入时状态已被更新。
 	m.refreshMu.Lock()
@@ -287,40 +310,110 @@ func (m *Manager) Refresh(ctx context.Context, force bool) error {
 		m.mu.Unlock()
 		return nil
 	}
-	if !force && !m.needsRefreshLocked() {
-		m.mu.Unlock()
+	now := m.opts.Now()
+	cred := m.cred
+	needCf := m.cfNeedsRefreshLocked(cred, now)
+	if force && (cred.CfToken != "" || cred.CfRefreshToken != "") {
+		// 手动刷新时只要本地有 cf 令牌就一并续期（用户点"刷新令牌"就是想要全新的两套）。
+		needCf = true
+	}
+	needAccess := force || m.accessNeedsRefreshLocked(cred, now)
+	m.mu.Unlock()
+	if !needCf && !needAccess {
 		return nil
 	}
-	cred := m.cred
-	m.mu.Unlock()
 
-	if cred.RefreshToken == "" {
-		err := fmt.Errorf("%w：没有刷新令牌", ErrRefreshFailed)
-		m.setError(err)
-		return err
-	}
-	if !cred.RefreshTokenExpiresAt.IsZero() && !m.opts.Now().Before(cred.RefreshTokenExpiresAt) {
-		err := fmt.Errorf("%w：刷新令牌已于 %s 过期", ErrRefreshTokenExpired,
-			cred.RefreshTokenExpiresAt.Format(time.RFC3339))
-		m.setError(err)
-		return err
+	next := cred
+	var firstErr error
+
+	if needCf {
+		set, err := m.renewCfToken(ctx, cred)
+		if err != nil {
+			firstErr = err
+		} else {
+			next.CfToken = set.Token
+			next.CfTokenExpiresAt = set.TokenExpiresAt
+			if set.RefreshToken != "" {
+				next.CfRefreshToken = set.RefreshToken
+			}
+			if !set.RefreshExpiresAt.IsZero() {
+				next.CfRefreshExpiresAt = set.RefreshExpiresAt
+			}
+		}
 	}
 
-	next, err := m.doRefresh(ctx, cred)
-	if err != nil {
-		m.setError(err)
-		return err
+	if needAccess {
+		switch {
+		case cred.RefreshToken == "":
+			firstErr = orFirst(firstErr, fmt.Errorf("%w：没有刷新令牌", ErrRefreshFailed))
+		case !cred.RefreshTokenExpiresAt.IsZero() && !now.Before(cred.RefreshTokenExpiresAt):
+			firstErr = orFirst(firstErr, fmt.Errorf("%w：刷新令牌已于 %s 过期", ErrRefreshTokenExpired,
+				cred.RefreshTokenExpiresAt.Format(time.RFC3339)))
+		default:
+			ref, err := m.doRefresh(ctx, cred)
+			if err != nil {
+				firstErr = orFirst(firstErr, err)
+				break
+			}
+			next.AccessToken = ref.AccessToken
+			next.AccessTokenExpiresAt = ref.AccessTokenExpiresAt
+			next.RefreshToken = firstNonEmpty(ref.RefreshToken, next.RefreshToken)
+			next.RefreshTokenExpiresAt = ref.RefreshTokenExpiresAt
+			next.UserID = firstNonEmpty(ref.UserID, next.UserID)
+			next.ProjectID = firstNonEmpty(ref.ProjectID, next.ProjectID)
+		}
 	}
-	// 落盘失败不阻断本次请求：内存里已有新 token，只是重启后需要重新刷新。
-	if saveErr := SaveFile(m.opts.Path, next); saveErr != nil {
-		m.opts.Logger.Warn("授权凭据落盘失败", "path", m.opts.Path, "err", saveErr)
+
+	if next != cred {
+		// 落盘失败不阻断本次请求：内存里已有新 token，只是重启后需要重新刷新。
+		if saveErr := SaveFile(m.opts.Path, next); saveErr != nil {
+			m.opts.Logger.Warn("授权凭据落盘失败", "path", m.opts.Path, "err", saveErr)
+		}
+		m.mu.Lock()
+		m.cred, m.haveCred = next, true
+		if firstErr == nil {
+			m.lastErr = nil
+		}
+		m.status = m.statusForLocked(m.opts.Now())
+		m.mu.Unlock()
+		m.opts.Logger.Info("授权已刷新",
+			"expires_at", formatTime(next.AccessTokenExpiresAt),
+			"cf_expires_at", formatTime(next.CfTokenExpiresAt),
+			"user_id_present", next.UserID != "")
 	}
-	m.mu.Lock()
-	m.cred, m.haveCred, m.lastErr = next, true, nil
-	m.status = m.statusForLocked(m.opts.Now())
-	m.mu.Unlock()
-	m.opts.Logger.Info("授权已刷新", "expires_at", formatTime(next.AccessTokenExpiresAt), "user_id_present", next.UserID != "")
+	if firstErr != nil {
+		m.setError(firstErr)
+		return firstErr
+	}
 	return nil
+}
+
+// renewCfToken 用 x_cf_refresh_token 续期 x_cf_token。
+//
+// 刻意**不**在刷新路径上退回 `GET /api/usercenterbackend/user`：那个接口只对
+// "刚签发几秒的 access_token"有效，拿落盘的老 JWT 去调固定 401 Bad credentials
+// （2026-12-12 实测），只会把一次正常刷新变成噪音。登录流程里已经调过一次，
+// 落盘时 cf 令牌就该在；真的丢了只能重新登录。
+func (m *Manager) renewCfToken(ctx context.Context, cred Credential) (cfTokenSet, error) {
+	if cred.CfRefreshToken == "" {
+		return cfTokenSet{}, fmt.Errorf("%w：本地没有 cf 刷新令牌", ErrCfTokenUnavailable)
+	}
+	now := m.opts.Now()
+	if !cred.CfRefreshExpiresAt.IsZero() && !now.Before(cred.CfRefreshExpiresAt) {
+		return cfTokenSet{}, fmt.Errorf("%w：cf 刷新令牌已于 %s 过期",
+			ErrCfTokenUnavailable, cred.CfRefreshExpiresAt.Format(time.RFC3339))
+	}
+	clientID := firstNonEmpty(cred.ClientID, m.opts.ClientID, DefaultClientID)
+	return refreshCfToken(ctx, m.opts.HTTP, m.opts.TokenURL, clientID,
+		effectiveClientSecret(m.opts.ClientSecret), cred.CfRefreshToken, now)
+}
+
+// orFirst 保留第一个错误（后续错误只影响日志，不掩盖根因）。
+func orFirst(first, next error) error {
+	if first != nil {
+		return first
+	}
+	return next
 }
 
 // SetCredential 安装一组新凭据（登录回调/导入成功后调用），并落盘。
@@ -372,19 +465,42 @@ func (m *Manager) needsRefresh() bool {
 	return m.needsRefreshLocked()
 }
 
-// needsRefreshLocked 判断凭据是否过期或即将过期。
+// needsRefreshLocked 判断凭据是否过期或即将过期（两条链任一即可）。
 func (m *Manager) needsRefreshLocked() bool {
 	if !m.haveCred || m.fromEnv {
 		return false
 	}
-	if m.cred.AccessToken == "" {
+	now := m.opts.Now()
+	return m.accessNeedsRefreshLocked(m.cred, now) || m.cfNeedsRefreshLocked(m.cred, now)
+}
+
+// accessNeedsRefreshLocked 判断标准 OAuth 链是否需要刷新。
+func (m *Manager) accessNeedsRefreshLocked(cred Credential, now time.Time) bool {
+	if cred.AccessToken == "" {
 		return true
 	}
 	// 过期时间未知时不做主动刷新：盲目刷新会浪费上游配额，且可能把有效 token 换掉。
-	if m.cred.AccessTokenExpiresAt.IsZero() {
+	if cred.AccessTokenExpiresAt.IsZero() {
 		return false
 	}
-	return !m.opts.Now().Add(m.opts.RefreshMargin).Before(m.cred.AccessTokenExpiresAt)
+	return !now.Add(m.opts.RefreshMargin).Before(cred.AccessTokenExpiresAt)
+}
+
+// cfNeedsRefreshLocked 判断 CodeFree 会话链是否需要刷新。
+//
+// x_cf_token 只有 30 分钟，是 chat 的硬门槛，因此它过期就必须续期；
+// 完全没有 cf 令牌时也返回 true（登录后如果 /user 那一步失败，这里会补一次）。
+func (m *Manager) cfNeedsRefreshLocked(cred Credential, now time.Time) bool {
+	if cred.CfToken == "" {
+		// 空 cf 令牌只在这种情况下主动补：本地有 cf 刷新令牌（登录后 /user 那步失败过）。
+		// 老版本凭据文件里既没有 cf_token 也没有 cf_refresh_token，此时去调上游只会
+		// 每次健康检查都打一发 401；留给 chat 请求报一条明确的上游错误更好。
+		return cred.CfRefreshToken != ""
+	}
+	if cred.CfTokenExpiresAt.IsZero() {
+		return false
+	}
+	return !now.Add(m.opts.RefreshMargin).Before(cred.CfTokenExpiresAt)
 }
 
 // statusForLocked 依据凭据推导状态字。

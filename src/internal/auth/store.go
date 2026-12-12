@@ -32,13 +32,19 @@ const fileVersion = 1
 
 // authFile 是磁盘上的 JSON 形态。
 type authFile struct {
-	Version               int    `json:"version"`
-	UserID                string `json:"user_id,omitempty"`
-	ClientID              string `json:"client_id,omitempty"`
-	ProjectID             string `json:"project_id,omitempty"`
-	AccessToken           string `json:"access_token,omitempty"`
+	Version     int    `json:"version"`
+	UserID      string `json:"user_id,omitempty"`
+	ClientID    string `json:"client_id,omitempty"`
+	ProjectID   string `json:"project_id,omitempty"`
+	AccessToken string `json:"access_token,omitempty"`
+	// CfToken 是上游 `X-Cf-Token` 用的 x_cf_token（登录后由用户信息接口下发）。
+	CfToken string `json:"cf_token,omitempty"`
+	// CfRefreshToken 是 x_cf_refresh_token（grant=refresh_x_cf_token 用它续期）。
+	CfRefreshToken        string `json:"cf_refresh_token,omitempty"`
 	RefreshToken          string `json:"refresh_token,omitempty"`
 	AccessTokenExpiresAt  expiry `json:"access_token_expires_at,omitempty"`
+	CfTokenExpiresAt      expiry `json:"cf_token_expires_at,omitempty"`
+	CfRefreshExpiresAt    expiry `json:"cf_refresh_expires_at,omitempty"`
 	RefreshTokenExpiresAt expiry `json:"refresh_token_expires_at,omitempty"`
 }
 
@@ -146,15 +152,19 @@ func LoadFile(path string) (Credential, bool, error) {
 	}
 	cred := Credential{
 		AccessToken:           f.AccessToken,
+		CfToken:               f.CfToken,
+		CfRefreshToken:        f.CfRefreshToken,
 		RefreshToken:          f.RefreshToken,
 		UserID:                f.UserID,
 		ProjectID:             f.ProjectID,
 		ClientID:              f.ClientID,
 		AccessTokenExpiresAt:  f.AccessTokenExpiresAt.Time(),
+		CfTokenExpiresAt:      f.CfTokenExpiresAt.Time(),
+		CfRefreshExpiresAt:    f.CfRefreshExpiresAt.Time(),
 		RefreshTokenExpiresAt: f.RefreshTokenExpiresAt.Time(),
 	}
 	// 有文件但没有 access token：视为"曾经登录过、现在没凭据"，不报错但也不当作已授权。
-	if cred.AccessToken == "" && cred.RefreshToken == "" {
+	if cred.AccessToken == "" && cred.RefreshToken == "" && cred.CfToken == "" {
 		return Credential{}, false, nil
 	}
 	return cred, true, nil
@@ -179,8 +189,12 @@ func SaveFile(path string, cred Credential) error {
 		ClientID:              cred.ClientID,
 		ProjectID:             cred.ProjectID,
 		AccessToken:           cred.AccessToken,
+		CfToken:               cred.CfToken,
+		CfRefreshToken:        cred.CfRefreshToken,
 		RefreshToken:          cred.RefreshToken,
 		AccessTokenExpiresAt:  expiryOf(cred.AccessTokenExpiresAt),
+		CfTokenExpiresAt:      expiryOf(cred.CfTokenExpiresAt),
+		CfRefreshExpiresAt:    expiryOf(cred.CfRefreshExpiresAt),
 		RefreshTokenExpiresAt: expiryOf(cred.RefreshTokenExpiresAt),
 	}
 	blob, err := json.MarshalIndent(payload, "", "  ")

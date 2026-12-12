@@ -481,3 +481,33 @@ gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过�
 **结果**：`internal/auth`、`internal/api`、`cmd/server` 全绿；UI 23/23、控制台冒烟 44/44；真实二进制端点实测 7 项。
 **未验证**：真实账号在浏览器里点完一整遍（本机没有可用的云端会话）；上游页面是否因云端会话状态给 404（云端侧，非本 URL 构造）。
 **教训（已写进 §5.3 与 R-20）**：契约测试用桩时，桩**不校验** URL 形状，于是"端点写错"可以长时间全绿——凡涉及外部协议，必须有一处断言真实字面量形状。
+
+## 19. 第十二批复核（cf 令牌链、真实账号端到端，2026-12-12）
+
+**起点**：第十一批之后登录已经能走通，但 `/v1/chat/completions` 恒失败，
+错误是上游 `{"optResult":101,"msg":"xCfToken is invalid for cfToken hmac validation"}`。
+用户要求"用真实账号在浏览器里点完一整遍"，本轮就把"从头到尾一次成功"作为唯一目标，
+期间用本地 MITM 代理抓原版客户端的完整请求，逐个字段对齐。
+
+| # | 复核项 | 结论 |
+|---|---|---|
+| 1 | `X-Cf-Token` 到底该填什么 | ❌ 此前填的是登录响应里的 `id_token`（实测是**空串**），实际用 `access_token`(JWT) 兜底 → 上游判"HMAC 校验失败"；✅ 正确值来自 `GET /api/usercenterbackend/user` 的 `x_cf_token`（uuid） |
+| 2 | 登录响应里有没有 cf 令牌 | ❌ 没有。授权码换取只给 `access_token`(JWT)/`refresh_token`/`uid`/`ori_*`/`id_token`(空)/`scope`(空) |
+| 3 | cf 令牌的取得时机 | ✅ 必须在换取成功后**立刻**调 `/user`：同一 JWT 放几分钟再调固定 401 `{"message":"Bad credentials"}`（实测两次） |
+| 4 | chat 请求要不要 `Authorization` | ❌ 抓包证明原版**不发**；我们此前发的 `Bearer <JWT>` 虽被容忍，但会在 JWT 过期后拖垮本可续期的 chat，已删除 |
+| 5 | 标准刷新能不能续 cf 令牌 | ❌ `grant_type=refresh_token` 只续标准链；cf 链要 `grant_type=refresh_x_cf_token` + `x_cf_refresh_token` + **`client_secret`**（缺 → 400 `incorrect_client_credentials`） |
+| 6 | 两条链的时长 | ✅ `x_cf_token` 1800s、`x_cf_refresh_token` 604800s；标准 `access_token` 86400s、`refresh_token` 864000s（均为字符串） |
+| 7 | 刷新会不会轮换 | ✅ 两条链都轮换：实测过期后重启，`cf_token` 与 `cf_refresh_token` 同时换新并落盘 |
+| 8 | 回调带不带 `state` | ❌ 不带（只有 `from`/`randomCode`/`code`）；本地回调改用 `randomCode` 反查，粘贴路径仍校验 `state` |
+| 9 | 真实浏览器整遍登录 | ✅ Edge + CDP 驱动真实授权页（扫码/短信由用户完成）→ `auth_status=authorized`、`user_id=373814`、auth 文件 6 个 cf 字段齐全 |
+| 10 | 真实对话（非流式） | ✅ **HTTP 200**，`finish_reason=length`（`max_tokens=16`）、`usage.total_tokens=49`、`model=DeepSeek-V4.1-Flash-1017-TokenPlan` |
+| 11 | 真实对话（流式） | ✅ **HTTP 200**，逐条 `data:` 分片共 2801 B，未伪造 `[DONE]` |
+| 12 | 自动续期 | ✅ 把 `cf_token_expires_at` 改成过期后重启，首个请求前自动续期（`refresh_x_cf_token`），chat 仍 200 |
+| 13 | 登录时 cf 令牌取不到怎么办 | ✅ 刻意**不**让登录失败（授权码已消费），cf 留空、chat 报上游原文；`/user` 兜底**不放进**刷新路径（老 JWT 必 401） |
+| 14 | 回归防线 | ✅ 新增 `internal/auth/cf_test.go` 7 例；改 `TestDoChatHeaders` 断言"chat 不发 Authorization"；全仓 `go test ./...` 全绿 |
+| 15 | 文档诚实性 | ✅ 更正 §5.2 表头 H-01/H-02、重写 §5.3 步骤 4~6 与 §5.5（双链）、新增 §5.5.2；UC-CHAT-06 由"未验证"改"已实测"；RE 报告回调 state 一句改正 |
+
+**本批遗留（诚实边界）**：`/user` 返回里 `cf_token` 与 `x_cf_token` 的语义差别（
+后者是 chat 用的，前者只出现在同一个响应里，实测两者同时存在但只验证了 `x_cf_token` 可用）；
+`refresh_x_cf_token` 之外的撤销接口仍未实现（`Logout` 只删本地）；
+codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍报 "refresh token has expired"（时间戳来自本机文件，非本轮引入）。

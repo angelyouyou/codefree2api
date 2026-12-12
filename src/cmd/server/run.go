@@ -173,10 +173,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// 5.2) 授权管理器：读环境变量或 auth 文件（文件不存在是正常的首次启动）。
 	//      文件损坏属于"用户配置坏了"→ 直接失败并给出修复建议，不静默降级成未授权，
 	//      否则用户会看到"明明登录过却要求再登录"，无从判断是文件写坏了。
+	authTokenURL, authUserInfoURL := authEndpoints(cfg)
 	authMgr, authErr := auth.NewManager(auth.Options{
 		Path:         cfg.AuthFile,
 		Mode:         auth.Mode(cfg.AuthMode),
 		ClientSecret: os.Getenv(auth.EnvClientSecret),
+		TokenURL:     authTokenURL,
 		Logger:       lg,
 	})
 	if authErr != nil {
@@ -196,6 +198,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	loginFlow := auth.NewLoginFlow(auth.LoginOptions{
 		ClientID:     auth.DefaultClientID,
 		ClientSecret: os.Getenv(auth.EnvClientSecret),
+		TokenURL:     authTokenURL,
+		UserInfoURL:  authUserInfoURL,
 	})
 	authCtl := newAuthController(loginFlow, authMgr)
 

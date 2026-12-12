@@ -361,8 +361,8 @@ codefree2api/
 
 | # | 头 | 必发 | 取值 | 证据 |
 |---|---|---|---|---|
-| H-01 | `Authorization` | 是 | `Bearer <cf_token>` | 二进制 + 联调 |
-| H-02 | `X-Cf-Token` | 是 | 同 token | 二进制字面量 `X-Cf-Token` |
+| H-01 | `Authorization` | **否（v1.24 改判）** | —— | **2026-12-12 真实账号 + MITM 抓包：原版 chat 请求里没有任何 `Authorization`**，只有 `X-Cf-Token`。我们曾发 `Bearer <access_token>`，上游容忍但没必要：JWT 24h 就失效而 cf 令牌可续 7 天，多余的 Authorization 会在 JWT 链断掉时把本来可用的 chat 请求拖下水，故**已删除** |
+| H-02 | `X-Cf-Token` | 是 | **`x_cf_token`**（独立令牌，非 `access_token`、非 `id_token`） | 二进制字面量 `X-Cf-Token`；取值来源见 §5.5.2（`GET /api/usercenterbackend/user` 下发） |
 | H-03 | `X-Cf-AppId` | 是 | `codeFreeClientID`（`.rdata` 常量，与 auth 文件 `client_id` 一致） | 二进制 |
 | H-04 | `X-Cf-Timestamp` | 是 | Unix 秒 | 二进制 |
 | H-05 | `X-Cf-Nonce` | 是 | `randomURLToken()` | 二进制 |
@@ -424,19 +424,33 @@ codefree2api/
    再由它把浏览器送到 state 里编码的本机地址：GET /oauth2callback?…&code=…
 
 3) handleCodeFreeCallback（网关本地回调）:
-   校验 state（mismatch → "CodeFree OAuth state mismatch" 错误页）
+   ★ 实测：回调**不带 state**，只有 from/randomCode/code
+   → 用 randomCode 反查会话（CompleteByRandomCode），再换取令牌；
+     粘贴路径（POST /auth/codefree/complete）仍然校验 state，
+     防"诱导完成他人授权"（ErrStateMismatch）
 
 4) exchangeCode:
    POST /api/usercenterbackend/oauth/access_token
    grant_type=authorization_code, code=..., code_verifier=..., client_id=...,
-   redirect_uri=<与第 1 步完全一致的那个上游地址>, client_secret=<codeFreeClientSecret>
+   redirect_uri=<与第 1 步完全一致的那个上游地址>
+   ← **不带 client_secret**（2026-12-12 实测：带了不报错，不带也能换到；公开客户端语义）
 
-5) 响应字段（decodeOAuthTokenResponse）:
-   cf_token / cf_token_expires_in
-   cf_refresh_token / cf_refresh_token_expires_in
-   x_cf_token_expires_in（兼容字段）
-   user_id / project_id（经 /user 接口或 token 响应获取）
+5) 响应字段（decodeOAuthTokenResponse，2026-12-12 真实响应）:
+   access_token（JWT，24h）/ refresh_token / refresh_token_expires_in=864000
+   uid / ori_session_id / ori_token / id_token（空串）/ scope（空串）
+   ★ 这一步**没有** cf 令牌 —— 早期文档说"登录响应带 cf_token"是错的
+
+6) fetchCfToken（本版新增，chat 的关键一步）:
+   GET /api/usercenterbackend/user      Authorization: Bearer <access_token>
+   → 响应尾部带 cf_token / x_cf_token / x_cf_refresh_token 三组字段（见 §5.5.2）
+   该接口只认**刚签发**的 JWT：几分钟后再调固定 401 Bad credentials，
+   所以必须在换取成功后立刻调一次，之后改用 grant=refresh_x_cf_token 续期
 ```
+
+**回调不带 `state`（2026-12-12 实测，与早期假设不同）**：上游把浏览器送回本机时只拼
+`?from=codefree-o&randomCode=<hex>&code=<授权码>`，**不回传 `state`**。因此本地回调
+不能靠 `state` 找会话，必须用 `randomCode` 反查（`CompleteByRandomCode`）；
+`state` 仍是一次性键，每次登录尝试只能完成一次。
 
 **为什么不能把本机地址直接当 `redirect_uri`**：下游注册表在上游手里，`127.0.0.1:<随机端口>`
 永远注册不进去；上游只认它自己那个地址。把本机地址放进 `state` 既不需要上游改配置，
@@ -610,28 +624,93 @@ data: [DONE]
 非流式（mock 返回 `content:null` + 思维链 + `tool_calls`）：`content` 归一化为 `""`、`reasoning_content` 与 `tool_calls` 原样保留、`finish_reason: "tool_calls"`、`usage` 完整、无 `system_fingerprint`。
 上游严格 406 的实测表现：`502 upstream_auth_failed`，文案含上游原文，日志无密钥/token。
 
-**未验证**：真实账号下的成功对话（需要有效 token）；UC-CHAT-06（`max_tokens` 截断由上游决定）。
+**真实账号成功对话（2026-12-12，v1.24）**：修复 cf 令牌链（§5.5.2）后，用真实账号 373814 经本网关
+`POST /v1/chat/completions` 实测**两次 200**：非流式（`max_tokens=16` → `finish_reason=length`，
+`usage.total_tokens=49`，`model=DeepSeek-V4.1-Flash-1017-TokenPlan`）与流式（`stream:true`，2801 B 分片）。
+这条同时把 **UC-CHAT-06**（`max_tokens` 截断由上游决定）从"未验证"变成"已实测"——
+截断不是网关造的，是上游按 `max_tokens` 返回 `finish_reason=length`。
 
 > UC-CHAT-05/08/09 已于 2026-12-09 落地并实测，见 §5.6.1。
 
 
 ### 5.5 凭据生命周期
 
+> **v1.24 重写（2026-12-12，真实账号 + MITM 抓包 + 成功对话）**：上游其实是**两条独立的令牌链**，
+> v1.23 及以前把它们当成一条（把 `id_token` 当 cf 令牌、把标准 refresh 当万能刷新），
+> 这正是"登录成功但 chat 一直 `xCfToken is invalid`"的根因。
+
 ```
 OAuthCredential {
-  AccessToken  string    // cf_token
+  // 链一：标准 OAuth（身份接口用，24h）
+  AccessToken  string    // 授权码换取/标准刷新的 access_token（JWT，iss=userId）
   AccessTokenExpiresAt  time.Time
-  RefreshToken string    // cf_refresh_token
+  RefreshToken string    // 标准 refresh_token（10 天，每次刷新轮换）
   RefreshTokenExpiresAt time.Time
-  UserID, ProjectID string
+
+  // 链二：CodeFree 会话（chat 的 X-Cf-Token 只认它，30min / 7d）
+  CfToken string         // x_cf_token（uuid）
+  CfTokenExpiresAt time.Time
+  CfRefreshToken string  // x_cf_refresh_token（13 位串，每次续期轮换）
+  CfRefreshExpiresAt time.Time
+
+  UserID, ProjectID, ClientID string
 }
 ```
 
+| 链 | 取得方式 | 有效期 | 续期方式 | 失效后 |
+|---|---|---|---|---|
+| 标准 OAuth | 授权码换取 `grant_type=authorization_code` | `access_token` 24h，`refresh_token` 10 天 | `grant_type=refresh_token`（**轮换** refresh_token） | 重新登录 |
+| CodeFree 会话 | 换取成功后 `GET /api/usercenterbackend/user`（Bearer JWT） | `x_cf_token` **1800s**，`x_cf_refresh_token` **604800s** | `grant_type=refresh_x_cf_token` + `x_cf_refresh_token`（**轮换**，且**必须带 client_secret**） | 重新登录 |
+
 - **持久化**：`data/codefree-auth.json`，临时文件写入 + `os.Rename` 原子替换 + 0600 权限；
-  **文件格式与原版逐字段同形（R-16，v1.21）**：`access_token_expires_at`/`refresh_token_expires_at` 写 **Unix 毫秒整数**（原版实测值如 `1796893570952`）。我们最初写 RFC3339 字符串，两边共用数据目录时**互相把对方的文件读成"已过期"**（表现为"刚登录完就过期"）。读取端做兼容：毫秒整数、秒整数、RFC3339 字符串都接受（历史文件不废），写出端只写毫秒。`store_interop_test.go` 用原版真实值 `1796893570952` ↔ `2026-12-10T09:06:10.952Z` 双向断言；
-- **刷新**：`Apply()` 发现 token 过期/将过期（提前 ~60s 余量）→ `refreshFlight` singleflight 合并并发 → `doRefresh`（grant_type=refresh_token）→ 失败则状态置 `upstream_auth_expired`，控制台提示重新登录（错误文案对齐原版："CodeFree authorization refresh failed; check the local console and sign in again"）；
+  **文件格式与原版逐字段同形（R-16，v1.21）**：`access_token_expires_at`/`refresh_token_expires_at` 写 **Unix 毫秒整数**（原版实测值如 `1796893570952`）。我们最初写 RFC3339 字符串，两边共用数据目录时**互相把对方的文件读成"已过期"**（表现为"刚登录完就过期"）。读取端做兼容：毫秒整数、秒整数、RFC3339 字符串都接受（历史文件不废），写出端只写毫秒。`store_interop_test.go` 用原版真实值 `1796893570952` ↔ `2026-12-10T09:06:10.952Z` 双向断言；本版新增 `cf_token` / `cf_refresh_token` / `cf_token_expires_at` / `cf_refresh_expires_at` 四个字段（同样是毫秒）；
+- **刷新（两条链各自判断，互不阻塞）**：`Snapshot()`/`Refresh()` 先看哪条链快到期（提前 60s 余量）→ `refreshMu` 串行化 → 分别发请求。cf 链失败**不会**把已经成功的标准链丢弃（标准链那半照样落盘），只有两条都失败才置 `expired`；
 - **导入**（auto 模式）：定位本机 codefree-o 的 `codefree.json` → AES-256-GCM 解密 refresh token（密钥派生自机器/安装特征，需抓包/逆向确认 `decryptLocalRefreshToken` 细节；macOS 下 codefree-o 同样存在 `~/.codefree-o`，逻辑可复用）→ `exchangeLegacyAccessToken` 换取网关凭据；
 - **登出**：`Logout` → 调上游撤销 + 删除本地文件（`remove CodeFree authorization`）。
+
+### 5.5.2 cf 令牌链（2026-12-12 实测，chat 能通的关键）
+
+**证据来源**：真实账号 373814 在 Edge 里完成授权 → 本地 MITM 代理（:8899）完整记录
+原版客户端与 `www.srdcloud.cn` 的 6 个请求 → 用同一份凭据由本网关复现 200。
+
+| # | 请求 | 关键结论 |
+|---|---|---|
+| 1 | `POST /api/usercenterbackend/oauth/access_token`（form：`client_id`, `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`） | 200，**无需 client_secret**；响应 `access_token` 是 JWT，`expires_in` 与 `refresh_token_expires_in` 都是**字符串** |
+| 2 | `GET /api/usercenterbackend/user`（`Authorization: Bearer <JWT>`，`Accept: application/json`） | 200，响应尾部带 `cf_token` / `cf_token_expires_in=604800` / `x_cf_token`（uuid）/ `x_cf_token_expires_in=1800` / `x_cf_refresh_token`（13 位）/ `x_cf_refresh_token_expires_in=604800` |
+| 3 | `POST /api/usercenterbackend/oauth/access_token`（form：`client_id`, **`client_secret`**, `grant_type=refresh_x_cf_token`, `x_cf_refresh_token`） | 200，`access_token` 镜像成 cf 令牌（uuid），同时给新的 `x_cf_token` / `x_cf_refresh_token`；缺 `client_secret` → 400 `incorrect_client_credentials`，token 不对 → `invalid_client` |
+| 4 | `POST /api/acbackend/codechat/v1/completions`（`X-Cf-Token: <x_cf_token>` + 签名四头 + `userId`/`projectId`/`subService`/`modelName`/`Clienttype`/`Clientversion`/`codefreeClient`/`X-Codefree-Quota-Schema`，**无 Authorization**） | **200 SSE**，`data: {"id":"chatcmpl-…","model":"DeepSeek-V4.1-Flash-1017-TokenPlan",…}` |
+
+**三条容易踩的坑（都实测过）**：
+
+1. `X-Cf-Token` 只接受 `x_cf_token`（uuid）。塞 JWT 或 `ori_token` → `{"optResult":101,"msg":"xCfToken is invalid for cfToken hmac validation"}`，日志里是 `ValidateCfTokenWithHmac failed`。**chat 失败的报错长得像签名问题，其实是令牌用错了链**；
+2. `/user` 对"旧" JWT 一律 401 `{"message":"Bad credentials","documentation_url":""}`（同一账号、同一 JWT，几分钟前刚换到的就会失效）。所以 cf 令牌**只能在登录流程里就地取**，落盘后改走 7 天的 `x_cf_refresh_token`；
+3. 两条链的令牌**长得都像"token"**，且 `refresh_x_cf_token` 的响应把 cf 令牌镜像进 `access_token` 字段——按字段名塞进 `Authorization` 会得到"看起来能用"的假象。
+
+**落地位置**：`internal/auth/cf.go`（`fetchCfToken` / `refreshCfToken` / `DefaultUserInfoURL`）、`auth.go`（`cfNeedsRefreshLocked` + `renewCfToken`）、`login.go`（换取成功后立即取 cf 令牌）、`upstream/client.go`（只发 `X-Cf-Token`）。client_secret 以 `DefaultClientSecret` 内置（与内置签名密钥同源、同样可被 `CODEFREE_CLIENT_SECRET` 覆盖），因为它是**机密客户端**授权，不带给不出 cf 令牌。
+
+**降级策略（刻意选择）**：登录时 cf 令牌取不到**不让整次登录失败**——授权码已被消费，让用户重跑一遍浏览器比"登录成功但暂时没会话令牌"代价大得多；此时 `CfToken` 为空，chat 会返回一条点明上游原文的错误，用户重登即可。反过来，`/user` 的兜底**绝不放进刷新路径**：拿落盘的老 JWT 去调必然 401，只会把一次正常刷新变成噪音。
+
+**回归防线（`internal/auth/cf_test.go`，7 个用例）**：
+
+| 用例 | 守的是什么 |
+|---|---|
+| `TestLoginFetchesCfToken` | 登录第二步真的发出请求，且 1800s/604800s 换算成绝对时间 |
+| `TestLoginSurvivesCfTokenFailure` | `/user` 401 不影响登录，标准令牌仍落盘 |
+| `TestLoginSkipsCfTokenWhenNotConfigured` | 未配置端点时不多发请求（单测不联网） |
+| `TestManagerRefreshesCfToken` | 续期表单含 `grant_type=refresh_x_cf_token`/`client_secret`/`x_cf_refresh_token`，两个 token 都轮换且落盘 |
+| `TestManagerCfTokenWithoutRefreshToken` | 缺 cf 刷新令牌时错误可读，且标准链那半仍然刷新成功 |
+| `TestRefreshCfTokenRejected` | 400 时错误里带上游原话（`Client authentication failed.`） |
+| `TestUserInfoResponseAliases` | `cf_token`/`x_cf_token` 别名与数字形式过期时间都能吃 |
+
+**端到端实测（2026-12-12，本网关 + 真实账号）**：
+
+| 步骤 | 结果 |
+|---|---|
+| 真实浏览器登录（Edge + CDP 驱动，扫码/短信由用户完成） | `auth_status=authorized`，`user_id=373814`，auth 文件含 6 个 cf 字段 |
+| 非流式 `/v1/chat/completions` | **HTTP 200**，`content`/`reasoning_content` 正常，`model=DeepSeek-V4.1-Flash-1017-TokenPlan` |
+| 流式 `stream:true` | **HTTP 200**，逐条 `data:` 分片（2801 B），无 `[DONE]` 伪造 |
+| 把 `cf_token_expires_at` 改成过期后重启 | 启动后首个请求自动续期，**cf 与 cf_refresh 两个令牌都轮换**，chat 仍 200 |
+
 
 ### 5.5.1 已落地实现（`internal/auth`，2026-12-09）
 
@@ -646,7 +725,7 @@ OAuthCredential {
 | 过期时间未知 | 不主动刷新 | 盲目刷新会浪费上游配额，且可能把有效 token 换成失败 |
 | 刷新令牌已过期 | **不发请求**，直接返回 `ErrRefreshTokenExpired` | 省一次必然失败的往返，并把文案定成"请重新登录" |
 | HTTP 400 / `invalid_grant` | 映射为 `ErrRefreshTokenExpired` | 与"网络抖动"区分开；后者才值得自动重试 |
-| 响应缺 `cf_token` | 视为失败，保留旧文件 | 不能把空 token 落盘（否则下次启动"已登录但必然 401"） |
+| 响应缺 cf 令牌 | **登录仍成功**，cf 令牌留空 | 授权码已消费，让用户重跑浏览器的代价远大于"暂无会话令牌"；chat 会用上游原文提示重登（v1.24 改判，见 §5.5.2） |
 | 落盘 | 临时文件 + `Chmod(0600)` + `Sync` + `Rename`；失败只告警 | 强杀不留半截 JSON；落盘失败不阻断本次请求（内存里已是新 token） |
 | 落盘失败语义 | `Warn` 后继续 | 用户当前请求优先；代价只是重启后要多刷一次 |
 | environment 模式 | 不刷新、不落盘 | 凭据由外部注入管理，刷了也无处写回 |
@@ -1785,7 +1864,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
    状态码、媒体类型、响应体类别、JSON 键路径、点名字段（详见 §18）；不比较文案与数组元素个数；
 3. **双平台一致（`UC-DIFF-06`）**：同一 UC 在 Windows 与 macOS 各执行一次，按 §11.2-3 归一化后
    结果应一致；平台专属差异（数据目录、权限位、单实例机制）显式列入白名单；
-4. **OAuth**：真实账号走完 网页授权 / codefree-o 导入（两平台各装一次并登录）/ 环境变量 三模式，验证刷新与登出；
+4. **OAuth**：真实账号走完 网页授权 / codefree-o 导入（两平台各装一次并登录）/ 环境变量 三模式，验证刷新与登出；**网页授权已于 2026-12-12 用真实账号在 Edge 里点完一整遍（§5.5.2 末段），导入与登出仍未在真实账号上验收**；
 5. **平台特有**：
    - Windows：托盘菜单、`-H windowsgui` 无控制台窗口、开机自启（计划任务或"启动"文件夹脚本）、`%APPDATA%` 数据目录、单实例互斥体；
    - macOS：菜单栏、launchd 自启、深浅模式图标、`open` 路径、`~/Library/Application Support` 权限、bundle 签名与 Gatekeeper 首次放行。
@@ -2176,12 +2255,12 @@ Client        api/App         upstream.Client      srdcloud
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
 | UC-AUTH-01 | P0 | oauth 模式：控制台点"登录 CodeFree" | 浏览器打开 srdcloud 授权页，URL 含 S256 challenge |
-| UC-AUTH-02 | P0 | 授权后回调 | state 校验通过 → oauth-done 页 → 控制台显示"已授权"+过期时间 |
+| UC-AUTH-02 | P0 | 授权后回调（**实测：上游回调不带 state**，只带 `from`/`randomCode`/`code`） | `randomCode` 反查到会话 → 换取令牌 → oauth-done 页 → 控制台显示"已授权"+过期时间（粘贴路径仍校验 `state`） |
 | UC-AUTH-03 | P0 | 回调带篡改 state | 拒绝："CodeFree OAuth state mismatch" |
-| UC-AUTH-04 | P0 | 授权成功后检查 auth 文件 | JSON 完整（token/refresh/expires），权限 0600 |
+| UC-AUTH-04 | P0 | 授权成功后检查 auth 文件 | JSON 完整（`access_token`/`refresh_token`/**`cf_token`/`cf_refresh_token`** + 四个 `*_expires_at` 毫秒时间），权限 0600 |
 | UC-AUTH-05 | P0 | auto 模式：本机 codefree-o 已登录 | ~60s 内自动导入，状态"已授权" |
 | UC-AUTH-06 | P1 | auto 模式：本机无 codefree-o | 自动降级为 oauth 流（等待用户登录） |
-| UC-AUTH-07 | P0 | 手动将 cf_token_expires_in 改为 30s | 下一次请求前自动刷新，请求成功，无 401 |
+| UC-AUTH-07 | P0 | 手动将 `cf_token_expires_at` 改成已过期（实测：改文件后重启） | 下一次请求前用 `refresh_x_cf_token` 自动续期，**cf 与 cf_refresh 两个令牌都轮换并落盘**，请求成功、无 401 |
 | UC-AUTH-08 | P0 | 并发 10 请求且 token 同时过期 | 仅 1 次 refresh 请求（singleflight），10 请求全部成功 |
 | UC-AUTH-09 | P1 | 刷新失败（refresh token 作废） | 请求返回 auth_expired 401；控制台提示重新登录；不 panic |
 | UC-AUTH-10 | P1 | environment 模式：填对凭据 | 请求成功；Status 显示 environment |
@@ -2221,8 +2300,8 @@ Client        api/App         upstream.Client      srdcloud
 | UC-CHAT-12 | P0 | 上游终帧为 `choices: []` + `usage` 的独立分片 | usage 正确取得（含 `prompt_tokens_details.cached_tokens`）；`len(choices)==0` 不 panic；随后输出 `data: [DONE]`（§5.1.1 N-05） |
 
 **验证状态**：UC-CHAT-01/02/03/04/07/10/11/12 已在单元测试与 mock 上游跃过；
-UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；UC-CHAT-06 仍为“上游行为”，
-需真实账号才能观察截断。
+UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**UC-CHAT-06 于 2026-12-12
+用真实账号实测**（`max_tokens=16` → 上游 `finish_reason=length`，网关原样透传；证据见 §5.4.2 末段）。
 
 ### 15.5 Responses API（/v1/responses）
 

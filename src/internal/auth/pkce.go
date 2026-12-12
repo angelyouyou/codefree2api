@@ -169,6 +169,17 @@ func localCallbackURL(localBase string) (string, error) {
 	return u.String(), nil
 }
 
+// callbackRandomCode 取出回调 URL 里的 randomCode（会话在回调期靠它定位）。
+//
+// 解析失败返回空串：调用方按"没有 randomCode"处理，绝不会拿空串去匹配会话。
+func callbackRandomCode(callbackURL string) string {
+	u, err := url.Parse(callbackURL)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get(paramRandomCode)
+}
+
 // encodeState 把回调 URL 编码成 state（base64url 无 padding）。
 //
 // 为什么不用随机 state + 服务端映射：上游页面需要知道"往哪跳"，

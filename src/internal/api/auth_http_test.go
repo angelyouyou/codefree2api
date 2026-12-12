@@ -15,19 +15,20 @@ import (
 
 // fakeAuth 是可编排的 AuthControl 桩。
 type fakeAuth struct {
-	startURL    string
-	startState  string
-	startErr    error
-	callbackURL string
-	completed   map[string]bool
-	completeErr error
-	inputErr    error
-	logoutErr   error
-	gotRedirect string
-	gotState    string
-	gotCode     string
-	gotInput    string
-	logoutCalls int
+	startURL      string
+	startState    string
+	startErr      error
+	callbackURL   string
+	completed     map[string]bool
+	completeErr   error
+	inputErr      error
+	logoutErr     error
+	gotRedirect   string
+	gotState      string
+	gotCode       string
+	gotRandomCode string
+	gotInput      string
+	logoutCalls   int
 }
 
 // Start 记录回调基础地址并返回预设值。
@@ -54,6 +55,16 @@ func (f *fakeAuth) Complete(_ context.Context, state, code string) error {
 		return f.completeErr
 	}
 	f.completed[state] = true
+	return nil
+}
+
+// CompleteByRandomCode 记录 randomCode 并返回预设错误。
+func (f *fakeAuth) CompleteByRandomCode(_ context.Context, randomCode, code string) error {
+	f.gotRandomCode, f.gotCode = randomCode, code
+	if f.completeErr != nil {
+		return f.completeErr
+	}
+	f.completed[f.startState] = true
 	return nil
 }
 
@@ -319,6 +330,36 @@ func TestOAuthCallbackNewPath(t *testing.T) {
 	}
 	if fa.gotState != "st-9" || fa.gotCode != "secret-code" {
 		t.Fatalf("未把回调参数交给编排器: state=%q code=%q", fa.gotState, fa.gotCode)
+	}
+}
+
+// 真实上游回调不带 state，只有 code + 我们自己的 randomCode：必须按 randomCode 完成。
+//
+// 这是 2026-12-11 用真实账号跑出来的行为（§5.3）：上游 `oauth-srdcloud-redirect` 只回传 code，
+// 若这里仍要求 state，真实浏览器流程会 400，而只测 state 的用例永远是绿的。
+func TestOAuthCallbackWithoutState(t *testing.T) {
+	fa := &fakeAuth{completed: map[string]bool{}, startState: "st-real"}
+	s := newAuthServer(t, fa)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/oauth2callback?from=codefree-o&randomCode=f75f3a74&code=real-code", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("无 state 的真实回调应成功，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	if fa.gotRandomCode != "f75f3a74" || fa.gotCode != "real-code" {
+		t.Fatalf("未把 randomCode/code 交给编排器: randomCode=%q code=%q", fa.gotRandomCode, fa.gotCode)
+	}
+	if !fa.completed["st-real"] {
+		t.Fatal("完成后应把对应 state 标记为已完成（控制台靠它轮询）")
+	}
+
+	// 没有 state 也没有 randomCode：仍然必须拒绝，不能退化成"随便哪个回调都认"。
+	fa2 := &fakeAuth{completed: map[string]bool{}, completeErr: errors.New("state 校验失败")}
+	s2 := newAuthServer(t, fa2)
+	rec2 := httptest.NewRecorder()
+	s2.Handler().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/oauth2callback?code=x", nil))
+	if rec2.Code != http.StatusBadRequest {
+		t.Fatalf("既无 state 又无 randomCode 应 400，实际 %d", rec2.Code)
 	}
 }
 

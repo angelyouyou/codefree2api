@@ -230,6 +230,112 @@ func TestLoginFlowCompleteInput(t *testing.T) {
 	}
 }
 
+// 真实上游回调只回传 code + randomCode（不带 state）：必须能靠 randomCode 完成。
+//
+// 依据 2026-12-11 真实账号实测：上游 `oauth-srdcloud-redirect` 只把 code 拼到本机回调地址上，
+// state 不出现。缺这条路径时，浏览器走完授权也会 400。
+func TestCompleteByRandomCode(t *testing.T) {
+	ts := newTokenServer(t, nil)
+	f := NewLoginFlow(LoginOptions{TokenURL: ts.URL, Now: newClock().Now, HTTP: ts.Client()})
+	_, state, err := f.StartSession("http://127.0.0.1:7864")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb, ok := f.CallbackURL(state)
+	if !ok {
+		t.Fatal("应能查到回调地址")
+	}
+	randomCode := mustQuery(t, cb, "randomCode")
+	if randomCode == "" {
+		t.Fatal("回调地址里应有 randomCode")
+	}
+
+	usedState, cred, err := f.CompleteByRandomCode(context.Background(), randomCode, "real-code")
+	if err != nil {
+		t.Fatalf("按 randomCode 完成失败：%v", err)
+	}
+	if usedState != state {
+		t.Fatalf("应返回被消费的 state，want %q got %q", state, usedState)
+	}
+	if cred.AccessToken == "" {
+		t.Fatal("应换到令牌")
+	}
+	if ts.lastForm["code"] != "real-code" {
+		t.Fatalf("应提交回调带来的 code，实际 %q", ts.lastForm["code"])
+	}
+	// 一次性：同一个 randomCode 不能再用。
+	if _, _, err := f.CompleteByRandomCode(context.Background(), randomCode, "again"); !errors.Is(err, ErrStateMismatch) {
+		t.Fatalf("重复使用应报 ErrStateMismatch，实际 %v", err)
+	}
+	// 空 randomCode 必须拒绝，不能"匹配到第一个会话"。
+	if _, _, err := f.CompleteByRandomCode(context.Background(), "", "c"); !errors.Is(err, ErrStateMismatch) {
+		t.Fatalf("空 randomCode 应报 ErrStateMismatch，实际 %v", err)
+	}
+	// 没有 code 也要拒绝。
+	_, state2, err := f.StartSession("http://127.0.0.1:7864")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb2, _ := f.CallbackURL(state2)
+	if _, _, err := f.CompleteByRandomCode(context.Background(), mustQuery(t, cb2, "randomCode"), " "); err == nil {
+		t.Fatal("缺少 code 应报错")
+	}
+}
+
+// 上游令牌响应的真实形状必须被接受（2026-12-11 真实账号实测）。
+//
+// 三个坑一次锁死：标准 OAuth 字段（不是 cf_token）、expires_in 是**字符串**、
+// 用户/项目 ID 藏在 info 对象里而不是顶层。
+func TestExchangeAcceptsRealTokenShape(t *testing.T) {
+	body := `{"access_token":"at-1","expires_in":"7200","token_type":"Bearer","scope":"all",` +
+		`"refresh_token":"rt-1","refresh_token_expires_in":"2592000",` +
+		`"uid":"user-9","state":"st","id_token":"a.b.c","ori_token":"ori","ori_session_id":"s1",` +
+		`"info":{"user_id":"user-9","project_id":"proj-7","nick_name":"n"}}`
+	ts := newTokenServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	})
+	clock := newClock()
+	f := NewLoginFlow(LoginOptions{TokenURL: ts.URL, Now: clock.Now, HTTP: ts.Client()})
+	_, state, err := f.StartSession("http://127.0.0.1:7864")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err := f.Complete(context.Background(), state, "code-1")
+	if err != nil {
+		t.Fatalf("真实形状的响应应能换取成功：%v", err)
+	}
+	if cred.AccessToken != "at-1" || cred.RefreshToken != "rt-1" {
+		t.Fatalf("令牌解析不符: %+v", cred)
+	}
+	if cred.UserID != "user-9" || cred.ProjectID != "proj-7" {
+		t.Fatalf("应从 info 取到用户/项目 ID，实际 user=%q project=%q", cred.UserID, cred.ProjectID)
+	}
+	if got, want := cred.AccessTokenExpiresAt, clock.Now().Add(7200*time.Second); !got.Equal(want) {
+		t.Fatalf("expires_in 字符串应换算成绝对时间：want %v got %v", want, got)
+	}
+	if got, want := cred.RefreshTokenExpiresAt, clock.Now().Add(2592000*time.Second); !got.Equal(want) {
+		t.Fatalf("refresh_token_expires_in 字符串应换算成绝对时间：want %v got %v", want, got)
+	}
+
+	// 数字形式的 expires_in 同样接受（两种写法上游都出现过）。
+	ts2 := newTokenServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"a","expires_in":60,"info":{"user_id":"u","project_id":"p"}}`))
+	})
+	f2 := NewLoginFlow(LoginOptions{TokenURL: ts2.URL, Now: clock.Now, HTTP: ts2.Client()})
+	_, state2, err := f2.StartSession("http://127.0.0.1:7864")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred2, err := f2.Complete(context.Background(), state2, "c")
+	if err != nil {
+		t.Fatalf("数字 expires_in 也应接受：%v", err)
+	}
+	if got, want := cred2.AccessTokenExpiresAt, clock.Now().Add(60*time.Second); !got.Equal(want) {
+		t.Fatalf("数字 expires_in 应换算成绝对时间：want %v got %v", want, got)
+	}
+}
+
 // 完整流程：Start → Complete 成功换取凭据。
 func TestLoginFlowComplete(t *testing.T) {
 	ts := newTokenServer(t, nil)
