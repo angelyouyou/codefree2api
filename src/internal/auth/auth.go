@@ -361,6 +361,13 @@ func (m *Manager) Refresh(ctx context.Context, force bool) error {
 			next.RefreshTokenExpiresAt = ref.RefreshTokenExpiresAt
 			next.UserID = firstNonEmpty(ref.UserID, next.UserID)
 			next.ProjectID = firstNonEmpty(ref.ProjectID, next.ProjectID)
+			// 顺序上 cf 链在前：本轮已经续过 cf 令牌时，不能被标准刷新的旧值覆盖回去。
+			if !needCf {
+				next.CfToken = firstNonEmpty(ref.CfToken, next.CfToken)
+				next.CfTokenExpiresAt = ref.CfTokenExpiresAt
+				next.CfRefreshToken = firstNonEmpty(ref.CfRefreshToken, next.CfRefreshToken)
+				next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
+			}
 		}
 	}
 

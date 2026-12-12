@@ -236,3 +236,65 @@ func TestUserInfoResponseAliases(t *testing.T) {
 		t.Fatalf("数字形式的 cf_token_expires_in 应被接受：want %v got %v", want, got)
 	}
 }
+
+// 标准刷新响应若**顺带**换发了 cf 令牌，要一并采纳（原版解析 `refresh_cf_token_expires_in` 即此意）；
+// 没换发时沿用旧值，且**不能**把旧 cf 令牌的过期时间往前推。
+func TestStandardRefreshAdoptsCfFieldsWhenRotated(t *testing.T) {
+	clock := newClock()
+	oldCfExpiry := clock.Now().Add(10 * time.Minute)
+
+	// 情形一：换了新的 cf 令牌。
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"at-2","expires_in":"86400","refresh_token":"rt-2",` +
+			`"refresh_token_expires_in":"864000","x_cf_token":"xc-new","x_cf_token_expires_in":"1800",` +
+			`"x_cf_refresh_token":"xr-new","x_cf_refresh_token_expires_in":"604800"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	path := authPath(t)
+	writeAuthFile(t, path, Credential{
+		AccessToken: "at-1", RefreshToken: "rt-1",
+		AccessTokenExpiresAt: clock.Now().Add(time.Minute),
+		CfToken:              "xc-old", CfTokenExpiresAt: oldCfExpiry,
+		CfRefreshToken: "xr-old", CfRefreshExpiresAt: clock.Now().Add(time.Hour),
+	})
+	m, err := NewManager(Options{Path: path, TokenURL: srv.URL, Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Refresh(context.Background(), false); err != nil {
+		t.Fatalf("标准刷新应成功：%v", err)
+	}
+	cred, _ := m.Credential()
+	if cred.CfToken != "xc-new" || cred.CfRefreshToken != "xr-new" {
+		t.Fatalf("应采纳响应里的 cf 令牌: %+v", cred)
+	}
+	if got, want := cred.CfTokenExpiresAt, clock.Now().Add(1800*time.Second); !got.Equal(want) {
+		t.Fatalf("新 cf 令牌按自己的有效期计时：want %v got %v", want, got)
+	}
+
+	// 情形二：响应里没有 cf 字段（真实上游的常见形态）→ 沿用旧值、过期时间不变。
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"at-3","expires_in":"86400","refresh_token":"rt-3",` +
+			`"refresh_token_expires_in":"864000"}`))
+	}))
+	t.Cleanup(srv2.Close)
+	path2 := authPath(t)
+	writeAuthFile(t, path2, Credential{
+		AccessToken: "at-1", RefreshToken: "rt-1",
+		AccessTokenExpiresAt: clock.Now().Add(time.Minute),
+		CfToken:              "xc-keep", CfTokenExpiresAt: oldCfExpiry,
+		CfRefreshToken: "xr-keep", CfRefreshExpiresAt: clock.Now().Add(time.Hour),
+	})
+	m2, err := NewManager(Options{Path: path2, TokenURL: srv2.URL, Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m2.Refresh(context.Background(), false); err != nil {
+		t.Fatalf("标准刷新应成功：%v", err)
+	}
+	got, _ := m2.Credential()
+	if got.CfToken != "xc-keep" || !got.CfTokenExpiresAt.Equal(oldCfExpiry) {
+		t.Fatalf("没换发时应沿用旧 cf 令牌与旧过期时间: %+v", got)
+	}
+}

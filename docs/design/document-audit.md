@@ -506,6 +506,8 @@ gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过�
 | 13 | 登录时 cf 令牌取不到怎么办 | ✅ 刻意**不**让登录失败（授权码已消费），cf 留空、chat 报上游原文；`/user` 兜底**不放进**刷新路径（老 JWT 必 401） |
 | 14 | 回归防线 | ✅ 新增 `internal/auth/cf_test.go` 7 例；改 `TestDoChatHeaders` 断言"chat 不发 Authorization"；全仓 `go test ./...` 全绿 |
 | 15 | 文档诚实性 | ✅ 更正 §5.2 表头 H-01/H-02、重写 §5.3 步骤 4~6 与 §5.5（双链）、新增 §5.5.2；UC-CHAT-06 由"未验证"改"已实测"；RE 报告回调 state 一句改正 |
+| 16 | 原版二进制佐证（用户建议用 REA 参考原版） | ✅ 直接扫描 `codefree2api-server.exe`（14,334,464 B）：`/api/usercenterbackend/user`、`refresh_x_cf_token`、`x_cf_token`×4、`x_cf_refresh_token`×3、`X-Cf-Token`、`codechat/v1/completions` 全部命中——原版与抓包得出的链路**同构**，不是我们独有的实现选择 |
+| 17 | 标准刷新顺带换发 cf 令牌 | ✅ 原版二进制里同时有 `refresh_cf_token_expires_in`，故本实现也解析：标准刷新响应**真的换发** cf 令牌时按自身有效期采纳，没换发时沿用旧值且**不推进过期时间**（`TestStandardRefreshAdoptsCfFieldsWhenRotated` 两种情形） |
 
 **本批遗留（诚实边界）**：`/user` 返回里 `cf_token` 与 `x_cf_token` 的语义差别（
 后者是 chat 用的，前者只出现在同一个响应里，实测两者同时存在但只验证了 `x_cf_token` 可用）；

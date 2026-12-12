@@ -370,6 +370,23 @@ func (m *Manager) doRefresh(ctx context.Context, cred Credential) (Credential, e
 	} else {
 		next.RefreshTokenExpiresAt = cred.RefreshTokenExpiresAt
 	}
+
+	// cf 令牌：标准刷新通常不回它（回了也原样带着旧值），所以只在"真的换发了新值"时
+	// 才按响应里的有效期重新计时；否则一律沿用旧值，避免把 30 分钟的 x_cf_token
+	// 误标成 7 天有效——那会让网关跳过续期，直到上游 401 才暴露。
+	next.CfRefreshToken = firstNonEmpty(tr.XCfRefreshToken, tr.CfRefreshToken, cred.CfRefreshToken)
+	next.CfTokenExpiresAt = cred.CfTokenExpiresAt
+	next.CfRefreshExpiresAt = cred.CfRefreshExpiresAt
+	if got := tr.cfToken(); got != "" && got != cred.CfToken {
+		if secs := firstPositive(tr.XCfTokenExpiresIn, tr.CfTokenExpiresIn); secs > 0 {
+			next.CfTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
+		}
+	}
+	if got := firstNonEmpty(tr.XCfRefreshToken, tr.CfRefreshToken); got != "" && got != cred.CfRefreshToken {
+		if secs := firstPositive(tr.CfRefreshExpiresIn); secs > 0 {
+			next.CfRefreshExpiresAt = now.Add(time.Duration(secs) * time.Second)
+		}
+	}
 	return next, nil
 }
 

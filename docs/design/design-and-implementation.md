@@ -672,6 +672,10 @@ OAuthCredential {
 
 **证据来源**：真实账号 373814 在 Edge 里完成授权 → 本地 MITM 代理（:8899）完整记录
 原版客户端与 `www.srdcloud.cn` 的 6 个请求 → 用同一份凭据由本网关复现 200。
+另用字节扫描复核原版网关二进制（`codefree2api-server.exe`，14,334,464 B）：
+`/api/usercenterbackend/user`、`usercenterbackend/oauth/access_token`、`refresh_x_cf_token`、
+`x_cf_token`（4 次）、`x_cf_refresh_token`（3 次）、`X-Cf-Token`、`codechat/v1/completions`
+各至少一次命中——原版同样走"换码 → 用户信息取 cf 令牌 → `refresh_x_cf_token` 续期"，与本实现同构。
 
 | # | 请求 | 关键结论 |
 |---|---|---|
