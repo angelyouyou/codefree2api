@@ -69,11 +69,13 @@ func TestMenuFor_UC_MAC_01(t *testing.T) {
 // 无 GUI 构建里 Run 必须立即返回；带 GUI 的构建则跳过（它会阻塞跑消息循环）。
 func TestStubDesktopRunReturnsImmediately_UC_BLD_04(t *testing.T) {
 	shell := newDesktop(desktopConfig{Version: "test"})
-	shell.SetAuthStatus("authorized")
-	shell.SetAutostart(true)
+	// 先判 Enabled 再动 setter：带桌面外壳的构建里 SetAuthStatus/SetAutostart 会去碰窗口系统
+	// （macOS 上是 dispatch 到主线程改 NSMenu），从测试 goroutine 里调用属于越界使用。
 	if shell.Enabled() {
 		t.Skip("本构建带桌面外壳，Run 会阻塞，改由人工验收")
 	}
+	shell.SetAuthStatus("authorized")
+	shell.SetAutostart(true)
 	done := make(chan struct{})
 	go func() {
 		shell.Run(context.Background(), func() {})

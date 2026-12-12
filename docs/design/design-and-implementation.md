@@ -1615,6 +1615,12 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
    而且**在 Windows 上写代码时看不出来**（非 darwin 宿主不把 .m 算进包），只有 macOS runner 会红。
    防回归：`scripts/check-darwin-cgo-gating.py` 用 `go list` 断言 4 种构建各自拿到 `.m`/stub 的正确组合，
    三个平台的 CI 都跑（它不需要 C 编译器）。
+9. **测试文件的构建约束必须和它测的实现完全一致**。`desktop_selftest_stub_test.go` 原来只写了
+   `!(desktop && windows)`，于是 macOS 上「开着 cgo + desktop」的构建会用它去断言"stub 契约"，
+   而那时 `maybeRunDesktopSelfTest` 已经是真 AppKit 实现——测试在非主线程调 AppKit，macOS runner 上
+   表现为 `signal arrived during cgo execution` 直接崩掉（`go test` 报 FAIL，不是断言失败）。
+   现在约束与 `desktop_stub.go` 逐字一致；`desktop_test.go` 里那条 stub 用例也改成**先判 `Enabled()`
+   再调 setter**，不在真外壳上从测试 goroutine 碰窗口系统。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与

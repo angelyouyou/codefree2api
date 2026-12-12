@@ -12,12 +12,15 @@ package main
 import (
 	"fmt"
 	"io"
+	"runtime"
 )
 
-// runDesktopSelfTest 在非 Windows 托盘构建里只报告"不支持"，退出码 3（跳过）。
+// runDesktopSelfTest 在没有桌面外壳的构建里只报告"不支持"，退出码 3（跳过）。
 func runDesktopSelfTest(stdout, stderr io.Writer) int {
-	fmt.Fprintln(stderr, "桌面外壳自检只支持 Windows 托盘构建（-tags desktop 且 GOOS=windows）。")
-	fmt.Fprintln(stderr, "macOS 菜单栏尚未实现（设计文档 R-12），因此这里没有可自检的对象。")
+	fmt.Fprintln(stderr, "本构建没有桌面外壳可自检，因此退出码 3（跳过），不是通过：")
+	fmt.Fprintln(stderr, "  · Windows 托盘：需要 -tags desktop 且 GOOS=windows；")
+	fmt.Fprintln(stderr, "  · macOS 菜单栏：需要 -tags desktop 且 GOOS=darwin 且 CGO_ENABLED=1（AppKit 要 C 编译器）。")
+	fmt.Fprintf(stderr, "当前构建是 %s 的无 GUI 回退实现（desktop_stub）。\n", runtime.GOOS)
 	fmt.Fprintln(stdout, "SELFTEST_JSON: {\"checks\":[],\"failed\":0,\"passed\":0,\"skipped\":true}")
 	return desktopSelfTestUnsupported
 }

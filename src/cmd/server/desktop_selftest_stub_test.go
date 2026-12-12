@@ -4,11 +4,11 @@
 // CI 与打包脚本就会把"根本没测"记成"通过"——这正是 R-12 那类问题的来源。
 // 所以这里断言的是退出码 3（跳过）与"handled=true"（确实认领了这个参数）。
 //
-// 真托盘的 7 项自检需要通知区域，只能在有交互式会话的机器上跑
+// 真外壳的自检（Windows 托盘 7 项 / macOS 菜单栏 8 项）需要窗口系统，只能在对应平台真机上跑
 // （`scripts/check-package-smoke.py` 会调它，环境不支持时按跳过处理），
 // 因此不在带标签的构建里做单元断言——那会让 CI 变成"看机器心情"。
 //
-//go:build !(desktop && windows)
+//go:build !((desktop && windows) || (desktop && darwin && cgo))
 
 package main
 
@@ -29,8 +29,11 @@ func TestMaybeRunDesktopSelfTest_StubReportsSkip(t *testing.T) {
 	if code != desktopSelfTestUnsupported {
 		t.Fatalf("退出码应为跳过的 %d，实际 %d（静默返回 0 会把「没测」记成「通过」）", desktopSelfTestUnsupported, code)
 	}
-	if !strings.Contains(errOut.String(), "Windows") {
-		t.Errorf("stderr 应说明只支持 Windows 托盘，实际：%q", errOut.String())
+	// 两个平台都要说清：只说 Windows 会让 macOS 用户以为自己装错了版本。
+	for _, want := range []string{"Windows", "macOS"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("stderr 应说明 %s 需要什么构建，实际：%q", want, errOut.String())
+		}
 	}
 	if !strings.Contains(out.String(), "SELFTEST_JSON:") {
 		t.Errorf("stdout 应输出机器可读的 SELFTEST_JSON，实际：%q", out.String())
