@@ -39,6 +39,16 @@ type macSelfTestCheck struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// macStatusProbe 读回状态栏项的真实状态（0..3）并附上诊断文字。
+//
+// 单独抽出来是因为"自检失败时到底看见了什么"必须能打印出来：曾经这条负向对照只报
+// "FAIL"，看不出是移除没生效还是读回写错了，白跑一轮 CI。
+func macStatusProbe(item unsafe.Pointer) (int, string) {
+	buf := make([]byte, 256)
+	C.cf_macos_status_item_probe(item, (*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
+	return int(C.cf_macos_status_item_state(item)), C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
+}
+
 // runDesktopSelfTest 跑完自检并返回退出码；不会启动 HTTP 服务、不读配置。
 func runDesktopSelfTest(stdout, stderr io.Writer) int {
 	// 菜单栏与 NSApplication 都绑主线程，自检必须在同一线程上建好、删净。
@@ -89,15 +99,18 @@ func runDesktopSelfTest(stdout, stderr io.Writer) int {
 		C.cf_macos_status_item_is_template(item) != 0, "")
 
 	// 3) 系统状态栏真的把它放进去了（而不只是我们这边有个对象）。
-	visible := C.cf_macos_status_item_visible(item) != 0
-	record("图标已进入系统状态栏（visible 且尺寸非零）", visible, "")
+	//
+	// 判据是 button 的所属窗口可见（见 desktop_darwin.m 里 cf_macos_status_item_state 的注释：
+	// [item isVisible] 是可写属性，移除后不翻转，不能当"在不在栏里"的读回）。
+	state, detail := macStatusProbe(item)
+	record("图标已进入系统状态栏（所属窗口可见）", state == 3, detail)
 
 	// 4) 激活策略是 Accessory：LSUIElement 只去掉 Dock 图标，不设这个仍会抢焦点。
 	policy := int(C.cf_macos_activation_policy())
 	record("激活策略为 Accessory（NSApplicationActivationPolicyAccessory）",
 		policy == 1, fmt.Sprintf("activationPolicy=%d", policy))
 
-	if !visible {
+	if state != 3 {
 		fmt.Fprintln(stderr, "自检跳过：状态栏里看不到图标，后续菜单断言没有意义（无图形会话）。")
 		return desktopSelfTestUnsupported
 	}
@@ -181,9 +194,13 @@ func runDesktopSelfTest(stdout, stderr io.Writer) int {
 		len(unknown) == 0, fmt.Sprintf("未实现：%v", unknown))
 
 	// 8) 负向对照：移除之后必须查不到。否则第 3 步的"可见"可能只是接口恒真。
+	//
+	// 先转半秒运行循环：removeStatusItem: 之后窗口的收尾可能排在下一轮主线程事务里，
+	// 紧接着读回会读到"还没收拾完"的中间态，把时序问题误记成功能问题。
 	C.cf_macos_status_item_remove(item)
-	gone := C.cf_macos_status_item_visible(item) == 0
-	record("removeStatusItem 之后状态栏里查不到该项（负向对照）", gone, "")
+	C.cf_macos_pump(0.5)
+	stateAfter, detailAfter := macStatusProbe(item)
+	record("removeStatusItem 之后状态栏里查不到该项（负向对照）", stateAfter != 3, detailAfter)
 
 	fmt.Fprintln(stderr, "说明：本自检证明菜单栏项被系统注册、图标是模板图、菜单结构与动作映射正确；"+
 		"图标观感、点击后浏览器是否到前台、深浅色反相效果仍需人工验收（设计文档 §9.3）。")

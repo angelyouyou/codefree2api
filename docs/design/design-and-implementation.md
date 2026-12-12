@@ -1570,12 +1570,18 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 
 1. `NSStatusItem` 已创建且 `button` 非 nil；
 2. 图标是模板图（`setTemplate:YES`）——这是深浅色自动反相的唯一实现方式；
-3. 图标已进入系统状态栏（`isVisible` 且尺寸非零）；
+3. 图标已进入系统状态栏（**`button` 所属窗口可见**，`state==3`）；
 4. 激活策略是 `NSApplicationActivationPolicyAccessory`（不抢焦点）；
 5. `NSMenu` 项数与菜单模型一致；
 6. 每项的文案 / 置灰 / 勾选 / 分隔符与模型逐项一致；
 7. 每个菜单动作都有实现（期望集合从模型推导，加菜单项漏实现会立刻报红）；
-8. 负向对照：`removeStatusItem` 之后查不到该项（否则第 3 项可能只是接口恒真）。
+8. 负向对照：`removeStatusItem` 之后查不到该项（否则第 3 项可能只是接口恒真）——
+   移完先 `cf_macos_pump(0.5)` 转半秒运行循环，再按同一套 `state` 判据读回。
+
+> 第 3/8 项的判据**不是** `[NSStatusItem isVisible]`。那是可写属性（对应 `setVisible:`），
+> 不是"当前是否在栏里"的实时读回：CI 第一次跑真 AppKit 时，`removeStatusItem:` 之后它照样
+> 返回 `YES`，于是第 8 项必然报红（第 6 轮 macOS 红）。改成读 `button` 的**所属窗口**后，
+> 「在栏里」与「被移除」是两个系统侧事实，负向对照才真的有判别力。细节见 §9.3 坑 11。
 
 **仍然只能人眼看**（与 §9.5/§9.6 合并验）：状态栏图标的观感、点「打开控制台」后浏览器是否前置、
 切深/浅色时图标是否真的反相、注销重登是否触发自启。
@@ -1629,6 +1635,15 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
     进 AppKit 事件循环，服务与优雅关闭搬到另一个 goroutine，两边共用同一个 `ctx`/`quit`。
     另外 `.m` 的每个入口都加了 `@catch`：无图形会话时降级成"打印 + 继续以无界面方式运行"，
     而不是 abort（`-desktop-selftest` 因此能按约定回退出码 3，而不是把没测记成通过）。
+11. **`[NSStatusItem isVisible]` 不是"在不在状态栏里"的读回，它是可写属性的当前值**。
+    AppKit 真的跑起来之后（主线程修好后的那一轮），自检 7 项全绿，唯独第 8 项负向对照报红：
+    `removeStatusItem:` 之后 `isVisible` 照样返回 `YES`，于是"移除后必须查不到"永远不成立。
+    这不是移除没生效，是**判据选错了**——它把第 3 项的"可见"变成恒真，负向对照失去意义。
+    现在判据换成 `button` 的**所属窗口**（`cf_macos_status_item_state`：0 无 button / 1 无窗口 /
+    2 窗口不可见 / 3 窗口可见），第 3 项要求 `state==3`、第 8 项要求移除后 `state!=3`；
+    移除后先 `cf_macos_pump(0.5)` 转半秒运行循环，等主线程收尾事务做完再读，避免把时序问题
+    记成功能问题。失败时 `cf_macos_status_item_probe` 会把 `state/button/window/windowVisible/
+    windowClass` 原样打出来——上一次只报 "FAIL"，看不出到底哪一步不对，白跑一轮 CI。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与

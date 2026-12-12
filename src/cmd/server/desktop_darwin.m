@@ -287,22 +287,69 @@ int cf_macos_status_item_is_template(void *itemPtr) {
 	}
 }
 
-int cf_macos_status_item_visible(void *itemPtr) {
+// cf_macos_status_item_state 把"这一项到底在不在状态栏里"做成 4 个可判定的状态：
+//
+//	0 = 连 button 都没有（对象没建好）
+//	1 = 有 button 但 button.window == nil（项已脱离状态栏）
+//	2 = 有窗口但窗口不可见（被移出 / 被收起）
+//	3 = 窗口可见（真的挂在状态栏上）
+//
+// 为什么不直接用 [item isVisible]：那是**可写属性**（setVisible:），不是"当前是否在状态栏"
+// 的实时读回。CI 第一次跑真 AppKit 时就撞上了——removeStatusItem: 之后它照样返回 YES，
+// 于是"移除后必须查不到"这条负向对照必然失败，而它本来是用来证明第 3 步不是恒真的。
+// 判据改成 button 的**所属窗口**：项在栏里时 button 一定有个可见窗口，被移除后窗口随之
+// 消失或转为不可见，这是系统侧的事实，不是我们自己记的标记。
+int cf_macos_status_item_state(void *itemPtr) {
 	@autoreleasepool {
 		NSStatusItem *item = (NSStatusItem *)itemPtr;
 		if (item == nil) {
 			return 0;
 		}
 		NSStatusBarButton *button = [item button];
-		if (![item isVisible] || button == nil) {
+		if (button == nil) {
 			return 0;
 		}
-		NSSize size = [[button superview] frame].size;
-		if (size.width > 0 && size.height > 0) {
+		NSWindow *window = [button window];
+		if (window == nil) {
 			return 1;
 		}
-		size = [button frame].size;
-		return (size.width > 0) ? 1 : 0;
+		return [window isVisible] ? 3 : 2;
+	}
+}
+
+int cf_macos_status_item_visible(void *itemPtr) {
+	return cf_macos_status_item_state(itemPtr) == 3 ? 1 : 0;
+}
+
+// cf_macos_status_item_probe 把上面那个状态连同诊断字段写进 buf。
+// 自检失败时把这段原样打出来——不然"负向对照失败"只会让人猜是移除没生效还是读回写错了。
+void cf_macos_status_item_probe(void *itemPtr, char *buf, int buflen) {
+	@autoreleasepool {
+		if (buf == NULL || buflen <= 0) {
+			return;
+		}
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		NSStatusBarButton *button = (item != nil) ? [item button] : nil;
+		NSWindow *window = (button != nil) ? [button window] : nil;
+		const char *cls = (window != nil) ? [[[window class] description] UTF8String] : "-";
+		snprintf(buf, (size_t)buflen,
+		         "state=%d button=%d window=%d windowVisible=%d windowClass=%s isVisibleProperty=%d",
+		         cf_macos_status_item_state(itemPtr), button != nil ? 1 : 0, window != nil ? 1 : 0,
+		         (window != nil && [window isVisible]) ? 1 : 0, cls,
+		         (item != nil && [item isVisible]) ? 1 : 0);
+	}
+}
+
+// cf_macos_pump 把当前运行循环转一会儿，让 AppKit 处理完排队的主线程事务。
+//
+// 移除状态栏项是主线程操作，移除后窗口的收尾可能排在下一轮循环里；紧接着读回会读到
+// "还没收拾完"的中间态。自检在这里显式转一小会儿再断言，避免把时序问题记成功能问题。
+void cf_macos_pump(double seconds) {
+	@autoreleasepool {
+		if (seconds <= 0.0) {
+			seconds = 0.1;
+		}
+		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 	}
 }
 

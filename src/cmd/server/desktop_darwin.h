@@ -60,6 +60,16 @@ void cf_macos_menu_release(void *menu);
 int cf_macos_status_item_valid(void *item);
 int cf_macos_status_item_is_template(void *item);
 int cf_macos_status_item_visible(void *item);
+
+// cf_macos_status_item_state 返回 0..3：0 无 button / 1 无窗口 / 2 窗口不可见 / 3 窗口可见。
+// 判据是 button 的所属窗口，不是 [item isVisible]（后者是可写属性，移除后不翻转）。
+int cf_macos_status_item_state(void *item);
+
+// cf_macos_status_item_probe 把状态与诊断字段写进 buf（自检失败时打印真实状态用）。
+void cf_macos_status_item_probe(void *item, char *buf, int buflen);
+
+// cf_macos_pump 转一小会儿运行循环，等 AppKit 把主线程上的收尾事务做完再断言。
+void cf_macos_pump(double seconds);
 int cf_macos_menu_count(void *menu);
 int cf_macos_menu_enabled(void *menu, int index);
 int cf_macos_menu_checked(void *menu, int index);
