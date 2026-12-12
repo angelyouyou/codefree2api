@@ -167,8 +167,12 @@ func openWithClock(path string, log Logger, now func() time.Time) (*Store, error
 		_ = db.Close()
 		alt := legacySafePath(path)
 		if log != nil {
+			// 只记文件名，不记绝对路径。理由有两条：① 日志文件就在数据目录里，会跟着
+			// 目录一起被搬到新机器，绝对路径会把旧机器的绑定带过去（跨机器迁移检查
+			// 正是按"数据目录里不该出现旧绝对路径"判定的）；② 绝对路径里带用户名，
+			// 贴进 issue 就泄露了。文件名足够定位，目录由 -data-dir 决定。
 			log.Warn("检测到原版留档库，结构与本程序不同；已保留原文件不动，改用新库",
-				"legacy", path, "using", alt)
+				"legacy", filepath.Base(path), "using", filepath.Base(alt))
 		}
 		db, err = sql.Open("sqlite", dsn(alt))
 		if err != nil {
@@ -190,7 +194,8 @@ func openWithClock(path string, log Logger, now func() time.Time) (*Store, error
 		return nil, err
 	}
 	if log != nil {
-		log.Info("留档库已就绪", "path", path, "schema_version", currentSchemaVersion)
+		// 同上：日志里只留文件名，不留绝对路径（跨机器搬目录时旧路径会被一起拷走）。
+		log.Info("留档库已就绪", "file", filepath.Base(path), "schema_version", currentSchemaVersion)
 	}
 	return s, nil
 }

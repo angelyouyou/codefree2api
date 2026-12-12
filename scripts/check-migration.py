@@ -153,15 +153,52 @@ class Server:
         return ""
 
 
+def windows_short_path(path):
+    """取 Windows 8.3 短名（如 `CONSTA~1`）；非 Windows 或取不到时返回 None。
+
+    必须有这一手：进程内部可能把数据目录解析成短名写进文件，而检查按长路径做字节扫描
+    就扫不到——同一处泄漏在 Linux/macOS 上是红的、在 Windows 上是绿的。
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        get_short = ctypes.windll.kernel32.GetShortPathNameW
+        get_short.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        get_short.restype = wintypes.DWORD
+        need = get_short(path, None, 0)
+        if not need:
+            return None
+        buf = ctypes.create_unicode_buffer(need)
+        if not get_short(path, buf, need):
+            return None
+        return buf.value or None
+    except Exception:  # noqa: BLE001 - 取不到短名只是少一种写法，不该让检查崩
+        return None
+
+
+def path_variants(path):
+    """被测目录的所有可能写法：原生分隔符、正斜杠、反斜杠、Windows 短名。"""
+    forms = {path, path.replace("\\", "/"), path.replace("/", "\\")}
+    short = windows_short_path(path)
+    if short:
+        forms.add(short)
+        forms.add(short.replace("\\", "/"))
+    return sorted(forms)
+
+
 def scan_for_paths(data_dir, needle):
     """扫描数据目录下所有文件（含 SQLite）是否含旧绝对路径。
 
     SQLite 是纯 Go 实现（modernc），文件格式跨平台；真正会坏跨平台迁移的是"内容里写死路径"。
-    这里按字节找，允许路径以原生分隔符出现——用 `/` 与 `\\` 两种形式都试。
+    这里按字节找，路径的几种写法都试（含 Windows 8.3 短名），免得换个写法就漏。
+    返回 [(相对路径, 命中的写法)]，方便报告说清楚是哪种形式泄漏的。
     """
+    candidates = path_variants(needle)
+    needles = [(form, form.encode("utf-8")) for form in candidates]
     hits = []
-    needles = {needle.encode("utf-8"), needle.replace("\\", "/").encode("utf-8"),
-               needle.replace("/", "\\").encode("utf-8")}
     for dirpath, _, filenames in os.walk(data_dir):
         for name in filenames:
             path = os.path.join(dirpath, name)
@@ -170,8 +207,10 @@ def scan_for_paths(data_dir, needle):
                     blob = handle.read()
             except OSError:
                 continue
-            if any(needle_bytes in blob for needle_bytes in needles):
-                hits.append(os.path.relpath(path, data_dir))
+            for form, form_bytes in needles:
+                if form_bytes in blob:
+                    hits.append((os.path.relpath(path, data_dir), form))
+                    break
     return hits
 
 
@@ -227,7 +266,6 @@ def main():
     leaked = scan_for_paths(run_b, run_a)
     record("数据内不含旧绝对路径", not leaked,
            "未发现路径绑定" if not leaked else f"以下文件含旧路径：{leaked}")
-
     # ---- 第二次运行：不同路径 + 不同的二进制副本（覆盖升级） ----
     moved_binary = os.path.join(work, "upgraded", os.path.basename(binary))
     os.makedirs(os.path.dirname(moved_binary), exist_ok=True)
