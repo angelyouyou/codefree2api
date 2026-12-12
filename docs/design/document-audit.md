@@ -650,6 +650,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 3 | 同一泄漏会不会再回来 | ✅ 加了用例 | 新增 `src/internal/store/log_no_path_test.go`：`TestOpenLogsNoAbsolutePath` 断言日志不含数据目录绝对路径（含"为什么这条值得单独一条用例"的注释） |
 | 4 | 本机复核 | ✅ 迁移检查 11 项全过；`go test ./internal/store` ok；短名负向对照通过（命中 + 不误报） | 见上 |
 | 5 | 快照：日志里写绝对路径还有别处吗 | ✅ 顺带收掉 | 同文件"检测到原版留档库"那条告警也改为只记文件名 |
+| 6 | 只修一处够不够 | ❌ 不够：第四轮 CI（759d830）ubuntu/macOS 仍红在 `gateway.log`，命中的是"授权文件权限已收紧"那条 | `cmd/server/run.go` 一次性把 5 个路径字段都改成 `filepath.Base`（`data_dir`/`sqlite_path`/`auth_file`×2/`local_auth_file`）；`TestRunLifecycle` 加"日志不得含数据目录绝对路径"断言 |
 
 **本批改判**：这一条说明"检查通过"要能自证——**按长路径扫字节**这种写法在 Windows 上天然会漏，
 而漏的方向恰好是"看起来更安全"（绿）。结论：凡是"扫某段文本找泄漏"的检查，必须穷举同一路径的

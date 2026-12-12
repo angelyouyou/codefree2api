@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -163,7 +164,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err := lock.Acquire(); err != nil {
 			if errors.Is(err, platform.ErrAlreadyRunning) {
 				fmt.Fprintf(stdout, "已有实例在运行，本次启动退出。\n原因：%v\n", err)
-				lg.Info("检测到已有实例，退出本次启动", "data_dir", cfg.DataDir)
+				lg.Info("检测到已有实例，退出本次启动", "data_dir", filepath.Base(cfg.DataDir))
 				return exitOK
 			}
 			lg.Error("获取单实例锁失败", "err", err)
@@ -186,7 +187,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	//    这是"启动即失败"而不是"运行到一半才炸"——留档缺失会静默损失链式追问能力。
 	st, err := store.Open(cfg.SQLitePath, lg)
 	if err != nil {
-		lg.Error("留档库打开失败", "sqlite_path", cfg.SQLitePath, "err", err)
+		lg.Error("留档库打开失败", "sqlite_path", filepath.Base(cfg.SQLitePath), "err", err)
 		fmt.Fprintf(stderr, "启动失败：%v\n", err)
 		return exitConfig
 	}
@@ -231,9 +232,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if cfg.AuthFile != "" {
 		if _, statErr := os.Stat(cfg.AuthFile); statErr == nil {
 			if hardenErr := platform.HardenFile(cfg.AuthFile); hardenErr != nil {
-				lg.Warn("授权文件权限收紧失败", "auth_file", cfg.AuthFile, "err", hardenErr)
+				lg.Warn("授权文件权限收紧失败", "auth_file", filepath.Base(cfg.AuthFile), "err", hardenErr)
 			} else {
-				lg.Info("授权文件权限已收紧", "auth_file", cfg.AuthFile)
+				lg.Info("授权文件权限已收紧", "auth_file", filepath.Base(cfg.AuthFile))
 			}
 		}
 	}
@@ -245,7 +246,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			"auth_mode", string(cfg.AuthMode),
 			"note", note,
 			"import_local_auth", cfg.ImportLocalAuth,
-			"local_auth_file", cfg.LocalAuthFile)
+			"local_auth_file", filepath.Base(cfg.LocalAuthFile))
 	}
 
 	// 5.3) 交互式登录编排：PKCE 会话表在内存，凭据仍由 5.2 的 Manager 落盘。

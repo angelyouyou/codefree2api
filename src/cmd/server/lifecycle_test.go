@@ -291,6 +291,13 @@ func TestRunLogsConfigWarnings(t *testing.T) {
 			t.Errorf("日志里应出现 %q，实际日志：\n%s", want, logText)
 		}
 	}
+	// 日志里不许出现数据目录的绝对路径：gateway.log 会跟着数据目录一起搬到新机器，
+	// 里面留旧路径就等于把旧机器的绑定带过去（跨机器迁移检查按这条判定）。
+	// 这条断言是本机就能守的；漏掉时 Windows 还会因为 8.3 短名（CONSTA~1）让扫描
+	// 扫不到，于是在 CI 上只表现为 Linux/macOS 红——所以必须在单测里也钉一遍。
+	if strings.Contains(logText, dataDir) {
+		t.Errorf("gateway.log 里出现了数据目录绝对路径 %q；日志只该记文件名。实际日志：\n%s", dataDir, logText)
+	}
 }
 
 // 编译期保证 syncBuffer 满足 io.Writer，避免签名漂移后才发现。
