@@ -13,12 +13,12 @@
 
 ## 1. 四类欠账与处置
 
-### 1.1 真代码缺口（2 项，本轮不动）
+### 1.1 真代码缺口（1 项：卡在密钥派生）
 
 | 编号 | 内容 | 为什么本轮不做 | 关闭条件 |
 |---|---|---|---|
-| IR-005 / SR-005-02 / AR-005-02 / A-13 / T-M1-02 | codefree-o 自动导入（读 `codefree.json`、解密 refresh token、无则降级 oauth） | 需要先逆向 `codefree-o` 的落盘格式与密钥派生；在拿到真实 `codefree.json` 样本前，任何实现都只能靠猜，猜错的解密代码比「明说不支持」更坏 | 有真实样本 + 解密算法确认 + 3 条 UC |
-| IR-013 / SR-013-02 / AR-013-02 / A-31 / UC-MAC-01/02/03 / T-M5-01 | macOS 菜单栏 `NSStatusItem`（无 Dock、模板图标、`open` 控制台） | 需要 macOS SDK + cgo，Windows 上连编译都做不到（R-12 已定「有 Mac 时再做」） | 一台 Mac + `-tags desktop` 在 darwin 上构建 + 真机自检 |
+| IR-005 / SR-005-02 / AR-005-02 / A-13 / T-M1-02 | codefree-o 自动导入（读 `codefree.json`、解密 refresh token、无则降级 oauth） | 落盘格式**已解出**（真实样本 `~/.codefree-o/.local/share/codefree.json` 的 `v1:<iv12>:<ct13>:<tag16>` = AES-256-GCM，明文 13 字节可打印）；卡在**密钥派生**——1040 种 KDF 组合（PBKDF2-SHA256 6 档迭代 × 密码 {userId/主机名/用户名/`codefree-o`…} × 盐 {iv/`codefree-o`/`srvcloud`…} + HKDF-SHA256 + 裸 SHA-256，nonce=iv、tag=末 16 字节）全部未命中，CLI 侧 JavaScript 被混淆（字符串数组 + 轮转解码器，且目标区间内没有 `atob`，说明内联了自定义 base64），算法尚未读出。**不写猜测式解密**：猜错比「明说不支持」更坏 | 有真实样本（✅ 已有）+ 密钥派生确认 + 3 条 UC（`UC-AUTH-05` 起） |
+| IR-013 / SR-013-02 / AR-013-02 / A-31 / UC-MAC-01/02/03 / T-M5-01 | macOS 菜单栏 `NSStatusItem`（无 Dock、模板图标、`open` 控制台） | 需要 macOS SDK + cgo，Windows 上连编译都做不到（R-12 已定「有 Mac 时再做」） | ✅ 已实现（v1.29.7）：`desktop_darwin.go/.m/.h` + `desktop_selftest_darwin.go`；macOS CI 上 `CGO_ENABLED=1` 构建 + 8 项自检。剩余只有真机人眼项 |
 
 ### 1.2 能在本机/CI 验证的（本轮实现，4 项）
 
@@ -37,7 +37,7 @@ SR-019-01/02 + UC-DIFF-06 + A-44 + IR-019（双平台 128 条一致）、SR-013-
 （另外三个产物的运行时）、SR-007-02 + A-18 + UC-UI-08 的 Safari 侧。
 
 **处置**：不写「进行中」这种假状态；保持 `⏸ 等待环境` 并在本文件登记「要什么机器」。
-CI 的 `desktop-macos-latest` job 已经能在 macOS runner 上构建与自检，等 R-12 的菜单栏代码落地后
+CI 的 `desktop-macos-latest` job 现在会**真的**在 macOS 上 `CGO_ENABLED=1` 构建菜单栏并跑 8 项自检（v1.29.7 落地）——
 它就能顺手验掉 UC-MAC-01/02/03，这是本轮之后最省力的路径。
 
 ### 1.4 等人眼 / 等资质的（6 项，本轮只更新台账）

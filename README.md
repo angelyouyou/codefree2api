@@ -69,7 +69,7 @@ go build -trimpath -ldflags "-s -w" -o ..\dist\windows-amd64\codefree2api-server
 
 > Windows 托盘**不需要 CGO**：它用 `syscall.NewLazyDLL` 直接调 `user32`/`shell32`。
 > 早期设计假设要链 C 运行时，实际落地后这个约束消失了——`make desktop-check` 因此能在任意平台跑。
-> macOS 菜单栏（AppKit/`NSStatusItem`）确实需要 CGO，且**尚未实现**（R-12）。
+> macOS 菜单栏（AppKit/`NSStatusItem`）确实需要 CGO，且**已经实现**（`src/cmd/server/desktop_darwin.m`，macOS CI 上编译 + 8 项自检）；`CGO_ENABLED=0` 的 darwin 构建会显式回落为无图标形态。
 
 详见设计文档 §11 构建、测试与验收。
 

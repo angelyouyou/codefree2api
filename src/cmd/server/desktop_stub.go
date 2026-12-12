@@ -4,15 +4,15 @@
 // 无桌面环境、CI、容器）是**一等公民**，它必须能完整编译、完整跑通，只是菜单不出现。
 // 把这个事实集中在一个 stub 里，调用点就永远只有一种写法，也不会出现"某些平台忘了实现"。
 //
-// 构建约束 `!(desktop && windows)` 的含义：只有带 `-tags desktop` 的 Windows 构建
-// 才换成真实现（desktop_windows.go）；其余组合——包括 macOS 加 `-tags desktop`——
-// 都落到这里。macOS 菜单栏需要 AppKit，只能在 macOS 本机开发（见《设计文档》R-12），
-// 所以宁可显式降级，也不塞一份没人编译过的 CGO 代码。
+// 构建约束的含义：只有「带 `-tags desktop` 的 Windows 构建」与「带 `-tags desktop`、
+// 在 macOS 上且开了 CGO 的构建」才换成真实现（desktop_windows.go / desktop_darwin.go）；
+// 其余组合都落到这里，包括 macOS 上 `CGO_ENABLED=0` 的交叉编译——那条路上没有 AppKit，
+// 显式降级比给一个"编不过"的构建更有用。
 //
 // 自启不在此文件：它不需要 AppKit。macOS 的真实现见 autostart_darwin.go（plist +
 // launchctl），其余无桌面外壳的构建见 autostart_unavailable.go。
 //
-//go:build !(desktop && windows)
+//go:build !((desktop && windows) || (desktop && darwin && cgo))
 
 package main
 

@@ -14,10 +14,10 @@
 | MAC-APP-01 | 包骨架：`Contents/{Info.plist,MacOS,Resources}` 都在 | 打包脚本早期版本先建目录后改名，容易漏 Resources |
 | MAC-APP-02 | Info.plist 可解析且关键键齐全（Identifier/Executable/IconFile/LSUIElement/版本） | 缺 `CFBundleIconFile` 时 Finder 直接用通用图标，肉眼像"图标丢了" |
 | MAC-APP-03 | `Resources/AppIcon.icns` 是合法 ICNS（魔数/length 自洽/含 ≥4 张图），字节与源文件逐字节一致 | 复制错路径时文件可能存在但内容不对 |
-| MAC-APP-04 | 包内二进制是 Mach-O，且 `go version -m` 显示 `GOOS=darwin`、`CGO_ENABLED=0` | 用错产物（把 Windows exe 打进 .app）在 Mac 上表现为"双击没反应" |
+| MAC-APP-04 | 包内二进制是 Mach-O，且 `go version -m` 显示 `GOOS=darwin`；`CGO_ENABLED` 按**宿主**断言（macOS → 1 真机出包含 AppKit，非 macOS → 0 结构样本） | 用错产物（把 Windows exe 打进 .app）在 Mac 上表现为"双击没反应"；把 CGO 期望值写死会两头错 |
 | MAC-APP-05 | LaunchAgent 模板可解析：Label、ProgramArguments 指向包内二进制、RunAtLoad、日志落在数据目录 | 模板由二进制生成，路径拼接错误极难在 Mac 之外发现 |
 | MAC-APP-06 | `launcher.sh` 会等 `/healthz` 再开控制台；`stop` 会发 SIGTERM | 少了等待会"打开控制台是空白页" |
-| MAC-APP-07 | `快速开始.txt` 明说"没有菜单栏图标"（不许把未实现的形态说成有） | 文档诚实性回归 |
+| MAC-APP-07 | `快速开始.txt` 同时写明「真机出包有菜单栏」与「离线结构样本没有菜单栏」 | 两头都会撒谎：漏写前者让用户找不到图形入口，漏写后者就是把没有说成有 |
 
 用法：
     python scripts/check-macos-bundle.py --app "dist/assemble/macos/CodeFree 2API.app"
@@ -29,6 +29,7 @@
 import argparse
 import hashlib
 import os
+import platform
 import plistlib
 import shutil
 import struct
@@ -199,12 +200,19 @@ class Checker:
                             settings[k.split("\t")[-1]] = v
                     if settings.get("GOOS") != "darwin":
                         problems.append("GOOS=%r（应为 darwin）" % settings.get("GOOS"))
-                    if settings.get("CGO_ENABLED") != "0":
-                        problems.append("CGO_ENABLED=%r（.app 里的形态 A 服务应为 0）" % settings.get("CGO_ENABLED"))
+                    # CGO 的期望值取决于**宿主**，不是取决于"我们想要什么"：
+                    #   macOS 主机 → 1（bundle.sh 用 AppKit 真实现，菜单栏在里面）；
+                    #   非 macOS 主机 → 0（交叉编译链不到 AppKit，产物是结构样本）。
+                    # 写成恒定期望值就会两头错：写死 0 会让真机包红，写死 1 会让离线样本红。
+                    want_cgo = "1" if platform.system() == "Darwin" else "0"
+                    if settings.get("CGO_ENABLED") != want_cgo:
+                        problems.append("CGO_ENABLED=%r（%s 主机上应为 %s）"
+                                        % (settings.get("CGO_ENABLED"), platform.system(), want_cgo))
                     if settings.get("GOARCH") not in ("amd64", "arm64"):
                         problems.append("GOARCH=%r 不是 amd64/arm64" % settings.get("GOARCH"))
+        want_cgo_desc = "CGO_ENABLED=1（AppKit）" if platform.system() == "Darwin" else "CGO_ENABLED=0（结构样本）"
         self.expect("MAC-APP-04", not problems,
-                    "Mach-O 且 GOOS=darwin/CGO_ENABLED=0" if not problems else "；".join(problems))
+                    "Mach-O 且 GOOS=darwin / " + want_cgo_desc if not problems else "；".join(problems))
 
     def check_launchagent(self):
         path = os.path.join(self.contents(), "Resources", "com.codefree2api.agent.plist")
@@ -266,8 +274,12 @@ class Checker:
             return
         body = open(path, encoding="utf-8").read()
         problems = []
-        if "没有菜单栏" not in body:
-            problems.append("没有说明「macOS 端没有菜单栏」——不许把未实现的形态写成像有")
+        # 两个事实都必须写：真机出包有菜单栏（图形入口），非 macOS 组装的结构样本没有。
+        # 只写其中一半就会撒谎，方向相反：漏前者让用户找不到入口，漏后者是把没有说成有。
+        if "菜单栏" not in body:
+            problems.append("没提菜单栏——真机出包是有菜单栏的，漏写会让用户找不到唯一的图形入口")
+        if "结构样本" not in body:
+            problems.append("没说明「离线组装的结构样本没有菜单栏」——不许把没有说成有")
         if "stop" not in body:
             problems.append("没有写清退出方式")
         self.expect("MAC-APP-07", not problems, "快速开始.txt 诚实且可用" if not problems else "；".join(problems))
@@ -285,6 +297,7 @@ def run_negative_controls(app, go):
         ("砍掉 CFBundleIconFile", lambda root: _drop_plist_key(os.path.join(root, "Contents", "Info.plist"), "CFBundleIconFile"), "MAC-APP-02"),
         ("图标换成 1 张图", lambda root: _shrink_icns(os.path.join(root, "Contents", "Resources", "AppIcon.icns")), "MAC-APP-03"),
         ("二进制换成文本文件", lambda root: open(os.path.join(root, "Contents", "MacOS", "codefree2api-server"), "wb").write(b"not a mach-o"), "MAC-APP-04"),
+        ("快速开始删掉菜单栏说明", lambda root: open(os.path.join(root, "Contents", "Resources", "快速开始.txt"), "w", encoding="utf-8").write("1. 双击启动。\n2. 退出：stop。\n"), "MAC-APP-07"),
     ]
     all_ok = True
     for name, mutate, want_cid in mutants:

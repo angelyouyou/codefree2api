@@ -111,7 +111,7 @@ cd codefree2api-1.9.0-darwin-arm64
 然后 `open http://127.0.0.1:7864/console/`。
 
 > 这一版 macOS **没有菜单栏（托盘）形态**：没有 `.app`/`.dmg` 归档，也没有状态栏图标。菜单栏
-> （`NSStatusItem`）需要 macOS SDK + CGO 才能编译，本项目的开发机是 Windows，按 R-12 不在
+> （`NSStatusItem`）需要 macOS SDK + CGO 才能编译；v1.29.7 起它已在 macOS CI 上编译并自检，不再需要
 > 无法验证的平台上写这类代码——该功能已明确延后到「有 Mac 时」做，实现清单与验收命令见
 > 《设计文档》§9.3（估时 1.5 天）。`.app` 壳可以用本仓库的 `make app` 在 Mac 上打出来，但它同样
 > 没有菜单栏，只是「启动服务 → 打开控制台 → 等退出」的包装。
@@ -312,7 +312,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 项 | Windows | macOS |
 |---|---|---|
 | 命令行形态（构建/单测/`/healthz`） | 已实跑 | 仅构建 + 元数据（`GOOS/GOARCH`、`CGO=0`、Mach-O） |
-| 桌面形态（托盘/菜单栏） | 已实跑 + 自检 9 项 | **菜单栏未实现**：darwin 的 `-tags desktop` 落回 `desktop_stub.go`，行为等同命令行版 |
+| 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项；macOS：CI 构建 + 自检 8 项 | macOS 用 `CGO_ENABLED=1 -tags desktop`；**没开 CGO 时**仍回落 `desktop_stub.go`（有意保留的降级路径）|
 | 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；**真机 launchctl 未验** |
 | 安装包 | zip（无安装器） | **未产出 `.app`/`.dmg`**（`build/macos/bundle.sh` 已就绪，但真打包要 macOS 的 `codesign`/`hdiutil`） |
 | 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |

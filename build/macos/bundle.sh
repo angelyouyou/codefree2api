@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # bundle.sh —— 把服务二进制打成 macOS 的 .app（可选再接一个 DMG）。
 #
-# 现状（必须说清楚，免得读者以为这里有菜单栏）：
+# 现状（必须说清楚）：
 #   * 打包本身是完整可用的：双击 .app 会起服务、等 /healthz 就绪、再打开控制台；
 #     退出用 Contents/MacOS/stop（或 launchctl）。
-#   * macOS 的菜单栏外壳（形态 B）**尚未实现**——需要 AppKit + CGO，只能在 macOS
-#     本机开发与验收；本仓库不带未编译验证过的 CGO 代码。详见《设计文档》R-12。
+#   * 菜单栏外壳（形态 B）**已实现**：AppKit + CGO，代码在 src/cmd/server/desktop_darwin.m。
+#     因此**打 .app 需要 Command Line Tools（clang）**：没有 C 编译器时链接会失败，
+#     这不是可选依赖。拿不到编译器的机器可以用 `--binary` 复用别人编好的二进制。
+#     自检：`Contents/MacOS/codefree2api-server -desktop-selftest`，退出码 3 = 环境不具备。
 #   * 应用图标是接上的：`build/icons/Icon.icns` 打进 `Contents/Resources/AppIcon.icns`，
 #     Info.plist 里写 `CFBundleIconFile=AppIcon`。Finder 里好不好看只能在 Mac 上看，
 #     但"图标文件在包里、plist 指向它、字节与源文件一致"这三件事任何平台都能验
@@ -150,8 +152,10 @@ CodeFree 2API（macOS，版本 ${VERSION}）
 2. 退出：在应用包内运行 Contents/MacOS/stop（或在终端 kill 对应进程）。
 3. 开机自启：运行 deploy/macos/install-autostart.sh（写入 ~/Library/LaunchAgents）。
 
-说明：本版本 macOS 端没有菜单栏图标（形态 B 待实现），因此没有"托盘菜单"，
-      控制台与退出都通过上面的方式完成。
+说明：真机出包的版本在菜单栏有一个图标，点开是「打开控制台 / 打开数据目录 / 打开日志 /
+      授权状态 / 开机自动启动 / 退出」，平时不需要看这个文件。
+      若你手上的是**离线组装的结构样本**（非 macOS 上 --no-sign 的产物，包内二进制
+      CGO_ENABLED=0，不含 AppKit），则没有菜单栏，请按上面 1/2 的方式启动与退出。
 数据与日志：~/Library/Application Support/codefree2api
 TXT
 }
@@ -161,7 +165,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ -n "$BINARY" ]; then
         echo "[dry-run] 复用二进制：$BINARY"
     else
-        echo "[dry-run] 构建命令：cd $ROOT/src && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags desktop -trimpath -ldflags '-s -w -X main.version=$VERSION' -o $APP_DIR/Contents/MacOS/$EXE_NAME ./cmd/server"
+    if [ "$(uname -s)" = "Darwin" ]; then
+        echo "[dry-run] 构建命令（macOS 主机，CGO_ENABLED=1，含 AppKit）：cd $ROOT/src && CGO_ENABLED=1 GOOS=darwin go build -tags desktop -trimpath -ldflags '-s -w -X main.version=$VERSION' -o $APP_DIR/Contents/MacOS/$EXE_NAME ./cmd/server"
+    else
+        echo "[dry-run] 构建命令（非 macOS 主机，CGO_ENABLED=0，结构样本）：cd $ROOT/src && CGO_ENABLED=0 GOOS=darwin go build -tags desktop -trimpath -ldflags '-s -w -X main.version=$VERSION' -o $APP_DIR/Contents/MacOS/$EXE_NAME ./cmd/server"
+    fi
     fi
     echo "[dry-run] 应用包结构："
     echo "  $APP_NAME/Contents/Info.plist"
@@ -205,11 +213,26 @@ if [ -z "$ICON_SRC" ]; then
 fi
 
 if [ -z "$BINARY" ]; then
-    # CGO_ENABLED=0：darwin 的 `-tags desktop` 目前落到 desktop_stub.go（菜单栏未实现，R-12），
-    # 没有任何 C 代码要链。写成 1 会让"没装 Xcode/Command Line Tools 的 Mac 打不了包"——
-    # 而这个包本来不需要 C 编译器。菜单栏真落地时，这里才需要改回 1。
-    echo "==> 构建（CGO_ENABLED=0，darwin/$(go env GOARCH)）"
-    ( cd "$ROOT/src" && CGO_ENABLED=0 GOOS=darwin go build -tags desktop -trimpath \
+    # CGO 取值由**宿主平台**决定，不是由模式决定，原因：
+    #
+    #  * 在 macOS 上（无论是否 --no-sign）：CGO_ENABLED=1。darwin 的 `-tags desktop` 走 AppKit
+    #    真实现（desktop_darwin.m），必须有 C 编译器（Command Line Tools）。曾经这里恒为 0，
+    #    理由是"那时菜单栏还没实现、包里不需要 C 代码"——理由已失效：CGO=0 打出来的 .app
+    #    会静默回落到 desktop_stub，用户双击后既没有菜单栏图标、也没人告诉他为什么。
+    #    `--no-sign` 只跳过 codesign/DMG，**不该顺手也把菜单栏去掉**。
+    #
+    #  * 在非 macOS 上（只能 --no-sign）：CGO_ENABLED=0。交叉编译 cgo 需要目标平台工具链，
+    #    这里本来就链不到 AppKit。产物是**结构样本**：用来验 Info.plist / 图标 /
+    #    LaunchAgent 模板 / launcher.sh 的结构，不是发给用户的 .app。
+    #    scripts/check-macos-bundle.py 的 MAC-APP-04 会按宿主断言 CGO 的期望值。
+    if [ "$(uname -s)" = "Darwin" ]; then
+        CGO_VALUE=1
+        echo "==> 构建（CGO_ENABLED=1，darwin/$(go env GOARCH)，含 AppKit 菜单栏）"
+    else
+        CGO_VALUE=0
+        echo "==> 构建（CGO_ENABLED=0，非 macOS 主机：产出的是无菜单栏的结构样本）"
+    fi
+    ( cd "$ROOT/src" && CGO_ENABLED="$CGO_VALUE" GOOS=darwin go build -tags desktop -trimpath \
         -ldflags "-s -w -X main.version=$VERSION" \
         -o "$APP_DIR/Contents/MacOS/$EXE_NAME" ./cmd/server )
 else

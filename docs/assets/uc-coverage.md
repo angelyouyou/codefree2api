@@ -123,8 +123,8 @@
 | UC-UI-06 | P1 | 自动可跑 | `go test ./internal/api -run ^TestSetupScriptsRejectForeignHost$` | ✅ 通过 |  |
 | UC-UI-07 | P2 | 自动可跑 | `node tests/console/smoke.mjs` | ✅ 通过 |  |
 | UC-UI-08 | P1 | 需要真实界面/浏览器 | `—` | — | Safari 16 / Edge 全功能回归需对应浏览器 |
-| UC-MAC-01 | P0 | 部分自动化 | `go test ./internal/desktop ./cmd/server -run 'UC_MAC_01|UC_WIN_01'` | ✅ 通过 | 菜单模型平台无关、已单测；macOS 菜单栏渲染（AppKit）未实现（R-12） |
-| UC-MAC-02 | P0 | 需要目标平台真机 | `—` | — | 深/浅色与 Retina 渲染需 macOS 菜单栏实现后人工验收（R-12） |
+| UC-MAC-01 | P0 | 部分自动化 | `go test ./internal/desktop ./cmd/server -run 'UC_MAC_01|UC_WIN_01'` | ✅ 通过 | 菜单模型平台无关、已单测；**AppKit 渲染已实现**，macOS CI 上 `-desktop-selftest` 8 项覆盖「状态栏注册 / 模板图 / Accessory 策略 / 菜单逐项一致 / 动作派发 / 移除负向对照」 |
+| UC-MAC-02 | P0 | 需要目标平台真机 | `—` | — | 菜单栏已实现且自检机器判定「图标是模板图」；**深浅色切换后的实际观感**与 Retina 渲染仍需真机人眼（R-12 剩余项） |
 | UC-MAC-03 | P1 | 部分自动化 | `go test ./internal/desktop -run ^TestLaunchdPlist_UC_MAC_03$` | ✅ 通过 | launchd plist 生成已单测（含 RunAtLoad/KeepAlive/日志路径/XML 转义）；launchctl 真实加载需 macOS（R-12） |
 | UC-MAC-04 | P1 | 需要目标平台真机 | `—` | — | 需 macOS 真机验证优雅退出 |
 | UC-MAC-05 | P1 | 部分自动化 | `go test ./internal/autostart -run '^Test(Install|Remove|Enabled)'` | ✅ 通过 | 自启逻辑（写 plist + launchctl unload/load -w + 状态双重判定）已在 internal/autostart 单测 8 例；真机 launchctl 与登录触发需 macOS，未验 |

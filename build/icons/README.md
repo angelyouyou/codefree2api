@@ -15,7 +15,7 @@ cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
 | `tray.ico` | Windows 托盘图标（16/24/32/48 多尺寸） | 已生成，**已嵌入二进制并实测非默认句柄** |
 | `app.ico` | Windows **exe 文件图标**（16~256，含大图标视图用的 256） | 已生成，**已进 `.rsrc` 段并逐字节核对**（见下） |
 | `preview-128.png` | 预览图，方便人眼检查 + 供文档引用 | 已生成 |
-| `IconTemplate.png` / `IconTemplate@2x.png` | macOS 菜单栏模板图（纯黑 + alpha） | 已生成，**尚无消费者**（菜单栏未实现，R-12） |
+| `IconTemplate.png` / `IconTemplate@2x.png` | macOS 菜单栏模板图（纯黑 + alpha） | 已生成；**当前实现不用它们**——菜单栏图标走 SF Symbol + `setTemplate:YES`（矢量、随系统字号缩放）。留着是为了「SF Symbol 不可用/要换自定义造型」时能直接接上 |
 | `Icon.icns` | macOS `.app` 图标 | 已生成，**尚未接入 `bundle.sh`**（见下） |
 
 ## Windows 侧是怎么接上的
@@ -68,7 +68,7 @@ RVA 要等链接才知道，所以那一格必须留 `ADDR32NB` 重定位（amd6
 
 - `bundle.sh` 目前**没有**把 `Icon.icns` 拷进 `Contents/Resources/`，也没有写
   `CFBundleIconFile`。图标文件已就位，接线是两行的事，但因为无法在本机验证 `.app` 的
-  Finder/Dock 表现，留到菜单栏（R-12）一起做，避免出现"文件在包里但界面不对"的半成品。
+  Finder/Dock 表现只能真机看，避免出现"文件在包里但界面不对"的半成品。
 - 菜单栏模板图要等 `NSStatusItem` 落地才有消费者。
 
 ## 为什么用脚本画而不接受"设计稿"

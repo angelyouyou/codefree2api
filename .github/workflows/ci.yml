@@ -223,8 +223,9 @@ jobs:
           go test ./cmd/server -run 'TestStubDesktopRunReturnsImmediately' -count=1
 
       # 2) 带 desktop 标签：GUI 代码必须编得过，且 vet 干净。
-      #    注意 Windows 托盘只用 syscall 调 Win32，不需要 CGO；macOS 走 stub，所以这里
-      #    两平台都用 CGO_ENABLED=0，避免把"没有 C 编译器"误判成"桌面代码有问题"。
+      #    注意 Windows 托盘只用 syscall 调 Win32，不需要 CGO，所以这里两平台都用
+      #    CGO_ENABLED=0：macOS 会回落到 desktop_stub.go（这是我们**故意保留**的降级路径，
+      #    没有 C 编译器的机器仍然能 `go build -tags desktop` 出一个能跑的服务）。
       - name: desktop 构建与单测
         shell: bash
         run: |
@@ -233,6 +234,35 @@ jobs:
             -o ../dist/desktop/tagged/codefree2api-server ./cmd/server
           go vet -tags desktop ./...
           go test -tags desktop ./cmd/server ./internal/desktop -count=1
+
+      # 2b) macOS 菜单栏（AppKit）只能用 CGO 在 macOS 上编。
+      #     Windows 上的 `go vet -tags desktop` 永远证明不了 ObjC/cgo 能不能过——
+      #     这一步是 R-12 唯一的机器证据来源，删掉它就等于回到"没人编译过的 CGO 代码"。
+      - name: macOS 菜单栏构建（CGO + AppKit）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd src
+          CGO_ENABLED=1 go build -trimpath -tags desktop -ldflags "-s -w" \
+            -o ../dist/desktop/macos/codefree2api-server ./cmd/server
+          CGO_ENABLED=1 go vet -tags desktop ./...
+
+      # 2c) 菜单栏自检：状态栏真的注册了一项 / 图标是模板图 / 激活策略是 Accessory /
+      #     NSMenu 与菜单模型逐项一致 / 每个可点项都能翻译成动作 / 移除后确实查不到。
+      #     退出码 3 = 本 runner 没有图形会话（状态栏不可用），记"跳过"而不是失败。
+      - name: macOS 菜单栏自检（-desktop-selftest）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set +e
+          ./dist/desktop/macos/codefree2api-server -desktop-selftest
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::notice::菜单栏自检因环境不具备（无图形会话）而跳过"
+            exit 0
+          fi
+          exit "$code"
 
       # 3) 真打包 + 产物自校验（脚本内部断言 PE 子系统 / zip 条目 / 签名存在）。
       #    "命令没报错"不等于"包是对的"，所以让脚本自己回读产物。
@@ -269,5 +299,6 @@ jobs:
           if-no-files-found: error
 
       # 明确不在这里验证的东西：图标长得好不好看、右键菜单弹出来的观感、点"打开控制台/
-      # 打开数据目录/退出"之后的效果、注销重登是否真的触发自启、macOS 菜单栏本身。
+      # 打开数据目录/退出"之后的效果、注销重登是否真的触发自启、深浅色切换时菜单栏图标的
+      # 实际反相效果（自检只能证明 isTemplate=YES，证明不了肉眼观感）。
       # 这些需要真人看着屏幕，见《设计文档》§9.5/§9.6（R-12）。

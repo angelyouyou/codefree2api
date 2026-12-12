@@ -94,7 +94,7 @@
       "kind": "creds",
       "check": "",
       "runnable": false,
-      "note": "需要本机 codefree-o 已登录并产出真实 codefree.json，stub 无法替代"
+      "note": "真实样本已找到（~/.codefree-o/.local/share/codefree.json，blob 为 v1:<iv12>:<ct13>:<tag16> 的 AES-256-GCM），但密钥派生未明（1040 组 KDF 网格未命中），故仍无法自动化"
     },
     {
       "id": "UC-AUTH-06",
@@ -517,21 +517,21 @@
       "kind": "partial",
       "check": "go test ./internal/desktop ./cmd/server -run 'UC_MAC_01|UC_WIN_01'",
       "runnable": true,
-      "note": "菜单模型平台无关、已单测；macOS 菜单栏渲染（AppKit）未实现（R-12）"
+      "note": "菜单模型平台无关、已单测；AppKit 渲染已实现（desktop_darwin.go/.m），macOS CI 上 -desktop-selftest 8 项覆盖「NSStatusItem 有效 / 已进状态栏 / 菜单逐项与模型一致 / 动作全有实现 / 移除后查不到」"
     },
     {
       "id": "UC-MAC-02",
       "kind": "os",
       "check": "",
       "runnable": false,
-      "note": "深/浅色与 Retina 渲染需 macOS 菜单栏实现后人工验收（R-12）"
+      "note": "深/浅色与 Retina 渲染：自检可机器判定「图标是模板图（setTemplate:YES）」，实际反相观感与 Retina 效果仍需 macOS 真机人眼"
     },
     {
       "id": "UC-MAC-03",
-      "kind": "partial",
-      "check": "go test ./internal/desktop -run ^TestLaunchdPlist_UC_MAC_03$",
-      "runnable": true,
-      "note": "launchd plist 生成已单测（含 RunAtLoad/KeepAlive/日志路径/XML 转义）；launchctl 真实加载需 macOS（R-12）"
+      "kind": "os",
+      "check": "",
+      "runnable": false,
+      "note": "深/浅色模式切换（模板图标自适应）：实现方式已定并落地（SF Symbol + setTemplate:YES，不自绘两套颜色），切换后的肉眼效果需真机；原先错挂的 launchd plist 用例属于 UC-MAC-05（自启），已纠正"
     },
     {
       "id": "UC-MAC-04",
@@ -559,7 +559,7 @@
       "kind": "partial",
       "check": "",
       "runnable": false,
-      "note": "断网仍可本地服务由单测覆盖；\"授权状态显示上游不可达\"需 macOS 界面"
+      "note": "断网仍可本地服务由单测覆盖；菜单栏已实现且不介入 HTTP 路径（自检不依赖上游），但「授权状态显示上游不可达」的界面呈现仍需 macOS 真机"
     },
     {
       "id": "UC-SEC-01",

@@ -49,5 +49,5 @@
    只增加依赖与失败面，收益接近零；托盘提示改用 `NIF_TIP` 文本。
 
 CGO 仍然只留给 **macOS 菜单栏（AppKit/NSStatusItem）**——这部分需要 Objective-C 桥接，只能在 macOS 上编译，
-因此**尚未实现**（见《设计文档》R-12）；`desktop_stub.go` 保证缺它时降级为形态 A 而不是构建失败，
+因此一度**搁置**（见《设计文档》R-12）；v1.29.7 起该目录由 macOS CI 上 `CGO_ENABLED=1` 的构建 + 自检覆盖，`desktop_stub.go` 仍保证「没开 CGO 时」降级为形态 A 而不是构建失败，
 这正是本 ADR 第二条要求的具体兑现。

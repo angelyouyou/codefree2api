@@ -29,5 +29,5 @@ stderr 留一行说明。`-print-autostart status` 对两条路径一起判断�
 
 ## macOS 现状
 
-macOS 端目前没有菜单栏图标（形态 B 待实现，见《设计文档》R-12），因此：
+macOS 端已有菜单栏图标（形态 B 已实现，见《设计文档》§9.3；用 `CGO_ENABLED=1 -tags desktop` 构建才有），因此：
 启停用 `.app/Contents/MacOS/stop`，控制台用浏览器打开，自启用本目录脚本。

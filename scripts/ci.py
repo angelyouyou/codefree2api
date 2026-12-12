@@ -356,7 +356,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "check-mac-bundle",
-            ".app 结构校验（7 项 + 3 个负向对照）",
+            ".app 结构校验（7 项 + 4 个负向对照）",
             [
                 py,
                 "scripts/check-macos-bundle.py",
@@ -420,7 +420,7 @@ def platform_notes():
     """把"本机验不了什么"写成明话，免得把交叉编译当成跨平台验证。"""
     lines = []
     if IS_WIN:
-        lines.append("macOS 产物：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0），**运行时未执行**。")
+        lines.append("macOS 产物：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0 的结构样本），**运行时未执行**。")
         lines.append("macOS 运行时（菜单栏、open、真机安装、.app/DMG）必须在 macOS 上跑同一条命令复核。")
     elif IS_MAC:
         lines.append("Windows 产物：本机只验了构建与元数据（PE、GOOS/GOARCH、CGO=0），**运行时未执行**。")
@@ -429,10 +429,14 @@ def platform_notes():
         lines.append("本机（Linux）两个平台的产物都只验构建与元数据，运行时均未执行。")
     lines.append("macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），"
                  "真机 launchctl 与登录触发未验。")
-    lines.append("macOS 菜单栏（AppKit/NSStatusItem）**尚未实现**（darwin 的桌面外壳是 stub，R-12）——"
-                 "真机上的菜单栏交互与登录触发仍未验，见 RTM 的 UC-MAC-01/02/03/06/07。")
+    lines.append("macOS 菜单栏（AppKit/NSStatusItem）**已实现**（src/cmd/server/desktop_darwin.go/.m/.h），"
+                 "但**本机编不了 cgo**：它的编译与 8 项自检由 CI 的 desktop job 在 macOS 上做"
+                 "（`CGO_ENABLED=1 go build -tags desktop` + `-desktop-selftest`）。"
+                 "本机能验的只有 `CGO_ENABLED=0` 的回退构建（stub）与 `.app` 结构样本。"
+                 "真机人眼项（图标观感、深浅色反相、点击后浏览器前置、注销重登自启）仍未验，"
+                 "见 RTM 的 UC-MAC-01/02/03/06/07。")
     lines.append("macOS 的 `.app` 图标已接线（`build/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + "
-                 "`CFBundleIconFile`），结构由「.app 结构校验（7 项 + 3 个负向对照）」这一步保证；"
+                 "`CFBundleIconFile`），结构由「.app 结构校验（7 项 + 4 个负向对照）」这一步保证；"
                  "但\"Finder 里看起来对不对\"只能人眼看，且 DMG 外观需 macOS。")
     if IS_WIN:
         lines.append("Windows 的 exe 文件图标已进 PE `.rsrc`（第 9 步逐张比对字节，58 项断言），"

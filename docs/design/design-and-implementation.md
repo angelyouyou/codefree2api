@@ -59,12 +59,12 @@
 | 形态 | CGO | 桌面集成 | Windows | macOS | 构建机 |
 |---|---|---|---|---|---|
 | **A（默认交付）** | 0 | 无 | `codefree2api-server.exe` | `codefree2api-server`（arm64/amd64/universal） | 任意机交叉编译 |
-| **B（增强交付）** | 0（Windows）/ 1（macOS 菜单栏，未实现） | 托盘 / 菜单栏 | `codefree2api-server.exe`（GUI 子系统，无控制台窗口） | `CodeFree 2API.app` + DMG | Windows 托盘：任意机；macOS `.app`：仅 macOS |
+| **B（增强交付）** | 0（Windows）/ 0（macOS，菜单栏已实现） | 托盘 / 菜单栏 | `codefree2api-server.exe`（GUI 子系统，无控制台窗口） | `CodeFree 2API.app` + DMG | Windows 托盘：任意机；macOS `.app`：仅 macOS |
 
 两种形态共享全部核心代码；平台差异仅在 `src/cmd/server/desktop.go`（无标签，接口与装配）、`desktop_windows.go`（`//go:build desktop && windows`）、`desktop_stub.go`（`//go:build !(desktop && windows)`）与 `src/internal/platform/*_windows.go *_darwin.go *_unix.go`。
 
 > 与早期设计的偏差：原计划三份实现（windows / darwin+cgo / stub）。实际先落 Windows + stub 两份，
-> **darwin 走 stub**——macOS 菜单栏需要 AppKit，只能在 macOS 上编译与验收，不把未验证的 CGO 代码放进仓库（R-12）。
+> **darwin 需要 CGO**——macOS 菜单栏是 AppKit 代码（`desktop_darwin.m`），`CGO_ENABLED=0` 的 darwin 构建会**显式回落**到 `desktop_stub.go`（仍然能编、能跑，只是没有图标）。这条路保留是有意的：交叉编译 CLI 的人不该因为缺 clang 就构建失败。见 §9.3。
 
 ---
 
@@ -1536,87 +1536,83 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 `-H windowsgui` 由 `build/windows/package.ps1` 注入到 `-ldflags` 里（`go build` 本身没有 `-H` 参数，
 这点写错会得到 `flag provided but not defined: -H`），打包后脚本回读 PE 头校验 `Subsystem==2`。
 
-### 9.3 macOS（`.app` 已可打包，菜单栏**未实现**）
-
-现状必须写清楚，避免读者以为这里有菜单栏：
+### 9.3 macOS（`.app` 与菜单栏均已实现，证据在 macOS CI 上）
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
 | `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `build/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
-| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修：此前路径写成 `build/macos/AppIcon.icns` 且 plist 没有 `CFBundleIconFile`，等于包里没图标） |
+| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
 | 双击可用性 | ✅ 设计为"启动服务→等 `/healthz`→`open` 控制台→等退出" | `launcher.sh` 由脚本生成；`stop` 脚本负责优雅停止 |
 | DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过 |
-| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign --out dist/assemble/macos` 产出**真实目录结构**（未签名、不出 DMG）；`scripts/check-macos-bundle.py` 7 项断言 + 3 个负向对照（砍 `CFBundleIconFile` / 图标裁成 1 张 / 二进制换文本）。非 macOS 时 LaunchAgent 模板由临时编的本机二进制 `-print-autostart plist` 生成——包内那个 Darwin Mach-O 在本机执行不了 |
-| 菜单栏图标（AppKit/NSStatusItem） | ❌ 未实现 | 需要 CGO + macOS SDK，**只能在 macOS 本机编译与验收**；仓库不放未验证的 CGO 代码（R-12） |
+| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
+| 菜单栏图标（AppKit/NSStatusItem） | ✅ 已实现，macOS CI 编译 + 8 项自检 | `desktop_darwin.go/.m/.h`；`CGO_ENABLED=1`；模板图 + `setActivationPolicy:Accessory`；自检退出码 3 = 本 runner 无图形会话 |
 
-所以 `desktop` 标签在 darwin 上落回 `desktop_stub.go`，程序行为等同形态 A，
-`.app` 只是"服务 + 打开控制台"的壳。
+**本轮为什么可以动手了**：此前的结论是「在 Windows 上写不出可验证的 AppKit 代码」——这条前提
+本身是对的，但它推出的动作错了。GitHub 的 `macos-latest` runner 有 SDK 与窗口会话，能
+`CGO_ENABLED=1 go build -tags desktop` 并真跑 `-desktop-selftest`；于是「没编译过的 CGO 代码」
+这个风险可以被消掉，而不是只能靠"等某人有台 Mac"。反过来说，
+**Windows 上的 `go vet -tags desktop` 仍然证明不了 darwin 的任何一行**（它验的是 Win32 实现），
+所以本节的所有机器证据只认 `desktop-macos-latest` 那个 job。
 
-**能被机器判定的部分已经自动化**（v1.28）：图标在不在、plist 指不指向它、ICNS 结构合不合法、字节是不是源文件那一份、
-包里那个可执行文件到底是不是 `GOOS=darwin/CGO_ENABLED=0`、LaunchAgent 模板字段对不对、`launcher.sh` 有没有先等 `/healthz`——
-这 7 条在 Windows 上跑一次就有答案，且各配一个负向对照。**仍然只能人眼看**的是：Finder 里图标好不好看、双击能不能起、
-DMG 挂载后的窗口外观、以及菜单栏（未实现）。
+**分工（刻意做成薄壳）**
 
-> **决策（2026-12-11，R-12 续）**：菜单栏**等有 Mac 再做**，不在 Windows 上写"没编译过、
-> 没跑过"的 CGO/AppKit 代码。当前 macOS 交付 = 命令行版 tar.gz（含自启，见 §9.4）+ `.app` 打包脚本。
-> 下面这份清单是拿到 Mac 后照着做的实现说明，写完即可验收。
->
-> #### 实现清单（待 macOS 环境）
->
-> **0. 先决条件**：macOS 12+、`xcode-select --install`、Go 1.26；确认 `CGO_ENABLED=1 go build`
-> 能链 `-framework Cocoa`。Windows 上**无法**完成其中任何一项的编译验证。
->
-> **1. 文件与构建约束（4 处，改动面刻意压到最小）**
->
-> | 文件 | 内容 |
-> | --- | --- |
-> | `src/cmd/server/desktop_darwin.go`（新增，`//go:build desktop && darwin`） | 实现 `desktopShell` 的五个方法；`Run` 里 `runtime.LockOSThread()` → `NSApplicationLoad` → 建 `NSStatusItem` → `[NSApp run]`，菜单事件经 channel 回到 Go |
-> | `src/cmd/server/desktop_darwin.m` + `.h`（新增） | ObjC 薄壳：`#cgo CFLAGS: -x objective-c -fobjc-arc`、`#cgo LDFLAGS: -framework Cocoa`；只做 AppKit 调用，不放业务逻辑 |
-> | `src/cmd/server/desktop_selftest_darwin.go`（新增，`//go:build desktop && darwin`） | `-desktop-selftest` 的 9 项，条目对齐 Windows 现有清单 |
-> | `src/cmd/server/desktop_stub.go`（改 1 行） | 构建约束从 `!(desktop && windows)` 收紧为 `!((desktop && windows) \|\| (desktop && darwin))`，否则与 darwin 实现重复定义 |
->
-> **自启不用动**：`-apply-autostart` 已在 `autostart_darwin.go` 里独立实现（§9.4），
-> 菜单勾选只需调 `applyAutostart(cfg.DataDir, on)` —— 这正是本轮把自启从 stub 里拆出来的收益。
->
-> **2. 菜单与图标**：菜单内容直接复用 `internal/desktop.BuildMenu`（打开控制台 / 打开数据目录 /
-> 打开日志 / 授权状态 / 开机自动启动 / 退出），保证与 Windows 文案、行为、行为 ID 一致，不另写一份。
-> 图标用 `imageWithSystemSymbolName:`（macOS 11+）或随包 `statusbar@1x/@2x` 模板图，
-> 并 `setTemplate:YES` —— 系统按深浅色自动反相，这就是 UC-MAC-03 的实现方式，别自绘两套颜色。
->
-> **3. 构建**（CLI 保持 `CGO_ENABLED=0`，产物字节不变；只有 desktop 变）
->
-> ```bash
-> CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags desktop -o dist/darwin-arm64/codefree2api-server ./cmd/server
-> CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -tags desktop -o dist/darwin-amd64/codefree2api-server ./cmd/server
-> lipo -create dist/darwin-arm64/codefree2api-server dist/darwin-amd64/codefree2api-server -output /tmp/universal
-> bash build/macos/bundle.sh --universal    # 产出 .app/.dmg
-> ```
->
-> **4. 验收**（对应 UC-MAC-01/02/03/04/07）
->
-> ```bash
-> ./CodeFree\ 2API.app/Contents/MacOS/codefree2api-server -desktop-selftest   # 期望 9/9，退出码 0
-> open /Applications/CodeFree\ 2API.app        # 希望：菜单栏出现图标，Dock 无图标
-> codesign --verify --deep --strict /Applications/CodeFree\ 2API.app
-> ```
->
-> 外加人工三件事：切深/浅色看图标是否反相；菜单点「打开控制台」浏览器是否前置到控制台；
-> 注销再登录看自启是否真的拉起（与 §9.4 的真机项合并验）。
->
-> **5. 已知坑（按踩到的顺序）**
->
-> 1. AppKit 必须在**主线程**：`runtime.LockOSThread()` 之后才能 `NSApplicationLoad`，否则点菜单无响应或直接崩。
-> 2. `NSStatusItem` 必须被强引用持有（Go 侧存全局 objc 对象），否则被回收后图标消失。
-> 3. `LSUIElement=true` 只去掉 Dock 图标，仍可能抢焦点，需补 `setActivationPolicy:Accessory`。
-> 4. 模板图开了 `setTemplate:YES` 就**不要**再自绘颜色，否则深色模式下黑底黑图。
-> 5. 菜单回调不能直接在 AppKit 线程里调 Go 长任务，用 `dispatch_async(main)` 或 Go channel 转一手。
-> 6. `go vet -tags desktop` 在 Windows 上验的是 Win32 实现，**不代表** darwin 也过了；
->    cgo 代码的 vet/test 必须在 macOS 上带 `CGO_ENABLED=1` 跑。
->
-> **6. CI 增量**：`scripts/ci.py` 的 `package-mac` 步骤在 macOS 上已就绪，实现后需再加一步
-> 「`-desktop-selftest`」并让 Windows 上保持「跳过」，避免出现"Windows 显示全绿、macOS 未验"的假象。
->
-> **估时**：实现 1 天 + 真机验收 0.5 天。
+| 文件 | 职责 |
+| --- | --- |
+| `src/cmd/server/desktop_darwin.go`（`//go:build desktop && darwin`） | 实现 `desktopShell`；`Run` 里 `runtime.LockOSThread()` → `NSApplicationLoad` → 建 `NSStatusItem` → `[NSApp run]`；菜单点击按「模型下标」翻译成动作 ID，业务动作另起 goroutine |
+| `src/cmd/server/desktop_darwin.m` / `.h` | ObjC 薄壳，只做 AppKit 调用；`retain/release` 显式配对（不用 ARC），所有权在 cgo 边界上看得见 |
+| `src/cmd/server/desktop_selftest_darwin.go` | `-desktop-selftest` 的 8 项，JSON 键名与 Windows 那份一致 |
+| `src/cmd/server/desktop_stub.go`、`desktop_selftest_stub.go` | 构建约束收紧为 `!((desktop && windows) \|\| (desktop && darwin && cgo))`：**没开 CGO 的 darwin 构建继续回落到 stub**，而不是变成一个编不过的目标 |
+
+菜单内容不另写一份：`Run` 里直接调 `menuFor(...)`（= `internal/desktop.BuildMenu`），
+与 Windows 的文案、顺序、置灰/勾选规则、动作 ID 完全同源。
+
+**自检 8 项（`-desktop-selftest`，机器判定）**
+
+1. `NSStatusItem` 已创建且 `button` 非 nil；
+2. 图标是模板图（`setTemplate:YES`）——这是深浅色自动反相的唯一实现方式；
+3. 图标已进入系统状态栏（`isVisible` 且尺寸非零）；
+4. 激活策略是 `NSApplicationActivationPolicyAccessory`（不抢焦点）；
+5. `NSMenu` 项数与菜单模型一致；
+6. 每项的文案 / 置灰 / 勾选 / 分隔符与模型逐项一致；
+7. 每个菜单动作都有实现（期望集合从模型推导，加菜单项漏实现会立刻报红）；
+8. 负向对照：`removeStatusItem` 之后查不到该项（否则第 3 项可能只是接口恒真）。
+
+**仍然只能人眼看**（与 §9.5/§9.6 合并验）：状态栏图标的观感、点「打开控制台」后浏览器是否前置、
+切深/浅色时图标是否真的反相、注销重登是否触发自启。
+
+**构建**：CLI 版本仍是 `CGO_ENABLED=0`，产物字节不变；只有 desktop 形态需要 C 编译器。
+
+```bash
+CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags desktop -o dist/darwin-arm64/codefree2api-server ./cmd/server
+CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -tags desktop -o dist/darwin-amd64/codefree2api-server ./cmd/server
+bash build/macos/bundle.sh --version 1.29.7 --out dist/release   # .app + DMG
+```
+
+> `bundle.sh` 已从 `CGO_ENABLED=0` 改成 `CGO_ENABLED=1`：用 0 打出来的 `.app` 会静默回落到
+> stub——用户双击后既没有菜单栏图标、也没人告诉他为什么。代价是打 `.app` 需要
+> Command Line Tools；拿不到编译器的机器用 `--binary` 复用别人编好的二进制。
+
+CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1`（`--no-sign` 只跳过签名与 DMG，
+不会顺手把菜单栏去掉）；非 macOS 上一律 `0`，产物是**结构样本**（链不到 AppKit）。
+`scripts/check-macos-bundle.py` 的 MAC-APP-04 因此按宿主断言期望值——写死成 0 会让真机包红，
+写死成 1 会让离线样本红。这条规则是被 CI 逼出来的：最初写成「离线组装 → 0」，
+第一次真跑第 16 步就撞上 `cgo: C compiler "clang" not found`（本机没有 clang），
+说明「模式」不是决定因素，「这台机器有没有目标平台工具链」才是。
+
+**实际踩到 / 已规避的坑**
+
+1. AppKit 绑主线程：`runtime.LockOSThread()` 之后才能建图标，否则"图标不显示 / 点了没反应"。
+2. `NSStatusItem` 必须被强引用持有，否则回收后图标消失——这里由 Go 侧存指针 + 显式 retain 保证。
+3. `LSUIElement=true` 只去掉 Dock 图标，仍可能抢焦点，必须补 `setActivationPolicy:Accessory`。
+4. 模板图不要再自绘颜色，否则深色模式黑底黑图。
+5. 菜单回调不能占着 AppKit 线程跑 `open`/`launchctl`：点击只取模型下标，动作另起 goroutine。
+6. 退出事件循环不能只调 `[NSApp stop:nil]`，还要 `postEvent:` 一个自定义事件把它踹醒。
+7. `CGO_ENABLED=0` + `-tags desktop` 的 darwin 构建必须仍能编过（回落 stub），否则交叉编译的人会撞上未定义符号。
+
+**CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
+「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与
+「macOS 菜单栏自检（`-desktop-selftest`）」（退出码 3 → `::notice::` 跳过，其余原样透传）。
+Windows 上的 `desktop` job 仍然只做无标签回退 + `-tags desktop` 构建与 vet。
 
 ### 9.4 开机自启（双平台，逻辑只有一份）
 
@@ -1703,7 +1699,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 8 | 点"退出"：进程结束，日志末行是"从桌面菜单退出"，端口释放 | ✅ 冒烟**投递 quit 命令**后进程自己退出、`exit=0`、端口释放、日志含该行 | 用鼠标从菜单里点这一下 |
 | 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `build/icons/app.ico` 逐字节一致（`scripts/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
 
-macOS 侧对应清单要等菜单栏实现后另写（R-12），但**结构部分已经不靠人看**：
+macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判定**（§9.3 的 8 项自检）：
 `bash build/macos/bundle.sh --no-sign --out dist/assemble/macos` + `python scripts/check-macos-bundle.py --app …` 一次给出
 7 项机器判定（见 §9.3 表）。真机上仍需人做的只有三件：Finder 里的图标观感、双击启动后的控制台是否自己打开、DMG 挂载外观。
 
@@ -1840,7 +1836,7 @@ tidy / clean / help
 | `make build-all` | windows-{amd64,arm64}、darwin-{arm64,amd64} | 任意（CGO=0） | ✅ 四产物实测（元数据/格式/摘要，`docs/assets/build-matrix.md`） |
 | `make matrix` | 同上 + `dist/build-matrix.json` + `docs/assets/build-matrix.md` | 任意 + Python 3 | ✅ 2026-12-10 实测 |
 | `make universal` | `dist/darwin-universal/codefree2api-server` | 仅 macOS（`lipo`） | 待 macOS 机器 |
-| `make app` | `dist/release/CodeFree 2API.app` + `.dmg` | 真打包仅 macOS（`codesign`/`hdiutil`） | 🔶 脚本就绪：`DRY=1` 的 dry-run 已实测；真打包未执行（R-12） |
+| `make app` | `dist/release/CodeFree 2API.app` + `.dmg` | 真打包仅 macOS（`codesign`/`hdiutil`） | ✅ 脚本 + CI 真打包（`desktop` job 在 macOS 上出 `.app`/DMG；`CGO_ENABLED=1`） |
 | `make win-package` | `dist/release/codefree2api-<ver>-windows-<arch>-desktop.zip`（`-Arch amd64\|arm64`，默认 amd64） | Windows + PowerShell（无需 make） | ✅ 实测（`Subsystem=2`、5 条目、约 5.25 MB、同名 `.sha256`）；名字带 `-desktop` 是为了不与 `make release` 的 CLI 归档撞名 |
 | `make desktop-check` | `dist/windows-amd64/codefree2api-desktop.exe`、darwin 产物 | 任意（CGO=0 交叉） | ✅ 编译实测；托盘运行时见 §9.5 |
 
@@ -1885,7 +1881,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > 加这一步的直接原因：v1.29 首版让 `internal/auth` 直接 import `internal/platform`，本地门禁没有这条，
 > 一推到 GitHub 就被拦下。
 > **v1.28 变化**：默认步数 **14 → 16**（`--list` 可打印真实 sid 列表）。新增「macOS .app 离线组装（`--no-sign`）」与
-> 「`.app` 结构校验（7 项 + 3 个负向对照）」，Windows 上**不再跳过** `.app` 组装——只剩「签名 / DMG」必须 macOS。
+> 「`.app` 结构校验（7 项 + 4 个负向对照）」，Windows 上**不再跳过** `.app` 组装——只剩「签名 / DMG」必须 macOS。
 > 另有 `--only <sid,...>`：只重跑刚改的几步，未选中的步骤显式记为「按 --only 过滤」的跳过，汇总数字不会假装全跑过。
 > **v1.28 的另外三个「跑不起来」是被这一轮顺手修掉的**（都不是新功能，而是让门禁能在
 > 「本机正跑着自己的产品」这种常态下说真话）：
@@ -2008,7 +2004,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 | --- | --- | --- |
 | `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / install.ps1 / uninstall.ps1 / VERSION.txt，共 8 条，exe 在根层与原版一致） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
 | `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
-| `scripts/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **3 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
+| `scripts/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **4 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
 | `deploy/{windows,macos,linux}` | 自启安装/卸载、systemd 单元 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现 |
 | `scripts/check-package-smoke.py` | 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按「窗口类名 + 子进程 PID」投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
 | `scripts/gen-icons.py` | 用 Pillow 确定性画出 `tray.ico` / `IconTemplate*.png` / `Icon.icns` / 预览图，并把 `.ico` 复制进 `src/internal/desktop/assets/` 供 `go:embed` | 输出后可直接肉眼看 `preview-128.png`；同一份几何定义保证四份产物不漂移 |
@@ -2248,7 +2244,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |  | T-M4-03 | 双平台数据迁移 + 覆盖升级（`scripts/check-migration.py`） | UC-MIG-01~03 | 联调（11 项同机异路径+换二进制检查全通过，§19；真实 macOS 双向与 ACL 待目标平台） |
 |  | T-M4-04 | 产物矩阵 + checksums + CI 矩阵（`make release`、`.github/workflows/ci.yml` 七作业） | UC-BLD-02/04/05 | ✅ 关闭（§11.1/§11.1.2：四归档 + `checksums.txt` 三重校验 + 解压即用；CI 七作业；v1.19 起 `desktop_stub` 已落地，本行原先的保留条件消失） |
 |  | T-M4-05 | UC 覆盖报告：128 条逐条归属 + 可执行检查真跑 + 双平台归一化对拍 | UC-DIFF-06 | 联调（§11.2.1：单平台 **107/107 可执行检查通过**，128 条全部登记、`blocked` 清零；macOS 侧与 `UC-DIFF-01~03` 仍未执行） |
-| M5（4–5d） | T-M5-01 | macOS 菜单栏 + bundle + DMG | UC-MAC-01~07 | 开发中（§9.3/§11.1.3：`.app`/DMG/`stop`/LaunchAgent 模板脚本就绪且 dry-run 通过；**菜单栏（AppKit）未实现**，需 macOS 本机开发与验收） |
+| M5（4–5d） | T-M5-01 | macOS 菜单栏 + bundle + DMG | UC-MAC-01~07 | 验收（§9.3/§11.1.3：`.app`/DMG/`stop`/LaunchAgent 模板与 macOS CI 出包均已跑；**菜单栏（AppKit）已实现**并在 macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项；剩余为真机人眼四项） |
 |  | T-M5-02 | Windows 托盘 + `-H windowsgui`（Toast 取消） | UC-WIN-01/02 | 验收（§9.1/§9.2/§9.5：托盘 + 菜单 + 消息循环实测；`-desktop-selftest` 9/9 机器判定「图标已注册（真实屏幕坐标）／菜单读回与模型一致／自带图标句柄／命令表早于弹菜单就绪／负向对照」；冒烟 48/48（含**投递 `WM_COMMAND`：自启状态真翻转、`quit` 后进程自己退出**）。**剩 §9.6 的人眼/人手**：图标外观、菜单观感、鼠标命中的那一下、浏览器/资源管理器是否到前台、注销重登） |
 |  | T-M5-03 | 双平台自启（launchd / 计划任务）与部署脚本 | UC-WIN-03 / UC-MAC-03 / UC-OPS-08 | 验收（§9.4/§11.1.3：`-print-autostart`/`-apply-autostart` 单份逻辑；Windows 实测「计划任务被拒→启动文件夹脚本」、开/关/查全通过；**冒烟脚本原样执行「启动」文件夹里的 `.cmd` 后服务真起来**；`-desktop` 参数缺失（R-14）已修并有用例；macOS 侧脚本就绪未运行、注销重登未做） |
 
@@ -2272,7 +2268,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-09 | 两平台路径/编码差异（大小写敏感、GBK 控制台、长路径） | 文件/日志异常 | 路径一律走 `filepath` 且支持 `\\?\` 长路径；日志固定 UTF-8；控制台输出避免依赖代码页 | 已缓解 |
 | R-10 | Windows 命名互斥体跨会话（`Global\` 需权限） | 单实例失效 | 默认用 `Local\` 作用域；仅当配置为跨用户单实例时用 `Global\` 并处理权限失败 | 已缓解 |
 | R-11 | 法律/授权 | — | 仅分析自有授权账号，遵循上游服务条款；网关不提供破解或绕过付费能力 | — |
-| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（M5，仅剩 macOS 与人工验收）** |
+| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
 | R-13 | ~~库结构没有按 `user_version` 递增的迁移函数~~ | — | **已撤销（v1.19）：这条判断本身是错的**。`internal/store/schema.go` 一直有 `schema_migrations` 表 + `migrations []string` 顺序迁移 + 事务化 `migrate()` + "版本超前则拒绝启动"；本轮补了 `TestMigrateForwardAppliesNewVersion`（注入 v2 迁移：加列、保数据、二次启动不重跑）与 `TestMigrateFailureRollsBack`（坏 SQL 整体回滚、版本不前进、不留半截列），并把 `currentSchemaVersion` 从 `const` 改成 `var` **仅供测试注入**（生产代码只读，注释里写明）。教训：写风险清单前要先读代码，否则会把"我没看到"写成"不存在"，让真正该做的事被一条假风险挡住。 | **已关闭（v1.19，原判断有误）** |
 | R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包产物冒烟（`scripts/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面外壳的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面外壳，已按无界面方式运行" | **已关闭（v1.20）** |
 | R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_UC_WIN_01` 守住契约 | **已关闭（v1.20）** |

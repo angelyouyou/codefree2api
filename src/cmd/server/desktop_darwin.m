@@ -1,0 +1,315 @@
+// desktop_darwin.m 是 macOS 菜单栏的 AppKit 薄壳。
+//
+// 刻意不用 ARC：这里的对象所有权要交给 Go 侧（Go 用 void* 持有，靠显式
+// retain/release 配对），ARC 会让"谁持有"这件事在 cgo 边界上变得看不出来。
+// 每个入口都带 @autoreleasepool，避免 AppKit 在 Go 调用的线程上堆积临时对象。
+//
+// 所有函数都假定调用方已在主线程（Go 侧用 runtime.LockOSThread 保证）；
+// 唯一例外是 cf_macos_schedule_rebuild，它自己把工作转回主线程。
+
+#import <Cocoa/Cocoa.h>
+#import <dispatch/dispatch.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "desktop_darwin.h"
+
+// CFMenuTarget 是菜单项的 target：点击后只把 tag 交回 Go，不在这里做任何业务。
+@interface CFMenuTarget : NSObject
+- (void)clicked:(id)sender;
+@end
+
+@implementation CFMenuTarget
+- (void)clicked:(id)sender {
+	NSMenuItem *item = (NSMenuItem *)sender;
+	cfMacAction((unsigned long)[item tag]);
+}
+@end
+
+static NSStatusItem *gItem = nil;
+static CFMenuTarget *gTarget = nil;
+
+// ensure_app 保证 NSApplication 存在且不抢焦点。
+//
+// LSUIElement=true 只去掉 Dock 图标；如果不同时设成 Accessory，应用仍可能在
+// 打开控制台时抢焦点、把用户正在用的窗口切走（设计文档 §9.3 已知坑 3）。
+static void ensure_app(void) {
+	if (NSApp == nil) {
+		[NSApplication sharedApplication];
+	}
+	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+}
+
+void cf_macos_init(void) {
+	@autoreleasepool {
+		ensure_app();
+		if (gTarget == nil) {
+			gTarget = [[CFMenuTarget alloc] init];
+		}
+	}
+}
+
+int cf_macos_activation_policy(void) {
+	if (NSApp == nil) {
+		return -1;
+	}
+	return (int)[NSApp activationPolicy];
+}
+
+void *cf_macos_status_item_create(const char *tooltip, const char *fallback_title) {
+	@autoreleasepool {
+		ensure_app();
+		NSStatusItem *item = [[NSStatusBar systemStatusBar]
+		    statusItemWithLength:NSVariableStatusItemLength];
+		if (item == nil) {
+			return NULL;
+		}
+		[item retain];
+
+		NSStatusBarButton *button = [item button];
+		if (button != nil) {
+			int icon_set = 0;
+			if (@available(macOS 11.0, *)) {
+				NSImage *image = [NSImage imageWithSystemSymbolName:@"bolt.horizontal.circle"
+				                           accessibilityDescription:@"CodeFree 2API"];
+				if (image != nil) {
+					// 模板图交给系统按深浅色反相，这就是 UC-MAC-03 的实现方式：
+					// 不要自绘两套颜色（已知坑 4）。
+					[image setTemplate:YES];
+					[button setImage:image];
+					icon_set = 1;
+				}
+			}
+			if (!icon_set && fallback_title != NULL) {
+				[button setTitle:[NSString stringWithUTF8String:fallback_title]];
+			}
+			if (tooltip != NULL) {
+				[button setToolTip:[NSString stringWithUTF8String:tooltip]];
+			}
+		}
+		gItem = item;
+		return (void *)item;
+	}
+}
+
+void cf_macos_status_item_set_tooltip(void *itemPtr, const char *tooltip) {
+	@autoreleasepool {
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		if (item == nil || tooltip == NULL) {
+			return;
+		}
+		NSStatusBarButton *button = [item button];
+		if (button != nil) {
+			[button setToolTip:[NSString stringWithUTF8String:tooltip]];
+		}
+	}
+}
+
+void *cf_macos_menu_create(void) {
+	@autoreleasepool {
+		NSMenu *menu = [[NSMenu alloc] initWithTitle:@"CodeFree 2API"];
+		// 关掉自动启停：菜单项的可用性完全以 Go 侧的菜单模型为准，
+		// 否则 AppKit 会因为"没有 target/action"把项自动置灰，读回来和模型对不上。
+		[menu setAutoenablesItems:NO];
+		return (void *)menu;
+	}
+}
+
+void cf_macos_menu_clear(void *menuPtr) {
+	@autoreleasepool {
+		NSMenu *menu = (NSMenu *)menuPtr;
+		if (menu == nil) {
+			return;
+		}
+		[menu removeAllItems];
+	}
+}
+
+void cf_macos_menu_add(void *menuPtr, const char *title, int enabled, int checked,
+                       int is_separator, unsigned long tag) {
+	@autoreleasepool {
+		NSMenu *menu = (NSMenu *)menuPtr;
+		if (menu == nil) {
+			return;
+		}
+		if (is_separator != 0) {
+			[menu addItem:[NSMenuItem separatorItem]];
+			return;
+		}
+		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@""
+		                                             action:@selector(clicked:)
+		                                      keyEquivalent:@""];
+		[item setTarget:gTarget];
+		[item setTag:(NSInteger)tag];
+		if (title != NULL) {
+			[item setTitle:[NSString stringWithUTF8String:title]];
+		}
+		[item setEnabled:(enabled != 0) ? YES : NO];
+		[item setState:(checked != 0) ? NSControlStateValueOn : NSControlStateValueOff];
+		[menu addItem:item];
+		[item release];
+	}
+}
+
+void cf_macos_status_item_attach_menu(void *itemPtr, void *menuPtr) {
+	@autoreleasepool {
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		if (item == nil) {
+			return;
+		}
+		[item setMenu:(NSMenu *)menuPtr];
+	}
+}
+
+void cf_macos_run(void) {
+	@autoreleasepool {
+		ensure_app();
+		[NSApp run];
+	}
+}
+
+void cf_macos_terminate(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		// 只调 stop: 不会立刻生效——事件循环停在等待下一个事件上。
+		// 必须再投一个自定义事件把它踹醒，否则窗口关掉了循环还在睡。
+		[NSApp stop:nil];
+		NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+		                                    location:NSMakePoint(0, 0)
+		                               modifierFlags:0
+		                                   timestamp:0
+		                                windowNumber:0
+		                                     context:nil
+		                                     subtype:0
+		                                       data1:0
+		                                       data2:0];
+		[NSApp postEvent:event atStart:YES];
+	});
+}
+
+void cf_macos_schedule_rebuild(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		cfMacRebuildMenu();
+	});
+}
+
+void cf_macos_status_item_remove(void *itemPtr) {
+	@autoreleasepool {
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		if (item == nil) {
+			return;
+		}
+		[item setMenu:nil];
+		[[NSStatusBar systemStatusBar] removeStatusItem:item];
+		if (gItem == item) {
+			gItem = nil;
+		}
+	}
+}
+
+void cf_macos_status_item_release(void *itemPtr) {
+	@autoreleasepool {
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		if (item == nil) {
+			return;
+		}
+		[item release];
+	}
+}
+
+void cf_macos_menu_release(void *menuPtr) {
+	@autoreleasepool {
+		NSMenu *menu = (NSMenu *)menuPtr;
+		if (menu == nil) {
+			return;
+		}
+		[menu release];
+	}
+}
+
+// ---- 自检读回 ----
+
+int cf_macos_status_item_valid(void *itemPtr) {
+	NSStatusItem *item = (NSStatusItem *)itemPtr;
+	if (item == nil) {
+		return 0;
+	}
+	return [item button] != nil ? 1 : 0;
+}
+
+int cf_macos_status_item_is_template(void *itemPtr) {
+	@autoreleasepool {
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		if (item == nil || [item button] == nil) {
+			return 0;
+		}
+		NSImage *image = [[item button] image];
+		if (image == nil) {
+			return 0;
+		}
+		return [image isTemplate] ? 1 : 0;
+	}
+}
+
+int cf_macos_status_item_visible(void *itemPtr) {
+	@autoreleasepool {
+		NSStatusItem *item = (NSStatusItem *)itemPtr;
+		if (item == nil) {
+			return 0;
+		}
+		NSStatusBarButton *button = [item button];
+		if (![item isVisible] || button == nil) {
+			return 0;
+		}
+		NSSize size = [[button superview] frame].size;
+		if (size.width > 0 && size.height > 0) {
+			return 1;
+		}
+		size = [button frame].size;
+		return (size.width > 0) ? 1 : 0;
+	}
+}
+
+int cf_macos_menu_count(void *menuPtr) {
+	NSMenu *menu = (NSMenu *)menuPtr;
+	if (menu == nil) {
+		return 0;
+	}
+	return (int)[menu numberOfItems];
+}
+
+static NSMenuItem *menu_item_at(void *menuPtr, int index) {
+	NSMenu *menu = (NSMenu *)menuPtr;
+	if (menu == nil || index < 0 || (NSInteger)index >= [menu numberOfItems]) {
+		return nil;
+	}
+	return [menu itemAtIndex:(NSInteger)index];
+}
+
+int cf_macos_menu_enabled(void *menuPtr, int index) {
+	NSMenuItem *item = menu_item_at(menuPtr, index);
+	return (item != nil && [item isEnabled]) ? 1 : 0;
+}
+
+int cf_macos_menu_checked(void *menuPtr, int index) {
+	NSMenuItem *item = menu_item_at(menuPtr, index);
+	return (item != nil && [item state] == NSControlStateValueOn) ? 1 : 0;
+}
+
+int cf_macos_menu_is_separator(void *menuPtr, int index) {
+	NSMenuItem *item = menu_item_at(menuPtr, index);
+	return (item != nil && [item isSeparatorItem]) ? 1 : 0;
+}
+
+char *cf_macos_menu_title(void *menuPtr, int index) {
+	@autoreleasepool {
+		NSMenuItem *item = menu_item_at(menuPtr, index);
+		if (item == nil) {
+			return NULL;
+		}
+		const char *utf8 = [[item title] UTF8String];
+		if (utf8 == NULL) {
+			return NULL;
+		}
+		return strdup(utf8);
+	}
+}

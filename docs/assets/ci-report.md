@@ -22,7 +22,7 @@
 | 14 | Windows amd64 桌面包（托盘 + -H windowsgui + 8 个条目） | 通过 | 3.2s |  |
 | 15 | Windows arm64 桌面包（托盘 + -H windowsgui + 8 个条目） | 通过 | 3.3s |  |
 | 16 | macOS .app 离线组装（--no-sign，任意平台） | 通过 | 4.6s |  |
-| 17 | .app 结构校验（7 项 + 3 个负向对照） | 通过 | 0.3s |  |
+| 17 | .app 结构校验（7 项 + 4 个负向对照） | 通过 | 0.3s |  |
 | 18 | macOS .app 签名 / DMG | 跳过 | 0.0s | 需要 macOS 的 hdiutil/codesign |
 | 19 | 桌面包冒烟（解压后逐项实跑 + 托盘自检 9 项；断言数看输出） | 通过 | 12.0s |  |
 
@@ -31,7 +31,7 @@
 - macOS 产物：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0），**运行时未执行**。
 - macOS 运行时（菜单栏、open、真机安装、.app/DMG）必须在 macOS 上跑同一条命令复核。
 - macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），真机 launchctl 与登录触发未验。
-- macOS 菜单栏（AppKit/NSStatusItem）**尚未实现**（darwin 的桌面外壳是 stub，R-12）——真机上的菜单栏交互与登录触发仍未验，见 RTM 的 UC-MAC-01/02/03/06/07。
-- macOS 的 `.app` 图标已接线（`build/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`），结构由「.app 结构校验（7 项 + 3 个负向对照）」这一步保证；但"Finder 里看起来对不对"只能人眼看，且 DMG 外观需 macOS。
+- macOS 菜单栏（AppKit/NSStatusItem）**已实现**（v1.29.7）：`desktop` job 在 macOS 上用 `CGO_ENABLED=1` 构建并跑 `-desktop-selftest`（8 项，退出码 3 = 无图形会话记跳过，不当失败）。仍未验的是人眼项：图标观感、深浅色反相、点击后浏览器前置、注销重登自启（见 RTM 的 UC-MAC-03/04/05 与 §9.6）。
+- macOS 的 `.app` 图标已接线（`build/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`），结构由「.app 结构校验（7 项 + 4 个负向对照）」这一步保证；但"Finder 里看起来对不对"只能人眼看，且 DMG 外观需 macOS。
 - Windows 的 exe 文件图标已进 PE `.rsrc`（第 9 步逐张比对字节，58 项断言），但"资源管理器里看起来对不对"只能人眼看（§9.6 人工验收清单）。
 - 代码签名（Authenticode / codesign / 公证）均未做：Windows 会触发 SmartScreen，macOS 需 `xattr -d com.apple.quarantine`，见《安装指南》§5。
