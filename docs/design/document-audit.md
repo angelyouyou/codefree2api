@@ -735,6 +735,7 @@ launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做�
 | 4 | `bundle.sh` 保持 `CGO_ENABLED=0` 是「不让没装 Xcode 的 Mac 打不了包」 | ❌ 理由已失效 | 用 0 打出来的 `.app` 会静默回落到 stub——用户拿到「桌面版」却没有图标，且没有任何提示。改成 1，并把「需要 Command Line Tools」写进脚本头注释与安装指南 |
 | 5 | codefree-o 自动导入：没有真实样本，任何实现都只能靠猜 | ✅ 现在有样本，且格式已解出 | 真实样本 `~/.codefree-o/.local/share/codefree.json`；blob = `v1:<iv 12B>:<ct 13B>:<tag 16B>`，AES-256-GCM，明文 13 字节可打印（`base64` 解出后逐段验过长度） |
 | 6 | 密钥派生「逆向一下就有了」 | ❌ 1040 组 KDF 全未命中 | Go 脚本跑 PBKDF2-HMAC-SHA256（6 档迭代）× 密码 {userId `373814`、主机名、用户名、`codefree-o`、空串…} × 盐 {iv、`codefree-o`、`srvcloud`、`v1`、空…} + HKDF-SHA256 + 裸 SHA-256，nonce=iv、tag=末 16 字节：全部失败。CLI 侧 JS 被混淆（字符串数组 + 轮转解码器，目标区间内**没有 `atob`**，说明内联了自定义 base64），算法未读出 |
+| 8 | 新增 `.m` 后「本机四种组合全绿」 | ❌ 假绿：非 darwin 宿主不把 .m 算进包 | 本机 `GOOS=darwin CGO_ENABLED=0 go build` 全过，推上去 macOS runner 立刻红：`Objective-C source files not allowed when not using cgo or SWIG: desktop_darwin.m`。修法是给 .m 加 `//go:build desktop && cgo`（Go 1.17 起对 .c/.m 生效），并新增 `scripts/check-darwin-cgo-gating.py` 用 `go list` 断言四种构建的文件组合 |
 | 7 | 「格式解出来了」能不能就写代码 | ❌ 不能 | 没有密钥派生就只能猜；**猜错的解密比「明说不支持」更坏**——它会静默把用户导入到错误账号，或把「解不开」误报成「格式不对」。行为保持：横幅/日志/告警三处明说「按 oauth 处理」 |
 
 **本批改判**：第 1、3、4 条是同一类错误的三个切面——**把「我这台机器上做不到」写成「没有可验证的办法」**。

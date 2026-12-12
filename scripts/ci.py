@@ -225,6 +225,14 @@ def build_steps(args, go, bash, py):
     )
     add(Step("gofmt", "gofmt 无未格式化文件", [py, "scripts/check-gofmt.py", "--go", go]))
 
+    # —— macOS 菜单栏的文件门控：.m 只能在 desktop+cgo 里参与 ——
+    # 这条是被 CI 打回来的：Windows 上 `go build` 看不出问题（非 darwin 宿主根本不把 .m 算进包），
+    # 到了 macOS runner 上 `CGO_ENABLED=0 go build` 直接
+    # `Objective-C source files not allowed when not using cgo or SWIG`。
+    # 用 `go list` 读真实的文件筛选结果，不需要 C 编译器，任何平台都能跑。
+    add(Step("darwin-cgo-gating", "macOS 菜单栏文件门控（.m 只在 desktop+cgo 下参与）",
+             [py, "scripts/check-darwin-cgo-gating.py", "--go", go]))
+
     # —— 单测：--race 需要 cgo 与 C 编译器，默认不开（Windows 无 gcc 时直接报错）——
     test_argv = [go, "test", "./...", "-count=1"]
     if args.race:

@@ -6,6 +6,16 @@
 //
 // 所有函数都假定调用方已在主线程（Go 侧用 runtime.LockOSThread 保证）；
 // 唯一例外是 cf_macos_schedule_rebuild，它自己把工作转回主线程。
+//
+// 为什么这里必须有 `//go:build desktop && cgo`：
+//   Go 对**目标平台上的**非 Go 源文件有硬规则——只要目录里出现 .m 而本次构建没开 cgo，
+//   `go build` 直接报 `Objective-C source files not allowed when not using cgo or SWIG`。
+//   这不是编译错误而是"包不合法"，所以 `GOOS=darwin CGO_ENABLED=0 go build -tags desktop`
+//   （我们有意保留的降级路径：没有 clang 的机器仍要能编出能跑的服务）会被它挡住。
+//   Go 1.17 起 `//go:build` 行在 .c/.m/.s 里同样生效，于是加 `&& cgo`：
+//   没开 cgo 时这个文件对整个包不可见，desktop_stub.go 接手。
+
+//go:build desktop && cgo
 
 #import <Cocoa/Cocoa.h>
 #import <dispatch/dispatch.h>

@@ -1608,6 +1608,13 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
 5. 菜单回调不能占着 AppKit 线程跑 `open`/`launchctl`：点击只取模型下标，动作另起 goroutine。
 6. 退出事件循环不能只调 `[NSApp stop:nil]`，还要 `postEvent:` 一个自定义事件把它踹醒。
 7. `CGO_ENABLED=0` + `-tags desktop` 的 darwin 构建必须仍能编过（回落 stub），否则交叉编译的人会撞上未定义符号。
+8. **`.m` 文件必须自带 `//go:build desktop && cgo`**（Go 1.17 起 .c/.m 里的 `//go:build` 同样生效）。
+   漏了它，`GOOS=darwin` 且 `CGO_ENABLED=0` 的构建会直接报
+   `Objective-C source files not allowed when not using cgo or SWIG`——这不是编译错误，是包不合法；
+   连 `go test -race`（cgo 必开、但没带 desktop 标签）也会被它挡住。
+   而且**在 Windows 上写代码时看不出来**（非 darwin 宿主不把 .m 算进包），只有 macOS runner 会红。
+   防回归：`scripts/check-darwin-cgo-gating.py` 用 `go list` 断言 4 种构建各自拿到 `.m`/stub 的正确组合，
+   三个平台的 CI 都跑（它不需要 C 编译器）。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与
@@ -1873,7 +1880,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 可留成文档可引用的表（本仓库的最近一次：[`docs/assets/ci-report.md`](../assets/ci-report.md)）。
 
 实测（2026-12-12，windows/amd64 构建机，Go 1.26.12）：`--quick` 8 步全过约 120 s（编码守卫占 60–90 s）；
-默认全量 **17 步**（16 通过 + 1 跳过 = macOS 签名/DMG）约 126 s；加 `--with-coverage` 变 **18 步**、
+默认全量 **20 步**（19 通过 + 1 跳过 = macOS 签名/DMG）约 180 s；加 `--with-coverage` 变 **21 步**、
 约 1200 s（UC 覆盖那一步独占 980 s 左右）。
 > **v1.29 变化**：默认步数 **16 → 17**，新增第 2 步「包边界（internal 核心包不依赖 platform 层）」——
 > 判据来自 `go list -deps` 的真实依赖图（间接依赖也算），实现为 `scripts/check-package-boundary.py`，

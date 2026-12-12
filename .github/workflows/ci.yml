@@ -56,6 +56,14 @@ jobs:
           cd src
           go vet ./...
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      # .m 与 stub 必须各归各位：目标平台上出现 .m 而本次构建没开 cgo，包直接不合法
+      # （Objective-C source files not allowed when not using cgo or SWIG）。
+      # 在非 darwin 宿主上 `go build` 看不出这一点，所以用 `go list` 读文件筛选结果——
+      # 它不需要 C 编译器，三个 runner 都能跑。
+      - name: macOS 菜单栏文件门控（.m 只在 desktop+cgo 下参与）
+        shell: bash
+        run: python scripts/check-darwin-cgo-gating.py
       - name: 四平台交叉编译 + 产物元数据校验 + 本机冒烟
         shell: bash
         # 矩阵是交叉编译，任一 runner 都能产出四个产物；"本机冒烟"只跑与本机同目标的那一个，
