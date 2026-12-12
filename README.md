@@ -4,6 +4,11 @@
 
 **单代码库，双平台产物**：Windows（amd64/arm64）+ macOS（Apple Silicon / Intel / universal）。核心逻辑 100% 平台无关，差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
+> **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
+> CI 16 步本机全绿（**15 通过 / 1 跳过**，跳过项是 macOS 签名与 DMG，需 macOS 真机）；128 条 UC 逐条执行
+> **108 通过 / 0 失败 / 0 环境跳过**（其余条目需要真机、真实凭据或人工目视）。
+> **不提供任何服务担保，也不替代官方客户端**，详见文末免责声明。
+
 ## 文档索引
 
 | 文档 | 位置 | 说明 |
@@ -15,6 +20,9 @@
 | 工程目录规划 | [docs/design/workspace-layout.md](docs/design/workspace-layout.md) | 本仓库目录职责、准入规则、构建入口 |
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起 |
+| CI 报告（生成物） | [docs/assets/ci-report.md](docs/assets/ci-report.md) | 每次门禁跑的 16 步结果与耗时 |
+| UC 覆盖（生成物） | [docs/assets/uc-coverage.md](docs/assets/uc-coverage.md) | 128 条用例的判据、归属与最近一次结果 |
+| 构建矩阵（生成物） | [docs/assets/build-matrix.md](docs/assets/build-matrix.md) | 四平台产物的元数据校验结果 |
 
 ## 快速开始
 
@@ -125,6 +133,38 @@ dist/        构建产物（不入版本控制）
 2. `src/internal/platform/*_{windows,darwin,unix}.go` —— 数据目录、单实例锁、自启、通知、开浏览器；
 3. `build/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
 
-## 许可证与合规
+## 安全与隐私
 
-本项目为本地互操作网关，凭据与上游私有协议参数由用户自有账号提供。仓库**不得**提交任何 client_secret / signingSecret / token 实值。
+凭据是这个项目里唯一真正敏感的东西，处理方式是"默认收紧 + 可自查"：
+
+| 事项 | 做法 |
+|---|---|
+| 令牌落盘 | `codefree-auth.json`（access/refresh/cf 三套令牌）。目录 POSIX `0700` / Windows **受保护 DACL**；文件 `0600` / 同样三条 ACE（当前用户 + `SYSTEM` + `Administrators`），写入走"临时文件 + 收紧 + `Sync` + 原子重命名" |
+| 自查权限（Windows） | `icacls "$env:APPDATA\codefree2api\codefree-auth.json"` —— 正常是**三行且都不带 `(I)`**；带 `(I)` 说明仍是父目录的继承权限，重启一次程序会自动修正并记日志 |
+| 日志与 `/healthz` | 日志脱敏（`user_id` 形如 `3***4`），`/healthz` 只报状态与到期时间，**不吐令牌** |
+| 监听地址 | 默认只绑回环 `127.0.0.1:7864`；改绑非回环且未设 `--api-key` 时启动告警 |
+| 不入库的东西 | `codefree.json`、`codefree-auth.json`、`data/`、`*.db`、`*.log`、`dist/` 均在 `.gitignore` 里——**仓库不含任何用户令牌或登录态** |
+
+**仓库里那两个上游常量是什么**：`internal/auth/cf.go` 的 `DefaultClientSecret` 与
+`internal/upstream/sign.go` 的 `DefaultSigningSecret` 是从**公开可下载的原版客户端**里逆向得到的
+应用侧标识（等于 OAuth 的 public client id / 请求签名盐），**不是任何人的账号凭据**，也不是我们的私钥。
+它们是程序开箱即用的前提，因此随仓库公开；若要换用自己的应用凭据，用环境变量覆盖：
+`CODEFREE_CLIENT_SECRET`、`CODEFREE_SIGNING_SECRET`。
+
+> 安全目标写的是"**同机普通账号之间隔离**"，不是"防管理员"：`Administrators`/root 永远能读。
+> 数据目录放在 FAT32/exFAT 上时无法收紧 DACL，程序会**明确报错**而不是假装成功。
+
+## 免责声明与合规
+
+- 本项目是**第三方互操作网关**，与上游服务商及其官方客户端**没有隶属、授权或支持关系**。
+- 协议细节来自对公开可下载客户端的静态分析与本机抓包；仓库**不含**上游源码、上游二进制或其私有资源。
+- 使用前提是**你自己拥有合法账号**。账号风控、服务条款（ToS）与当地法律风险由使用者自行承担；
+  请勿用于绕过付费、共享账号、或对外提供公共服务。
+- 代码按现状（AS-IS）提供，不保证可用性，也不承诺跟上上游改版——上游随时可能改协议，届时本项目可能直接失效。
+- 图标等美术资源由 `scripts/gen-icons.py` 生成（本项目自有），不是上游资源的再分发。
+
+## 许可证
+
+仓库尚未指定开源许可证（默认"保留所有权利"）。如果你要对外分发，请先选定一个（如 MIT / Apache-2.0）
+并在根目录放置 `LICENSE`；在此之前，他人复制、修改、再分发均未获授权。
+

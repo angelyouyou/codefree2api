@@ -33,6 +33,22 @@ coverage.*
 # Python 缓存（脚本在仓库内运行会生成）
 __pycache__/
 *.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# 临时与剖析产物
+*.tmp
+*.prof
+*.pprof
+*.trace
+
+# 发布/签名附属物
+checksums.txt
+*.sig
+*.p12
+*.cer
 
 # 前端测试依赖（tests/console 仅用 jsdom 做契约冒烟，不入库）
 node_modules/
