@@ -75,9 +75,16 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def wait_health(port, timeout=20.0):
+def wait_health(port, timeout=None, proc=None):
+    # 60s 默认值与 build-matrix.py / check-migration.py 保持一致：runner 上"刚链接的二进制 +
+    # 冷缓存 + 首次扫描"比本机慢得多，20s 会稳定误报成"服务没起来"。可用
+    # CODEFREE_WAIT_READY 覆盖。
+    if timeout is None:
+        timeout = float(os.environ.get("CODEFREE_WAIT_READY", "60"))
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if proc is not None and proc.poll() is not None:
+            return False
         try:
             with urllib.request.urlopen("http://127.0.0.1:%d/healthz" % port, timeout=1) as resp:
                 if resp.status == 200:
@@ -85,6 +92,34 @@ def wait_health(port, timeout=20.0):
         except Exception:  # noqa: BLE001
             time.sleep(0.2)
     return False
+
+
+def start_gateway(exe, port, data_dir, workdir):
+    """起网关，并把子进程输出写文件——失败时要能说清"为什么没起来"。
+
+    直接把 stdout/stderr 丢 DEVNULL 是这类脚本最常见的坑：CI 上只会看到
+    「服务没起来」，而真正的原因（端口、配置、权限、缺库）全被吞掉。
+    """
+    log_path = os.path.join(workdir, "gateway.out")
+    handle = open(log_path, "w+b")
+    proc = subprocess.Popen(
+        [exe, "-listen-addr", "127.0.0.1:%d" % port, "-data-dir", data_dir],
+        stdout=handle,
+        stderr=subprocess.STDOUT,
+    )
+    return proc, handle, log_path
+
+
+def dump_gateway_log(path, tail=20):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError as exc:
+        print("  （读不到网关输出：%s）" % exc)
+        return
+    print("  网关输出尾部（%d 行）：" % min(tail, len(lines)))
+    for line in lines[-tail:]:
+        print("    " + line)
 
 
 def find_exe():
@@ -218,14 +253,11 @@ def main(argv=None):
             return 3
         workdir = tempfile.mkdtemp(prefix="cf-console-neg-")
         port = free_port()
-        proc = subprocess.Popen(
-            [exe, "-listen-addr", "127.0.0.1:%d" % port, "-data-dir", os.path.join(workdir, "data")],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        proc, handle, log_path = start_gateway(exe, port, os.path.join(workdir, "data"), workdir)
         try:
-            if not wait_health(port):
-                print("服务没起来，无法做负向对照")
+            if not wait_health(port, proc=proc):
+                print("服务没起来，无法做负向对照（退出码 %s）" % proc.poll())
+                dump_gateway_log(log_path)
                 return 1
             print("负向对照：加载 http://127.0.0.1:%d/healthz（JSON，骨架断言必须全红）" % port)
             dom, _, _ = dump_dom(browser, "http://127.0.0.1:%d/healthz" % port, workdir)
@@ -239,6 +271,7 @@ def main(argv=None):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=10)
+            handle.close()
     if not exe:
         print("找不到网关可执行文件（先构建 dist/host，或传 --exe）；这一步记为环境跳过")
         return 3
@@ -247,16 +280,14 @@ def main(argv=None):
     data_dir = os.path.join(workdir, "data")
     port = free_port()
     print("浏览器：%s" % browser)
-    print("网关：%s（127.0.0.1:%d）" % (exe, port))
-    proc = subprocess.Popen(
-        [exe, "-listen-addr", "127.0.0.1:%d" % port, "-data-dir", data_dir],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    print("网关：%s（127.0.0.1:%d，数据目录 %s）" % (exe, port, data_dir))
+    proc, handle, log_path = start_gateway(exe, port, data_dir, workdir)
     report = Report()
     try:
-        if not wait_health(port):
-            print("服务没起来，无法继续")
+        if not wait_health(port, proc=proc):
+            print("服务没起来（退出码 %s），无法继续（等待上限 %ss，可用 CODEFREE_WAIT_READY 放宽）"
+                  % (proc.poll(), os.environ.get("CODEFREE_WAIT_READY", "60")))
+            dump_gateway_log(log_path)
             return 1
         dom, err, code = dump_dom(browser, "http://127.0.0.1:%d/console/" % port, workdir)
         print("  DOM 长度 %d 字节，浏览器退出码 %d" % (len(dom), code))
@@ -268,6 +299,7 @@ def main(argv=None):
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=10)
+        handle.close()
 
 
 if __name__ == "__main__":
