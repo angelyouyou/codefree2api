@@ -91,7 +91,7 @@ def find_go(explicit):
 class Step:
     """一个可执行步骤：命令 + 判定 + 平台适用性。"""
 
-    def __init__(self, sid, title, argv, cwd=None, platforms=None, note="", env=None):
+    def __init__(self, sid, title, argv, cwd=None, platforms=None, note="", env=None, exit3_skip=False):
         self.sid = sid
         self.title = title
         self.argv = argv
@@ -99,6 +99,10 @@ class Step:
         self.platforms = platforms  # None=全平台；"win"/"mac"/"unix"
         self.note = note
         self.env = env or {}
+        # exit3_skip 把"退出码 3"当成环境跳过。仓库里所有 check-*.py 对"这台机器验不了"
+        # 都用 3 表达（没有浏览器、没有待查产物…），门禁里必须映射成跳过而不是失败，
+        # 否则换一台机器跑 CI 就会红一片"未装 Chrome"这种与代码无关的东西。
+        self.exit3_skip = exit3_skip
 
     def applicable(self):
         if self.argv is None:
@@ -147,6 +151,11 @@ def run_step(step, verbose):
         # 于是退出码变 1。判据是"没有 FAIL 行、且只有这一条 go: 报错"，避免把真失败也放过。
         # 任何跑 `go test` 的步骤都可能撞上它（实测 docaudit 步骤偶发），所以按命令判断而不是按 sid。
         return PASS, cost, "全部包 ok；退出码 1 来自 Windows 清理临时文件的 unlinkat 噪音"
+    if proc.returncode != 0 and step.exit3_skip and proc.returncode == 3:
+        # 退出码 3 是仓库约定的"这台机器上没有可验对象"（比如没装浏览器、没产出待查
+        # 的 exe）。它不是通过，但也不是这次改动引入的失败，所以记跳过并保留原因。
+        tail = "\n".join(out.strip().splitlines()[-5:])
+        return SKIP, cost, step.note or ("环境跳过：%s" % tail)
     if proc.returncode != 0:
         tail = "\n".join(out.strip().splitlines()[-25:])
         log("  退出码 %d，输出尾部：\n%s" % (proc.returncode, tail))
@@ -251,6 +260,35 @@ def build_steps(args, go, bash, py):
             "Windows 资源（.syso 与源图同步 + exe 内 .rsrc 核对）",
             [py, "scripts/check-winres.py", "--go", go],
             platforms="win",
+        )
+    )
+
+    # —— PE 导入表：证明产物不依赖 VC 运行库 ——
+    # 干净机器上「解压即用」有一半取决于这一点：Go 静态链接理论上不碰 MSVC 运行库，
+    # 但一旦有人引入 cgo 或外部链接模式，产物就会在没装 VC++ Redistributable 的机器上
+    # 报「缺少 VCRUNTIME140.dll」。这种失败只发生在用户机器上，CI 里没人看得见，
+    # 所以按 PE 规范把导入表读出来逐个核对。纯 Python 解析，任何平台都能跑。
+    add(
+        Step(
+            "peimports",
+            "PE 导入表（只依赖系统 DLL，无 VC 运行库）",
+            [py, "scripts/check-pe-imports.py"],
+            note="没产出 dist/windows-*/codefree2api-server.exe",
+            exit3_skip=True,
+        )
+    )
+
+    # —— 真实浏览器回归：app.js 在 Chromium 里跑完才算数 ——
+    # jsdom 没有布局引擎，也没有宿主注册表的 MIME 处理；历史上两次事故（.js 被当
+    # text/plain、相对路径解析）都只在真浏览器里暴露。这一步起真服务 + 本机 Edge/Chrome
+    # 无头加载，判据是首屏占位被 JS 换掉。没装浏览器时退出码 3，记跳过。
+    add(
+        Step(
+            "console-browser",
+            "控制台真实浏览器回归（Chromium 无头，首屏占位被 JS 替换）",
+            [py, "scripts/check-console-browser.py", "--go", go],
+            note="本机没有 Edge/Chrome/Chromium",
+            exit3_skip=True,
         )
     )
 

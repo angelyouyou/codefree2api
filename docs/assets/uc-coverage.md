@@ -1,6 +1,6 @@
 # UC 覆盖报告（§15 全量 128 条）
 
-> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-12 17:36，耗时 559.0s。
+> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-12 23:48，耗时 524.1s。
 
 > 判定口径：`自动可跑` = 指向的测试/脚本执行通过即认为该用例通过；`部分自动化` = 主干已断言、缺口写在备注里；其余四类是**当前无法在 CI 里证明**的用例，按原因分类，不做"已通过"表述。
 
@@ -136,7 +136,7 @@
 | UC-SEC-04 | P1 | 需要目标平台真机 | `—` | — | 需真实外网/防火墙环境验证告警与文档口径 |
 | UC-OPS-01 | P0 | 部分自动化 | `go test ./cmd/server -run ^TestRunReleasesListenerAfterStop$` | ✅ 通过 | 停监听/关库/日志 flush 已断言；Windows 无法投递 SIGTERM，POSIX 上的 10s 退出待 CI |
 | UC-OPS-02 | P1 | 自动可跑 | `go test ./internal/store -run ^TestOpenReportsCorruptDatabase$` | ✅ 通过 |  |
-| UC-OPS-03 | P2 | 需要目标平台真机 | `—` | — | `go test -race` 需要 C 编译器，本机无 gcc/clang |
+| UC-OPS-03 | P2 | 需要目标平台真机 | `—` | — | 本机无 C 编译器；CI 的 build job 三平台矩阵已跑 `go test ./... -race -count=1`（结论来自 CI，本机从未执行） |
 | UC-OPS-04 | P1 | 自动可跑 | `go test ./cmd/server -run '^TestRunReportsPortInUse$|^TestListenerPID'` | ✅ 通过 |  |
 | UC-OPS-05 | P0 | 自动可跑 | `go test ./internal/platform -run ^TestDataDir$` | ✅ 通过 |  |
 | UC-OPS-06 | P1 | 自动可跑 | `go test ./internal/platform -run '^Test(Harden|ACLChecker)'` | ✅ 通过 | HardenFile/HardenDir 在 Windows 上写 DACL、POSIX 上 chmod；5 个用例含 2 个负向对照（放开给 Everyone / 保留继承 ACE 都必须被判红），防止"检查器永远说 OK" |

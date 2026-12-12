@@ -605,7 +605,7 @@
       "kind": "os",
       "check": "",
       "runnable": false,
-      "note": "`go test -race` 需要 C 编译器，本机无 gcc/clang"
+      "note": "本机无 C 编译器；CI 的 build job 三平台矩阵已跑 `go test ./... -race -count=1`（结论来自 CI，本机从未执行）"
     },
     {
       "id": "UC-OPS-04",

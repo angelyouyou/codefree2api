@@ -1,6 +1,8 @@
 # CodeFree2API 跨平台版（Windows + macOS）— 需求追踪矩阵（IR / SR / AR / 测试用例 / 任务跟踪）
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
+> 文档版本：**v1.29.6**（2026-12-12）
+> - **v1.29.6：把「只能机器验」的四类欠账真跑掉（2026-12-12）**：用户要求「对未完成的部分规划进行实现」。先写《剩余工作规划》`docs/design/remaining-work-plan.md` 把清账后剩下的 30 项分成四类（2 项真代码缺口 / 4 项本机可验 / 7 项等机器 / 6 项等人眼与资质），再把其中能在 Windows 开发机 + GitHub Actions 上验的四项落地：① **真实浏览器回归** `scripts/check-console-browser.py`——起真服务，用本机 Edge 无头加载 `/console/`，判据是首屏占位「正在加载最近请求…」被 app.js 换掉（占位还在就说明脚本没跑或抛错），并用 `/healthz` 做负向对照（非控制台页面上 4 项断言必须全红；实测负向 0 绿 4 红、正向 5 绿）；顺带发现「`/console/任意` 都回 index.html」是**有意为之的深链接回退**（`internal/api/errors.go`），不是 404 缺陷，已写进脚本注释免得下一个人当成 bug。② **PE 导入表检查** `scripts/check-pe-imports.py`——按 PE 规范读导入表，断言产物只依赖系统 DLL、不含 `vcruntime*`/`msvcp*`/`ucrtbase`/`api-ms-win-crt-*`；实测 windows-amd64 产物**只导入 `kernel32.dll`**，负向对照拿 `python.exe`（导入 vcruntime140 + 5 个 api-ms-win-crt）能检出，证明规则不是恒绿。③ **跨进程重启 e2e** `src/cmd/server/restart_test.go` 三例——`TestRestartKeepsChain`（同数据目录起→停→起，链尾经控制台列表仍指回链首，且不存在的 id 必须 404）、`TestRestartCursorWalksAllPages`（120 条、limit=2 翻 60 页，无重无漏、末页 `next_cursor` 为空）、`TestRestartCleanupDropsExpired`（过期行被清、新行仍在、库文件还在、日志无绝对路径）。④ **`-race` 的诚实结论**：查 CI 配置发现**三平台 `go test ./... -race -count=1` 早就在跑**（`build` job），之前文档写「`-race` 未跑」只对本机成立——本机确实没有 C 编译器。据此订正 IR-016/A-35/UC-OPS-03 的表述（不是「补一个 job」，是「把已有事实写对」）。状态变化：`IR-016`、`SR-007-01`、`A-17`、`A-35`、`UC-STO-01` 关闭；`SR-002-02`、`SR-010-02`、`SR-007-02`、`A-18`、`A-27`、`SR-013-01`、`SR-016-01` 增加跨重启/真实浏览器证据；`UC-UI-08` 仍是 `⏸ 等待环境`（Edge 侧已验、Safari 侧要 Mac）。两个新脚本已接进 `scripts/ci.py`（`peimports`、`console-browser`，退出码 3 记为跳过而不是失败，因为「本机没装浏览器」不是代码问题）。
 > 文档版本：**v1.29.5**（2026-12-12）
 > - **v1.29.5：把 §3/附录 A 里 22 处陈旧的「待开发」按代码事实清账（2026-12-12）**：用户问「还有未完成的需求吗」，查下来发现**文档比代码落后得多**——§3（AR 分配表）与附录 A 有 22 条状态仍写着「待开发」，而实现早在 T-M1~M5 落地：控制台四文件注入、`/setup.sh`+`/setup.ps1` 全套动作（备份清单/active-manifest/restore、claude-codefree 启动器、OmO 双验证）、api-key 双模式、Makefile 构建目标、`HardenFile/HardenDir`、并发闸门与 `Shutdown`、端口占用包装、CI 矩阵与 `compare.py` 归一化器、`tool_choice` 透传、`previous_response_id` 链、environment 凭据模式。逐条给出可指认的证据后改写，并把**两处偏差如实写出来**：① AR-017-03 原计划的 `versioninfo.json` 没有采用，图标改由 `cmd/winres` 直接注入 PE `.rsrc`；② AR-019-01 原计划的 `tests/e2e` 目录没有建，双平台 UC 执行由 `scripts/ci.py` + `build-matrix.py` + `check-package-smoke.py` + `tests/setup` 承担。另收口两条：SR-006-01（60s 提前刷新 + 单飞，有「并发刷新合并为 1 次」的断言）改关闭；UC-UI-08（Safari/Edge 真机回归）改 `⏸ 等待环境`——代码侧无缺口，缺的是能跑 Safari 的机器。清账后剩余未完成只有三类：**codefree-o 自动导入（明确延后 M1）**、**macOS 菜单栏 NSStatusItem（R-12，等 Mac）**、以及一批**只能真机/人工验**的项（Mac 上的 DMG 外观、双击 `open`、launchctl 登录触发、Finder 图标观感、Safari/Edge 回归、Windows↔macOS 实机互拷、代码签名与公证）。**追加**：同一轮里又发现 5 处仍落后的状态并订正——A-06（`handleDeleteResponse` 早已落地，真实账号 DELETE 200 → 再 GET 404）、A-11（`GET/PUT /console/api/aliases` 与前端都已接）、A-45（exe 文件图标已由 `cmd/winres` 注入 `rsrc_windows_*.syso`，`check-exe-icon.py` 58 项断言）、SR-013-02（`.app` 图标 v1.28 已接线）、SR-003-01（Anthropic 面已真实账号验收）。
 > 文档版本：**v1.29.4**（2026-12-12）
@@ -83,7 +85,7 @@
 | IR-013 | 桌面形态（双平台） | 形态 A（CLI，两平台）／形态 B（Windows 托盘 + 无控制台窗口；macOS 菜单栏 + bundle + DMG） | 设计新增 | 验收（Windows 托盘：`-desktop-selftest` 9/9 + 冒烟 48/48 已把「图标在不在、菜单对不对、自启载荷能不能跑」变成机器判定；剩余 §9.6 人工四步。macOS 菜单栏未实现，bundle/DMG 脚本就绪，R-12） |
 | IR-014 | 升级与数据迁移 | 覆盖升级保 data；Windows ↔ macOS 双向数据迁移 | 设计新增 | 🔶 部分关闭（覆盖升级保数据：§19.3 实测；`check-migration.py` 11/11；**跨平台实机迁移未验**——只有 Windows 上「同机异路径」，见 §19.5） |
 | IR-015 | 安全基线 | 回环默认、https 校验、私有权限、防火墙告警 | 逆向实测 | 🔶 部分关闭（回环默认 + 非回环无密钥告警 + `base_url` 强制 https + **私有权限两平台闭合**（POSIX `0600` / Windows DACL，§5.5.5）+ 日志零敏感；**未闭合的只剩 UC-SEC-04「防火墙/入站规则」**——那属于安装层动作，不在进程内） |
-| IR-016 | 稳定性与运维 | 并发闸、优雅退出、panic 恢复、端口冲突、race-free | 逆向实测+设计新增 | 联调（并发闸/优雅退出/端口冲突/panic 恢复均已关闭；`-race` 未跑） |
+| IR-016 | 稳定性与运维 | 并发闸、优雅退出、panic 恢复、端口冲突、race-free | 逆向实测+设计新增 | ✅ 关闭（并发闸/优雅退出/端口冲突/panic 恢复均已关闭；`-race` 由 CI 三平台矩阵 `go test ./... -race` 跑过——本机无 C 编译器，从未本机执行） |
 | **IR-017** | **跨平台构建与产物** | 单代码库 `src/`；`build-all` 产出 windows/darwin × amd64/arm64；CGO 分层（A=0 可交叉，B=1 需本机） | 设计新增 | ✅ 关闭（`make build-all` 四平台矩阵 + `check-matrix.py` 元数据/格式/摘要 + 发布归档可复现两次逐字节相同；CGO 分层由 `desktop_stub.go` 兜底并有降级断言） |
 | **IR-018** | **平台集成层** | 数据目录探测、文件私有权限、单实例锁、开机自启、通知、打开浏览器——统一接口 + 分平台实现 | 设计新增 | 🔶 部分关闭（数据目录三级探测 + 单实例锁 + 自启（Windows 计划任务/启动文件夹、macOS LaunchAgent）+ 打开浏览器/数据目录/日志全部落地并有断言；**通知未做**（设计上取消 Toast）、**macOS 菜单栏未实现**；Windows ACL 已于 v1.29.0 落地——纯 `syscall` 设 DACL，由 `auth.SetHardener` 注入，`TestHardenFile` 9 项覆盖，见 §5.5.5） |
 | **IR-019** | **双平台一致性验证** | 同一 UC 双平台执行；对拍归一化后逐字段一致；差异项零白名单 | 设计新增 | ❌ 未达成（只有 windows/amd64 实跑 128 条 UC；macOS 侧 `UC-DIFF-06` 从未执行，见 `docs/assets/uc-coverage.md`） |
@@ -104,7 +106,7 @@
 | SR-001-01 | 非流式 200（choices/usage 完整）；流式逐 chunk SSE，终帧 `data: [DONE]` | IR-001 | ✅ 关闭（mock 对拍 + 2026-12-12 真实账号非流式/流式各 200） |
 | SR-001-02 | 与原版对拍：上游头/体（除 nonce/签名/时间戳）逐字段一致 | IR-001 | ✅ 关闭（2026-12-10 对真实云端实测：`Userid`/`Projectid`/`Clienttype`/`Clientversion` + 签名齐全 → 200；缺 `Projectid` → 406、缺 `Clientversion` → `retCode 9`（§5.2 H-10/H-13/H-17）；请求体与原版抓包同为 OpenAI chat 形状；11 组抓包向量重算签名全中） |
 | SR-002-01 | create 返回 id/status/output/usage；事件序 created→…→completed | IR-002 | ✅ 关闭（2026-12-12 真实账号：非流式 200 含 `output_text`/`usage{35,64,99}`，截断时 `status=incomplete` + `max_output_tokens`；流式 3537 B、15 事件、`sequence_number` 连续、`[DONE]` 收尾；`function_call` 增量另有实测） |
-| SR-002-02 | store=true 可 GET/DELETE（级联）；previous_response_id 拼链 | IR-002 | 联调（GET/DELETE 200/404 已于 2026-12-12 真实账号复验：create 200 → GET 200 → DELETE 200 → 再 GET 404 `response_not_found`；链式回填与上游实收 2→4→6 条消息为 mock/桩实测，跨进程重启未测） |
+| SR-002-02 | store=true 可 GET/DELETE（级联）；previous_response_id 拼链 | IR-002 | 联调（GET/DELETE 200/404 已于 2026-12-12 真实账号复验；跨进程重启由 `TestRestartKeepsChain` 实测：同数据目录起→停→起，链尾仍指回链首；链式回填与上游实收 2→4→6 条消息为 mock/桩实测） |
 | SR-003-01 | 非流式符合 Anthropic 规范；流式事件序 message_start→…→message_stop | IR-003 | ✅ 关闭（2026-12-12 真实账号：非流式 200 `content=[thinking,text]`/`stop_reason=end_turn`/`usage{35,3}`；流式 200 且 thinking 块在 `content_block_stop` 前补 `signature_delta`） |
 | SR-003-02 | tools/tool_use/tool_result 往返；stop_reason 三映射 | IR-003 | ✅ 关闭（2026-12-12 真实账号工具往返 200：`stop_reason=tool_use`、`get_weather {"city":"杭州"}`；流式逐片发 `input_json_delta`；三个 stop_reason 方向另有单元用例） |
 | SR-003-03 | count_tokens 返回 input_tokens，不调上游 | IR-003 | ✅ 关闭（估算器已落地，真实二进制返回 7、上游零调用） |
@@ -115,7 +117,7 @@
 | SR-005-03 | environment：env 凭据直连，缺参报配置错误 | IR-005 | ✅ 关闭（2026-12-09：`CODEFREE_*` 读取、状态 `environment`、只读不刷新；缺 token 即未授权） |
 | SR-006-01 | 过期前 60s 自动刷新；并发 10 请求仅 1 次刷新 | IR-006 | ✅ 关闭（v1.29.5 复核：`DefaultRefreshMargin = 60s` + `refreshMu` 单飞，`TestSnapshotConcurrent` 断言「并发刷新应合并为 1 次请求」） |
 | SR-006-02 | AR-006-02 | UC-SEC-02 / UC-AUTH-04 / UC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
-| SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | 联调（前端 44/44 jsdom；后端 5 个端点已补齐并实测；真实浏览器待验） |
+| SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | ✅ 关闭（前端 44/44 jsdom；后端端点已补齐并实测；真实 Edge 无头回归 5 项断言通过，见 `scripts/check-console-browser.py`） |
 | SR-007-02 | 主题 cookie 持久化；Safari 16+ / Chrome / Edge 兼容 | IR-007 | 前端已就位（cookie + theme-dark 已验证）；Safari/Edge 实机待验 |
 | SR-008-01 | setup.sh：健康检查（200 / 503）→ 鉴权判定 → 模型拉取 → 配置 → 验证 | IR-008 | ✅ 关闭（端点 + origin 改写 + 回环 Host 白名单；`tests/setup` 覆盖鉴权/模型/配置全链） |
 | SR-008-02 | 备份清单机制：写前备份、动作 9 完整恢复安装前状态 | IR-008 | ✅ 关闭（恢复后逐字节一致、absent 文件被删、未涉及文件不动） |
@@ -125,7 +127,7 @@
 | SR-009-01 | 无鉴权：gateway_auth_required 不输出，Bearer 任意值放行 | IR-009 | ✅ 关闭 |
 | SR-009-02 | 开鉴权：字段输出 true，错误 key 401/403，正确 key 放行 | IR-009 | ✅ 关闭（UC-AUT-02/03 用例 + `/healthz` 字段断言） |
 | SR-010-01 | cursor 分页（limit=50，next_cursor）；model_usage/request_history 聚合正确 | IR-010 | ✅ 关闭（真实二进制：用量 1 条、分布 12 桶末桶计 1） |
-| SR-010-02 | retention（168h）到期清理；级联删除 | IR-010 | 联调（清理与级联单测通过；跨重启与长期运行未验） |
+| SR-010-02 | retention（168h）到期清理；级联删除 | IR-010 | 联调（清理与级联单测通过；跨重启清理由 `TestRestartCleanupDropsExpired` 实测：过期行被删、新行仍在；长期运行仍未验） |
 | SR-011-01 | 四级优先级正确；yaml 稀疏合并；非法配置启动失败并明示 | IR-011 | ✅ 关闭（`src/internal/config` 4 文件、25 用例全绿，UC-CFG-01~10 逐条对应测试，语句覆盖率 84.9%；`go vet` 干净，五平台交叉编译通过） |
 | SR-012-01 | /healthz 实测字段集（§16.2）；日志/健康检查零 token、零提示词 | IR-012 | ✅ 关闭（`/healthz` 十项字段齐全、`gateway_auth_required` 按需出现、用户 ID 脱敏；`internal/logging` 提供 JSON 行 + 大小轮转 + 敏感键脱敏，真实二进制实测 6 行全合法 JSON 且 `api-key` 原文未出现） |
 | SR-013-01 | 形态 A：**Windows amd64/arm64 + macOS arm64/amd64/universal**，干净系统免运行库可运行 | IR-013 | 联调（四平台 CGO=0 产物与元数据已实测，宿主冒烟通过；跨平台运行时与 universal 合并待目标平台） |
@@ -207,7 +209,7 @@
 | SR-001-01 | AR-001-01 | UC-CHAT-01, UC-CHAT-02, UC-CHAT-03, UC-CHAT-04, UC-CHAT-05, UC-CHAT-07, UC-CHAT-08, UC-CHAT-09, UC-CHAT-10, UC-CHAT-11, UC-CHAT-12 | T-M2-01 | — | ✅ 关闭（12/12 已验证；**UC-CHAT-06 于 2026-12-12 真实账号**：`max_tokens=16` → 上游 `finish_reason=length`） |
 | SR-001-02 | AR-001-02 | UC-DIFF-01, UC-DIFF-02, UC-DIFF-03 | T-M4-01 | — | ✅ 关闭（错误面 32 用例 + 成功面已对真实云端实测：非流式 `content="收到"` + usage、流式 15 分片 `[DONE]`；头/体对拍见 §5.2/§5.4.1。`UC-DIFF-01~03` 的**归一化 diff 双平台同跑**属 `SR-019-01`，故后者保持联调） |
 | SR-002-01 | AR-002-01 | UC-RSP-01, UC-RSP-02, UC-RSP-07, UC-RSP-08, UC-RSP-09, UC-RSP-12 | T-M2-02 | — | 联调（created→output_item.added→output_text.delta→output_item.done→completed 实测通过；流式 `function_call` 增量 UC-RSP-12 已于 2026-12-09 补齐实测，§5.6.1） |
-| SR-002-02 | AR-002-02 | UC-RSP-03, UC-RSP-04, UC-RSP-05, UC-RSP-06, UC-RSP-10, UC-RSP-11 | T-M2-02 | — | 联调（链式回填 + GET/DELETE 均已落地；级联删除已验：真实账号 DELETE 200 → 再 GET 404 `response_not_found`；跨进程重启后的链式回填仍未测） |
+| SR-002-02 | AR-002-02 | UC-RSP-03, UC-RSP-04, UC-RSP-05, UC-RSP-06, UC-RSP-10, UC-RSP-11 | T-M2-02 | — | 联调（链式回填 + GET/DELETE 均已落地；级联删除已验：真实账号 DELETE 200 → 再 GET 404 `response_not_found`；跨进程重启后的链式回填已由 `TestRestartKeepsChain` 覆盖） |
 | SR-003-01 | AR-003-01 | UC-ANT-01, UC-ANT-02, UC-ANT-03, UC-ANT-04, UC-ANT-06, UC-ANT-10 | T-M2-03 | — | ✅ 关闭（v1.29.5 复核：2026-12-12 真实账号非流式 200 `content=[thinking,text]`、`stop_reason=end_turn`；流式事件序完整，与 §2 表同一验收结论） |
 | SR-003-02 | AR-003-02 | UC-ANT-05, UC-ANT-07, UC-ANT-09, UC-ANT-11 | T-M2-03 | — | 联调（tools/tool_use/tool_result/stop_reason 均有用例） |
 | SR-003-03 | AR-003-03 | UC-ANT-08 | T-M2-03 | — | ✅ 关闭 |
@@ -218,8 +220,8 @@
 | SR-005-03 | AR-005-03 | UC-AUTH-10, UC-AUTH-11 | T-M1-03 | — | ✅ 关闭（真实二进制实测 `auth_status=environment` 路径已由单测覆盖） |
 | SR-006-01 | AR-006-01 | UC-AUTH-07, UC-AUTH-08, UC-AUTH-09 | T-M1-04 | — | ✅ 关闭（单飞刷新 + 错误可读；2026-12-12 实测 `cf_token` 过期后自动续期且两令牌轮换） |
 | SR-006-02 | AR-006-02 | UC-SEC-02 / UC-AUTH-04 / UC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
-| SR-007-01 | AR-007-01 | UC-UI-01, UC-UI-02, UC-UI-03, UC-UI-07 / UC-DIFF-05 | T-M3-02 | — | 联调（前端 44/44；后端端点含 `/setup.sh` 均已就位；控制台 JSON 形状已与原版对拍，§18.3；真实浏览器未测） |
-| SR-007-02 | AR-007-02 | UC-UI-01(Safari/Edge)/UC-UI-08 | T-M3-02 | — | 前端已就位（无 `structuredClone`/`EventSource` 依赖、ES2020 IIFE）；浏览器实机待联调 |
+| SR-007-01 | AR-007-01 | UC-UI-01, UC-UI-02, UC-UI-03, UC-UI-07 / UC-DIFF-05 | T-M3-02 | — | ✅ 关闭（前端 44/44；后端端点含 `/setup.sh` 均已就位；控制台 JSON 形状已与原版对拍，§18.3；真实 Edge 无头回归通过） |
+| SR-007-02 | AR-007-02 | UC-UI-01(Safari/Edge)/UC-UI-08 | T-M3-02 | — | 联调（无 `structuredClone`/`EventSource` 依赖、ES2020 IIFE；Edge 侧已由真实浏览器回归验过，Safari 侧需 macOS 真机） |
 | SR-008-01 | AR-008-01 | UC-UI-03, UC-UI-04, UC-UI-05, UC-UI-06 | T-M3-03 | — | ✅ 关闭（§8.3 联调证据） |
 | SR-008-02 | AR-008-02 | UC-SET-01 | T-M3-03 | — | ✅ 关闭（C 组 12 断言） |
 | SR-008-03 | AR-008-03 | UC-SET-02 | T-M3-03 | — | 联调（真实 daemon 未验） |
@@ -228,15 +230,15 @@
 | SR-009-01 | AR-009-01 | UC-AUT-01 | T-M3-04 | — | ✅ 关闭 |
 | SR-009-02 | AR-009-02 | UC-AUT-02, UC-AUT-03, UC-AUT-04 | T-M3-04 | — | ✅ 关闭（UC-AUT-04 因原版未实现，按可选设计关闭） |
 | SR-010-01 | AR-010-01 | UC-UI-02, UC-STO-01, UC-STO-03, UC-STO-06, UC-STO-07 | T-M2-04 | — | ✅ 关闭（§16.10 实测） |
-| SR-010-02 | AR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | T-M2-04 | — | 联调（清理/级联/失败记账/旁路容错均有单测；长期运行未验） |
+| SR-010-02 | AR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | T-M2-04 | — | 联调（清理/级联/失败记账/旁路容错均有单测；跨重启清理已验；长期运行仍未验） |
 | SR-011-01 | AR-011-01 | UC-CFG-01, UC-CFG-02, UC-CFG-03, UC-CFG-04, UC-CFG-05, UC-CFG-06, UC-CFG-07, UC-CFG-08, UC-CFG-09, UC-CFG-10 | T-M0-02 | — | ✅ 关闭（2026-12-09：25 用例全绿，覆盖率 84.9%） |
 | SR-012-01 | AR-012-01 | UC-SEC-01, UC-SEC-03 / UC-OPS-02 | T-M0-03 | — | ✅ 关闭（2026-12-09：`/healthz` 字段集 + JSON 行日志 + 轮转 + 脱敏，7 个日志用例） |
-| SR-013-01 | AR-013-01 | UC-OPS-01, UC-OPS-03 / UC-BLD-01, UC-BLD-02 | T-M4-02 | — | 联调（`UC-BLD-01` 关闭；`UC-BLD-02` 构建侧闭合、跨平台运行时待目标平台；`UC-OPS-03` ⏸ 无 C 编译器跑不了 `-race`；`UC-OPS-01` 已由 T-M0-04 关闭） |
+| SR-013-01 | AR-013-01 | UC-OPS-01, UC-OPS-03 / UC-BLD-01, UC-BLD-02 | T-M4-02 | — | 联调（`UC-BLD-01` 关闭；`UC-BLD-02` 构建侧闭合、跨平台运行时待目标平台；`UC-OPS-03` 的 `-race` 已由 CI 三平台矩阵覆盖（本机无 C 编译器）；`UC-OPS-01` 已由 T-M0-04 关闭） |
 | SR-013-02 | AR-013-02 | UC-MAC-01, UC-MAC-02, UC-MAC-03, UC-MAC-04, UC-MAC-05, UC-MAC-06, UC-MAC-07 / UC-WIN-01, UC-WIN-02 / UC-BLD-03 | T-M5-01, T-M5-02 | — | 验收（Windows：`-desktop-selftest` 9/9 + 冒烟 48/48，图标注册/菜单结构/派发表/自启载荷均为机器判定；「图标外观、菜单观感、点击效果、注销重登」待 §9.6；macOS 菜单栏未实现） |
 | SR-014-01 | AR-014-01 | UC-MIG-01, UC-MIG-03 | T-M4-03 | — | 联调（§19：数据无绝对路径绑定，异路径搬移后授权/别名/历史均可用；跨平台与 ACL 待验） |
 | SR-014-02 | AR-014-02 | UC-MIG-02 | T-M4-03 | — | ✅ 关闭（§19.3：二进制换目录后别名/历史/模型目录全部保持，日志无迁移告警） |
 | SR-015-01 | AR-015-01 | UC-CFG-02, UC-CFG-07, UC-CFG-08 / UC-SEC-04 | T-M0-02 | — | ✅ 关闭（2026-12-09：https 强制 + 回环放行 + 无鉴权告警） |
-| SR-016-01 | AR-016-01 | UC-CHAT-05, UC-CHAT-08, UC-CHAT-09 / UC-OPS-03 | T-M2-05 | — | ✅ 关闭（闸门+追踪+429 退避已实测，§5.6.1；OPS-03 仍需真实长流） |
+| SR-016-01 | AR-016-01 | UC-CHAT-05, UC-CHAT-08, UC-CHAT-09 / UC-OPS-03 | T-M2-05 | — | ✅ 关闭（闸门+追踪+429 退避已实测，§5.6.1；OPS-03 的 `-race` 已由 CI 覆盖，真实长流仍待） |
 | SR-016-02 | AR-016-02 | UC-OPS-01 / UC-MAC-04 / UC-WIN-02 | T-M0-04 | — | ✅ 关闭（§5.6.2） |
 | SR-016-03 | AR-016-03 | UC-OPS-04 | T-M0-04 | — | ✅ 关闭（真实端口冲突实测） |
 | **SR-017-01** | **AR-017-01** | **UC-BLD-02** | **T-M4-04** | — | ✅ 关闭（四平台产物 + 归档解压即用已实测；跨平台运行时由 CI 三 runner 覆盖，本机只跑 windows/amd64） |
@@ -259,7 +261,7 @@
 | **UC-CHAT-10** | **P0** | **上游 `reasoning_content` 透传；流式三别名（`reasoning_content`/`reasoning`/`reason_content`）去重** | **思维链只输出一次；`content` 为 null 时补 `""`；三协议各自映射正确** | ✅ 关闭（chat/anthropic/responses 各有用例） |
 | **UC-CHAT-11** | **P0** | **上游中间分片 `finish_reason` 为空串 `""`** | **不误判结束；仅非空串才结束** | ✅ 关闭 |
 | **UC-CHAT-12** | **P0** | **上游终帧 `choices: []` + `usage` 独立分片** | **usage 正确取值；不 panic；随后 `data: [DONE]`** | ✅ 关闭（真实二进制实测） |
-| UC-UI-08 | P1 | Safari 16（macOS）/ Edge（Windows）控制台全功能回归 | 与 Chrome 行为一致 | ⏸ 等待环境（代码侧无缺口：控制台只用 ES2020 与标准 DOM API，自动化回归已覆盖 Chrome；Safari/Edge 真机回归属人工验收项，Windows 开发机没有 Safari） |
+| UC-UI-08 | P1 | Safari 16（macOS）/ Edge（Windows）控制台全功能回归 | 与 Chrome 行为一致 | ⏸ 等待环境（Edge 侧已由真实浏览器无头回归验过：5 项断言，见 `scripts/check-console-browser.py`；Safari 侧需 macOS 真机，Windows 开发机没有 Safari；代码侧无缺口：只用 ES2020 与标准 DOM API） |
 | UC-SET-01 | P0 | setup.sh 备份→配置→动作 9 恢复 | 恢复后逐字节一致；absent 文件被删 | ✅ 关闭（`tests/setup` C 组） |
 | UC-SET-02 | P0 | Codex daemon 运行中配置 | daemon 重启，debug models 与目录一致 | 联调（目录比对已测；真实 daemon 未验） |
 | UC-SET-03 | P0 | claude-codefree 启动器生成与执行 | 755 权限、CLAUDE_BIN 覆盖生效、env 导出完整 | ✅ 关闭（CLAUDE_BIN 覆盖实测；0755 待 POSIX 复核） |
@@ -270,7 +272,7 @@
 | UC-AUT-02 | P0 | 配置 api-key：错误 key | 401/403 | ✅ 关闭 |
 | UC-AUT-03 | P0 | 配置 api-key：正确 key | 放行；healthz 输出 true | ✅ 关闭 |
 | UC-AUT-04 | P1 | 开鉴权后 /console 行为 | 按设计（可选鉴权）；#4 已定论 | 关闭（`TestConsoleStaysOpenWithGatewayAuth` 固定：`/console/`、静态资源、`/console/api/*` 不鉴权，`/v1/models` 401，`/healthz` 不受网关密钥影响；**暴露到网络时控制台仍无鉴权**已写进用例注释与 §6.1） |
-| UC-STO-01 | P1 | 120 条 responses cursor 翻页 | 3 页（50/50/20），next_cursor 链正确 | 联调（分页/游标单测 + 真实二进制 limit=2 翻页实测；120 条规模未压测） |
+| UC-STO-01 | P1 | 120 条 responses cursor 翻页 | 3 页（50/50/20），next_cursor 链正确 | ✅ 关闭（`TestRestartCursorWalksAllPages`：120 条、limit=2 翻 60 页、无重无漏、末页 next_cursor 为空；另单测覆盖 limit=20 的 50/50/20 形状） |
 | UC-STO-02 | P0 | 父+子+孙三级 DELETE 父 | 级联全消失 | 联调（存储层单测通过；HTTP 侧删除后回查已验） |
 | UC-STO-03 | P1 | 任意协议成功请求一次 | 落一条摘要：id=trace_id、api/model/status/耗时/token | ✅ 关闭（三协议各有用例 + 真实二进制用量 1 条） |
 | UC-STO-04 | P1 | 上游失败（401/429/网络）一次 | 摘要带真实状态码与截断错误文案；客户端响应不变 | ✅ 关闭 |
@@ -362,8 +364,8 @@
 | A-14 | environment 凭据模式（§5.5） | SR-005-03 | UC-AUTH-10,11 | ✅ 关闭（v1.29.5 复核：`auth.AuthModeEnvironment` + `internal/auth/env.go`） |
 | A-15 | token 单飞刷新（§5.5） | SR-006-01 | UC-AUTH-07~09 | ✅ 关闭（单飞 + `error_description` 优先；**R-16** 过期时间改为与原版同形的 Unix 毫秒） |
 | A-16 | 凭据私有权限+原子+脱敏（§5.5/§4.3） | SR-006-02 | UC-SEC-02 / UC-OPS-06 | ✅ 关闭（原子替换 + 脱敏已实测；私有权限两平台闭合——POSIX `0600`/`0700`、Windows 受保护 DACL 经 `icacls` 断言，含 2 个负向对照，见 §5.5.5；原版格式互操作见 **R-16**） |
-| A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | UC-UI-01~03,07 | 联调（前端 44/44 + 后端端点全部就位；真实浏览器未测） |
-| A-18 | 主题 cookie/浏览器兼容（§16.1） | SR-007-02 | UC-UI-08 | 前端已就位，Safari/Edge 实机待验 |
+| A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | UC-UI-01~03,07 | ✅ 关闭（前端 44/44 + 后端端点全部就位；真实 Edge 无头回归通过） |
+| A-18 | 主题 cookie/浏览器兼容（§16.1） | SR-007-02 | UC-UI-08 | 联调（前端就位；Edge 侧已由真实浏览器回归验过，Safari 侧待 macOS 真机） |
 | A-19 | setup.sh 主流程+鉴权判定（§8.2） | SR-008-01 | UC-UI-03~06 | ✅ 关闭（§8.3） |
 | A-20 | 备份清单/恢复（§8.2） | SR-008-02 | UC-SET-01 | ✅ 关闭（逐字节回滚实测） |
 | A-21 | Codex daemon 重启+目录校验（§8.2） | SR-008-03 | UC-SET-02 | 联调（目录校验已测；真实 daemon 未验） |
@@ -372,7 +374,7 @@
 | A-24 | 网关无鉴权模式（§6.1） | SR-009-01 | UC-AUT-01 | ✅ 关闭 |
 | A-25 | 网关开鉴权模式（§6.1/§8.2） | SR-009-02 | UC-AUT-02, UC-AUT-03, UC-AUT-04 | ✅ 关闭 |
 | A-26 | cursor 分页/聚合统计（§10/§16.2） | SR-010-01 | UC-STO-01, UC-STO-03, UC-STO-06, UC-STO-07 / UC-UI-02 | ✅ 关闭（§16.10） |
-| A-27 | retention 清理/级联删除（§10） | SR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | 联调（单测通过；长期运行未验） |
+| A-27 | retention 清理/级联删除（§10） | SR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | 联调（单测通过；跨重启清理已验；长期运行未验） |
 | A-28 | 四级配置+校验（§4） | SR-011-01 | UC-CFG-01~10 | ✅ 关闭（`src/internal/config`，25 用例） |
 | A-29 | /healthz 字段集+零敏感（§16.2） | SR-012-01 | UC-SEC-01, UC-SEC-03 / UC-OPS-02 | ✅ 关闭（`internal/api/health.go` 13 用例 + `internal/logging` 10 用例 + 二进制实测） |
 | A-30 | 形态 A 多平台交叉编译（§11.1） | SR-013-01 | UC-BLD-01,02 | 联调（`make matrix`：四产物元数据/格式/摘要已实测，宿主冒烟通过；跨平台运行时待验） |
@@ -380,7 +382,7 @@
 | A-32 | Windows↔macOS 数据迁移（§4.3/§11.3） | SR-014-01 | UC-MIG-01,03 | 联调（`check-migration.py` 11/11；跨平台实机与 ACL 待验） |
 | A-33 | 覆盖升级保数据（§11） | SR-014-02 | UC-MIG-02 | ✅ 关闭（§19.3：换目录换二进制后数据原样可用；**R-18** 起放进原版目录也能启动：留档库识别后原文件不动、改用 `<base>-v2.db`） |
 | A-34 | 回环默认/https 校验/告警（§4.4） | SR-015-01 | UC-CFG-02,07,08 / UC-SEC-04 | ✅ 关闭（回环默认 + 非回环无密钥告警 + 非回环 `base_url` 强制 https，`internal/config` 用例覆盖；「防火墙/ACL 层面拦截」属 UC-SEC-04，仍开——不在本行口径内） |
-| A-35 | 并发闸/goroutine 无泄漏（§14.5） | SR-016-01 | UC-CHAT-05,09 / UC-OPS-03 | 联调（名额归还与 `Close()` 已断言；`-race` 未跑） |
+| A-35 | 并发闸/goroutine 无泄漏（§14.5） | SR-016-01 | UC-CHAT-05,09 / UC-OPS-03 | ✅ 关闭（名额归还与 `Close()` 已断言；`-race` 由 CI 三平台矩阵跑过，本机无 C 编译器） |
 | A-36 | 优雅退出/panic 恢复（§14.5） | SR-016-02 | UC-OPS-01 / UC-MAC-04 / UC-WIN-02 | ✅ 关闭（真实端口冲突 + panic 单测） |
 | A-37 | 端口冲突报错（新增） | SR-016-03 | UC-OPS-04 | ✅ 关闭（真实端口冲突实测） |
 | **A-38** | **setup.ps1 与 setup.sh 动作等价（§8.2）** | **SR-008-05** | **UC-SET-06** | ✅ 关闭（`run.ps1` 80 + `parity` 31） |
