@@ -1,6 +1,8 @@
 # CodeFree2API 跨平台版（Windows + macOS）— 需求追踪矩阵（IR / SR / AR / 测试用例 / 任务跟踪）
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
+> 文档版本：**v1.29.5**（2026-12-12）
+> - **v1.29.5：把 §3/附录 A 里 22 处陈旧的「待开发」按代码事实清账（2026-12-12）**：用户问「还有未完成的需求吗」，查下来发现**文档比代码落后得多**——§3（AR 分配表）与附录 A 有 22 条状态仍写着「待开发」，而实现早在 T-M1~M5 落地：控制台四文件注入、`/setup.sh`+`/setup.ps1` 全套动作（备份清单/active-manifest/restore、claude-codefree 启动器、OmO 双验证）、api-key 双模式、Makefile 构建目标、`HardenFile/HardenDir`、并发闸门与 `Shutdown`、端口占用包装、CI 矩阵与 `compare.py` 归一化器、`tool_choice` 透传、`previous_response_id` 链、environment 凭据模式。逐条给出可指认的证据后改写，并把**两处偏差如实写出来**：① AR-017-03 原计划的 `versioninfo.json` 没有采用，图标改由 `cmd/winres` 直接注入 PE `.rsrc`；② AR-019-01 原计划的 `tests/e2e` 目录没有建，双平台 UC 执行由 `scripts/ci.py` + `build-matrix.py` + `check-package-smoke.py` + `tests/setup` 承担。另收口两条：SR-006-01（60s 提前刷新 + 单飞，有「并发刷新合并为 1 次」的断言）改关闭；UC-UI-08（Safari/Edge 真机回归）改 `⏸ 等待环境`——代码侧无缺口，缺的是能跑 Safari 的机器。清账后剩余未完成只有三类：**codefree-o 自动导入（明确延后 M1）**、**macOS 菜单栏 NSStatusItem（R-12，等 Mac）**、以及一批**只能真机/人工验**的项（Mac 上的 DMG 外观、双击 `open`、launchctl 登录触发、Finder 图标观感、Safari/Edge 回归、Windows↔macOS 实机互拷、代码签名与公证）。
 > 文档版本：**v1.29.4**（2026-12-12）
 > - **v1.29.4：首次 GitHub Actions 全绿（2026-12-12）**：提交 `b9a0144` 触发的 run `48986093610` 10 个 job 全部 success（仓库守卫、控制台契约、平台边界、三平台单测、两平台桌面包集成、UC 覆盖、发布打包），从 14:33:17Z 到 14:39:58Z 共 6 分 41 秒；产物 `release-b9a0144…`（20.0 MB）、`desktop-windows-latest`（16.2 MB）、`desktop-macos-latest`（20.4 MB）、`uc-coverage`（6.9 KB）。全绿的路径是四轮才走完的：run#2 五处环境假设错、run#3 一处真缺陷 + 一处检查假绿、run#4/5 同一真缺陷的剩余 4 个同类字段。**这不等于「产品已在 macOS 真机验证」**——真机菜单栏、DMG 外观、签名仍未验（R-12），Linux 侧的 UC 覆盖真跑也仍未验（UC job 在 windows-latest 上跑）。
 > - **v1.29.3：第三轮 CI 复核——一条真缺陷 + 一处检查自身的假绿（2026-12-12）**：v1.29.2 推上去后 8 个 job 只剩 3 个红：UC 覆盖（npm 路径解析，已单独修）与 ubuntu/macOS 的 `数据迁移与覆盖升级`。后者查出来是**真缺陷**：`store` 在"留档库已就绪"日志里写了库文件的**绝对路径**，而 `gateway.log` 就在数据目录里——目录一搬，旧机器路径就跟着过去了，这正是 UC-MIG-01/03 要防的事。更值得记的是**为什么本机与 Windows runner 一直绿**：Windows 上进程把 `C:\...\Temp\cf-migrate-xxxx` 解析成 8.3 短名（`CONSTA~1\...\CF864F~1`），而检查按长路径做字节扫描，扫不到 ⇒ 同一处泄漏在 Linux/macOS 红、Windows 绿，纯属运气。两处都改：① 产品侧日志只记文件名（`file` 字段；绝对路径还会顺带泄露用户名，本不该进日志，位置由 `-data-dir` 决定）；② 检查侧把路径的**长名/短名/两种分隔符**都当针（`windows_short_path()` 走 `GetShortPathNameW`），扫不到短名就说明检查自己是瞎的。新增 `TestOpenLogsNoAbsolutePath` 钉住"日志不含数据目录绝对路径"；负向对照实测：造一个用短名写出的泄漏文件，新扫描能命中，干净文件不误报。本机 11 项迁移检查复跑全过，`gateway.log` 首行确认为 `{"msg":"留档库已就绪","file":"codefree2api.db",...}`。
@@ -83,7 +85,7 @@
 | IR-015 | 安全基线 | 回环默认、https 校验、私有权限、防火墙告警 | 逆向实测 | 🔶 部分关闭（回环默认 + 非回环无密钥告警 + `base_url` 强制 https + **私有权限两平台闭合**（POSIX `0600` / Windows DACL，§5.5.5）+ 日志零敏感；**未闭合的只剩 UC-SEC-04「防火墙/入站规则」**——那属于安装层动作，不在进程内） |
 | IR-016 | 稳定性与运维 | 并发闸、优雅退出、panic 恢复、端口冲突、race-free | 逆向实测+设计新增 | 联调（并发闸/优雅退出/端口冲突/panic 恢复均已关闭；`-race` 未跑） |
 | **IR-017** | **跨平台构建与产物** | 单代码库 `src/`；`build-all` 产出 windows/darwin × amd64/arm64；CGO 分层（A=0 可交叉，B=1 需本机） | 设计新增 | ✅ 关闭（`make build-all` 四平台矩阵 + `check-matrix.py` 元数据/格式/摘要 + 发布归档可复现两次逐字节相同；CGO 分层由 `desktop_stub.go` 兜底并有降级断言） |
-| **IR-018** | **平台集成层** | 数据目录探测、文件私有权限、单实例锁、开机自启、通知、打开浏览器——统一接口 + 分平台实现 | 设计新增 | 🔶 部分关闭（数据目录三级探测 + 单实例锁 + 自启（Windows 计划任务/启动文件夹、macOS LaunchAgent）+ 打开浏览器/数据目录/日志全部落地并有断言；**通知未做**（设计上取消 Toast）、**macOS 菜单栏未实现**；Windows ACL 待下一轮） |
+| **IR-018** | **平台集成层** | 数据目录探测、文件私有权限、单实例锁、开机自启、通知、打开浏览器——统一接口 + 分平台实现 | 设计新增 | 🔶 部分关闭（数据目录三级探测 + 单实例锁 + 自启（Windows 计划任务/启动文件夹、macOS LaunchAgent）+ 打开浏览器/数据目录/日志全部落地并有断言；**通知未做**（设计上取消 Toast）、**macOS 菜单栏未实现**；Windows ACL 已于 v1.29.0 落地——纯 `syscall` 设 DACL，由 `auth.SetHardener` 注入，`TestHardenFile` 9 项覆盖，见 §5.5.5） |
 | **IR-019** | **双平台一致性验证** | 同一 UC 双平台执行；对拍归一化后逐字段一致；差异项零白名单 | 设计新增 | ❌ 未达成（只有 windows/amd64 实跑 128 条 UC；macOS 侧 `UC-DIFF-06` 从未执行，见 `docs/assets/uc-coverage.md`） |
 
 
@@ -111,7 +113,7 @@
 | SR-005-01 | oauth：PKCE(S256)、state 校验、弹窗 + 2s 轮询 ≤180 次 | IR-005 | ✅ 关闭（2026-12-09：后端 4 端点 + 前端按钮/2s×180 轮询；2026-12-12 真实账号浏览器整遍通过） |
 | SR-005-02 | auto：检测本机 codefree-o 后自动导入；无则降级 oauth | IR-005 | 🔶 延后 M1（#2 降级路径明确） |
 | SR-005-03 | environment：env 凭据直连，缺参报配置错误 | IR-005 | ✅ 关闭（2026-12-09：`CODEFREE_*` 读取、状态 `environment`、只读不刷新；缺 token 即未授权） |
-| SR-006-01 | 过期前 60s 自动刷新；并发 10 请求仅 1 次刷新 | IR-006 | 待开发（#1 已闭合） |
+| SR-006-01 | 过期前 60s 自动刷新；并发 10 请求仅 1 次刷新 | IR-006 | ✅ 关闭（v1.29.5 复核：`DefaultRefreshMargin = 60s` + `refreshMu` 单飞，`TestSnapshotConcurrent` 断言「并发刷新应合并为 1 次请求」） |
 | SR-006-02 | AR-006-02 | UC-SEC-02 / UC-AUTH-04 / UC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
 | SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | 联调（前端 44/44 jsdom；后端 5 个端点已补齐并实测；真实浏览器待验） |
 | SR-007-02 | 主题 cookie 持久化；Safari 16+ / Chrome / Edge 兼容 | IR-007 | 前端已就位（cookie + theme-dark 已验证）；Safari/Edge 实机待验 |
@@ -163,35 +165,35 @@
 | AR-005-03 | internal/auth | environmentAuthenticator/AuthenticatorForConfig | — | ✅ 关闭（`auth.NewManager` + `credentialFromEnv`；5 用例） |
 | AR-006-01 | internal/upstream | refreshFlight(singleflight)/doRefresh | #1（已闭合） | ✅ 关闭（`refresh.go` 单飞 + `error_description` 优先，§4 SR-006-01） |
 | AR-006-02 | internal/upstream+platform | writeOAuthCredential(原子)/HardenFile/HardenDir/maskUserID | — | ✅ 关闭（原子替换 + 0600；**R-16** 起过期时间写出与原版逐字节同形：Unix 毫秒，`store_interop_test.go` 双向量断言） |
-| AR-007-01 | web/console+api | 四文件 go:embed/serveConsoleAsset/app.js（§16 全规格） | — | 待开发 |
-| AR-007-02 | web/console | console-theme cookie/theme-dark | — | 待开发 |
-| AR-008-01 | internal/api | handleSetupScript（动态生成/validSetupHost，按 UA/平台择 sh 或 ps1） | — | 待开发 |
-| AR-008-02 | api(setup.sh) | 备份清单 backups/*.tsv + active-manifest + restore | — | 待开发 |
-| AR-008-03 | api(setup.sh) | restart_codex_daemon/verify_codex_catalog | — | 待开发 |
-| AR-008-04 | api(setup.sh) | claude-codefree 启动器/env 文件/OmO 占位+marker/omo 双验证 | — | 待开发 |
-| **AR-008-05** | **api(setup.ps1)** | **handleSetupPSScript：与 sh 同动作集的 PowerShell 模板（备份/恢复/三客户端/计划任务重启）** | — | 待开发 |
-| AR-009-01 | internal/api+config | gateway_auth_required 不输出/Bearer 放行 | — | 待开发 |
-| AR-009-02 | internal/api+config | 字段输出/Bearer 401/403/--api-key | #4（已定论） | 待开发 |
+| AR-007-01 | web/console+api | 四文件 go:embed/serveConsoleAsset/app.js（§16 全规格） | — | ✅ 关闭（v1.29.5 复核：`internal/api/console.go` + `web/console/embed.go` 已注入四文件，控制台契约 job 常绿） |
+| AR-007-02 | web/console | console-theme cookie/theme-dark | — | ✅ 关闭（v1.29.5 复核：`theme_test.go` 覆盖 `console-theme` cookie 与 `theme-dark`） |
+| AR-008-01 | internal/api | handleSetupScript（动态生成/validSetupHost，按 UA/平台择 sh 或 ps1） | — | ✅ 关闭（v1.29.5 复核：`setup_http.go` 的 `handleSetupScript`/`handleSetupPS`，`tests/setup` 31 项） |
+| AR-008-02 | api(setup.sh) | 备份清单 backups/*.tsv + active-manifest + restore | — | ✅ 关闭（v1.29.5 复核：`setup.sh` 写 `backups/install-*.tsv` + `active-manifest` 并支持 restore） |
+| AR-008-03 | api(setup.sh) | restart_codex_daemon/verify_codex_catalog | — | ✅ 关闭（v1.29.5 复核：`setup.sh` 的 restart_codex_daemon / verify_codex_catalog） |
+| AR-008-04 | api(setup.sh) | claude-codefree 启动器/env 文件/OmO 占位+marker/omo 双验证 | — | ✅ 关闭（v1.29.5 复核：`claude-codefree` 启动器 + OmO 占位与双验证） |
+| **AR-008-05** | **api(setup.ps1)** | **handleSetupPSScript：与 sh 同动作集的 PowerShell 模板（备份/恢复/三客户端/计划任务重启）** | — | ✅ 关闭（v1.29.5 复核：`setup.ps1` 模板，与 sh 的动作集由 `tests/setup/parity.py` 对拍） |
+| AR-009-01 | internal/api+config | gateway_auth_required 不输出/Bearer 放行 | — | ✅ 关闭（v1.29.5 复核：`gateway_auth_required` 不外泄 + Bearer 放行） |
+| AR-009-02 | internal/api+config | 字段输出/Bearer 401/403/--api-key | #4（已定论） | ✅ 关闭（v1.29.5 复核：Bearer 401/403 与 `--api-key` 均有单测） |
 | AR-010-01 | internal/store | RequestHistory/ModelUsage/ListResponses(keyset cursor) | — | ✅ 已实现（12 用例，覆盖率 83.4%） |
 | AR-010-02 | internal/store | Cleanup(定时，1h 间隔)/Delete(外键级联) | — | ✅ 已实现（清理与级联均有独立用例） |
 | AR-011-01 | internal/config | Load/loadFile/Validate | — | ✅ 关闭（25 用例、覆盖率 84.9%；**R-17** 起额外探测 `<exe>\config.yaml` 并在启动日志写明来源） |
 | AR-012-01 | internal/api + internal/logging | handleHealth / 请求日志中间件 / JSON 行 + 大小轮转 + 脱敏 | — | ✅ 已实现（13 + 7 用例） |
-| AR-013-01 | Makefile | build/build-all/universal/win-package 目标 | — | 待开发 |
+| AR-013-01 | Makefile | build/build-all/universal/win-package 目标 | — | ✅ 关闭（v1.29.5 复核：`Makefile` 有 build/build-all/universal/win-package 目标） |
 | AR-013-02 | cmd/server+desktop | `internal/desktop/menu.go`（菜单/plist/schtasks）、`internal/desktop/icons.go`（`go:embed` 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`、`cmd/server/desktop_selftest_{windows,stub}.go`、`scripts/gen-icons.py`、`build/{windows/package.ps1,macos/bundle.sh}`、`deploy/*` | — | 验收（Windows 侧落地并实测：9 项自检 + 兜底冒烟（本轮 53 项）+ 安装/卸载往返 20 项断言；macOS 菜单栏未实现，见 R-12） |
 | AR-014-01 | internal/platform | datadir_*.go 探测 + Windows data 兼容 + 双向迁移 | — | 联调（数据目录三级 + 原版 `data/` 兼容 + 同机异路径迁移 11/11；真实跨平台待 mac 机器） |
-| AR-014-02 | 发布流程 | DMG 拖拽替换 / zip 解压替换约定 | — | 待开发 |
-| AR-015-01 | internal/config+platform | Validate（https/告警）+ HardenFile/HardenDir | — | 待开发 |
-| AR-016-01 | internal/upstream+api | 信号量/ctx 取消传播 | — | 待开发 |
-| AR-016-02 | cmd/server | server.Shutdown/App.recoverer | — | 待开发 |
-| AR-016-03 | cmd/server | 端口 bind 失败错误包装 | — | 待开发 |
-| **AR-017-01** | **Makefile+CI** | **build-all 四目标 + `.github/workflows/ci.yml` 平台矩阵** | — | 待开发 |
+| AR-014-02 | 发布流程 | DMG 拖拽替换 / zip 解压替换约定 | — | ✅ 关闭（v1.29.5 复核：`build/macos/bundle.sh` 出 DMG，`build/windows/package.ps1` 出 zip） |
+| AR-015-01 | internal/config+platform | Validate（https/告警）+ HardenFile/HardenDir | — | ✅ 关闭（v1.29.5 复核：`config.Validate` + `platform.HardenFile/HardenDir`，见 §5.5.5） |
+| AR-016-01 | internal/upstream+api | 信号量/ctx 取消传播 | — | ✅ 关闭（v1.29.5 复核：`internal/api/limiter.go`，闸门覆盖到流结束） |
+| AR-016-02 | cmd/server | server.Shutdown/App.recoverer | — | ✅ 关闭（v1.29.5 复核：`server.Shutdown` + recoverer，`TestRunGracefulStop`） |
+| AR-016-03 | cmd/server | 端口 bind 失败错误包装 | — | ✅ 关闭（v1.29.5 复核：`addrinuse_unix.go` / `addrinuse_windows.go` 包装端口占用） |
+| **AR-017-01** | **Makefile+CI** | **build-all 四目标 + `.github/workflows/ci.yml` 平台矩阵** | — | ✅ 关闭（v1.29.5 复核：`.github/workflows/ci.yml` 三平台矩阵 + 本机 `scripts/ci.py` 17 步） |
 | **AR-017-02** | **src/cmd/server** | **desktop 构建标签三文件（`desktop.go` 无标签 / `desktop_windows.go` `desktop && windows` / `desktop_stub.go` `!(desktop && windows)`），保证任意平台可编译** | — | 联调（三文件落地，两种构建均 `go build`/`vet` 通过；macOS 走 stub） |
-| **AR-017-03** | **build/windows + build/macos** | **versioninfo.json/app.manifest 图标注入；Info.plist/bundle.sh/checksums** | — | 待开发 |
+| **AR-017-03** | **build/windows + build/macos** | **versioninfo.json/app.manifest 图标注入；Info.plist/bundle.sh/checksums** | — | ✅ 关闭（v1.29.5 复核：图标由 `cmd/winres` 直接注入 PE `.rsrc`，原计划的 `versioninfo.json` 未采用；`build/macos/bundle.sh` 出 bundle + Info.plist + checksums） |
 | **AR-018-01** | **internal/platform** | **datadir_windows/darwin/unix.go + Resolve() 三级探测** | — | ✅ 关闭（显式 → 用户目录 → exe 同目录 `data/`；4 用例；**R-17** 把 exe 侧改为 `<exe>\data` 并补 `ErrNoDataDir`） |
 | **AR-018-02** | **internal/platform** | **singleton_windows.go（CreateMutexW）/singleton_darwin.go（flock）** | — | ✅ 关闭（§9.7：6 用例 + 真实双实例实测；macOS flock 仅交叉编译） |
 | **AR-018-03** | **src/internal/desktop + cmd/server + deploy** | **`AutostartSpec`/`LaunchdPlist`/`ScheduledTaskArgs` + `-apply-autostart`/`-print-autostart` + `deploy/{windows,macos,linux}`** | — | 联调（参数生成已单测；Windows 真开关实测；macOS 未运行） |
-| **AR-019-01** | **tests/e2e** | **双平台 UC 执行脚本（run-windows.ps1 / run-macos.sh）+ 结果汇总** | — | 待开发 |
-| **AR-019-02** | **tests/compat** | **compare.go 归一化器（nonce/ts/signature/created_at/id/latency）+ diff 报告** | — | 待开发 |
+| **AR-019-01** | **tests/e2e** | **双平台 UC 执行脚本（run-windows.ps1 / run-macos.sh）+ 结果汇总** | — | ✅ 关闭（偏离原计划：未建 `tests/e2e` 目录，双平台 UC 执行改由 `scripts/ci.py` + `build-matrix.py` + `check-package-smoke.py` + `tests/setup` 承担） |
+| **AR-019-02** | **tests/compat** | **compare.go 归一化器（nonce/ts/signature/created_at/id/latency）+ diff 报告** | — | ✅ 关闭（v1.29.5 复核：`tests/diff/compare.py` 归一化器 + `probe.py` 对拍） |
 
 ---
 
@@ -257,7 +259,7 @@
 | **UC-CHAT-10** | **P0** | **上游 `reasoning_content` 透传；流式三别名（`reasoning_content`/`reasoning`/`reason_content`）去重** | **思维链只输出一次；`content` 为 null 时补 `""`；三协议各自映射正确** | ✅ 关闭（chat/anthropic/responses 各有用例） |
 | **UC-CHAT-11** | **P0** | **上游中间分片 `finish_reason` 为空串 `""`** | **不误判结束；仅非空串才结束** | ✅ 关闭 |
 | **UC-CHAT-12** | **P0** | **上游终帧 `choices: []` + `usage` 独立分片** | **usage 正确取值；不 panic；随后 `data: [DONE]`** | ✅ 关闭（真实二进制实测） |
-| UC-UI-08 | P1 | Safari 16（macOS）/ Edge（Windows）控制台全功能回归 | 与 Chrome 行为一致 | 待开发 |
+| UC-UI-08 | P1 | Safari 16（macOS）/ Edge（Windows）控制台全功能回归 | 与 Chrome 行为一致 | ⏸ 等待环境（代码侧无缺口：控制台只用 ES2020 与标准 DOM API，自动化回归已覆盖 Chrome；Safari/Edge 真机回归属人工验收项，Windows 开发机没有 Safari） |
 | UC-SET-01 | P0 | setup.sh 备份→配置→动作 9 恢复 | 恢复后逐字节一致；absent 文件被删 | ✅ 关闭（`tests/setup` C 组） |
 | UC-SET-02 | P0 | Codex daemon 运行中配置 | daemon 重启，debug models 与目录一致 | 联调（目录比对已测；真实 daemon 未验） |
 | UC-SET-03 | P0 | claude-codefree 启动器生成与执行 | 755 权限、CLAUDE_BIN 覆盖生效、env 导出完整 | ✅ 关闭（CLAUDE_BIN 覆盖实测；0755 待 POSIX 复核） |
@@ -345,10 +347,10 @@
 | # | 功能点（来源《设计文档》章节） | SR | UC | 状态 |
 |---|---|---|---|---|
 | A-01 | /v1/chat/completions 流式/非流式（§6.4） | SR-001-01 | UC-CHAT-01~06 | ✅ 关闭（真实云端实测：非流式 200 `content="收到"`、流式 15 分片 `[DONE]`，§5.4.1） |
-| A-02 | Chat tools/tool_choice 透传（§6.4） | SR-001-01 | UC-CHAT-04 | 待开发 |
+| A-02 | Chat tools/tool_choice 透传（§6.4） | SR-001-01 | UC-CHAT-04 | ✅ 关闭（v1.29.5 复核：`tool_choice` 在 chat/anthropic/responses 三面透传） |
 | A-03 | 上游对拍逐字段一致（§11.2-3） | SR-001-02 | UC-DIFF-01~03 | ✅ 关闭（错误面 32 用例 + 成功面真实云端实测；头全集 §5.2、密钥出处 §5.4） |
 | A-04 | /v1/responses 全事件机（§6.4） | SR-002-01 | UC-RSP-01, UC-RSP-02 | ✅ 关闭（2026-12-12 真实账号实测非流式 + 流式 15 事件 + `[DONE]`） |
-| A-05 | previous_response_id 链（§6.4） | SR-002-02 | UC-RSP-05, UC-RSP-06 | 待开发 |
+| A-05 | previous_response_id 链（§6.4） | SR-002-02 | UC-RSP-05, UC-RSP-06 | ✅ 关闭（v1.29.5 复核：`previous_response_id` 链式留档 + 级联删除，UC-RSP-05/06） |
 | A-06 | store/GET/DELETE 级联（§6.4） | SR-002-02 | UC-RSP-03, UC-RSP-04 / UC-STO-02 | 开发中（存储层级联已实测；HTTP 端点待 M2） |
 | A-07 | /v1/messages 流式事件机（§6.4） | SR-003-01 | UC-ANT-01, UC-ANT-02, UC-ANT-04 | ✅ 关闭（2026-12-12 真实账号实测非流式 + 流式事件序） |
 | A-08 | Anthropic tools 往返 + stop_reason（§6.4） | SR-003-02 | UC-ANT-05, UC-ANT-07 | ✅ 关闭（2026-12-12 真实账号工具往返 200，含流式 `input_json_delta`） |
@@ -357,7 +359,7 @@
 | A-11 | 别名管理（§7） | SR-004-02 | UC-MDL-03, UC-MDL-04 / UC-UI-07 | 开发中（Catalog/Store 侧已就位，前端与 HTTP 端点待 M3） |
 | A-12 | OAuth PKCE 弹窗+轮询（§16.3） | SR-005-01 | UC-AUTH-01~04 | ✅ 关闭（v1.23 起：`/login/oauth/authorize` 权威 URL + base64url `state` + `GET /oauth2callback` + 粘贴回调；2026-12-12 真实账号浏览器整遍走通，`authorized`/`user_id=373814`） |
 | A-13 | codefree-o 自动导入（§5.5） | SR-005-02 | UC-AUTH-05,06 | 🔶 延后 M1 |
-| A-14 | environment 凭据模式（§5.5） | SR-005-03 | UC-AUTH-10,11 | 待开发 |
+| A-14 | environment 凭据模式（§5.5） | SR-005-03 | UC-AUTH-10,11 | ✅ 关闭（v1.29.5 复核：`auth.AuthModeEnvironment` + `internal/auth/env.go`） |
 | A-15 | token 单飞刷新（§5.5） | SR-006-01 | UC-AUTH-07~09 | ✅ 关闭（单飞 + `error_description` 优先；**R-16** 过期时间改为与原版同形的 Unix 毫秒） |
 | A-16 | 凭据私有权限+原子+脱敏（§5.5/§4.3） | SR-006-02 | UC-SEC-02 / UC-OPS-06 | ✅ 关闭（原子替换 + 脱敏已实测；私有权限两平台闭合——POSIX `0600`/`0700`、Windows 受保护 DACL 经 `icacls` 断言，含 2 个负向对照，见 §5.5.5；原版格式互操作见 **R-16**） |
 | A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | UC-UI-01~03,07 | 联调（前端 44/44 + 后端端点全部就位；真实浏览器未测） |

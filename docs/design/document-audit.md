@@ -672,3 +672,22 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 **遗留（比全绿更重要）**：macOS 真机运行时（菜单栏 R-12、Finder 图标观感、DMG 外观、
 launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做；Windows↔macOS 真机互拷未验；
 "Linux 侧 UC 覆盖真跑"未验（job 已固定在 windows-latest）。
+
+## 27. 第二十批复核（2026-12-12 第九轮：RTM 状态清账）
+
+用户问「还有未完成的需求吗」，查下来发现不是需求没做完，而是**文档比代码落后一代**。
+
+| # | 复核点 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | §3（AR 分配表）与附录 A 的「待开发」 | ❌ 22 条陈旧状态，与代码事实相反 | 逐条核对：控制台四文件注入、`/setup.sh`+`/setup.ps1` 全套动作、api-key 双模式、Makefile 目标、`HardenFile/HardenDir`、并发闸门、`Shutdown`、端口包装、CI 矩阵、`compare.py`、`tool_choice`、`previous_response_id`、environment 模式均已实现 |
+| 2 | 两处「原计划没照做」是否如实写了 | ✅ 写了 | AR-017-03：`versioninfo.json` 未采用，图标由 `cmd/winres` 注入 `.rsrc`；AR-019-01：未建 `tests/e2e`，改由 `scripts/ci.py` 等承担 |
+| 3 | SR-006-01（60s 提前刷新 + 并发只刷 1 次） | ✅ 实现且有用例 | `DefaultRefreshMargin = 60s`、`refreshMu` 单飞、`auth_test.go` 断言「并发刷新应合并为 1 次请求」 |
+| 4 | UC-UI-08（Safari/Edge 回归） | ⏸ 环境项，不是代码缺口 | 控制台只用 ES2020 + 标准 DOM，Chrome 侧自动化已覆盖；Safari 需要 Mac |
+| 5 | IR-018 括注「Windows ACL 待下一轮」 | ❌ 陈旧 | 已改为 v1.29.0 落地（纯 `syscall` DACL + `auth.SetHardener` 注入 + 9 项用例） |
+| 6 | 清账后真正未完成的项 | ✅ 只剩三类 | ① codefree-o 自动导入（延后 M1）；② macOS 菜单栏 NSStatusItem（R-12）；③ 只能真机/人工验的一批（DMG 外观、双击 `open`、launchctl 登录触发、Finder 图标观感、Safari/Edge 回归、Windows↔macOS 实机互拷、签名与公证） |
+
+**本批改判**：状态列长期不动的根因不是懒，而是**没有把"文档状态"纳入门禁**——代码有 CI 守着，
+文档只靠人记得改。这次的代价是「一提问就发现二十多条假待办」，比漏写更糟：它会让人误判进度。
+处置是给每条改写都挂可指认的证据（文件/函数/用例名），而不是把「待开发」一律改成「已关闭」。
+**遗留**：仍没有自动化手段把「UC 状态」和「真实测试结果」绑起来（`uc-coverage.py` 只做归属统计），
+文档状态的准确性依旧依赖复核自觉。
