@@ -199,6 +199,14 @@ def build_steps(args, go, bash, py):
         )
     )
     add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/check-traceability.py"]))
+    # 脚本自身的语法：`python -m compileall` 只编译不执行，1 秒内跑完，任何平台都能跑。
+    #
+    # 这条是被 CI 打回来的：改 `check-package-smoke.py` 时往双引号字符串里塞了一句带 ASCII
+    # 双引号的 print，本机改了没再跑就提交了——Go 侧全绿、门禁全绿，Windows runner 上
+    # `SyntaxError: invalid syntax. Perhaps you forgot a comma?` 才炸。语法错误不该由
+    # 跑 3 分钟的冒烟去发现，更不该由远端发现。
+    add(Step("py-syntax", "脚本语法（scripts/ 与 build/ 的 python 全部可编译）",
+             [py, "-m", "compileall", "-q", "scripts", "build"]))
     add(
         Step(
             "boundary",

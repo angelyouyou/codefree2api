@@ -248,7 +248,7 @@ def sweep_smoke_instances(rep):
               % len(alive))
         for pid, path in alive:
             print("       pid=%d  [%s]" % (pid, path))
-        print("       它们的托盘图标可能还挂在通知区域里——看到"多出来"的图标先怀疑这个。")
+        print("       它们的托盘图标可能还挂在通知区域里——看到「多出来」的图标先怀疑这个。")
     return len(stale)
 
 

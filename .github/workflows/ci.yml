@@ -27,6 +27,9 @@ jobs:
       - name: 需求追踪（UC 双向闭合 / 编号零填充 / §15.N 连续）
         shell: bash
         run: python scripts/check-traceability.py
+      - name: 脚本语法（scripts/ 与 build/ 的 python 全部可编译）
+        shell: bash
+        run: python -m compileall -q scripts build
       - name: 注释规范（R1~R4 四条硬规则，含负向用例）
         shell: bash
         run: cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1

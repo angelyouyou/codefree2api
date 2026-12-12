@@ -1,6 +1,6 @@
 | 目标 | 字节 | sha256（前 16） | GOOS/GOARCH | CGO | 格式 | 本机运行 |
 |---|---|---|---|---|---|---|
-| `windows/amd64` | 12432384 | `93c9f3a88d3acbe1` | windows/amd64 | 0 | ok（4d5a） | 通过：`/healthz` 200、`/v1/models` 4 条、terminate（Windows 无法投递 SIGTERM，退出码不断言） |
-| `windows/arm64` | 11506176 | `968a7706f22b0192` | windows/arm64 | 0 | ok（4d5a） | 未执行（本机是 windows/amd64，无法运行 windows/arm64 产物） |
-| `darwin/amd64` | 12423824 | `5b1c689fe7af63da` | darwin/amd64 | 0 | ok（cffaedfe） | 未执行（本机是 windows/amd64，无法运行 darwin/amd64 产物） |
-| `darwin/arm64` | 11735586 | `20904fb02b2a34b9` | darwin/arm64 | 0 | ok（cffaedfe） | 未执行（本机是 windows/amd64，无法运行 darwin/arm64 产物） |
+| `windows/amd64` | 12432384 | `05b6149a17ad0686` | windows/amd64 | 0 | ok（4d5a） | 通过：`/healthz` 200、`/v1/models` 4 条、terminate（Windows 无法投递 SIGTERM，退出码不断言） |
+| `windows/arm64` | 11506176 | `a348255ae4c511ce` | windows/arm64 | 0 | ok（4d5a） | 未执行（本机是 windows/amd64，无法运行 windows/arm64 产物） |
+| `darwin/amd64` | 12423824 | `d1f3c0ab7f969d44` | darwin/amd64 | 0 | ok（cffaedfe） | 未执行（本机是 windows/amd64，无法运行 darwin/amd64 产物） |
+| `darwin/arm64` | 11735586 | `949e68d05831c20e` | darwin/arm64 | 0 | ok（cffaedfe） | 未执行（本机是 windows/amd64，无法运行 darwin/arm64 产物） |

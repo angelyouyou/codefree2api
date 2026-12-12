@@ -1909,8 +1909,13 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 可留成文档可引用的表（本仓库的最近一次：[`docs/assets/ci-report.md`](../assets/ci-report.md)）。
 
 实测（2026-12-12，windows/amd64 构建机，Go 1.26.12）：`--quick` 8 步全过约 120 s（编码守卫占 60–90 s）；
-默认全量 **20 步**（19 通过 + 1 跳过 = macOS 签名/DMG）约 180 s；加 `--with-coverage` 变 **21 步**、
+默认全量 **21 步**（20 通过 + 1 跳过 = macOS 签名/DMG）约 190 s；加 `--with-coverage` 变 **22 步**、
 约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+> **v1.29.8 变化**：默认步数 **20 → 21**，新增第 3 步「脚本语法（`scripts/` 与 `build/` 的 python
+> 全部可编译）」。加这一步的直接原因很丢人：改 `check-package-smoke.py` 时往双引号字符串里塞了
+> 一句带 ASCII 双引号的 `print`，本机改完没再跑就提交——Go 编译全绿、门禁全绿，Windows runner
+> 上 `SyntaxError: invalid syntax. Perhaps you forgot a comma?` 才炸。`python -m compileall`
+> 只编译不执行、秒级、任何平台可跑，这类错误不该留给 3 分钟的冒烟或远端去发现。
 > **v1.29 变化**：默认步数 **16 → 17**，新增第 2 步「包边界（internal 核心包不依赖 platform 层）」——
 > 判据来自 `go list -deps` 的真实依赖图（间接依赖也算），实现为 `scripts/check-package-boundary.py`，
 > 与 GitHub Actions 的 `platform-isolation` job **同源**（一份实现两处调用，避免本地绿、CI 红的漂移）。
