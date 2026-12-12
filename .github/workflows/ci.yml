@@ -73,6 +73,32 @@ jobs:
           bin="dist/host/codefree2api-server"
           [ -f "$bin.exe" ] && bin="$bin.exe"
           python scripts/check-migration.py --bin "$bin"
+      # 下面两步是 v1.29.6 新增的「只能机器验」项。它们必须在 CI 里真跑，否则
+      # 本机绿只能证明开发者那台机器没问题。退出码 3 是仓库约定的「这台机器没有
+      # 可验对象」（比如 runner 上没装 Chromium），这里显式映射成跳过并打 notice，
+      # 不能让「没装浏览器」变成红叉。
+      - name: PE 导入表（只依赖系统 DLL，无 VC 运行库）
+        shell: bash
+        run: |
+          set +e
+          python scripts/check-pe-imports.py
+          code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "::notice::没有待查产物（退出码 3），记为环境跳过"
+            exit 0
+          fi
+          exit "$code"
+      - name: 控制台真实浏览器回归（Chromium 无头，首屏占位被 JS 替换）
+        shell: bash
+        run: |
+          set +e
+          python scripts/check-console-browser.py --go go
+          code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "::notice::这台 runner 上没有 Edge/Chrome/Chromium（退出码 3），记为环境跳过"
+            exit 0
+          fi
+          exit "$code"
 
   coverage:
     name: UC 覆盖报告（128 条逐条归属 + 真跑）
