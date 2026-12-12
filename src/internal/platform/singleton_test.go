@@ -99,3 +99,29 @@ func TestSingletonDistinctNamesCoexist(t *testing.T) {
 	}
 	_ = b.Release()
 }
+
+// 锁跟着**数据目录**走：两个不同目录的实例必须能共存（《设计文档》§9.4）。
+//
+// 这条用例在 Windows 上曾经失败：互斥体名固定为 `Local\codefree2api`，与目录无关，
+// 于是 `-data-dir` 起第二个实例被误判成"重复启动"，而错误提示还让用户"换个数据目录"——
+// 换了也没用。更糟的是它让 CI 无法在"本机正跑着网关"时通过：任何 run() 都立刻以
+// "已有实例"退出，docker/冒烟/生命周期用例全被这条锁挡住。
+func TestSingletonDistinctDirsCoexist(t *testing.T) {
+	a, err := NewSingleton("codefree2api-test", t.TempDir())
+	if err != nil {
+		t.Fatalf("创建第一个锁失败: %v", err)
+	}
+	if err := a.Acquire(); err != nil {
+		t.Fatalf("第一个目录的锁应可获取: %v", err)
+	}
+	defer func() { _ = a.Release() }()
+
+	b, err := NewSingleton("codefree2api-test", t.TempDir())
+	if err != nil {
+		t.Fatalf("创建第二个锁失败: %v", err)
+	}
+	if err := b.Acquire(); err != nil {
+		t.Fatalf("不同数据目录的第二个实例不该被拒: %v", err)
+	}
+	_ = b.Release()
+}

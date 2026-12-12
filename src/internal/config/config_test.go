@@ -736,3 +736,64 @@ func TestLoadConfigExplicitBeatsExeDir(t *testing.T) {
 		t.Fatal("显式指定的配置文件不存在时必须报错")
 	}
 }
+
+// auto 模式必须能自曝"本机 codefree-o 登录态导入未实现"（R-04）。
+//
+// AuthModeNote 是启动横幅与结构化日志共用的唯一文案来源，所以这里测它就等于同时守住
+// 两处输出：auto 有说明，oauth/environment 没有（后者本来就不涉及导入，多一句是噪音）。
+func TestAuthModeNoteOnlyForAuto(t *testing.T) {
+	for _, c := range []struct {
+		mode AuthMode
+		want bool
+	}{
+		{AuthModeAuto, true},
+		{AuthModeOAuth, false},
+		{AuthModeEnvironment, false},
+	} {
+		// 只测 AuthModeNote 这一个纯函数，所以直接构造结构体：environment 模式要凭据，
+		// 走完整加载会把用例的注意力从"文案"引到"凭据"上。
+		cfg := &Config{AuthMode: c.mode}
+		note := cfg.AuthModeNote()
+		if c.want && note == "" {
+			t.Errorf("auth_mode=%s 应有说明，实际为空", c.mode)
+		}
+		if c.want && !strings.Contains(note, "导入尚未实现") {
+			t.Errorf("auth_mode=%s 的说明没说清导入未实现：%q", c.mode, note)
+		}
+		if !c.want && note != "" {
+			t.Errorf("auth_mode=%s 不该有说明，实际 %q", c.mode, note)
+		}
+	}
+}
+
+// import_local_auth=true 目前不生效（没有读取 codefree.json 的代码），必须告警而不是沉默。
+//
+// 这条用例的价值在"沉默即 bug"：用户照着原版把 import_local_auth 打开，若程序既不导入、
+// 也不提示，唯一的结果是"配了没用"，且没有任何线索。
+func TestValidateWarnsImportLocalAuthUnsupported(t *testing.T) {
+	h := newHarness(t, nil)
+	cfg := h.mustLoad("--import-local-auth")
+	if !cfg.ImportLocalAuth {
+		t.Fatal("--import-local-auth 未生效，用例前提不成立")
+	}
+	var hit string
+	for _, w := range cfg.Warnings() {
+		if strings.Contains(w, "import_local_auth=true 目前不生效") {
+			hit = w
+			break
+		}
+	}
+	if hit == "" {
+		t.Fatalf("缺少 import_local_auth 不生效的告警，实际告警：%v", cfg.Warnings())
+	}
+	if !strings.Contains(hit, "按 oauth 处理") {
+		t.Errorf("告警应说明实际按 oauth 处理：%q", hit)
+	}
+	// 默认（false）时不该出现这条告警，否则每次启动都在喊同一句话。
+	cfg2 := h.mustLoad()
+	for _, w := range cfg2.Warnings() {
+		if strings.Contains(w, "import_local_auth=true 目前不生效") {
+			t.Fatalf("默认配置不该出现该告警：%q", w)
+		}
+	}
+}

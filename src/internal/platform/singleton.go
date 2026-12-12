@@ -34,7 +34,9 @@ type Singleton interface {
 }
 
 // NewSingleton 创建单实例锁；name 用于区分不同用途的实例（如 "codefree2api"），
-// dir 是数据目录（macOS/Linux 的锁文件放这里；Windows 忽略它，互斥体按会话全局）。
+// dir 是数据目录——两个平台都把锁绑到这个目录上（macOS/Linux 是目录内的锁文件，
+// Windows 是把目录摘要拼进互斥体名），因此"换 `-data-dir` 就能再起一个实例"在两个
+// 平台都成立。
 //
 // 空 name 视为调用方编程错误：不同程序拿到同一个名字会互相"顶掉"，
 // 这种问题在 macOS 上极难排查，因此直接拒绝。

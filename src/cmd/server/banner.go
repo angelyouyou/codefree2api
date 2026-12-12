@@ -65,6 +65,11 @@ func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	fmt.Fprintf(w, "  数据目录  %s（来源：%s）\n", cfg.DataDir, cfg.Source(config.FieldDataDir))
 	fmt.Fprintf(w, "  配置文件  %s\n", configFileDescription(cfg))
 	fmt.Fprintf(w, "  授权模式  %s（来源：%s）\n", cfg.AuthMode, cfg.Source(config.FieldAuthMode))
+	// auto 目前没有"导入本机 codefree-o 登录态"这一步（R-04），必须在这行下面明说，
+	// 否则用户会以为 auto 会自己找到已登录的 codefree-o。
+	if note := cfg.AuthModeNote(); note != "" {
+		fmt.Fprintf(w, "  授权说明  %s\n", note)
+	}
 	fmt.Fprintf(w, "  上游基址  %s\n", cfg.BaseURL)
 	fmt.Fprintf(w, "  并发上限  %d\n", cfg.MaxConcurrent)
 	fmt.Fprintf(w, "  留档保留  %s（%s）\n", cfg.ResponseRetention, cfg.SQLitePath)

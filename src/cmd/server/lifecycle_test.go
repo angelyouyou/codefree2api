@@ -19,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"codefree2api/internal/platform"
 )
 
 // freeAddr 取一个当前空闲的地址：先监听 0 端口拿到端口号，再立刻释放。
@@ -36,6 +38,39 @@ func freeAddr(t *testing.T) string {
 		t.Fatalf("释放端口失败: %v", err)
 	}
 	return addr
+}
+
+// fakeSingleton 是进程内的单实例替身：同一时刻只允许一个持有者。
+//
+// 真实实现在 Windows 上是按会话命名的互斥体，与数据目录无关，因此**本机正在运行网关**
+// 时任何 `run()` 都会立刻以"已有实例"退出。用例只关心"跑起来之后会发生什么"，
+// 所以换成这个假锁；真正的互斥体行为由 internal/platform 的用例单独覆盖。
+type fakeSingleton struct{ held *bool }
+
+// Acquire 首次成功、之后返回 ErrAlreadyRunning（模拟真实互斥体）。
+func (f *fakeSingleton) Acquire() error {
+	if *f.held {
+		return platform.ErrAlreadyRunning
+	}
+	*f.held = true
+	return nil
+}
+
+// Release 释放持有标记，幂等。
+func (f *fakeSingleton) Release() error {
+	*f.held = false
+	return nil
+}
+
+// useFakeSingleton 把单实例锁换成进程内假锁，并在用例结束时还原。
+func useFakeSingleton(t *testing.T) {
+	t.Helper()
+	var held bool
+	orig := newSingleton
+	newSingleton = func(string, string) (platform.Singleton, error) {
+		return &fakeSingleton{held: &held}, nil
+	}
+	t.Cleanup(func() { newSingleton = orig })
 }
 
 // syncBuffer 是可并发读写的缓冲区：run 在后台 goroutine 里写日志，
@@ -80,6 +115,7 @@ func waitForHealth(t *testing.T, baseURL string) *http.Response {
 // 完整链路：监听 → /healthz（200 ok，留档库已接入）→ /console/ 资源 → 停止信号 → 返回 0。
 func TestRunLifecycle(t *testing.T) {
 	addr := freeAddr(t)
+	useFakeSingleton(t)
 
 	// 用可控 context 替换真实信号：cancel 即等价于收到 Ctrl+C/SIGTERM。
 	stopCtx, stopCancel := context.WithCancel(context.Background())
@@ -162,6 +198,7 @@ func TestRunLifecycle(t *testing.T) {
 // 停止后不应再有监听：即便有 keep-alive 客户端，Shutdown 也必须让地址立即不可连。
 func TestRunReleasesListenerAfterStop(t *testing.T) {
 	addr := freeAddr(t)
+	useFakeSingleton(t)
 	stopCtx, stopCancel := context.WithCancel(context.Background())
 	origNotify := notifyContext
 	notifyContext = func(context.Context, ...os.Signal) (context.Context, context.CancelFunc) {
@@ -200,6 +237,7 @@ var _ io.Writer = (*syncBuffer)(nil)
 // 还断言提示里出现"已有实例在运行"，并确认第一个实例仍然健康（没被顶掉）。
 func TestSecondInstanceIsRejected(t *testing.T) {
 	addr := freeAddr(t)
+	useFakeSingleton(t)
 	dataDir := t.TempDir()
 	stopCtx, stopCancel := context.WithCancel(context.Background())
 	defer stopCancel()

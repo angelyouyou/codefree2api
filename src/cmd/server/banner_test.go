@@ -93,6 +93,39 @@ func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
 	}
 }
 
+// auto 模式必须自曝"本机 codefree-o 登录态导入未实现"（R-04）：
+// 不写这一行，用户会以为 auto 会自己复用已经登录过的 codefree-o，然后在没有任何提示的
+// 情况下被要求重新登录。三种模式的期望：auto 有说明，oauth/environment 没有。
+func TestBannerNotesAutoImportUnsupported(t *testing.T) {
+	cases := []struct {
+		mode     config.AuthMode
+		wantNote bool
+	}{
+		{config.AuthModeAuto, true},
+		{config.AuthModeOAuth, false},
+		{config.AuthModeEnvironment, false},
+	}
+	for _, c := range cases {
+		cfg := &config.Config{
+			ListenAddr:        "127.0.0.1:7864",
+			AuthMode:          c.mode,
+			ResponseRetention: time.Hour,
+			AccessToken:       "fake-token",
+		}
+		var buf bytes.Buffer
+		printBanner(&buf, cfg, "dev")
+		got := buf.String()
+		hasLine := strings.Contains(got, "授权说明  ")
+		hasText := strings.Contains(got, "导入尚未实现")
+		if c.wantNote && (!hasLine || !hasText) {
+			t.Errorf("auth_mode=%s 应说明导入未实现，实际横幅：\n%s", c.mode, got)
+		}
+		if !c.wantNote && (hasLine || hasText) {
+			t.Errorf("auth_mode=%s 不该出现导入说明，实际横幅：\n%s", c.mode, got)
+		}
+	}
+}
+
 // 两种"配置文件状态"必须能区分：已加载 vs 不存在（后者最容易让人以为配置生效了）。
 func TestConfigFileDescription(t *testing.T) {
 	if got := configFileDescription(&config.Config{}); !strings.Contains(got, "未指定") {
@@ -145,6 +178,7 @@ func TestRunRejectsBadConfig(t *testing.T) {
 
 // 端口占用要给出可读提示，而不是把底层错误直接甩给用户（UC-OPS-04）。
 func TestRunReportsPortInUse(t *testing.T) {
+	useFakeSingleton(t) // 本机可能正跑着网关，会影响单实例锁；这里只测端口冲突
 	// 先用 0 端口拿到一个真实被占用的地址，再让 run 去监听同一端口。
 	addr := occupiedAddr(t)
 	var out, errOut bytes.Buffer

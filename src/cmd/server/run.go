@@ -61,6 +61,16 @@ const (
 // "监听 → 收到信号 → 优雅关闭 → 返回 0"而无需真的发送 OS 信号（Windows 上尤其难做）。
 var notifyContext = signal.NotifyContext
 
+// newSingleton 是单实例锁的构造入口，仅供测试替换。
+//
+// 为什么需要这个接缝：Windows 的命名互斥体是**按登录会话**命名的（`Local\codefree2api`），
+// 与数据目录无关。于是"本机正跑着一个网关"（很常见——那正是你在用的那个）会让
+// 生命周期用例在第一个 `run()` 里就拿到 `ErrAlreadyRunning` 并以 0 退出；用例红，
+// 但报错看起来像"服务起不来"。以前的办法是"跑测试前先把网关停掉"，那等于把环境要求
+// 写成了口头约定，CI 也就只能在"关掉自家产品"的前提下才算绿。现在用例显式换成
+// 进程内的假锁，只测生命周期与"第二个实例被拒"这两件事本身。
+var newSingleton = platform.NewSingleton
+
 // run 是 main 的可测试版本：参数与输出全部显式传入，不读全局状态。
 //
 // 装配顺序与 §4.3 一致：数据目录能力注入 config（config 不 import platform），
@@ -125,7 +135,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	//     - 若先监听再失败，端口占用错误会盖住真正原因（重复启动）。
 	//    "已在运行"按 **exitOK** 退出：这是用户重复双击的正常操作，不该弹出错误框、
 	//    也不该进错误日志污染（只记一条 info）。
-	lock, lockErr := platform.NewSingleton("codefree2api", cfg.DataDir)
+	lock, lockErr := newSingleton("codefree2api", cfg.DataDir)
 	if lockErr != nil {
 		// 未支持单实例锁的平台不阻断启动（宁可多实例也不让用户打不开），但必须留痕。
 		lg.Warn("单实例锁不可用，继续启动", "err", lockErr)
@@ -194,6 +204,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"expires_at", snap.ExpiresAt,
 		"refresh_expires_at", snap.RefreshExpiresAt,
 		"user_id_present", snap.UserID != "")
+	// 桌面外壳（-H windowsgui）没有控制台，横幅看不见；这条告警必须进日志文件，
+	// 否则"auto 不导登录态"这件事在托盘形态下彻底静默。
+	if note := cfg.AuthModeNote(); note != "" {
+		lg.Warn("授权模式说明",
+			"auth_mode", string(cfg.AuthMode),
+			"note", note,
+			"import_local_auth", cfg.ImportLocalAuth,
+			"local_auth_file", cfg.LocalAuthFile)
+	}
 
 	// 5.3) 交互式登录编排：PKCE 会话表在内存，凭据仍由 5.2 的 Manager 落盘。
 	loginFlow := auth.NewLoginFlow(auth.LoginOptions{

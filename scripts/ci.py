@@ -17,7 +17,8 @@
 | Win32 托盘 / `-desktop-selftest` | ✅ | ⛔ 跳过 | ⛔ 跳过 |
 | Windows exe 图标（`.syso` + `.rsrc` 核对） | ✅ | ⛔ 跳过（PE 资源只在 Windows 侧有意义） | ⛔ 跳过 |
 | 安装/卸载脚本（真装真卸） | ✅ | ⛔ 跳过（PowerShell + HKCU） | ⛔ 跳过 |
-| `.app` / DMG 打包 | ⛔ 跳过（需 macOS 工具链） | ✅ | ⛔ 跳过 |
+| `.app` 离线组装 + 结构校验 | ✅ | ✅ | ✅ |
+| `.app` 签名 / DMG | ⛔ 跳过（需 macOS 工具链） | ✅ | ⛔ 跳过 |
 
 所以"Windows + macOS 一键"指的是**一条命令产出两边的可交付物并跑完本机能跑的全部验证**；
 macOS 的运行时行为（菜单栏交互、`open`、真实安装）只能在 macOS 真机上跑同一个脚本得到，
@@ -288,8 +289,46 @@ def build_steps(args, go, bash, py):
         )
     add(
         Step(
+            "package-mac-assemble",
+            "macOS .app 离线组装（--no-sign，任意平台）",
+            # 给 bash 的路径必须是**相对**的：把 Windows 绝对路径（`C:\...\bundle.sh`）
+            # 直接塞给 MSYS bash 会让 `dirname "$BASH_SOURCE"` 里出现盘符冒号，
+            # ROOT 变成 `/c/.../codefree2api/C:`，go build 报
+            # `mkdir /c/.../C:: The filename, directory name, or volume label syntax is incorrect.`
+            # 相对路径 + 步骤 cwd=ROOT 在两个平台都对。
+            [
+                bash or "bash",
+                "build/macos/bundle.sh",
+                "--version",
+                args.version,
+                "--out",
+                "dist/assemble/macos",
+                "--no-sign",
+            ],
+            note="需要 bash + go（交叉编译 darwin 二进制；跳过 codesign/DMG）",
+        )
+    )
+    add(
+        Step(
+            "check-mac-bundle",
+            ".app 结构校验（7 项 + 3 个负向对照）",
+            [
+                py,
+                "scripts/check-macos-bundle.py",
+                "--app",
+                os.path.join(ROOT, "dist", "assemble", "macos", "CodeFree 2API.app"),
+                "--version",
+                args.version,
+                "--go",
+                go,
+            ],
+            note="需要上一步先产出 .app 目录",
+        )
+    )
+    add(
+        Step(
             "package-mac",
-            "macOS .app / DMG",
+            "macOS .app 签名 / DMG",
             [
                 bash or "bash",
                 os.path.join(ROOT, "build", "macos", "bundle.sh"),
@@ -307,7 +346,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "smoke",
-            "桌面包冒烟（解压实跑 48 项 + 托盘自检 9 项）",
+            "桌面包冒烟（解压实跑 51 项 + 托盘自检 9 项）",
             [py, "scripts/check-package-smoke.py", "--port", "7393"],
             platforms="win",
         )
@@ -346,7 +385,10 @@ def platform_notes():
     lines.append("macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），"
                  "真机 launchctl 与登录触发未验。")
     lines.append("macOS 菜单栏（AppKit/NSStatusItem）**尚未实现**（darwin 的桌面外壳是 stub，R-12）——"
-                 "真机上的菜单栏、.icns 装配、DMG 外观都还没验，见 RTM 的 UC-MAC-01/02/03/06/07。")
+                 "真机上的菜单栏交互与登录触发仍未验，见 RTM 的 UC-MAC-01/02/03/06/07。")
+    lines.append("macOS 的 `.app` 图标已接线（`build/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + "
+                 "`CFBundleIconFile`），结构由「.app 结构校验（7 项 + 3 个负向对照）」这一步保证；"
+                 "但\"Finder 里看起来对不对\"只能人眼看，且 DMG 外观需 macOS。")
     if IS_WIN:
         lines.append("Windows 的 exe 文件图标已进 PE `.rsrc`（第 9 步逐张比对字节，58 项断言），"
                      "但\"资源管理器里看起来对不对\"只能人眼看（§9.6 人工验收清单）。")
@@ -367,6 +409,8 @@ def main():
     parser.add_argument("--json", default=os.path.join(ROOT, "dist", "ci-report.json"), help="结果 JSON 路径")
     parser.add_argument("--markdown", help="把结果写成 Markdown（如 docs/assets/ci-report.md）")
     parser.add_argument("--verbose", action="store_true", help="打印每个步骤的完整输出")
+    parser.add_argument("--only", help="只跑指定 sid（逗号分隔，见 --list）；其余步骤记为跳过")
+    parser.add_argument("--list", action="store_true", help="列出所有步骤的 sid 与标题后退出")
     args = parser.parse_args()
     setup_stdout()
 
@@ -383,6 +427,22 @@ def main():
     log("bash：%s" % (bash or "未找到（编码守卫将跳过）"))
 
     steps = build_steps(args, go, bash, py)
+    if args.list:
+        for i, st in enumerate(steps, 1):
+            log("%2d. %-22s %s" % (i, st.sid, st.title))
+        return 0
+    if args.only:
+        # --only 的用途：只重跑刚改动的那几步（例如只验 macOS 包结构），而不必等完整 17 步。
+        # 未选中的步骤保留在列表里、标成 SKIP 并注明"按 --only 过滤"，避免汇总数字看起来像全跑过。
+        wanted = {x.strip() for x in args.only.split(",") if x.strip()}
+        unknown = wanted - {st.sid for st in steps}
+        if unknown:
+            log("未知步骤 sid：%s（用 --list 查看）" % ", ".join(sorted(unknown)))
+            return 2
+        for st in steps:
+            if st.sid not in wanted:
+                st.argv = None
+                st.note = "按 --only 过滤"
     results = []
     started = time.time()
     for i, step in enumerate(steps, 1):
@@ -397,7 +457,7 @@ def main():
                 "status": status,
                 "seconds": round(cost, 1),
                 "detail": detail,
-                "command": " ".join(step.argv),
+                "command": " ".join(step.argv or []),
                 "cwd": os.path.relpath(step.cwd, ROOT),
             }
         )

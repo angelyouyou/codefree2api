@@ -1466,13 +1466,20 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| `.app` 结构 + Info.plist | ✅ 脚本已就绪 | `build/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh` |
+| `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `build/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
+| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修：此前路径写成 `build/macos/AppIcon.icns` 且 plist 没有 `CFBundleIconFile`，等于包里没图标） |
 | 双击可用性 | ✅ 设计为"启动服务→等 `/healthz`→`open` 控制台→等退出" | `launcher.sh` 由脚本生成；`stop` 脚本负责优雅停止 |
 | DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过 |
+| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign --out dist/assemble/macos` 产出**真实目录结构**（未签名、不出 DMG）；`scripts/check-macos-bundle.py` 7 项断言 + 3 个负向对照（砍 `CFBundleIconFile` / 图标裁成 1 张 / 二进制换文本）。非 macOS 时 LaunchAgent 模板由临时编的本机二进制 `-print-autostart plist` 生成——包内那个 Darwin Mach-O 在本机执行不了 |
 | 菜单栏图标（AppKit/NSStatusItem） | ❌ 未实现 | 需要 CGO + macOS SDK，**只能在 macOS 本机编译与验收**；仓库不放未验证的 CGO 代码（R-12） |
 
 所以 `desktop` 标签在 darwin 上落回 `desktop_stub.go`，程序行为等同形态 A，
 `.app` 只是"服务 + 打开控制台"的壳。
+
+**能被机器判定的部分已经自动化**（v1.28）：图标在不在、plist 指不指向它、ICNS 结构合不合法、字节是不是源文件那一份、
+包里那个可执行文件到底是不是 `GOOS=darwin/CGO_ENABLED=0`、LaunchAgent 模板字段对不对、`launcher.sh` 有没有先等 `/healthz`——
+这 7 条在 Windows 上跑一次就有答案，且各配一个负向对照。**仍然只能人眼看**的是：Finder 里图标好不好看、双击能不能起、
+DMG 挂载后的窗口外观、以及菜单栏（未实现）。
 
 > **决策（2026-12-11，R-12 续）**：菜单栏**等有 Mac 再做**，不在 Windows 上写"没编译过、
 > 没跑过"的 CGO/AppKit 代码。当前 macOS 交付 = 命令行版 tar.gz（含自启，见 §9.4）+ `.app` 打包脚本。
@@ -1620,7 +1627,9 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 8 | 点"退出"：进程结束，日志末行是"从桌面菜单退出"，端口释放 | ✅ 冒烟**投递 quit 命令**后进程自己退出、`exit=0`、端口释放、日志含该行 | 用鼠标从菜单里点这一下 |
 | 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `build/icons/app.ico` 逐字节一致（`scripts/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
 
-macOS 侧对应清单要等菜单栏实现后另写（R-12）。
+macOS 侧对应清单要等菜单栏实现后另写（R-12），但**结构部分已经不靠人看**：
+`bash build/macos/bundle.sh --no-sign --out dist/assemble/macos` + `python scripts/check-macos-bundle.py --app …` 一次给出
+7 项机器判定（见 §9.3 表）。真机上仍需人做的只有三件：Finder 里的图标观感、双击启动后的控制台是否自己打开、DMG 挂载外观。
 
 ---
 
@@ -1632,7 +1641,7 @@ macOS 侧对应清单要等菜单栏实现后另写（R-12）。
 
 | 平台 | 机制 | 崩溃/强杀后是否残留 | 为什么不用另一种 |
 |---|---|---|---|
-| Windows | `CreateMutexW` 命名互斥体，名 `Local\codefree2api` | 否，内核在最后句柄关闭时释放 | 锁文件在 Windows 上可能残留 → 用户遇到"上次崩了现在打不开" |
+| Windows | `CreateMutexW` 命名互斥体，名 `Local\codefree2api-<数据目录 sha256 前 8 字节>` | 否，内核在最后句柄关闭时释放 | 锁文件在 Windows 上可能残留 → 用户遇到"上次崩了现在打不开" |
 | macOS / Linux | 数据目录内 `codefree2api.lock` + `flock(LOCK_EX\|LOCK_NB)` | 否，fd 关闭即释放 | pid 文件会被 pid 复用误判，且 `kill -9` 后需手删 |
 | 其他 GOOS | 明确返回"不支持" | — | 静默放行会导致多实例互踩数据目录 |
 
@@ -1644,13 +1653,24 @@ macOS 侧对应清单要等菜单栏实现后另写（R-12）。
 4. **不删锁文件**：删除与"另一进程刚打开同一 inode"存在竞态，保留空文件是 flock 的标准做法（锁的是 inode，不是路径）。
 5. **锁位置早于开库与监听**：否则先失败的实例会留下 WAL/SHM 文件或抢到端口，掩盖真正原因。
 
+> **v1.28 修复：Windows 互斥体名此前不含数据目录。** 上面第 1640 行写着"锁必须跟着数据目录走"，
+> 但 Windows 实现把 `dir` 参数直接丢了（`_ = dir`），名固定为 `Local\codefree2api`——于是
+> ① 用 `-data-dir` 起第二个实例被误判成重复启动，而错误提示还让用户"换个数据目录"，换了没用；
+> ② 更要命的是**自动化全被这条锁挡住**：本机正跑着网关（桌面版的常态）时，冒烟脚本与
+> 生命周期用例里的 `run()` 都会立刻"已有实例"以 0 退出，报错长得像"服务起不来"。
+> 现在的做法：名 = `Local\<name>-<sha256(小写化 + Clean 后的目录)[:8]>`（摘要而非原路径，因为
+> 路径里的 `\` 会被当成对象命名空间分隔符）；用例 `TestSingletonDistinctDirsCoexist`
+> 先复现了旧行为（报 `已有实例在运行：Local\codefree2api-test`），修复后两目录共存。
+> 同时给 `cmd/server` 加了 `newSingleton` 测试接缝：生命周期用例换成进程内假锁，不再需要
+> "跑测试前先把网关停掉"这种口头约定。
+
 实测记录（Windows，真实二进制）：
 
 ```
 第一个实例  http://127.0.0.1:17881/healthz → HTTP 200
 第二个实例  -listen-addr 127.0.0.1:17882 -data-dir <同一目录>
   输出：已有实例在运行，本次启动退出。
-        原因：已有实例在运行：Local\codefree2api（如需同时运行多个实例，请为其中一个指定不同的数据目录与端口）
+        原因：已有实例在运行：Local\codefree2api-3f9a1c72d4b8e605（如需同时运行多个实例，请为其中一个指定不同的数据目录与端口）
   exit=0；17882 未监听；第一个实例仍 200
   日志：{"level":"info","msg":"检测到已有实例，退出本次启动","data_dir":"…\cf2api-lock"}
 ```
@@ -1773,7 +1793,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 | `go test ./...` | ✅ | ✅ | ✅ | 默认不开 `-race`（Windows 无 gcc） |
 | 四平台构建矩阵 + 元数据校验 | ✅ | ✅ | ✅ | `CGO=0` 全平台交叉 |
 | 本机平台产物冒烟 | ✅ windows | ✅ darwin | ⛔ 跳过 | 只跑能在这台机器上执行的产物 |
-| Windows 桌面包 + 48 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
+| Windows 桌面包 + 51 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
 | macOS `.app` / DMG | ⛔ 跳过 | ✅ | ⛔ 跳过 | 需要 `hdiutil`/`codesign` |
 
 "跳过"不算失败，但会在汇总里单列——**跨平台产物只验了构建与元数据，运行时行为必须在目标
@@ -1781,8 +1801,24 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 可留成文档可引用的表（本仓库的最近一次：[`docs/assets/ci-report.md`](../assets/ci-report.md)）。
 
 实测（2026-12-11，windows/amd64 构建机，Go 1.26.12）：`--quick` 7 步全过约 120 s（编码守卫占 60–90 s）；
-默认全量 **15 步**（14 通过 + 1 跳过 = macOS 打包）约 136 s；加 `--with-coverage` 变 **16 步**、
+默认全量 **16 步**（15 通过 + 1 跳过 = macOS 签名/DMG）约 140 s；加 `--with-coverage` 变 **17 步**、
 约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+> **v1.28 变化**：默认步数 **14 → 16**（`--list` 可打印真实 sid 列表）。新增「macOS .app 离线组装（`--no-sign`）」与
+> 「`.app` 结构校验（7 项 + 3 个负向对照）」，Windows 上**不再跳过** `.app` 组装——只剩「签名 / DMG」必须 macOS。
+> 另有 `--only <sid,...>`：只重跑刚改的几步，未选中的步骤显式记为「按 --only 过滤」的跳过，汇总数字不会假装全跑过。
+> **v1.28 的另外三个「跑不起来」是被这一轮顺手修掉的**（都不是新功能，而是让门禁能在
+> 「本机正跑着自己的产品」这种常态下说真话）：
+> 1. **打包步骤不再要求先退出网关**：Windows 锁住正在执行的 exe，固定暂存目录
+>    `dist/win-package-<arch>` 删不掉——现在改成带时间戳的备选暂存目录继续打包（产物内容一致），
+>    只打一条 `Write-Warning`；以前的失败长得像 `Remove-Item … Access denied` 堆栈。
+> 2. **`go test ./...` 不再被单实例锁误伤**：Windows 互斥体名此前与数据目录无关，于是任何
+>    `run()` 都会「已有实例」以 0 退出（报错像"服务起不来"）。修了命名（见 §9.4），并给
+>    `cmd/server` 加了 `newSingleton` 测试接缝。
+> 3. **冒烟不再打错进程**：`FindWindowW(class, None)` 取的是**第一个**同类窗口，本机跑着用户的
+>    网关时，投出去的 `WM_COMMAND` 会打在别的进程上——它就真退出了、还把开机自启打开
+>    （v1.28 实测踩到：`%APPDATA%\…\Startup\codefree2api.cmd` 多出来一条）。现在按
+>    「窗口类名 + 子进程 PID」枚举匹配（`EnumWindows` + `GetWindowThreadProcessId`）。
+> 结论：这条 16 步流水线现在**可以在网关运行中整跑**（本轮实测 15 通过 / 1 跳过 / 0 失败，111.7 s）。
 Windows 上 `go test ./...` 会在收尾报 `go: unlinkat … Access is denied` 并以 1 退出，脚本按
 "无 FAIL 行且只有这一条 go: 报错"识别为**已知噪音**并记进备注——否则一键脚本在 Windows 上永远红。
 
@@ -1890,9 +1926,10 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 | 脚本 | 做什么 | 内建校验 |
 | --- | --- | --- |
 | `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / install.ps1 / uninstall.ps1 / VERSION.txt，共 8 条，exe 在根层与原版一致） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
-| `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板）→ ad-hoc 签名 → DMG | `codesign --verify --strict`；非 macOS 直接拒绝执行（退出码 2），只允许 `--dry-run` |
+| `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
+| `scripts/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **3 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
 | `deploy/{windows,macos,linux}` | 自启安装/卸载、systemd 单元 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现 |
-| `scripts/check-package-smoke.py` | 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按窗口类名投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
+| `scripts/check-package-smoke.py` | 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按「窗口类名 + 子进程 PID」投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
 | `scripts/gen-icons.py` | 用 Pillow 确定性画出 `tray.ico` / `IconTemplate*.png` / `Icon.icns` / 预览图，并把 `.ico` 复制进 `src/internal/desktop/assets/` 供 `go:embed` | 输出后可直接肉眼看 `preview-128.png`；同一份几何定义保证四份产物不漂移 |
 
 `package.ps1` 只能证明"包的结构对"，证明不了"包里的 exe 起得来"——这两件事经常一起被当成"打包通过"。
@@ -2125,7 +2162,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-09 | 两平台路径/编码差异（大小写敏感、GBK 控制台、长路径） | 文件/日志异常 | 路径一律走 `filepath` 且支持 `\\?\` 长路径；日志固定 UTF-8；控制台输出避免依赖代码页 | 已缓解 |
 | R-10 | Windows 命名互斥体跨会话（`Global\` 需权限） | 单实例失效 | 默认用 `Local\` 作用域；仅当配置为跨用户单实例时用 `Global\` 并处理权限失败 | 已缓解 |
 | R-11 | 法律/授权 | — | 仅分析自有授权账号，遵循上游服务条款；网关不提供破解或绕过付费能力 | — |
-| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② macOS `.app` 里图标未接线（文件已生成）③ exe 的文件图标（需 `.syso`，本机无 `windres`）④ "图标好不好看、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（M5，仅剩 macOS 与人工验收）** |
+| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（M5，仅剩 macOS 与人工验收）** |
 | R-13 | ~~库结构没有按 `user_version` 递增的迁移函数~~ | — | **已撤销（v1.19）：这条判断本身是错的**。`internal/store/schema.go` 一直有 `schema_migrations` 表 + `migrations []string` 顺序迁移 + 事务化 `migrate()` + "版本超前则拒绝启动"；本轮补了 `TestMigrateForwardAppliesNewVersion`（注入 v2 迁移：加列、保数据、二次启动不重跑）与 `TestMigrateFailureRollsBack`（坏 SQL 整体回滚、版本不前进、不留半截列），并把 `currentSchemaVersion` 从 `const` 改成 `var` **仅供测试注入**（生产代码只读，注释里写明）。教训：写风险清单前要先读代码，否则会把"我没看到"写成"不存在"，让真正该做的事被一条假风险挡住。 | **已关闭（v1.19，原判断有误）** |
 | R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包产物冒烟（`scripts/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面外壳的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面外壳，已按无界面方式运行" | **已关闭（v1.20）** |
 | R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_UC_WIN_01` 守住契约 | **已关闭（v1.20）** |
@@ -3258,7 +3295,9 @@ python3 scripts/check-traceability.py    # make trace-check，已并入 make lin
   异路径搬移可用"，不能说"mac 上验证过"。真正的跨平台验证需要 mac 机器（或 CI 的 macOS runner）各跑一遍。
 - **Windows ACL 自动修正**：`UC-MIG-03` 要求"mac 数据拷入 Windows 后 ACL 自动修正"，本轮只验证了
   文件可读、服务可起，未逐项断言 ACL 继承与拒绝项（需要 `icacls` 断言，见 §9 的权限设计）。
-- **覆盖升级的 schema 版本升级路径**：本轮是"同版本二进制换路径"，没有跨 schema 版本迁移。当前库
-  只有 `PRAGMA user_version` 兜底的创建逻辑，尚未实现 `user_version` 递增迁移——一旦后续版本改表结构，
-  这里需要补迁移函数与"旧库升级"用例（记入 §13 开放问题）。
+- **覆盖升级的 schema 版本升级路径**：本轮是"同版本二进制换路径"，没有跨 schema 版本迁移。
+  > **v1.28 订正**：上面这句原写「尚未实现 `user_version` 递增迁移」，与 R-13 的结论**互相矛盾**——
+  > `internal/store/schema.go` 一直有 `schema_migrations` 表 + 顺序迁移 + 事务化 `migrate()` + 「版本超前拒绝启动」，
+  > 并在 v1.19 补了前向/回滚两个用例（R-13 已撤销）。真实缺口是「**跨真 schema 版本**的升级没有实测样本」，
+  > 而不是「没有迁移框架」。
 - **大库迁移**：未测百 MB 级库的拷贝耗时与启动耗时。

@@ -359,7 +359,9 @@
 | 2 | `TestSaveFilePermissions` 在 Windows 上断言 0600 | Windows `Chmod` 只切只读位 → 用例必红，容易诱导人"改成跳过"，从而丢掉 POSIX 覆盖 | 分平台断言 + 在文档中明确 Windows ACL 是未实现缺口 |
 | 3 | 刷新响应的 `expires_in` 兼容字段未处理 | 上游返回 `x_cf_token_expires_in` 时过期时间为零 → 永不提前刷新 → 用到 401 才发现 | `pickExpiresIn` 兼容旧字段名，并补 JWT `exp` 兜底 |
 
-**未验证/已知缺口**：PKCE 授权跳转与回调未实现（`T-M1-01` 仍待开发）；Windows ACL 未收紧（同机其他用户可读 auth 文件）；上游 revoke 未调用（登出仅删本地）；真实上游刷新未跑过（无账号，全部走 httptest 桩）。
+**未验证/已知缺口（本节是 2026-12-09 那一批的快照，不是当前状态）**：PKCE 授权跳转与回调未实现（`T-M1-01` 仍待开发）；Windows ACL 未收紧（同机其他用户可读 auth 文件）；上游 revoke 未调用（登出仅删本地）；真实上游刷新未跑过（无账号，全部走 httptest 桩）。
+> **订正（v1.28）**：其中两条已经过期——PKCE 整条链路在 v1.23 落地并于 2026-12-12 用真实账号走通（`/login/oauth/authorize` + base64url `state` + `GET /oauth2callback` + 粘贴回调），真实上游刷新也在 v1.24 实测（双链轮换）。
+> 仍然成立的是：**Windows ACL 未收紧**（下一轮单独做，涉及 `internal/auth` 落盘路径 + `icacls` 断言）、**上游没有 revoke 接口**（14 条候选路径全 501，登出只动本地，见 §5.5.3）。
 
 ---
 

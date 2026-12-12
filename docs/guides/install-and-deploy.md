@@ -291,7 +291,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 桌面形态（托盘/菜单栏） | 已实跑 + 自检 9 项 | **菜单栏未实现**：darwin 的 `-tags desktop` 落回 `desktop_stub.go`，行为等同命令行版 |
 | 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；**真机 launchctl 未验** |
 | 安装包 | zip（无安装器） | **未产出 `.app`/`.dmg`**（`build/macos/bundle.sh` 已就绪，但真打包要 macOS 的 `codesign`/`hdiutil`） |
-| 图标/外观 | 托盘图标已嵌；exe 文件图标需 `.syso`（本机无 `windres`） | 未做 `.icns` 实际效果 |
+| 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |
 | 代码签名 | 未签名（SmartScreen 会提示） | 未签名、未公证（Gatekeeper 会拦一次） |
 
 ---

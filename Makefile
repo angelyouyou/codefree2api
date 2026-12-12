@@ -45,6 +45,12 @@ universal: build-all
 app:
 	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(DIST)/release" $(if $(DRY),--dry-run,)
 
+## macOS .app 离线组装 + 结构校验（任意平台可跑；不签名、不出 DMG）
+## 校验项见 scripts/check-macos-bundle.py 表头（7 项断言 + 3 个负向对照）
+app-assemble:
+	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(DIST)/assemble/macos" --no-sign
+	python3 scripts/check-macos-bundle.py --app "$(DIST)/assemble/macos/CodeFree 2API.app" --version "$(VERSION)"
+
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
 win-package:
 	powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(DIST)/release"

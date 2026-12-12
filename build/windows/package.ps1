@@ -58,7 +58,28 @@ Write-Step "go: $Go"
 
 if (-not $SkipBuild) {
     Write-Step "构建桌面版（-tags desktop -H windowsgui）"
-    if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
+    # 这里最常撞的坑：本机正跑着上一次打出来的 exe，而它就在 $StageDir 里——
+    # Windows 会锁住正在执行的映像，Remove-Item 直接 Access denied。
+    # 原样抛出去只会看到一句 PowerShell 堆栈，看不出"要先退出网关"，所以显式转成可操作的提示。
+    if (Test-Path $StageDir) {
+        try {
+            Remove-Item $StageDir -Recurse -Force -ErrorAction Stop
+        }
+        catch {
+            # 本机正跑着上一次打出来的 exe（桌面版的常态，CI 也一样）：Windows 锁住正在执行的
+            # 映像，暂存目录删不掉。硬失败会让"跑 CI 前先关掉自家产品"变成隐性前提，
+            # 所以退一步——换一个带时间戳的暂存目录继续打包，产物内容完全一致。
+            $locked = Join-Path $StageDir $ExeName
+            if (Test-Path $locked) {
+                $fallback = "$StageDir-" + (Get-Date -Format "HHmmss")
+                Write-Warning ("暂存目录被占用（多半是正在运行的网关锁住了 " + $locked + "），改用 " + $fallback)
+                $StageDir = $fallback
+            }
+            else {
+                throw
+            }
+        }
+    }
     New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
     # -H windowsgui 必须写在 -ldflags 里面（go build 本身没有 -H 参数），
     # 它把 PE 子系统标记成 GUI，双击时才不会弹出一个空控制台窗口。

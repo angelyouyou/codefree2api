@@ -242,20 +242,47 @@ def check_menu_commands(rep, exe, data_dir, meta):
     import ctypes
 
     user32 = ctypes.windll.user32
-    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
-    user32.FindWindowW.restype = ctypes.c_void_p
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_size_t]
     user32.PostMessageW.restype = ctypes.c_int
+    user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    user32.GetWindowThreadProcessId.restype = ctypes.c_ulong
+    user32.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+    user32.GetClassNameW.restype = ctypes.c_int
     wm_command = 0x0111
 
     def post(hwnd, action):
         return user32.PostMessageW(hwnd, wm_command, actions[action] & 0xFFFF, 0) != 0
 
-    def find_window():
+    def find_window(pid):
+        """按「窗口类名 + 进程号」定位托盘窗口。
+
+        为什么不能只用 `FindWindowW(class, None)`：那会返回**第一个**同类窗口。
+        本机常常正跑着用户自己的网关（这也是桌面版的常态），于是投出去的
+        `WM_COMMAND` 会打在那个进程上——它就真的退出了、还顺手把开机自启打开；
+        而被测进程什么也没收到，检查项全红且看起来像"菜单没生效"。
+        （这个坑在 v1.28 被真实踩到一次：冒烟把常驻实例 quit 掉了，Startup 里多出
+        一个 codefree2api.cmd。互斥体改成按数据目录命名后多实例共存，才把它暴露出来。）
+        正确做法：枚举顶层窗口，匹配类名 **且** 进程号等于我们刚起的那个子进程。
+        """
+        target = [0]
+        enum_proc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+        def on_window(hwnd, _lparam):
+            owner = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value != pid:
+                return True
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, buf, 256)
+            if buf.value == window_class:
+                target[0] = hwnd
+                return False  # 找到就停止枚举
+            return True
+
         for _ in range(40):
-            hwnd = user32.FindWindowW(window_class, None)
-            if hwnd:
-                return hwnd
+            user32.EnumWindows(enum_proc(on_window), None)
+            if target[0]:
+                return target[0]
             time.sleep(0.25)
         return 0
 
@@ -291,8 +318,12 @@ def check_menu_commands(rep, exe, data_dir, meta):
         if not rep.check("菜单命令派发：带 -desktop 的进程起得来", up, "port=%d" % port):
             return
 
-        hwnd = find_window()
-        found = rep.check("按窗口类名找到托盘宿主窗口", hwnd != 0, "class=%s hwnd=%s" % (window_class, hwnd))
+        hwnd = find_window(proc.pid)
+        found = rep.check(
+            "按「窗口类名 + 进程号」找到托盘宿主窗口",
+            hwnd != 0,
+            "class=%s pid=%s hwnd=%s" % (window_class, proc.pid, hwnd),
+        )
         if not found:
             return
 

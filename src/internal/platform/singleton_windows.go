@@ -7,13 +7,18 @@
 // 最后一个句柄关闭（含进程被强杀）时立即释放，天然没有残留问题。
 //
 // 互斥体名带 `Local\` 前缀：只在当前登录会话内生效，符合"桌面应用单实例"的语义，
-// 也避免与同机其他用户的实例互相干扰（终端服务器场景）。
+// 也避免与同机其他用户的实例互相干扰（终端服务器场景）。名字里**再拼上数据目录的
+// 摘要**，与 unix 的"锁文件放在数据目录里"保持同一语义——见 mutexName 的注释。
 
 package platform
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/windows"
 )
@@ -26,14 +31,28 @@ type mutexSingleton struct {
 
 // newSingleton 创建 Windows 单实例锁（尚未 Acquire）。
 //
-// dir 被忽略：命名互斥体按会话命名，与数据目录无关；保留参数只为与 unix 实现同签名。
+// dir 参与互斥体命名，语义与 unix 的锁文件一致：**锁跟着数据目录走**。
 func newSingleton(name, dir string) (Singleton, error) {
-	_ = dir
-	return &mutexSingleton{name: mutexName(name)}, nil
+	return &mutexSingleton{name: mutexName(name, dir)}, nil
 }
 
-// mutexName 加 `Local\` 前缀，把作用域限制在当前会话。
-func mutexName(name string) string { return `Local\` + name }
+// mutexName 生成互斥体名：`Local\<name>-<数据目录摘要>`。
+//
+// 为什么名字必须含数据目录（这是修过的一个真缺陷，见用例
+// TestSingletonDistinctDirsCoexist）：
+//   - 固定成 `Local\codefree2api` 时，用 `-data-dir` 起第二个实例会被误判为"重复启动"，
+//     而错误提示却让用户"换个数据目录"——Windows 上换目录根本没作用，提示是错的；
+//   - 更实际的后果是**任何依赖它的自动化都跑不了**：本机正跑着网关（桌面版的常态），
+//     冒烟脚本、生命周期用例里的 `run()` 会立刻以"已有实例"退出，看起来像"服务起不来"。
+//
+// 摘要而不是原路径：路径里的 `\` 会被 Windows 当成对象命名空间分隔符（`Local\a\b`
+// 是非法名），且路径长度没有上限，摘要后名长固定、也不泄漏用户目录名。
+// 用小写 + Clean 归一化，避免同一目录的两种写法（尾斜杠、大小写）生成两个锁。
+func mutexName(name, dir string) string {
+	normalized := strings.ToLower(filepath.Clean(dir))
+	sum := sha256.Sum256([]byte(normalized))
+	return `Local\` + name + `-` + hex.EncodeToString(sum[:8])
+}
 
 // Acquire 创建并持有互斥体；已存在同名互斥体说明另一实例在跑。
 func (m *mutexSingleton) Acquire() error {

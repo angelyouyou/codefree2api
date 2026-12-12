@@ -121,7 +121,7 @@ codefree2api/
 │
 ├── build/                             # ── 构建资源区 ──────────────────────
 │   ├── icons/
-│   │   └── README.md                  # 缺 tray.ico / IconTemplate.png / Icon.icns（R-12）
+│   │   └── README.md                  # tray.ico / IconTemplate*.png / Icon.icns / app.ico 均已生成（gen-icons.py）
 │   ├── macos/
 │   │   └── bundle.sh                  # 组装 .app + ad-hoc codesign + hdiutil DMG（Info.plist 脚本内生成）
 │   └── windows/
