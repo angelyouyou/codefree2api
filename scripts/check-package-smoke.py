@@ -189,6 +189,69 @@ def stop_process(proc, port=None):
     return port is None or not port_in_use(port)
 
 
+EXE_NAME = "codefree2api-server.exe"
+
+
+def list_smoke_instances():
+    """列出 %TEMP%\\pkg-smoke-* 里还在跑的本工程 exe。
+
+    为什么需要它：脚本被杀（Ctrl+C、CI 取消、上一轮超时）时，它起过的子进程会变成孤儿。
+    孤儿不只是占端口——**托盘图标会留在通知区域**，于是"我看到的是哪个程序"变得说不清
+    （本机就出现过：7393/7865 上各挂着一个上一轮留下的实例）。所以开跑前先按
+    "exe 路径在 %TEMP%\\pkg-smoke-* 里"这条**只可能属于冒烟**的判据清一遍，
+    绝不按进程名乱杀：真机上还跑着用户自己的实例和参考实现。
+    """
+    tmp_root = os.path.join(tempfile.gettempdir(), "pkg-smoke-")
+    ps = (
+        "Get-CimInstance Win32_Process -Filter \"Name='%s'\" | "
+        "Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress" % EXE_NAME
+    )
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, text=True, timeout=180,
+        ).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return []
+    if not out:
+        return []
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    found = []
+    for row in data:
+        path = row.get("ExecutablePath") or ""
+        if path.lower().startswith(tmp_root.lower()):
+            found.append((int(row.get("ProcessId")), path))
+    return found
+
+
+def sweep_smoke_instances(rep):
+    """清掉上一轮留下的冒烟实例，并把"清了几个"打成可见的一行。"""
+    stale = list_smoke_instances()
+    for pid, path in stale:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                       capture_output=True, timeout=60)
+        print("  --   清掉上一轮残留实例 pid=%d  [%s]" % (pid, path))
+    if stale:
+        time.sleep(1.0)
+    alive = list_smoke_instances()
+    if alive:
+        # 杀不掉的残留（进程对象还在、taskkill 报 "no running instance"、端口仍占着）是僵尸句柄，
+        # 本机实测就有两个：它们既占端口又可能把**托盘图标**留在通知区域，让人分不清看到的是
+        # 哪个程序。这不是"本次冒烟失败"（下面会挑空闲端口继续），但必须大声说出来，
+        # 既不能装没看见，也不能把它当成本轮断言失败去污染结果。
+        print("  !!   还有 %d 个清不掉的残留实例（taskkill 报 no running instance，属僵尸句柄）："
+              % len(alive))
+        for pid, path in alive:
+            print("       pid=%d  [%s]" % (pid, path))
+        print("       它们的托盘图标可能还挂在通知区域里——看到"多出来"的图标先怀疑这个。")
+    return len(stale)
+
+
 def check_logon_script(rep, script_path, exe, data_dir):
     """原样执行"启动"文件夹里的 .cmd，看服务是否真起来。
 
@@ -464,10 +527,22 @@ def main():
     ap.add_argument("--skip-selftest", action="store_true", help="跳过托盘自检（-desktop-selftest）")
     ap.add_argument("--skip-logon-run", action="store_true", help="跳过「原样执行自启脚本」这一步")
     ap.add_argument("--skip-menu-actions", action="store_true", help="跳过「外部投递 WM_COMMAND」这一步")
+    ap.add_argument("--sweep-only", action="store_true",
+                    help="只清掉上一轮残留的冒烟实例（%TEMP%\\pkg-smoke-*）后退出")
     args = ap.parse_args()
 
     if os.name != "nt":
         print("跳过：本脚本要在 Windows 上执行包内的 PE 二进制（当前平台 %s）" % sys.platform)
+        return 0
+
+    if args.sweep_only:
+        stale = list_smoke_instances()
+        for pid, path in stale:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                           capture_output=True, timeout=60)
+            print("清掉残留实例 pid=%d  [%s]" % (pid, path))
+        if not stale:
+            print("没有残留实例。")
         return 0
 
     zip_path = args.zip or pick_zip()
@@ -477,6 +552,7 @@ def main():
     print("检查对象：" + zip_path)
 
     rep = Report()
+    sweep_smoke_instances(rep)
     tmp = tempfile.mkdtemp(prefix="pkg-smoke-")
     try:
         with zipfile.ZipFile(zip_path) as z:
