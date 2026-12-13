@@ -83,6 +83,9 @@ int cf_macos_menu_is_separator(void *menu, int index);
 // cf_macos_menu_has_image 回答第 index 项是否挂了图标（自检断言用）。
 int cf_macos_menu_has_image(void *menu, int index);
 
+// cf_macos_menu_image_width 读回第 index 项图标的排版宽度（pt，0 = 无图或宽度为 0）。
+int cf_macos_menu_image_width(void *menu, int index);
+
 // cf_macos_menu_title 返回 strdup 的标题，调用方负责 free。
 char *cf_macos_menu_title(void *menu, int index);
 

@@ -218,8 +218,14 @@ func macItemMismatches(menu unsafe.Pointer, index int, entry desktop.Item) []str
 	if got, want := C.cf_macos_menu_checked(menu, C.int(index)) != 0, entry.Checked; got != want {
 		out = append(out, fmt.Sprintf("#%d 勾选 %v≠%v", index, got, want))
 	}
+	// 只查 image != nil 不够：SF Symbol 的 size 是 {0,0} 时菜单照样不画图标，
+	// 用户看到的就是"菜单里没有图标"。所以有 symbol 的项必须量到可排版的宽度。
 	if got, want := C.cf_macos_menu_has_image(menu, C.int(index)) != 0, entry.Symbol != ""; got != want {
 		out = append(out, fmt.Sprintf("#%d 图标 %v≠%v（symbol=%q）", index, got, want, entry.Symbol))
+	} else if entry.Symbol != "" {
+		if width := int(C.cf_macos_menu_image_width(menu, C.int(index))); width < 12 {
+			out = append(out, fmt.Sprintf("#%d 图标宽度只有 %dpt（symbol=%q 画不出来）", index, width, entry.Symbol))
+		}
 	}
 	return out
 }

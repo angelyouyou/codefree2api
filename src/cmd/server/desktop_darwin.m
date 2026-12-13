@@ -175,16 +175,37 @@ void cf_macos_menu_add(void *menuPtr, const char *title, int enabled, int checke
 			[item setTitle:[NSString stringWithUTF8String:title]];
 		}
 		// 图标用系统 SF Symbol（macOS 11+）：不用随包带图片，也能跟随深浅色与强调色。
-		// 取不到就保持无图标——图标是表现层，不该让菜单项消失或让启动失败。
+		//
+		// 为什么不用 `[item setImage:]`：macOS 26 的 NSMenu 改成了表视图驱动
+		// （NSTableViewBackedMenuRepresentation），这时 NSMenuItem.image 不参与布局——
+		// 菜单行里只有一个 _NSMenuItemTextField（x=14），图标视图根本不建，自检读回的
+		// image 却仍然非 nil。实测（最小 AppKit 程序 + 状态栏真实点击路径）三种尺寸、
+		// 先后顺序都不改变这个结果。改用 attributedTitle 里的 NSTextAttachment：
+		// 附件走文本渲染路径，菜单一定画得出来，模板图也会跟着文字色调反相。
+		NSString *label = title != NULL ? [NSString stringWithUTF8String:title] : @"";
 		if (symbol != NULL) {
 			if (@available(macOS 11.0, *)) {
-				NSImage *image = [NSImage imageWithSystemSymbolName:[NSString stringWithUTF8String:symbol]
-				                           accessibilityDescription:nil];
-				if (image != nil) {
-					[image setTemplate:YES];
-					[item setImage:image];
-				}
+			NSImage *image = [NSImage imageWithSystemSymbolName:[NSString stringWithUTF8String:symbol]
+			                           accessibilityDescription:label];
+			if (image != nil) {
+				[image setSize:NSMakeSize(14, 14)];
+				[image setTemplate:YES];
+				NSTextAttachment *attachment = [[NSTextAttachment alloc] init];
+				[attachment setImage:image];
+				[attachment setBounds:NSMakeRect(0, -2, 14, 14)];
+				NSMutableAttributedString *rich = [[NSMutableAttributedString alloc]
+				    initWithAttributedString:[NSAttributedString attributedStringWithAttachment:attachment]];
+				// 附件占位符本身没有文案，VoiceOver 会念“对象替换符”，这里给它挂上项目名。
+				[rich addAttribute:NSAccessibilityDescriptionAttribute value:label range:NSMakeRange(0, 1)];
+				[rich appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:label]
+				                                                          attributes:@{NSFontAttributeName: [NSFont menuFontOfSize:0]}]];
+				[item setAttributedTitle:rich];
+				[attachment release];
 			}
+			}
+		}
+		if ([item attributedTitle] == nil) {
+			[item setTitle:label];
 		}
 		[item setEnabled:(enabled != 0) ? YES : NO];
 		[item setState:(checked != 0) ? NSControlStateValueOn : NSControlStateValueOff];
@@ -411,9 +432,44 @@ int cf_macos_menu_is_separator(void *menuPtr, int index) {
 	return (item != nil && [item isSeparatorItem]) ? 1 : 0;
 }
 
+// menu_item_attachment_image 取菜单项图标：优先 attributedTitle 里的附件
+// （macOS 26 上唯一真会被画出来的形态），退回 NSMenuItem.image。
+static NSImage *menu_item_attachment_image(NSMenuItem *item) {
+	if (item == nil) {
+		return nil;
+	}
+	NSAttributedString *rich = [item attributedTitle];
+	if (rich != nil && [rich length] > 0) {
+		__block NSImage *found = nil;
+		[rich enumerateAttribute:NSAttachmentAttributeName
+		                 inRange:NSMakeRange(0, [rich length])
+		                 options:0
+		              usingBlock:^(id value, NSRange range, BOOL *stop) {
+			if ([value isKindOfClass:[NSTextAttachment class]]) {
+				found = [(NSTextAttachment *)value image];
+				*stop = YES;
+			}
+		}];
+		if (found != nil) {
+			return found;
+		}
+	}
+	return [item image];
+}
+
 int cf_macos_menu_has_image(void *menuPtr, int index) {
-	NSMenuItem *item = menu_item_at(menuPtr, index);
-	return (item != nil && [item image] != nil) ? 1 : 0;
+	return menu_item_attachment_image(menu_item_at(menuPtr, index)) != nil ? 1 : 0;
+}
+
+// cf_macos_menu_image_width 读回第 index 项图标的排版宽度（pt）。
+// "有 image 对象"不代表"画得出来"：宽度为 0 时菜单不会占图标位，
+// 自检必须看宽度，否则又会被 image != nil 这种假证据骗过去。
+int cf_macos_menu_image_width(void *menuPtr, int index) {
+	NSImage *image = menu_item_attachment_image(menu_item_at(menuPtr, index));
+	if (image == nil) {
+		return 0;
+	}
+	return (int)([image size].width + 0.5);
 }
 
 char *cf_macos_menu_title(void *menuPtr, int index) {
@@ -422,7 +478,22 @@ char *cf_macos_menu_title(void *menuPtr, int index) {
 		if (item == nil) {
 			return NULL;
 		}
-		const char *utf8 = [[item title] UTF8String];
+		NSString *text = [item title];
+		NSAttributedString *rich = [item attributedTitle];
+		if (rich != nil) {
+			// attributedTitle 的 string 里图标是 U+FFFC（对象替换符），自检比的是文案。
+			text = [rich string];
+		}
+		NSMutableString *clean = [NSMutableString stringWithCapacity:[text length]];
+		for (NSUInteger i = 0; i < [text length]; i++) {
+			unichar c = [text characterAtIndex:i];
+			if (c == 0xFFFC) {
+				continue;
+			}
+			[clean appendFormat:@"%C", c];
+		}
+		text = [clean stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		const char *utf8 = [text UTF8String];
 		if (utf8 == NULL) {
 			return NULL;
 		}
