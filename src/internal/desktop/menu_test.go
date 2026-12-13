@@ -194,3 +194,36 @@ func indexOf(items []string, want string) int {
 	}
 	return -1
 }
+
+// 注册表 Run 值必须原样保留反斜杠并给路径加引号；用 strconv.Quote 会把 \\ 写坏。
+func TestRegistryRunValue(t *testing.T) {
+	cases := []struct {
+		name  string
+		exe   string
+		extra []string
+		want  string
+	}{
+		{
+			name:  "带空格路径加引号",
+			exe:   `C:\Program Files\CodeFree\codefree2api-server.exe`,
+			extra: []string{"-desktop"},
+			want:  `"C:\Program Files\CodeFree\codefree2api-server.exe" -desktop`,
+		},
+		{
+			name: "无额外参数只有路径",
+			exe:  `C:\app\a.exe`,
+			want: `"C:\app\a.exe"`,
+		},
+		{
+			name:  "多个参数原样拼接",
+			exe:   `D:\x y\b.exe`,
+			extra: []string{"-desktop", "-data-dir", `C:\d`},
+			want:  `"D:\x y\b.exe" -desktop -data-dir C:\d`,
+		},
+	}
+	for _, c := range cases {
+		if got := RegistryRunValue(c.exe, c.extra...); got != c.want {
+			t.Errorf("%s: RegistryRunValue() = %q，want %q", c.name, got, c.want)
+		}
+	}
+}

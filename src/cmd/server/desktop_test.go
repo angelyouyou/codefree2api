@@ -129,7 +129,17 @@ var autostartPrintCases = []autostartPrintCase{
 		args:        []string{"-print-autostart", "registry"},
 		wantHandled: true,
 		wantCode:    2,
-		wantErr:     []string{"只支持 plist / schtasks / status"},
+		wantErr:     []string{"只支持 plist / schtasks / run / status"},
+	},
+	{
+		name:        "run 输出注册表写入与删除命令",
+		args:        []string{"-print-autostart", "run", "-exe", `C:\Program Files\CodeFree\codefree2api-server.exe`, "-data-dir", `C:\data\cf2api`},
+		wantHandled: true,
+		wantOut: []string{
+			`reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v CodeFree2API`,
+			`/d "\"C:\Program Files\CodeFree\codefree2api-server.exe\" -desktop"`,
+			`reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v CodeFree2API /f`,
+		},
 	},
 	{
 		name:        "非法 on/off 值报错",

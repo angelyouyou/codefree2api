@@ -32,6 +32,27 @@ const (
 // TaskName 是 Windows 计划任务名，也是 macOS launchd 的 Label 后缀来源。
 const TaskName = "codefree2api"
 
+// Windows 开机自启走注册表"登录时运行"标准键：HKCU 下普通用户可写，
+// 不依赖管理员权限，卸载时删值即可；PlanTask（schtasks）留作策略禁写时的退路。
+const (
+	// RegistryRunKey 是 Run 键的相对路径（HKCU 下）。
+	RegistryRunKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+	// RegistryRunValueName 是本程序在 Run 键里的值名。
+	RegistryRunValueName = "CodeFree2API"
+)
+
+// RegistryRunValue 生成 Run 键的数据：带引号的可执行路径 + 额外参数。
+//
+// 引号不能省：路径含空格（如 C:\Program Files\...）时，Windows 会把空格前的
+// 片段当命令、后面的当参数。这里不用 strconv.Quote——它会把反斜杠转义成 \\，
+// 写进注册表就成了非法路径。
+func RegistryRunValue(exe string, extraArgs ...string) string {
+	parts := make([]string, 0, len(extraArgs)+1)
+	parts = append(parts, `"`+exe+`"`)
+	parts = append(parts, extraArgs...)
+	return strings.Join(parts, " ")
+}
+
 // Item 是一个菜单项；Separator 为真时其余字段被忽略。
 type Item struct {
 	// ID 是动作 ID（见 Action* 常量）；只读项用 IDStatus。

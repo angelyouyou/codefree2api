@@ -245,7 +245,7 @@ flowchart LR
 ### 2.3 控制台与接入
 
 - `/console/`：请求列表与详情（含原始响应）、模型别名、用量统计、授权状态、日志入口；
-- 一键接入：控制台「接入工具」页可复制命令，也可直接下载 `/setup.sh`（Windows 为 `/setup.ps1`）；
+- 一键接入：控制台「接入管理」页可复制命令，也可直接下载 `/setup.sh`（Windows 为 `/setup.ps1`）；
 - 深链接回退：`/console/任意路径` 都返回控制台入口，便于前端路由；
 - 控制台是内嵌静态资源（`go:embed`），不需要单独的 Web 服务器。
 
@@ -392,7 +392,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 | OpenAI Chat / Responses | `http://127.0.0.1:7864/v1` | Codex、Cherry Studio 等 |
 | Anthropic Messages | `http://127.0.0.1:7864` | Claude Code 等 |
 
-设置了 `api_key` 时，客户端里填同一个值作为 `Authorization: Bearer`。控制台「接入工具」页可复制一键命令，
+设置了 `api_key` 时，客户端里填同一个值作为 `Authorization: Bearer`。控制台「接入管理」页可复制一键命令，
 也可直接下载脚本：`curl -fsS http://127.0.0.1:7864/setup.sh | sh`（Windows 用 `setup.ps1`）。
 
 ### 4.6 开机自启
@@ -404,7 +404,8 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 ```bash
 # 打印将要写入的配置 / 查询当前状态
 ./codefree2api-server -print-autostart plist          # macOS LaunchAgent plist
-.\codefree2api-server.exe -print-autostart schtasks  # Windows 计划任务参数
+.\codefree2api-server.exe -print-autostart run      # Windows 注册表 Run 值（首选）
+.\codefree2api-server.exe -print-autostart schtasks  # Windows 计划任务参数（二级兜底）
 ./codefree2api-server -print-autostart status         # 开/未开
 
 # 直接开关（托盘/菜单栏里的"开机自动启动"走同一份代码）
@@ -414,13 +415,21 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 #### 4.6.2 Windows
 
-Windows 先试计划任务；受管机器上普通用户常被拒（`Access is denied`），程序会自动改写到当前用户
-「启动」文件夹的 `codefree2api.cmd`，并在 stderr 写明走了兜底路径。
+自启按三层降级写：**注册表 Run 键**（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，
+值名 `CodeFree2API`）→ **计划任务** → 当前用户「启动」文件夹的 `codefree2api.cmd`。
+第一层是 Windows 的登录自启标准位，普通用户就能写，卸载删值即清理；受管机器若用组策略禁写
+Run 键，才依次退到后两层，每次降级都会在 stderr 写一行说明。
 
-**你需要关注**：只要 stderr 出现"已改为启动文件夹"，就说明自启已生效，不需要管理员权限；
-区别是它**只在当前用户登录后**触发。若企业策略连「启动」文件夹也禁用，只能找管理员。
-**开发者需要关注**：两条路径用同一份自启配置（可用 `-print-autostart` 查看），日志会写明最终落点；
-新增自启方式时不要只改计划任务分支。
+安装包与程序内的开关**共用同一份配置**：勾选「开机自动启动」时 Inno Setup 直接写 Run 键
+（`Tasks: autostart`，带 `uninsdeletevalue`），同时程序再执行一次 `-apply-autostart on`（幂等）；
+卸载时 Inno 删值、程序再执行 `-apply-autostart off`，两遍都不留残条。
+
+**你需要关注**：stderr 出现"改用计划任务"或"改用启动文件夹"，说明前一层被策略拒绝，
+但自启仍然生效；区别只是触发方式不同（计划任务/登录脚本都在当前用户登录后运行）。
+若三层全被禁用，只能找管理员。
+**开发者需要关注**：三层共用 `desktop.RegistryRunValue` 与同一套 `-apply-autostart` 逻辑
+（可用 `-print-autostart run|schtasks` 查看将写入什么）；新增自启方式时要同步三层与卸载清理，
+别只改其中一支。
 
 #### 4.6.3 macOS
 
@@ -745,4 +754,5 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | 2026-12-13 | 改为数字分级（1–10 + 附录 A/B/C）；标题去掉"跨平台网关"，产品名统一 `CodeFree2API`；用例编号 `UC-*` 改为 `TC-*`（Test Case），覆盖报告命令改为 `make coverage` |
 | 2026-12-13 | 门禁步数 39 → 43；目录速览校准到 `packaging/` 与 `dist` 四个制品目录 |
 | 2026-12-13 | §1.3 改为按架构分层的原理介绍并配链路图；§4.1 改名"制品选择"；§4.6.2/4.6.3 标题精简并补"需要关注什么"；删除 §2.7；"桌面外壳→桌面端""产物→制品"统一 |
+| 2026-12-13 | §4.6.2 自启改述为"注册表 Run → 计划任务 → 启动文件夹"三层，并说明安装器写值与卸载清理 |
 | 2026-12-13 | §4 拆成三级目录（Windows / macOS 各自分节）；§1.2 改 Mermaid 并补 §2.1/§5/§6 三张流程图；新增 §1.3 原理介绍（按架构六层说明机制）；附录 B 改为六列表（序号/术语/英文全称/中文全称/说明/备注）；"四桶"等口语统一改白话 |

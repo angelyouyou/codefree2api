@@ -89,7 +89,7 @@
 | 安装目录 | `%LOCALAPPDATA%\Programs\codefree2api` | 整个目录删除 |
 | 开始菜单「CodeFree 2API 网关」 | `…\Start Menu\Programs\CodeFree 2API 网关.lnk` | 删除 |
 | 「设置 → 应用」里的卸载项 | `HKCU\…\Uninstall\{4F0D7C9A-6B21-4A8E-9C33-5E1B7D2A8F64}_is1` | 删除 |
-| 可选「桌面快捷方式」/「开机自动启动」 | 前者建 `.lnk`；后者走程序自己的 `-apply-autostart` | 卸载前先关自启 |
+| 可选「桌面快捷方式」/「开机自动启动」 | 前者建 `.lnk`；后者由 Inno 写注册表 Run 键，并调程序 `-apply-autostart`（同值，幂等） | 卸载时删 Run 值并关自启 |
 
 几个要提前知道的边界：
 
@@ -234,7 +234,7 @@ icacls "$env:APPDATA\codefree2api\codefree-auth.json"
 
 ## 4. 接入 AI 客户端
 
-控制台「接入工具」页会按客户端生成可复制的配置/一键命令。手工填的话只有两项：
+控制台「接入管理」页会按客户端生成可复制的配置/一键命令。手工填的话只有两项：
 
 | 客户端协议 | base_url | 说明 |
 |---|---|---|
@@ -270,7 +270,7 @@ curl.exe -fsS http://127.0.0.1:7864/setup.ps1 -o setup.ps1; .\setup.ps1
 
 | 形态 | 怎么开 | 落地形式 | 状态 |
 |---|---|---|---|
-| Windows 桌面版 | 托盘勾选「开机自动启动」，或 `codefree2api-server.exe -apply-autostart on`，或包内 `install-autostart.cmd` | 先试计划任务 `codefree2api`（登录触发）；被拒则写「启动」文件夹 `codefree2api.cmd` | 已实测（本机普通用户即走兜底路径） |
+| Windows 桌面版 | 托盘勾选「开机自动启动」，或 `codefree2api-server.exe -apply-autostart on`，或包内 `install-autostart.cmd` | 先写 `HKCU\...\CurrentVersion\Run` 值 `CodeFree2API`；被策略拒则退计划任务 `codefree2api`（登录触发），再被拒则写「启动」文件夹 `codefree2api.cmd` | 三层逻辑已实现；注册表层真机未验（CI 只做交叉编译） |
 | Windows 命令行版 | `-apply-autostart` **不可用**（无桌面端，退出码 2） | 自己建登录计划任务，见下 | 不支持 |
 | macOS 命令行版 | `./codefree2api-server -apply-autostart on`（或包内 `bash install-autostart.sh`，等价） | `~/Library/LaunchAgents/com.codefree2api.agent.plist` + `launchctl load -w` | 逻辑已单测（8 例，含幂等/失败保留/状态判定）；**launchctl 真机未验** |
 | macOS `.app` | `bash install-autostart.sh /Applications/CodeFree\ 2API.app` | 同上 | 同上（`.app` 本身也需 Mac 才能产出） |
@@ -361,7 +361,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 控制台显示「未授权」，请求 502 | 上游登录态缺失或过期 | 点「登录 CodeFree」重新授权；确认没有和原版共用同一份授权 |
 | 点「登录 CodeFree」后弹窗停在 `www.srdcloud.cn/404…` | 上游页面按自己的会话判断后给了 404（v1.23 已修正我们发出的授权地址形状；若仍出现，是云端会话/权限问题） | 确认浏览器已登录 `www.srdcloud.cn`；若页面显示了回调地址，直接粘到底部输入框完成登录；否则重新点一次登录 |
 | 授权页登录完没有跳回本机 | 授权页只展示了回调地址（或浏览器拦了本机跳转） | 复制整串回调地址（含 `code=…`）粘到授权面板输入框，点「用粘贴的内容完成登录」 |
-| 聊天请求 200 但 `retCode:9` | 缺少 `Clientversion`（客户端场景） | 用控制台「接入工具」生成的配置，别手写裸请求 |
+| 聊天请求 200 但 `retCode:9` | 缺少 `Clientversion`（客户端场景） | 用控制台「接入管理」生成的配置，别手写裸请求 |
 | 上游 406 | 签名头不全（缺 `Userid`/`Projectid`） | 同上，用生成的配置 |
 | macOS 首次运行被拦 | 未签名/未公证 | `xattr -d com.apple.quarantine ./codefree2api-server` |
 | macOS 提示「无法验证开发者」后无后续 | 同上，或架构不对（Intel 机器跑了 arm64） | 按 `uname -m` 选 `-amd64` / `-arm64` |

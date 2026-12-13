@@ -27,6 +27,8 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"golang.org/x/sys/windows/registry"
+
 	"codefree2api/internal/desktop"
 )
 
@@ -674,8 +676,11 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// autostartEnabled 在计划任务与启动脚本任一处存在时视为已开启。
+// autostartEnabled 在注册表 Run 值、计划任务、启动脚本任一处存在时视为已开启。
 func autostartEnabled(_ string) bool {
+	if on, _ := registryAutostartOn(); on {
+		return true
+	}
 	if exec.Command("schtasks.exe", desktop.ScheduledTaskQueryArgs()...).Run() == nil {
 		return true
 	}
@@ -683,16 +688,26 @@ func autostartEnabled(_ string) bool {
 	return err == nil && fileExists(path)
 }
 
-// setAutostart 优先注册计划任务；无权限时退到"启动"文件夹脚本。
+// setAutostart 优先写注册表 Run 键；写不了再退计划任务，最后退"启动"文件夹脚本。
 //
-// 顺序不能反：计划任务能随登录启动、也便于集中管理；只有在系统拒绝时才用脚本兜底，
-// 并在 stderr 留一行说明，免得用户以为"勾了自启但其实没生效"。
+// 顺序：注册表 > 计划任务 > 启动文件夹。理由：
+//   - HKCU\...\Run 是 Windows 的登录自启标准位，普通用户可写、卸载删值即清理，
+//     不依赖管理员权限；
+//   - 受管机器可能用组策略禁写 Run，这时 schtasks 仍可能可用（反之亦然），所以两条都留；
+//   - 启动文件夹不需要任何权限，是最后兜底。
+//
+// 每一次降级都往 stderr 写一行，免得用户以为"勾了自启但其实没生效"。
 func setAutostart(cfg desktopConfig, on bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("无法确定自身路径：%w", err)
 	}
 	if on {
+		if err := setRegistryAutostart(exe); err == nil {
+			return nil
+		} else {
+			fmt.Fprintf(os.Stderr, "提示：注册表 Run 键写入被拒绝（%v），改用计划任务。\n", err)
+		}
 		if err := createTask(exe, cfg.DataDir); err == nil {
 			return nil
 		} else {
@@ -700,12 +715,54 @@ func setAutostart(cfg desktopConfig, on bool) error {
 		}
 		return writeStartupScript(exe)
 	}
+	runErr := clearRegistryAutostart()
 	taskErr := deleteTask()
 	scriptErr := removeStartupScript()
-	if taskErr == nil || scriptErr == nil {
+	if runErr == nil || taskErr == nil || scriptErr == nil {
 		return nil
 	}
-	return fmt.Errorf("关闭开机自启失败：计划任务：%v；启动脚本：%v", taskErr, scriptErr)
+	return fmt.Errorf("关闭开机自启失败：注册表：%v；计划任务：%v；启动脚本：%v", runErr, taskErr, scriptErr)
+}
+
+// registryAutostartOn 读 HKCU Run 键，判断本程序的值是否存在。
+func registryAutostartOn() (bool, error) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, desktop.RegistryRunKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false, err
+	}
+	defer key.Close()
+	data, _, err := key.GetStringValue(desktop.RegistryRunValueName)
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(data) != "", nil
+}
+
+// setRegistryAutostart 写入 Run 值；路径含空格时靠 RegistryRunValue 的引号保命。
+func setRegistryAutostart(exe string) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, desktop.RegistryRunKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	return key.SetStringValue(desktop.RegistryRunValueName,
+		desktop.RegistryRunValue(exe, autostartLaunchArg))
+}
+
+// clearRegistryAutostart 删除 Run 值；值本不存在不算错误。
+func clearRegistryAutostart() error {
+	key, err := registry.OpenKey(registry.CURRENT_USER, desktop.RegistryRunKey, registry.SET_VALUE)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer key.Close()
+	if err := key.DeleteValue(desktop.RegistryRunValueName); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // createTask 创建登录自启计划任务。

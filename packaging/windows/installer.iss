@@ -99,8 +99,13 @@ Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
 Name: "{autodesktop}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Tasks: desktopicon
 
+[Registry]
+; 自启写 HKCU 的 Run 键，由 Inno 负责"安装时写、卸载时删"；值与程序内 -apply-autostart 同源
+; （同一键名、同一数据）。程序内开关再写一次是幂等的，两条路不会写出两份配置。
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CodeFree2API"; ValueData: """{app}\codefree2api-server.exe"" -desktop"; Tasks: autostart; Flags: uninsdeletevalue
+
 [Run]
-; 自启开关交给程序自己：计划任务被拒时它会改用"启动"文件夹脚本，安装器不重复实现这套降级。
+; 自启的降级链在程序里：注册表 Run 写不了 → 计划任务 → "启动"文件夹脚本；安装器只调一次开关。
 Filename: "{app}\codefree2api-server.exe"; Parameters: "-apply-autostart on"; Flags: runhidden; Check: WizardIsTaskSelected('autostart'); StatusMsg: "正在开启开机自启…"
 Filename: "{app}\codefree2api-server.exe"; Description: "启动 CodeFree 2API（通知区域运行）"; Flags: nowait postinstall skipifsilent
 

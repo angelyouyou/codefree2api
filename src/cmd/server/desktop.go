@@ -94,6 +94,7 @@ const (
 const (
 	autostartFormatPlist    = "plist"
 	autostartFormatSchtasks = "schtasks"
+	autostartFormatRun      = "run"
 	autostartFormatStatus   = "status"
 )
 
@@ -274,8 +275,11 @@ func printAutostartConfig(opts autostartOptions, stdout, stderr io.Writer) int {
 		return exitOK
 	case autostartFormatSchtasks:
 		return printScheduledTask(spec, stdout, stderr)
+	case autostartFormatRun:
+		printRegistryRun(spec, stdout)
+		return exitOK
 	default:
-		fmt.Fprintf(stderr, "未知格式 %q：只支持 plist / schtasks / status\n", opts.format)
+		fmt.Fprintf(stderr, "未知格式 %q：只支持 plist / schtasks / run / status\n", opts.format)
 		return exitConfig
 	}
 }
@@ -329,6 +333,19 @@ func printScheduledTask(spec desktop.AutostartSpec, stdout, stderr io.Writer) in
 	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(items, " "))
 	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(desktop.ScheduledTaskDeleteArgs(), " "))
 	return exitOK
+}
+
+// printRegistryRun 输出 Windows 注册表 Run 键的写入/删除命令。
+//
+// 为什么单列一个格式：安装器（Inno Setup）与运维脚本可以不经程序直接核对
+// "注册表里到底会写什么"，也方便排障时手工复现；值与程序内 setAutostart 同源。
+func printRegistryRun(spec desktop.AutostartSpec, stdout io.Writer) {
+	data := desktop.RegistryRunValue(spec.ProgramPath, spec.ExtraArgs...)
+	escaped := strings.ReplaceAll(data, `"`, `\"`)
+	fmt.Fprintf(stdout, "reg add \"HKCU\\%s\" /v %s /t REG_SZ /d \"%s\" /f\n",
+		desktop.RegistryRunKey, desktop.RegistryRunValueName, escaped)
+	fmt.Fprintf(stdout, "reg delete \"HKCU\\%s\" /v %s /f\n",
+		desktop.RegistryRunKey, desktop.RegistryRunValueName)
 }
 
 // applyAutostart 供命令行与菜单共用：把"开启/关闭自启"落到平台实现上。
