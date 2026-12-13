@@ -29,7 +29,9 @@
 set -euo pipefail
 
 VERSION="dev"
-OUT="dist/release"
+OUT="dist/out"
+STAGE="dist/stage/macos"
+ARCH=""
 BINARY=""
 DRY_RUN=0
 MAKE_DMG=1
@@ -40,7 +42,9 @@ usage() {
 用法：bash build/macos/bundle.sh [选项]
 
   --version <v>    版本号（默认 dev；写入 Info.plist 与文件名）
-  --out <dir>      输出目录（默认 dist/release）
+  --out <dir>      可交付件目录（默认 dist/out；DMG 落这里）
+  --stage <dir>    中间装配目录（默认 dist/stage/macos；未签名的 .app 落这里，不进交付目录）
+  --arch <a>       覆盖 DMG 文件名里的架构标签（默认本机 go env GOARCH）
   --binary <path>  复用已编译的二进制，跳过 go build
   --no-dmg         只出 .app，不出 DMG
   --no-sign        跳过 codesign 与 DMG（任意平台可跑，产出未签名的 .app 目录 + 结构校验）
@@ -55,6 +59,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --version) VERSION="${2:?--version 缺少取值}"; shift 2 ;;
         --out) OUT="${2:?--out 缺少取值}"; shift 2 ;;
+        --stage) STAGE="${2:?--stage 缺少取值}"; shift 2 ;;
+        --arch) ARCH="${2:?--arch 缺少取值}"; shift 2 ;;
         --binary) BINARY="${2:?--binary 缺少取值}"; shift 2 ;;
         --no-dmg) MAKE_DMG=0; shift ;;
         --no-sign) ASSEMBLE_ONLY=1; MAKE_DMG=0; shift ;;
@@ -66,22 +72,55 @@ done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP_NAME="CodeFree 2API.app"
-# OUT 归一化为「相对 ROOT 的前缀」：本脚本内部一律用 "$ROOT/$OUT/..." 拼路径。
+
+# 目录参数归一化为「相对 ROOT 的前缀」：本脚本内部一律用 "$ROOT/$VAR/..." 拼路径。
 # 若调用方传绝对路径，直接拼会变成 "$ROOT//abs/path" 跑到错误位置（ci.py 第 20 步踩过）。
-# 这里把绝对 OUT 折成相对 ROOT；不在 ROOT 之下则直接报错，避免把产物写到仓库外。
-case "$OUT" in
-  /*)
-    if [ "${OUT#"$ROOT"/}" = "$OUT" ]; then
-      echo "错误：--out 的绝对路径必须位于仓库根之下：$OUT" >&2
-      exit 2
+# 这里把绝对路径折成相对 ROOT；不在 ROOT 之下则直接报错，避免把产物写到仓库外。
+# 注意：函数在 $(...) 子 shell 里 exit 只退出子 shell，所以调用处必须 `|| exit 2`。
+normalize_dir() {
+    local flag="$1" value="$2"
+    case "$value" in
+      /*)
+        if [ "${value#"$ROOT"/}" = "$value" ]; then
+          echo "错误：$flag 的绝对路径必须位于仓库根之下：$value" >&2
+          exit 2
+        fi
+        value="${value#"$ROOT"/}"
+        ;;
+    esac
+    printf '%s' "$value"
+}
+OUT="$(normalize_dir --out "$OUT")" || exit 2
+STAGE="$(normalize_dir --stage "$STAGE")" || exit 2
+
+# dmg_probe 用一条最小 DMG 探测"本机到底能不能建盘映像"。
+#
+# hdiutil 建盘要 disk arbitration / 内核侧许可，容器、受限终端（含某些安全沙箱）里会
+# 直接报 "操作不被允许"。这不是 .app 的问题：此时 .app 已装配并可选签名，只是没法封成
+# DMG。判成失败会让人以为是打包脚本坏了，而它其实完成了能完成的部分。所以先探测，
+# 探测不过就以退出码 3（仓库约定的"这台机器验不了"）结束，并明说 .app 在哪。
+dmg_probe() {
+    local probe_dir probe_dmg
+    probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/cf2api-dmgprobe.XXXXXX")" || return 1
+    probe_dmg="$probe_dir/probe.dmg"
+    if hdiutil create -volname probe -srcfolder "$probe_dir" -ov -format UDZO "$probe_dmg" >/dev/null 2>&1; then
+        rm -rf "$probe_dir"
+        return 0
     fi
-    OUT="${OUT#"$ROOT"/}"
-    ;;
-esac
-APP_DIR="$ROOT/$OUT/$APP_NAME"
+    rm -rf "$probe_dir"
+    return 1
+}
+
+# 架构标签只用于文件名（DMG 里装的就是本机架构的 .app）：
+# 交叉编译 cgo 需要目标平台工具链，这里不做假 universal。
+if [ -z "$ARCH" ]; then
+    ARCH="$(cd "$ROOT/src" && go env GOARCH)"
+fi
+
+APP_DIR="$ROOT/$STAGE/$APP_NAME"
 EXE_NAME="codefree2api-server"
 BUNDLE_ID="com.codefree2api.app"
-DMG_PATH="$ROOT/$OUT/codefree2api-$VERSION-macos.dmg"
+DMG_PATH="$ROOT/$OUT/codefree2api-$VERSION-macos-$ARCH.dmg"
 
 # 应用图标：真源是 `scripts/gen-icons.py` 的产物 build/icons/Icon.icns（与 .ico、模板图同
 # 一张源图）。这里保留 build/macos/AppIcon.icns 作为兼容路径，但**不再静默跳过**——
@@ -203,6 +242,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
     launcher_script | sed 's/^/    /'
     if [ "$MAKE_DMG" -eq 1 ]; then
         echo "[dry-run] DMG：hdiutil create -volname 'CodeFree 2API' -srcfolder $APP_DIR -ov -format UDZO $DMG_PATH"
+    else
+        echo "[dry-run] 交付目录：$ROOT/${OUT}（本次只装配，不产 DMG）"
     fi
     if [ "$ASSEMBLE_ONLY" -eq 1 ]; then
         echo "[dry-run] 签名：跳过（--no-sign；仅组装目录 + 结构校验）"
@@ -267,7 +308,7 @@ chmod +x "$APP_DIR/Contents/MacOS/launcher.sh" "$APP_DIR/Contents/MacOS/stop"
 # 脚本不再抄一遍 XML（抄一份就会漂移一份）。
 # `-print-autostart` 是纯 Go 的 XML 生成，跨平台可用；但**不能执行 .app 里那个 darwin
 # 二进制**（非 macOS 上跑不了 Mach-O），所以离线组装时临时编一个本机二进制来生成这一份。
-PLIST_HELPER_DIR="$ROOT/$OUT/.plist-helper"
+PLIST_HELPER_DIR="$ROOT/$STAGE/.plist-helper"
 if [ "$(uname -s)" = "Darwin" ]; then
     PLIST_BIN="$APP_DIR/Contents/MacOS/$EXE_NAME"
 else
@@ -310,6 +351,11 @@ else
 fi
 
 if [ "$MAKE_DMG" -eq 1 ]; then
+    if ! dmg_probe; then
+        echo "==> 跳过 DMG：本机不允许建盘映像（hdiutil 被拒，常见于容器/受限终端）" >&2
+        echo "    .app 已产出：${APP_DIR}（结构校验可单独跑 check-macos-bundle.py）" >&2
+        exit 3
+    fi
     echo "==> 生成 DMG（Applications 快捷方式 + 拖动布局）"
     mkdir -p "$(dirname "$DMG_PATH")"
     rm -f "$DMG_PATH"

@@ -1,4 +1,4 @@
-﻿# package.ps1 —— Windows 发布包（zip）构建脚本。
+# package.ps1 —— Windows 发布包（zip）构建脚本。
 #
 # 目标：一条命令产出"用户解压即用"的发布包，并且在打包时就验证关键属性，而不是等用户
 # 双击发现弹黑框：
@@ -11,14 +11,14 @@
 #
 # 参数：
 #   -Version   版本号，注入 main.version 并进入文件名
-#   -OutDir    输出目录（默认 dist/release）
+#   -OutDir    输出目录（默认 dist/out）
 #   -Go        go 可执行文件路径（默认取 PATH 里的 go）
 #   -Arch      目标架构 amd64|arm64（默认 amd64）；arm64 产物只能交叉编译，本机无法运行
 #   -SkipBuild 复用已构建的 dist 产物（调试打包流程时用）
 [CmdletBinding()]
 param(
     [string]$Version = "dev",
-    [string]$OutDir = "dist/release",
+    [string]$OutDir = "dist/out",
     [string]$Go = "",
     [ValidateSet("amd64", "arm64")]
     [string]$Arch = "amd64",
@@ -36,11 +36,14 @@ function Write-Step([string]$Message) {
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $SrcDir = Join-Path $Root "src"
 $DistDir = Join-Path $Root "dist"
+# 安装/卸载脚本与配置样例属于"在用户机器上执行的东西"，住在 deploy/windows/；
+# 本脚本只负责打包，不再把这些文件放在 build/ 下（见 docs/design/workspace-layout.md §2）。
+$DeployDir = Join-Path $Root "deploy\windows"
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Root $OutDir }
-$StageDir = Join-Path $DistDir "win-package-$Arch"
+$StageDir = Join-Path (Join-Path $DistDir "stage") "win-package-$Arch"
 $ExeName = "codefree2api-server.exe"
 # 名字里必须带 desktop：scripts/make-release.py 已经占用了
-# codefree2api-<ver>-windows-amd64.zip 这个名字（CLI 归档）。两个脚本都往 dist/release 写，
+# codefree2api-<ver>-windows-amd64.zip 这个名字（CLI 归档）。两个脚本都往 dist/out 写，
 # 同名就会互相覆盖——而且是在"都成功"的情况下悄悄覆盖，最难查。
 $PackageName = "codefree2api-$Version-windows-$Arch-desktop"
 $ZipPath = Join-Path $OutPath "$PackageName.zip"
@@ -250,9 +253,9 @@ if errorlevel 1 pause
 Write-TextFile -Path (Join-Path $StageDir "install-autostart.cmd") -Text $autostartOn -Ascii
 Write-TextFile -Path (Join-Path $StageDir "uninstall-autostart.cmd") -Text $autostartOff -Ascii
 
-# 配置文件示例是独立文件（build/windows/config.yaml.example），不再内嵌 here-string：
+# 配置文件示例是独立文件（deploy/windows/config.yaml.example），不再内嵌 here-string：
 # 内嵌时 Go 测试读不到它，键覆盖率只能靠人肉核对（v1.21 的诚实边界，现已自动化）。
-$configExamplePath = Join-Path $PSScriptRoot "config.yaml.example"
+$configExamplePath = Join-Path $DeployDir "config.yaml.example"
 if (-not (Test-Path $configExamplePath)) { throw "缺少 config.yaml.example：$configExamplePath" }
 $configExample = Get-Content -Path $configExamplePath -Raw -Encoding UTF8
 if ([string]::IsNullOrWhiteSpace($configExample)) { throw "config.yaml.example 是空的：$configExamplePath" }
@@ -263,7 +266,7 @@ Write-TextFile -Path (Join-Path $StageDir "config.yaml.example") -Text $configEx
 # 这里统一用 UTF8Encoding($true) 重写一遍，保证 zip 解压出来的字节也是对的。
 $psBomEncoding = New-Object System.Text.UTF8Encoding($true)
 foreach ($scriptName in @("install.ps1", "uninstall.ps1")) {
-    $scriptPath = Join-Path $PSScriptRoot $scriptName
+    $scriptPath = Join-Path $DeployDir $scriptName
     if (-not (Test-Path $scriptPath)) { throw "缺少 $scriptName：$scriptPath" }
     $scriptText = [System.IO.File]::ReadAllText($scriptPath)
     if ([string]::IsNullOrWhiteSpace($scriptText)) { throw "$scriptName 是空的：$scriptPath" }

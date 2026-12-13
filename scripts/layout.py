@@ -1,0 +1,83 @@
+"""layout.py —— dist/ 分桶的唯一定义。scripts/ 下的 Python 工具都从这里取产物路径。
+
+产物根只有一个 `dist/`，四桶按"轴"分，不再按调用者心情拼：
+
+    dist/
+    ├── bin/<goos>-<goarch>/   编译产物（codefree2api-server[.exe] 等）
+    ├── stage/                 中间物（macOS .app 装配、迁移快照、win-package 暂存）
+    ├── report/                机器可读结果（matrix / ci / parity / migration）
+    └── out/                   可交付件（zip / dmg / checksums / manifest）
+
+为什么单独一个模块：这些路径原先散落在 15 个脚本里，`dist/host`、`dist/release`、
+`dist/assemble`、`dist/parity` 各叫各的，改一次就漏一处。集中之后 Python 侧只有这一份；
+bash / PowerShell 不能 import，它们的字面量由 `scripts/check-layout.py` 扫描兜住。
+
+布局说明见 docs/design/workspace-layout.md §2（唯一权威目录树）。
+"""
+
+import os
+import platform
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+DIST = os.path.join(ROOT, "dist")
+BIN = os.path.join(DIST, "bin")
+STAGE = os.path.join(DIST, "stage")
+REPORT = os.path.join(DIST, "report")
+OUT = os.path.join(DIST, "out")
+
+# module 名到 Go 风格的映射：产物目录名必须与 `go env GOOS/GOARCH` 一致，
+# 否则 make 写的路径和脚本找的路径会各说各话。
+_ARCH_ALIASES = {
+    "x86_64": "amd64",
+    "amd64": "amd64",
+    "arm64": "arm64",
+    "aarch64": "arm64",
+    "i386": "386",
+    "i686": "386",
+}
+
+
+def host_os():
+    """本机 GOOS：windows / darwin / linux（Linux 不是交付平台，仅用于脚本自检）。"""
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "darwin":
+        return "darwin"
+    return "linux"
+
+
+def host_arch():
+    """本机 GOARCH 风格的名字（arm64 / amd64），用于拼产物目录。"""
+    return _ARCH_ALIASES.get(platform.machine().lower(), platform.machine().lower())
+
+
+def bin_dir(goos=None, goarch=None):
+    """dist/bin/<goos>-<goarch>；默认本机。"""
+    return os.path.join(BIN, "%s-%s" % (goos or host_os(), goarch or host_arch()))
+
+
+def server_name(goos=None):
+    """跨平台 CLI 二进制文件名（Windows 带 .exe）。"""
+    return "codefree2api-server" + (".exe" if (goos or host_os()) == "windows" else "")
+
+
+def host_bin():
+    """本机 CLI 产物路径（dist/bin/<本机平台>/codefree2api-server[.exe]）。"""
+    return os.path.join(bin_dir(), server_name())
+
+
+def parity_dir():
+    """跨平台对拍快照目录：dist/report/parity（机器结果，不是交付件）。"""
+    return os.path.join(REPORT, "parity")
+
+
+def migration_dir():
+    """迁移夹具目录：dist/stage/migration（中间物）。"""
+    return os.path.join(STAGE, "migration")
+
+
+def release_dir():
+    """可交付件目录：dist/out。"""
+    return OUT

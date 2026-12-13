@@ -16,15 +16,15 @@
 跨平台搬家（IR-014 / SR-014-01 / A-32，v1.31 新增）分两段，在两台 runner 上分别执行：
 
     # 平台 A：造一份真实数据目录并打包（附带清单）
-    python3 scripts/check-migration.py --bin <A 平台二进制> --export dist/migration/fixture.tar.gz
+    python3 scripts/check-migration.py --bin <A 平台二进制> --export dist/stage/migration/fixture.tar.gz
     # 平台 B：解包 → 用 B 平台二进制启动 → 回读别名/授权/留档
-    python3 scripts/check-migration.py --bin <B 平台二进制> --import dist/migration/fixture.tar.gz
+    python3 scripts/check-migration.py --bin <B 平台二进制> --import dist/stage/migration/fixture.tar.gz
 
 清单里记的是导出侧的**事实**（数据目录路径、别名映射、授权文件 sha256、留档行数），
 导入侧拿它当期望值，不写死任何平台假设。
 
 用法：
-    python3 scripts/check-migration.py --bin dist/windows-amd64/codefree2api-server.exe
+    python3 scripts/check-migration.py --bin dist/bin/windows-amd64/codefree2api-server.exe
 """
 import hashlib
 import platform
@@ -41,6 +41,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+import layout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -97,20 +99,27 @@ READY_DEADLINE = float(os.environ.get("CODEFREE_WAIT_READY", "60"))
 
 
 def wait_ready(base, deadline=None):
-    """等服务起来（/healthz 有应答即算就绪，合格与否由断言判断）。
+    """等 /healthz 返回 200（真正就绪）；一直 503 时按"进程活着"返回。
 
-    与 build-matrix 同一口径：默认 60 s，可用 CODEFREE_WAIT_READY 放宽。写死 15 s
-    会让 CI 机器上"刚链接出来的二进制 + 冷缓存"变成稳定失败，而本机一直是绿的。
+    与 build-matrix 同一口径：必须等 200，不能"有应答就继续"。数据库打开到首个健康
+    快照之间有几毫秒空窗，快机器会抢在空窗里拿到 503，随后立刻查 /v1/models 就是 503
+    "未返回模型"——看起来像模型目录坏了，其实只是问早了。
+
+    默认 60 s，可用 CODEFREE_WAIT_READY 放宽。写死 15 s 会让 CI 机器上"刚链接出来的
+    二进制 + 冷缓存"变成稳定失败，而本机一直是绿的。
     """
     if deadline is None:
         deadline = READY_DEADLINE
     limit = time.time() + deadline
+    answered = False
     while time.time() < limit:
         status, _ = request(base + "/healthz", timeout=1.0)
-        if status is not None:
+        if status == 200:
             return True
+        if status is not None:
+            answered = True
         time.sleep(0.2)
-    return False
+    return answered
 
 
 class Server:
@@ -419,7 +428,7 @@ def import_fixture(binary, fixture_path, expect_fail=False):
 def main():
     parser = argparse.ArgumentParser(description="数据目录搬移与覆盖升级检查")
     parser.add_argument("--bin", required=True, help="被测网关二进制")
-    parser.add_argument("--json", help="结果 JSON 路径（默认 dist/migration-check.json）")
+    parser.add_argument("--json", help="结果 JSON 路径（默认 dist/report/migration-check.json）")
     parser.add_argument("--export", metavar="TAR", help="导出可跨平台搬运的数据目录（附带 .json 清单）")
     parser.add_argument("--import", dest="import_path", metavar="TAR", help="导入别的平台导出的 tar")
     parser.add_argument("--expect-fail", action="store_true",
@@ -498,7 +507,7 @@ def main():
         record("日志无迁移/损坏告警", "迁移失败" not in log_text and "数据库损坏" not in log_text,
                f"日志 {len(log_text)} 字节")
 
-    json_path = args.json or os.path.join(ROOT, "dist", "migration-check.json")
+    json_path = args.json or os.path.join(layout.REPORT, "migration-check.json")
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
     with open(json_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=2)

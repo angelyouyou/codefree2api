@@ -1,10 +1,6 @@
-# 产物
+# 产物：dist/ 是唯一产物根（bin/ 编译物、stage/ 中间物、report/ 机器结果、out/ 可交付件），
+# 见 docs/design/workspace-layout.md §2；产物不落到这四个目录之外，所以这里只忽略一个根。
 dist/
-build/out/
-*.exe
-*.app/
-*.dmg
-*.zip
 
 # 本地数据与机密（绝不入库）
 data/

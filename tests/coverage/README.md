@@ -5,7 +5,7 @@
 | 文件 | 作用 |
 |---|---|
 | `uc-coverage.json` | 128 条逐条归属：类别 + 指向的测试函数/脚本 + 缺口备注 |
-| `../../scripts/uc-coverage.py` | 校验并执行（`--run`），生成 `docs/assets/uc-coverage.md` |
+| `../../scripts/uc-coverage.py` | 校验并执行（`--run`），生成 `docs/reports/uc-coverage.md` |
 
 ## 字段约定
 

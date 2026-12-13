@@ -23,8 +23,8 @@
 这样 CI 里可以无条件调用。
 
 用法：
-    python scripts/check-package-smoke.py                     # 自动挑 dist/release 里最新的 -desktop.zip
-    python scripts/check-package-smoke.py --zip dist/release/xxx.zip
+    python scripts/check-package-smoke.py                     # 自动挑 dist/out 里最新的 -desktop.zip
+    python scripts/check-package-smoke.py --zip dist/out/xxx.zip
     python scripts/check-package-smoke.py --skip-autostart     # 不碰用户"启动"文件夹
 """
 
@@ -51,6 +51,8 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001
         pass
+
+import layout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASH_CANDIDATES = [
@@ -93,7 +95,7 @@ class Report:
 
 
 def pick_zip():
-    pattern = os.path.join(ROOT, "dist", "release", "*windows-amd64-desktop.zip")
+    pattern = os.path.join(layout.OUT, "*windows-amd64-desktop.zip")
     found = sorted(glob.glob(pattern), key=os.path.getmtime, reverse=True)
     return found[0] if found else None
 
@@ -546,7 +548,7 @@ def kill_pid(pid):
 
 def main():
     ap = argparse.ArgumentParser(description="打包产物冒烟（只支持 Windows）")
-    ap.add_argument("--zip", help="要检查的 zip 路径（默认 dist/release 里最新的 -desktop.zip）")
+    ap.add_argument("--zip", help="要检查的 zip 路径（默认 dist/out 里最新的 -desktop.zip）")
     ap.add_argument("--port", type=int, default=7392, help="起服务用的端口（默认 7392）")
     ap.add_argument("--skip-autostart", action="store_true", help="跳过自启开关（不写用户启动文件夹）")
     ap.add_argument("--skip-bundle", action="store_true", help="跳过 bundle.sh --dry-run 检查")

@@ -20,7 +20,7 @@
 
 用法：
     python3 scripts/build-matrix.py
-    python3 scripts/build-matrix.py --version 1.9.0 --markdown docs/assets/build-matrix.md
+    python3 scripts/build-matrix.py --version 1.9.0 --markdown docs/reports/build-matrix.md
 """
 import argparse
 import hashlib
@@ -35,9 +35,11 @@ import time
 import urllib.error
 import urllib.request
 
+import layout
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
-DIST = os.path.join(ROOT, "dist")
+DIST = layout.DIST
 
 # 目标矩阵：与《设计文档》§11.1 的产物矩阵一一对应（顺序即报告顺序）。
 TARGETS = [
@@ -73,7 +75,7 @@ def run(cmd, cwd=None, env=None, timeout=600):
 
 def build_target(go, target_os, arch, name, version):
     """构建单个目标，返回产物路径。"""
-    out_dir = os.path.join(DIST, f"{target_os}-{arch}")
+    out_dir = layout.bin_dir(target_os, arch)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, name)
     env = dict(os.environ)
@@ -140,7 +142,12 @@ READY_DEADLINE = float(os.environ.get("CODEFREE_WAIT_READY", "60"))
 
 
 def wait_ready(base, deadline=None):
-    """等 /healthz 能应答（200 或非 200 都算就绪，由断言决定是否合格）。
+    """等 /healthz 返回 200（真正就绪）；只有一直 503 时才按"进程活着"返回。
+
+    这里必须等 200，不能"有任何响应就算就绪"：数据库打开与首个健康快照之间有一小段
+    空窗，快机器（macOS arm64）会稳定抢在空窗里读到 503，而慢机器（Windows + Defender）
+    恰好躲过去——那是最难查的一类"换台机器就红"。等不到 200 但 TCP 有应答时仍返回 True，
+    让断言把 503 报成健康问题（而不是被误判成"没起来"）。
 
     默认 60 s 而不是 15 s：CI 机器上首次运行一个刚链接出来的二进制，冷缓存 +
     Defender 扫描 + `-race` 解析可以让启动慢到十几秒。写死 15 s 的后果是本机一直绿、
@@ -150,12 +157,15 @@ def wait_ready(base, deadline=None):
     if deadline is None:
         deadline = READY_DEADLINE
     limit = time.time() + deadline
+    answered = False
     while time.time() < limit:
         status, _ = fetch(base + "/healthz", timeout=1.0)
-        if status is not None:
+        if status == 200:
             return True
+        if status is not None:
+            answered = True
         time.sleep(0.2)
-    return False
+    return answered
 
 
 def startup_diag(proc):
@@ -280,7 +290,7 @@ def main():
     parser = argparse.ArgumentParser(description="四平台构建矩阵 + 产物元数据校验 + 本机冒烟")
     parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH 里的 go）")
     parser.add_argument("--version", default="dev", help="写入产物的版本号（-X main.version）")
-    parser.add_argument("--json", help="把结果写成 JSON（默认 dist/build-matrix.json）")
+    parser.add_argument("--json", help="把结果写成 JSON（默认 dist/report/build-matrix.json）")
     parser.add_argument("--markdown", help="把结果写成 Markdown 表（供文档引用）")
     parser.add_argument("--skip-smoke", action="store_true", help="只构建与校验元数据，不启动服务")
     args = parser.parse_args()
@@ -319,7 +329,7 @@ def main():
         rows.append(row)
 
     report = {"version": args.version, "go": run([go, "version"]).stdout.strip(), "rows": rows}
-    json_path = args.json or os.path.join(DIST, "build-matrix.json")
+    json_path = args.json or os.path.join(layout.REPORT, "build-matrix.json")
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
     with open(json_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=2)

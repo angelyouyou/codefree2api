@@ -9,13 +9,13 @@
 2. **引用校验**：每条 `auto`/`partial` 指向的测试函数或脚本必须**真的存在**（防止测试改名后映射变成空话）；
 3. **真跑一遍**（`--run`）：把可执行的检查逐条跑掉，`auto` 必须绿，`partial` 允许红但会单列。
 
-输出 `docs/assets/uc-coverage.md`，并给出"未自动化原因"的分布——这才是补测试的优先级依据。
+输出 `docs/reports/uc-coverage.md`，并给出"未自动化原因"的分布——这才是补测试的优先级依据。
 
 用法：
     python scripts/uc-coverage.py                      # 只做结构与引用校验
     python scripts/uc-coverage.py --run                # 校验 + 执行全部可跑检查
     python scripts/uc-coverage.py --run --only auto    # 只跑 auto
-    python scripts/uc-coverage.py --write docs/assets/uc-coverage.md
+    python scripts/uc-coverage.py --write docs/reports/uc-coverage.md
 """
 import argparse
 import json

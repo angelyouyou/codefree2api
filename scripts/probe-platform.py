@@ -9,8 +9,9 @@
 外层元数据说明"这是哪台机器跑的"，内层 `cases` 与 `probe.py` 的原始输出逐字一致。
 
 用法：
-    python scripts/probe-platform.py --bin dist/host/codefree2api-server
-    python scripts/probe-platform.py --bin dist/host/codefree2api-server.exe --out dist/parity/probe-windows.json
+    python scripts/probe-platform.py --bin dist/bin/darwin-arm64/codefree2api-server
+    python scripts/probe-platform.py --bin dist/bin/windows-amd64/codefree2api-server.exe \
+        --out dist/report/parity/probe-windows.json
 """
 import argparse
 import json
@@ -22,6 +23,8 @@ import sys
 import tempfile
 import time
 import urllib.request
+
+import layout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = os.path.join(ROOT, "tests", "diff", "probe.py")
@@ -68,7 +71,7 @@ def list_models(base):
 def main():
     parser = argparse.ArgumentParser(description="跨平台黑盒探测快照")
     parser.add_argument("--bin", required=True, help="本机构建出的 server 产物路径")
-    parser.add_argument("--out", help="输出 JSON；缺省 dist/parity/probe-<system>.json")
+    parser.add_argument("--out", help="输出 JSON；缺省 dist/report/parity/probe-<system>.json")
     parser.add_argument("--python", default=sys.executable, help="运行 probe.py 的解释器")
     args = parser.parse_args()
 
@@ -77,7 +80,7 @@ def main():
         print("找不到产物：%s（先构建本机目标）" % binary)
         return 3
     label = platform.system().lower()
-    out = args.out or os.path.join(ROOT, "dist", "parity", "probe-%s.json" % label)
+    out = args.out or os.path.join(layout.parity_dir(), "probe-%s.json" % label)
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
 
     port = free_port()

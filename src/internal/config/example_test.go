@@ -18,7 +18,7 @@ import (
 // examplePath 是从本包到发布包内 config.yaml.example 源文件的相对路径。
 // 该文件被 build/windows/package.ps1 原样打进 zip（不再内嵌 here-string），
 // 所以这里读到什么，用户拿到的就是什么。
-const examplePath = "../../../build/windows/config.yaml.example"
+const examplePath = "../../../deploy/windows/config.yaml.example"
 
 // yamlKeysOf 从 fileConfig 的结构标签里取出"这个程序认识的配置文件键"。
 // 用反射而不是手抄列表：加字段忘了改这里，测试仍会覆盖到新键。

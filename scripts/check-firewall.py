@@ -26,6 +26,8 @@ import shutil
 import subprocess
 import sys
 
+import layout
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_PORT = 7864
 
@@ -82,7 +84,7 @@ def rule_snapshot(display_name):
 
 def main():
     parser = argparse.ArgumentParser(description="UC-SEC-04 防火墙入站规则机器验证")
-    parser.add_argument("--bin", help="网关产物路径（缺省 dist/host 下的本机产物）")
+    parser.add_argument("--bin", help="网关产物路径（缺省 dist/bin/<本机平台> 下的产物）")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口")
     args = parser.parse_args()
 
@@ -90,8 +92,7 @@ def main():
         print("本检查只在 Windows 上成立：其它平台的防火墙命令没有 netfilters 这种可回读的接口")
         return 3
 
-    binary = args.bin or os.path.join(
-        ROOT, "dist", "host", "codefree2api-server" + (".exe" if os.name == "nt" else ""))
+    binary = args.bin or layout.host_bin()
     if not os.path.exists(binary):
         print("找不到产物：%s（先构建本机目标）" % binary)
         return 3

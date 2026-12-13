@@ -20,7 +20,7 @@
 | MAC-APP-07 | `快速开始.txt` 同时写明「真机出包有菜单栏」与「离线结构样本没有菜单栏」 | 两头都会撒谎：漏写前者让用户找不到图形入口，漏写后者就是把没有说成有 |
 
 用法：
-    python scripts/check-macos-bundle.py --app "dist/assemble/macos/CodeFree 2API.app"
+    python scripts/check-macos-bundle.py --app "dist/stage/macos/CodeFree 2API.app"
     python scripts/check-macos-bundle.py --app ... --version dev --go /path/to/go
     python scripts/check-macos-bundle.py --app ... --self-test   # 追加负向对照（默认开）
 
@@ -354,7 +354,7 @@ def main(argv=None):
 
     if not os.path.isdir(args.app):
         log("错误：找不到 .app 目录：%s" % args.app)
-        log("      先跑：bash build/macos/bundle.sh --no-sign --out dist/assemble/macos")
+        log("      先跑：bash build/macos/bundle.sh --no-sign --stage dist/stage/macos --out dist/out")
         return 2
 
     log("== 校验 macOS 应用包：%s" % args.app)

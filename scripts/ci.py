@@ -44,6 +44,8 @@ import subprocess
 import sys
 import time
 
+import layout
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
@@ -209,6 +211,12 @@ def build_steps(args, go, bash, py):
     add(Step("shell-scan", "shell 可移植性（全仓库扫描）",
              [py, "scripts/check-shell-portability.py"]))
     add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/check-traceability.py"]))
+    # 布局守卫：dist 只有 bin/stage/report/out 四桶，目录归属固定，旧路径不得复活。
+    # 先跑负向对照：坏样本（旧分桶目录 + 旧字样）必须被报出来，否则这条门禁是摆设。
+    add(Step("layout-selftest", "布局守卫负向对照（坏样本必须被报出来）",
+             [py, "scripts/check-layout.py", "--self-test"]))
+    add(Step("layout", "仓库布局（dist 四桶 + 目录归属 + 旧路径不得复活）",
+             [py, "scripts/check-layout.py"]))
     # 脚本自身的语法：`python -m compileall` 只编译不执行，1 秒内跑完，任何平台都能跑。
     #
     # 这条是被 CI 打回来的：改 `check-package-smoke.py` 时往双引号字符串里塞了一句带 ASCII
@@ -269,16 +277,16 @@ def build_steps(args, go, bash, py):
         "--version",
         args.version,
         "--json",
-        os.path.join(ROOT, "dist", "build-matrix.json"),
+        os.path.join(layout.REPORT, "build-matrix.json"),
         "--markdown",
-        os.path.join(ROOT, "docs", "assets", "build-matrix.md"),
+        os.path.join(ROOT, "docs", "reports", "build-matrix.md"),
     ]
     if args.skip_smoke:
         matrix_argv.append("--skip-smoke")
     add(Step("matrix", "四平台构建矩阵（win/darwin × amd64/arm64）", matrix_argv))
 
     # —— Windows exe 图标：既要"生成物与源图同步"，也要"链接后真的进了 .rsrc" ——
-    # 放这里而不是放最前面：它要读矩阵产出的 dist/windows-*/codefree2api-server.exe；
+    # 放这里而不是放最前面：它要读矩阵产出的 dist/bin/windows-*/codefree2api-server.exe；
     # 也不能放到打包之后——图标错了两份桌面包就白打了。
     add(
         Step(
@@ -299,7 +307,7 @@ def build_steps(args, go, bash, py):
             "peimports",
             "PE 导入表（只依赖系统 DLL，无 VC 运行库）",
             [py, "scripts/check-pe-imports.py"],
-            note="没产出 dist/windows-*/codefree2api-server.exe",
+            note="没产出 dist/bin/windows-*/codefree2api-server.exe",
             exit3_skip=True,
         )
     )
@@ -313,13 +321,13 @@ def build_steps(args, go, bash, py):
             "console-browser",
             "控制台真实浏览器回归（Chromium 无头，首屏占位被 JS 替换）",
             [py, "scripts/check-console-browser.py", "--go", go],
-            note="本机没有 Edge/Chrome/Chromium",
+            note="本机没有能跑的浏览器（缺 Chromium，或宿主不许它建沙箱）",
             exit3_skip=True,
         )
     )
 
     # —— 跨平台对拍的两个半边：本机黑盒探测（留下快照）+ 与前一份快照相减 ——
-    host_bin = os.path.join(ROOT, "dist", "host", "codefree2api-server" + (".exe" if IS_WIN else ""))
+    host_bin = layout.host_bin()
     add(
         Step(
             "hostbin",
@@ -333,7 +341,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "probe",
-            "平台黑盒探测（未授权路径矩阵 → dist/parity/probe-<平台>.json）",
+            "平台黑盒探测（未授权路径矩阵 → dist/report/parity/probe-<平台>.json）",
             [py, "scripts/probe-platform.py", "--bin", host_bin],
             note="需要上一步先构建本机产物",
         )
@@ -342,7 +350,7 @@ def build_steps(args, go, bash, py):
         Step(
             "parity",
             "双平台一致性对拍（两侧快照相减）",
-            [py, "scripts/check-platform-parity.py", "--dir", os.path.join(ROOT, "dist", "parity")],
+            [py, "scripts/check-platform-parity.py", "--dir", layout.parity_dir()],
             note="本机只有单平台快照；跨平台对拍在 CI 的 parity 作业里做",
             exit3_skip=True,
         )
@@ -375,7 +383,7 @@ def build_steps(args, go, bash, py):
 
     # IR-014 的后半边：本机导出 → 本机导入。它证明"打包/解包/清单/回读"这条链路是通的，
     # 跨平台那一步必须由 CI 的两个不同 runner 完成（见 ci.yml 的 migration-* 作业）。
-    fixture = os.path.join(ROOT, "dist", "migration", "fixture-local.tar.gz")
+    fixture = os.path.join(layout.migration_dir(), "fixture-local.tar.gz")
     add(
         Step(
             "migexport",
@@ -422,7 +430,7 @@ def build_steps(args, go, bash, py):
                     "-Arch",
                     arch,
                     "-OutDir",
-                    os.path.join(ROOT, "dist", "release"),
+                    layout.OUT,
                     "-Go",
                     go,
                 ],
@@ -445,7 +453,9 @@ def build_steps(args, go, bash, py):
                 "--version",
                 args.version,
                 "--out",
-                "dist/assemble/macos",
+                "dist/out",
+                "--stage",
+                "dist/stage/macos",
                 "--no-sign",
             ],
             note="需要 bash + go（交叉编译 darwin 二进制；跳过 codesign/DMG）",
@@ -459,7 +469,7 @@ def build_steps(args, go, bash, py):
                 py,
                 "scripts/check-macos-bundle.py",
                 "--app",
-                os.path.join(ROOT, "dist", "assemble", "macos", "CodeFree 2API.app"),
+                os.path.join(layout.STAGE, "macos", "CodeFree 2API.app"),
                 "--version",
                 args.version,
                 "--go",
@@ -478,10 +488,13 @@ def build_steps(args, go, bash, py):
                 "--version",
                 args.version,
                 "--out",
-                os.path.join(ROOT, "dist", "release"),
+                layout.OUT,
             ],
             platforms="mac",
-            note="需要 macOS 的 hdiutil/codesign",
+            note="需要 macOS 的 hdiutil/codesign（宿主拒绝建盘时记环境跳过）",
+            # hdiutil 建盘要 disk arbitration；容器/受限终端里会以"操作不被允许"失败，
+            # 而 .app 已经产出并校验过。脚本对此显式退出码 3，这里记环境跳过。
+            exit3_skip=True,
         )
     )
 
@@ -500,7 +513,7 @@ def build_steps(args, go, bash, py):
             Step(
                 "uc-coverage",
                 "UC 覆盖（128 条逐条执行，约 20 分钟）",
-                [py, "scripts/uc-coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "assets", "uc-coverage.md")],
+                [py, "scripts/uc-coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "reports", "uc-coverage.md")],
             )
         )
     if args.with_release:
@@ -508,7 +521,7 @@ def build_steps(args, go, bash, py):
             Step(
                 "release",
                 "发布归档（四平台 + checksums + 篡改自检）",
-                [py, "scripts/make-release.py", "--version", args.version, "--go", go, "--out", os.path.join(ROOT, "dist", "release")],
+                [py, "scripts/make-release.py", "--version", args.version, "--go", go, "--out", layout.OUT],
             )
         )
     return steps
@@ -553,8 +566,8 @@ def main():
     parser.add_argument("--skip-smoke", action="store_true", help="构建矩阵不起服务（CI 无端口权限时用）")
     parser.add_argument("--with-coverage", action="store_true", help="追加 128 条 UC 逐条执行")
     parser.add_argument("--with-release", action="store_true", help="追加四平台发布归档")
-    parser.add_argument("--json", default=os.path.join(ROOT, "dist", "ci-report.json"), help="结果 JSON 路径")
-    parser.add_argument("--markdown", help="把结果写成 Markdown（如 docs/assets/ci-report.md）")
+    parser.add_argument("--json", default=os.path.join(layout.REPORT, "ci-report.json"), help="结果 JSON 路径")
+    parser.add_argument("--markdown", help="把结果写成 Markdown（如 docs/reports/ci-report.md）")
     parser.add_argument("--verbose", action="store_true", help="打印每个步骤的完整输出")
     parser.add_argument("--only", help="只跑指定 sid（逗号分隔，见 --list）；其余步骤记为跳过")
     parser.add_argument("--list", action="store_true", help="列出所有步骤的 sid 与标题后退出")

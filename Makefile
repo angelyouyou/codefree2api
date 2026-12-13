@@ -17,6 +17,10 @@ endif
 HOST_OS   := $(shell cd src && go env GOOS)
 HOST_ARCH := $(shell cd src && go env GOARCH)
 DIST      := dist
+BIN       := $(DIST)/bin
+STAGE     := $(DIST)/stage
+REPORT    := $(DIST)/report
+OUT       := $(DIST)/out
 
 .PHONY: all build build-all universal app win-package desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check uc-coverage ci fmt tidy clean help
 
@@ -25,47 +29,47 @@ all: build
 ## 本平台构建
 build:
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
 
 ## 全平台 CLI（CGO=0，可在任意机器交叉编译）
 build-all:
-	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/windows-amd64/codefree2api-server.exe ./cmd/server
-	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/windows-arm64/codefree2api-server.exe ./cmd/server
-	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/darwin-arm64/codefree2api-server   ./cmd/server
-	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(DIST)/darwin-amd64/codefree2api-server   ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/codefree2api-server.exe ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-arm64/codefree2api-server.exe ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-arm64/codefree2api-server   ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-amd64/codefree2api-server   ./cmd/server
 
 ## macOS universal（仅 macOS）
 universal: build-all
-	lipo -create $(DIST)/darwin-arm64/codefree2api-server $(DIST)/darwin-amd64/codefree2api-server \
-	  -output $(DIST)/darwin-universal/codefree2api-server
+	lipo -create $(BIN)/darwin-arm64/codefree2api-server $(BIN)/darwin-amd64/codefree2api-server \
+	  -output $(BIN)/darwin-universal/codefree2api-server
 
 ## macOS .app + DMG（真打包仅 macOS；其他平台用 DRY=1 检查脚本逻辑）
 ## 注意：macOS 菜单栏已实现（desktop_darwin.m / AppKit NSStatusItem，需 CGO_ENABLED=1）；
 ## 在 macOS 上打包会用 CGO=1 编出「带菜单栏、无 Dock」的 .app，并出 DMG（ad-hoc 签名、未公证）。
 app:
-	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(DIST)/release" $(if $(DRY),--dry-run,)
+	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" $(if $(DRY),--dry-run,)
 
 ## macOS .app 离线组装 + 结构校验（任意平台可跑；不签名、不出 DMG）
 ## 校验项见 scripts/check-macos-bundle.py 表头（7 项断言 + 3 个负向对照）
 app-assemble:
-	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(DIST)/assemble/macos" --no-sign
-	python3 scripts/check-macos-bundle.py --app "$(DIST)/assemble/macos/CodeFree 2API.app" --version "$(VERSION)"
+	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" --no-sign
+	python3 scripts/check-macos-bundle.py --app "$(STAGE)/macos/CodeFree 2API.app" --version "$(VERSION)"
 
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
 win-package:
-	powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(DIST)/release"
+	powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(OUT)"
 
 ## 桌面外壳编译检查（不需要 Windows 运行时；CI 用）
 desktop-check:
 	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop $(GOFLAGS) \
-	  -ldflags "$(LDFLAGS)" -o ../$(DIST)/windows-amd64/codefree2api-desktop.exe ./cmd/server
+	  -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/codefree2api-desktop.exe ./cmd/server
 	cd src && GOOS=darwin GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(DIST)/darwin-arm64/codefree2api-server ./cmd/server
+	  -o ../$(BIN)/darwin-arm64/codefree2api-server ./cmd/server
 
 ## 四平台构建矩阵：构建 + 元数据/格式校验 + 本机冒烟 + 留证
 matrix:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build-matrix.py \
-	  --version "$(VERSION)" --markdown docs/assets/build-matrix.md
+	  --version "$(VERSION)" --markdown docs/reports/build-matrix.md
 
 ## 发布打包：四平台归档 + checksums.txt + 篡改自检
 release:
@@ -74,7 +78,7 @@ release:
 ## 数据迁移与覆盖升级检查：搬目录 + 换二进制，扫绝对路径泄漏
 migrate-test:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/check-migration.py \
-	  --bin "$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)"
+	  --bin "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)"
 
 ## 测试
 test:
@@ -83,18 +87,18 @@ test:
 ## 与原版逐字段对拍（需要原版可执行文件；REF 指向它）
 diff-test:
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py \
 	  --ref "$${REF:?用法：make diff-test REF=/路径/codefree2api-server.exe}" \
-	  --ours "$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
+	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
 
 ## 同上，但保留临时目录与两边原始结果（排查差异时用）
 diff-test-keep:
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py --keep \
 	  --ref "$${REF:?用法：make diff-test-keep REF=/路径/codefree2api-server.exe}" \
-	  --ours "$(DIST)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
+	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
 
 ## 安装器功能测试（隔离 HOME + mock 网关；PYTHON 指向本机 python3）
 setup-test:
@@ -108,9 +112,9 @@ setup-test-ps1:
 setup-parity:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/setup/parity.py
 
-## UC 覆盖报告：128 条 UC 逐条归属 + 真跑可执行检查 + 写 docs/assets/uc-coverage.md
+## UC 覆盖报告：128 条 UC 逐条归属 + 真跑可执行检查 + 写 docs/reports/uc-coverage.md
 uc-coverage:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/uc-coverage.py --run --write docs/assets/uc-coverage.md
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/uc-coverage.py --run --write docs/reports/uc-coverage.md
 
 ## 图标：重画 .ico/.icns/预览图，并重新生成 Windows 资源段（.syso）
 icons:
@@ -135,6 +139,7 @@ ci-quick:
 lint:
 	@bash scripts/check-encoding.sh
 	@$(MAKE) --no-print-directory trace-check
+	@python3 scripts/check-layout.py
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
 	@command -v staticcheck >/dev/null 2>&1 \
@@ -149,7 +154,7 @@ tidy:
 	cd src && go mod tidy
 
 clean:
-	rm -rf $(DIST) build/out
+	rm -rf $(DIST)
 
 help:
 	@grep -E '^## ' Makefile | sed 's/## //'

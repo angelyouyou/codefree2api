@@ -25,11 +25,13 @@ import sys
 import tempfile
 import uuid
 
+import layout
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PS = shutil.which("powershell") or shutil.which("pwsh")
-INSTALL_PS1 = os.path.join(ROOT, "build", "windows", "install.ps1")
-UNINSTALL_PS1 = os.path.join(ROOT, "build", "windows", "uninstall.ps1")
-DIST_EXE = os.path.join(ROOT, "dist", "windows-amd64", "codefree2api-server.exe")
+INSTALL_PS1 = os.path.join(ROOT, "deploy", "windows", "install.ps1")
+UNINSTALL_PS1 = os.path.join(ROOT, "deploy", "windows", "uninstall.ps1")
+DIST_EXE = os.path.join(layout.bin_dir("windows", "amd64"), "codefree2api-server.exe")
 
 
 def ps(command, timeout=180):

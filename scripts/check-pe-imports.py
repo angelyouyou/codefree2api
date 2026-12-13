@@ -14,7 +14,7 @@ MSVC 运行库，可一旦有人加了 cgo、或用 `-linkmode=external` 链接�
 3. **不得出现** MSVC/UCRT 相关 DLL（`vcruntime*`、`msvcp*`、`ucrtbase`、`api-ms-win-crt-*`）。
 
 用法：
-    python scripts/check-pe-imports.py                       # 查 dist/windows-{amd64,arm64}
+    python scripts/check-pe-imports.py                       # 查 dist/bin/windows-{amd64,arm64}
     python scripts/check-pe-imports.py --exe path/to.exe
     python scripts/check-pe-imports.py --negative-control <某个确实依赖 CRT 的 PE>
 
@@ -32,10 +32,12 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
+import layout
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_EXES = [
-    os.path.join(ROOT, "dist", "windows-amd64", "codefree2api-server.exe"),
-    os.path.join(ROOT, "dist", "windows-arm64", "codefree2api-server.exe"),
+    os.path.join(layout.bin_dir("windows", "amd64"), "codefree2api-server.exe"),
+    os.path.join(layout.bin_dir("windows", "arm64"), "codefree2api-server.exe"),
 ]
 
 # 系统 DLL 白名单：这些在 Windows 10/11 上一定存在，不需要额外安装任何运行库。

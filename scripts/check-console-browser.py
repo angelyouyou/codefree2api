@@ -13,7 +13,7 @@ DOM 实现。历史上这类差异踩过两次——一次是 `.js` 的 MIME 被
 
 用法：
     python scripts/check-console-browser.py
-    python scripts/check-console-browser.py --exe dist/host/codefree2api-server.exe
+    python scripts/check-console-browser.py --exe dist/bin/windows-amd64/codefree2api-server.exe
     python scripts/check-console-browser.py --self-test      # 负向对照：断言检查本身会失败
 
 退出码：0 通过；1 失败；3 环境里没有浏览器（记为跳过，不算失败）。
@@ -36,6 +36,8 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001
         pass
+
+import layout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLACEHOLDER = "正在加载最近请求"
@@ -89,8 +91,11 @@ def wait_health(port, timeout=None, proc=None):
             with urllib.request.urlopen("http://127.0.0.1:%d/healthz" % port, timeout=1) as resp:
                 if resp.status == 200:
                     return True
-        except Exception:  # noqa: BLE001
-            time.sleep(0.2)
+        except Exception:  # noqa: BLE001 - 还没起来；503 也会抛 HTTPError
+            pass
+        # 无条件睡：503 走 except 分支、TCP 已通但未就绪时不会命中 continue，
+        # 漏掉这一句就会变成"忙等 60 秒把 CPU 烧完"。
+        time.sleep(0.2)
     return False
 
 
@@ -123,11 +128,10 @@ def dump_gateway_log(path, tail=20):
 
 
 def find_exe():
-    for rel in (
-        os.path.join("dist", "host", "codefree2api-server.exe"),
-        os.path.join("dist", "host", "codefree2api-server"),
+    for path in (
+        layout.host_bin(),
+        os.path.join(layout.bin_dir(), "codefree2api-server.exe"),
     ):
-        path = os.path.join(ROOT, rel)
         if os.path.exists(path):
             return path
     return None
@@ -231,7 +235,7 @@ def assertions(dom, report, expect_ok=True):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="用真实浏览器回归控制台")
-    ap.add_argument("--exe", default=None, help="网关可执行文件（默认找 dist/host）")
+    ap.add_argument("--exe", default=None, help="网关可执行文件（默认找 dist/bin/<本机平台>）")
     ap.add_argument("--browser", default=None, help="指定浏览器可执行文件")
     ap.add_argument("--go", default=None, help="没有现成产物时用这个 go 现场构建（可给 go 可执行文件路径）")
     ap.add_argument("--self-test", action="store_true", help="负向对照：断言检查本身会失败")
@@ -273,7 +277,7 @@ def main(argv=None):
                 proc.wait(timeout=10)
             handle.close()
     if not exe:
-        print("找不到网关可执行文件（先构建 dist/host，或传 --exe）；这一步记为环境跳过")
+        print("找不到网关可执行文件（先跑 go build 出 dist/bin/<本机平台>，或传 --exe）；这一步记为环境跳过")
         return 3
 
     workdir = tempfile.mkdtemp(prefix="cf-console-browser-")
@@ -291,6 +295,17 @@ def main(argv=None):
             return 1
         dom, err, code = dump_dom(browser, "http://127.0.0.1:%d/console/" % port, workdir)
         print("  DOM 长度 %d 字节，浏览器退出码 %d" % (len(dom), code))
+        # 浏览器进程被信号杀死（负退出码）时，它根本没机会加载页面：这既不是控制台的错，
+        # 也没法当作"控制台通过"。最常见的原因是宿主环境不允许 Chromium 建自己的沙箱
+        # （容器 / 本机安全策略），stderr 里会有 "sandbox initialization failed"。
+        # 记环境跳过（退出码 3），不让这一条把整条门禁染红，也不假装验过。
+        if code < 0:
+            hint = [line for line in err.splitlines() if "sandbox" in line.lower()][:2]
+            print("  [跳过] 浏览器进程被信号 %d 杀死，本机无法判定控制台" % -code)
+            for line in hint:
+                print("  %s" % line.strip())
+            print("  （换一台能跑 Chromium 的机器，或在 CI 的 macos-latest 上跑同一条命令）")
+            return 3
         assertions(dom, report, expect_ok=True)
         bad_js = [line for line in err.splitlines() if "Uncaught" in line or "SyntaxError" in line]
         report.check("浏览器控制台没有未捕获异常", not bad_js, "；".join(bad_js[:3]))

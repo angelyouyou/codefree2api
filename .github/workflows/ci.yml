@@ -37,6 +37,11 @@ jobs:
       - name: 脚本语法（scripts/ 与 build/ 的 python 全部可编译）
         shell: bash
         run: python -m compileall -q scripts build
+      - name: 仓库布局（dist 四桶 / 目录归属 / 旧路径；含负向对照）
+        shell: bash
+        run: |
+          python scripts/check-layout.py --self-test
+          python scripts/check-layout.py
       - name: 注释规范（R1~R4 四条硬规则，含负向用例）
         shell: bash
         run: cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
@@ -79,17 +84,18 @@ jobs:
         # 矩阵是交叉编译，任一 runner 都能产出四个产物；"本机冒烟"只跑与本机同目标的那一个，
         # 因此两个 runner 合起来覆盖 windows/amd64 与 darwin/amd64|arm64 的真实启动。
         run: python scripts/build-matrix.py --version "ci-${{ github.sha }}"
-      - name: 构建本机目标二进制
+      # 矩阵步骤已经把四个平台（含本机）构建到 dist/bin/<goos>-<goarch>/，
+      # 这里只确认路径存在，不再重复编一份（旧版另存过一个角色命名的目录，多占十几 MB 且与矩阵不同步）。
+      - name: 确认本机产物路径（dist/bin/<goos>-<goarch>，矩阵步骤已产出）
         shell: bash
         run: |
-          cd src
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
-            -o ../dist/host/codefree2api-server${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/server
+          bin=$(python scripts/hostbin.py)
+          test -f "$bin" || { echo "::error::矩阵步骤没有产出 $bin"; exit 1; }
+          echo "本机产物：$bin"
       - name: 数据迁移与覆盖升级（搬目录 + 换二进制 + 扫路径泄漏）
         shell: bash
         run: |
-          bin="dist/host/codefree2api-server"
-          [ -f "$bin.exe" ] && bin="$bin.exe"
+          bin=$(python scripts/hostbin.py)
           python scripts/check-migration.py --bin "$bin"
 
       # IR-014 的前半边：在**本平台**造一份真实数据目录（别名 + 授权文件 + 留档）打包上传，
@@ -98,13 +104,12 @@ jobs:
       - name: 导出可跨平台搬运的数据目录（供 migration-cross 作业解包）
         shell: bash
         run: |
-          bin="dist/host/codefree2api-server"
-          [ -f "$bin.exe" ] && bin="$bin.exe"
-          python scripts/check-migration.py --bin "$bin" --export "dist/migration/fixture-${{ matrix.os }}.tar.gz"
+          bin=$(python scripts/hostbin.py)
+          python scripts/check-migration.py --bin "$bin" --export "dist/stage/migration/fixture-${{ matrix.os }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: migration-${{ matrix.os }}
-          path: dist/migration/fixture-${{ matrix.os }}.tar.gz*
+          path: dist/stage/migration/fixture-${{ matrix.os }}.tar.gz*
 
       # 跨平台对拍的第一步：在**本平台**真起一次服务，跑同一份黑盒请求矩阵。
       # 两个 runner 各产一份 probe-<平台>.json，最后由 parity 作业相减。
@@ -112,13 +117,12 @@ jobs:
       - name: 平台黑盒探测（未授权路径 32 例，供 IR-019 对拍）
         shell: bash
         run: |
-          bin="dist/host/codefree2api-server"
-          [ -f "$bin.exe" ] && bin="$bin.exe"
+          bin=$(python scripts/hostbin.py)
           python scripts/probe-platform.py --bin "$bin"
       - uses: actions/upload-artifact@v4
         with:
           name: probe-${{ matrix.os }}
-          path: dist/parity/probe-*.json
+          path: dist/report/parity/probe-*.json
           if-no-files-found: error
 
       # UC-SEC-04：把 `-print-firewall-command` 打印的那一行**原样执行**，回读五项属性，
@@ -130,8 +134,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          bin="dist/host/codefree2api-server"
-          [ -f "$bin.exe" ] && bin="$bin.exe"
+          bin=$(python scripts/hostbin.py)
           python scripts/check-firewall.py --bin "$bin"
 
       # IR-010 / SR-010-02 / A-27：长跑 + 留档清理。只在 macOS 上跑一份（判据与平台无关，
@@ -141,8 +144,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          bin="dist/host/codefree2api-server"
-          [ -f "$bin.exe" ] && bin="$bin.exe"
+          bin=$(python scripts/hostbin.py)
           python scripts/check-soak.py --bin "$bin" --duration 30 --rps 40 --concurrency 6
       # 下面两步是 v1.29.6 新增的「只能机器验」项。它们必须在 CI 里真跑，否则
       # 本机绿只能证明开发者那台机器没问题。退出码 3 是仓库约定的「这台机器没有
@@ -194,23 +196,27 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: migration-windows-latest
-          path: dist/migration
+          path: dist/stage/migration
       - name: 构建 macOS 产物
         shell: bash
-        run: cd src && go build -trimpath -o ../dist/host/codefree2api-server ./cmd/server
+        run: |
+          bin=$(python scripts/hostbin.py)
+          cd src && go build -trimpath -o "../$bin" ./cmd/server
       - name: 解包 Windows 数据目录并在 macOS 上启动
         shell: bash
         run: |
-          python scripts/check-migration.py --bin dist/host/codefree2api-server \
-            --import "dist/migration/fixture-windows-latest.tar.gz"
+          bin=$(python scripts/hostbin.py)
+          python scripts/check-migration.py --bin "$bin" \
+            --import "dist/stage/migration/fixture-windows-latest.tar.gz"
       - name: 负向对照（篡改清单后必须导入失败）
         shell: bash
         run: |
-          cp "dist/migration/fixture-windows-latest.tar.gz" "dist/migration/tampered.tar.gz"
-          cp "dist/migration/fixture-windows-latest.tar.gz.json" "dist/migration/tampered.tar.gz.json"
-          python scripts/tamper-manifest.py "dist/migration/tampered.tar.gz.json"
-          python scripts/check-migration.py --bin dist/host/codefree2api-server \
-            --import "dist/migration/tampered.tar.gz" --expect-fail
+          bin=$(python scripts/hostbin.py)
+          cp "dist/stage/migration/fixture-windows-latest.tar.gz" "dist/stage/migration/tampered.tar.gz"
+          cp "dist/stage/migration/fixture-windows-latest.tar.gz.json" "dist/stage/migration/tampered.tar.gz.json"
+          python scripts/tamper-manifest.py "dist/stage/migration/tampered.tar.gz.json"
+          python scripts/check-migration.py --bin "$bin" \
+            --import "dist/stage/migration/tampered.tar.gz" --expect-fail
 
   migration-mac-to-win:
     name: 跨平台迁移（macOS 数据 → Windows 启动）
@@ -228,15 +234,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: migration-macos-latest
-          path: dist/migration
+          path: dist/stage/migration
       - name: 构建 Windows 产物
         shell: bash
-        run: cd src && go build -trimpath -o ../dist/host/codefree2api-server.exe ./cmd/server
+        run: |
+          bin=$(python scripts/hostbin.py)
+          cd src && go build -trimpath -o "../$bin" ./cmd/server
       - name: 解包 macOS 数据目录并在 Windows 上启动
         shell: bash
         run: |
-          python scripts/check-migration.py --bin dist/host/codefree2api-server.exe \
-            --import "dist/migration/fixture-macos-latest.tar.gz"
+          bin=$(python scripts/hostbin.py)
+          python scripts/check-migration.py --bin "$bin" \
+            --import "dist/stage/migration/fixture-macos-latest.tar.gz"
 
   coverage:
     name: UC 覆盖报告（128 条逐条归属 + 真跑）
@@ -264,21 +273,18 @@ jobs:
       - name: 安装前端测试依赖（tests/console）
         working-directory: tests/console
         run: npm install --no-audit --no-fund
-      - name: 安装前端测试依赖（tests/ui）
-        working-directory: tests/ui
-        run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（auto 必须全绿）
         shell: bash
-        run: python scripts/uc-coverage.py --run --write docs/assets/uc-coverage.md --json dist/parity/uc-windows.json
+        run: python scripts/uc-coverage.py --run --write docs/reports/uc-coverage.md --json dist/report/parity/uc-windows.json
       - uses: actions/upload-artifact@v4
         with:
           name: uc-coverage
-          path: docs/assets/uc-coverage.md
+          path: docs/reports/uc-coverage.md
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: uc-windows
-          path: dist/parity/uc-windows.json
+          path: dist/report/parity/uc-windows.json
           if-no-files-found: error
 
   # 同一份 128 条 UC 在 macOS 上再跑一遍。它与 windows 侧的快照由 parity 作业相减——
@@ -302,16 +308,13 @@ jobs:
       - name: 安装前端测试依赖（tests/console）
         working-directory: tests/console
         run: npm install --no-audit --no-fund
-      - name: 安装前端测试依赖（tests/ui）
-        working-directory: tests/ui
-        run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（macOS）
         shell: bash
-        run: python scripts/uc-coverage.py --run --json dist/parity/uc-macos.json
+        run: python scripts/uc-coverage.py --run --json dist/report/parity/uc-macos.json
       - uses: actions/upload-artifact@v4
         with:
           name: uc-macos
-          path: dist/parity/uc-macos.json
+          path: dist/report/parity/uc-macos.json
           if-no-files-found: error
 
   # IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44：把两侧结果真正相减的那一步。
@@ -328,28 +331,28 @@ jobs:
           python-version: "3.x"
       - uses: actions/download-artifact@v4
         with:
-          path: dist/parity
+          path: dist/report/parity
           pattern: probe-*
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          path: dist/parity
+          path: dist/report/parity
           pattern: uc-windows
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          path: dist/parity
+          path: dist/report/parity
           pattern: uc-macos
           merge-multiple: true
       - name: 逐条对拍并出报告
         shell: bash
         run: |
-          ls -l dist/parity
-          python scripts/check-platform-parity.py --dir dist/parity --write docs/assets/platform-parity.md
+          ls -l dist/report/parity
+          python scripts/check-platform-parity.py --dir dist/report/parity --write docs/reports/platform-parity.md
       - uses: actions/upload-artifact@v4
         with:
           name: platform-parity
-          path: docs/assets/platform-parity.md
+          path: docs/reports/platform-parity.md
           if-no-files-found: error
 
   release:
@@ -372,9 +375,9 @@ jobs:
         with:
           name: release-${{ github.sha }}
           path: |
-            dist/release/codefree2api-*
-            dist/release/checksums.txt
-            dist/release/manifest.json
+            dist/out/codefree2api-*
+            dist/out/checksums.txt
+            dist/out/manifest.json
           if-no-files-found: error
 
   console:
@@ -385,16 +388,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: 后端契约冒烟（44 项）
+      # 两份脚本同一个 package（tests/console）：一次安装，跑 44 + 23 项。
+      - name: 前端契约与授权链路（44 + 23 项）
         working-directory: tests/console
         run: |
           npm install --no-audit --no-fund
-          node smoke.mjs
-      - name: 授权流程交互（23 项）
-        working-directory: tests/ui
-        run: |
-          npm install --no-audit --no-fund
-          node auth-flow.mjs
+          npm run test:all
 
   platform-isolation:
     name: 平台无关包边界检查
@@ -433,7 +432,7 @@ jobs:
         run: |
           cd src
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
-            -o ../dist/desktop/plain/codefree2api-server ./cmd/server
+            -o ../dist/stage/desktop/plain/codefree2api-server ./cmd/server
           go test ./cmd/server -run 'TestStubDesktopRunReturnsImmediately' -count=1
 
       # 2) 带 desktop 标签：GUI 代码必须编得过，且 vet 干净。
@@ -454,7 +453,7 @@ jobs:
         run: |
           cd src
           go build -trimpath -tags desktop -ldflags "-s -w" \
-            -o ../dist/desktop/tagged/codefree2api-server ./cmd/server
+            -o ../dist/stage/desktop/tagged/codefree2api-server ./cmd/server
           go vet -tags desktop ./...
           go test -tags desktop ./cmd/server ./internal/desktop -count=1
 
@@ -467,7 +466,7 @@ jobs:
         run: |
           cd src
           CGO_ENABLED=1 go build -trimpath -tags desktop -ldflags "-s -w" \
-            -o ../dist/desktop/macos/codefree2api-server ./cmd/server
+            -o ../dist/stage/desktop/macos/codefree2api-server ./cmd/server
           CGO_ENABLED=1 go vet -tags desktop ./...
 
       # 2c) 菜单栏自检：状态栏真的注册了一项 / 图标是模板图 / 激活策略是 Accessory /
@@ -478,7 +477,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./dist/desktop/macos/codefree2api-server -desktop-selftest
+          ./dist/stage/desktop/macos/codefree2api-server -desktop-selftest
           code=$?
           set -e
           if [ "$code" -eq 3 ]; then
@@ -493,13 +492,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./build/windows/package.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/release
+          ./build/windows/package.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/out
 
       - name: 打包（macOS .app + DMG）
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          bash build/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/release
+          bash build/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/out --stage dist/stage/macos
 
       # 4) 冒烟"发出去的那个 zip"：解压 → 跑 exe → 查 /healthz 与控制台 → 自启真落盘再删掉
       #    → 原样执行"启动"文件夹里的 .cmd 看服务是否真起来 → -desktop-selftest（问 Shell
@@ -517,8 +516,8 @@ jobs:
         with:
           name: desktop-${{ matrix.os }}
           path: |
-            dist/release/*
-            dist/desktop/**
+            dist/out/*
+            dist/stage/desktop/**
           if-no-files-found: error
 
       # 明确不在这里验证的东西：图标长得好不好看、右键菜单弹出来的观感、点"打开控制台/

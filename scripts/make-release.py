@@ -3,7 +3,7 @@
 
 `make build-all` 产出的是散落的二进制，用户拿到手还得自己认哪个能跑。发布要解决三件事：
 
-1. **命名可读**：`codefree2api-1.9.0-windows-amd64.zip`，而不是 `dist/windows-amd64/server.exe`；
+1. **命名可读**：`codefree2api-1.9.0-windows-amd64.zip`，而不是 `dist/bin/windows-amd64/server.exe`；
 2. **归档内自带说明**：包内放 README，避免用户对着一个 exe 猜怎么用；
 3. **可校验**：`checksums.txt` 用 `sha256sum -c` / `shasum -a 256 -c` 都能验，且**四平台条目齐全**
    （`UC-BLD-05` 的验收条件就是"sha256 与产物一致、四平台条目齐全"）。
@@ -13,7 +13,7 @@
 
 用法：
     python3 scripts/make-release.py --version 1.9.0
-    python3 scripts/make-release.py --version 1.9.0 --out dist/release
+    python3 scripts/make-release.py --version 1.9.0 --out dist/out
 """
 import argparse
 import hashlib
@@ -26,6 +26,8 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+
+import layout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -149,7 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description="四平台发布打包 + checksums")
     parser.add_argument("--version", required=True, help="发布版本号（写入产物与文件名）")
     parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH）")
-    parser.add_argument("--out", default=os.path.join(ROOT, "dist", "release"), help="输出目录")
+    parser.add_argument("--out", default=layout.OUT, help="输出目录（默认 dist/out）")
     args = parser.parse_args()
 
     bm = load_build_matrix()

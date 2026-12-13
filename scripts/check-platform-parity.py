@@ -35,6 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests", "diff"))
 
 import compare  # noqa: E402 - 复用同一套"契约比对"口径，避免两处实现漂移
+import layout  # noqa: E402 - dist 分桶的唯一来源
 
 # 跨平台必须一致的稳定字段。取值缺失时两边都是 _MISSING，因此不会误报。
 PROBE_FIELDS = ["error.type", "error.code", "object", "type"]
@@ -223,7 +224,7 @@ def render(snapshots, probes, uc_rows, uc_counts, probe_rows, probe_counts):
 
 def main():
     parser = argparse.ArgumentParser(description="双平台一致性对拍（IR-019）")
-    parser.add_argument("--dir", default=os.path.join(ROOT, "dist", "parity"),
+    parser.add_argument("--dir", default=layout.parity_dir(),
                         help="快照目录（含 uc-*.json 与 probe-*.json）")
     parser.add_argument("--write", help="把 Markdown 报告写到该路径")
     args = parser.parse_args()
