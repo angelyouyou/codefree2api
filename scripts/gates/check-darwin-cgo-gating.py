@@ -26,8 +26,8 @@
 | darwin, CGO=1, `-tags desktop` | **是** | `desktop_darwin.go`（真菜单栏） |
 
 用法：
-    python scripts/check-darwin-cgo-gating.py            # 用 PATH 里的 go
-    python scripts/check-darwin-cgo-gating.py --go /path/to/go
+    python scripts/gates/check-darwin-cgo-gating.py            # 用 PATH 里的 go
+    python scripts/gates/check-darwin-cgo-gating.py --go /path/to/go
 
 退出码：0 全通过；1 有断言失败；2 参数/环境错误（找不到 go、go list 执行失败）。
 """
@@ -44,7 +44,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "src")
 
 CASES = [

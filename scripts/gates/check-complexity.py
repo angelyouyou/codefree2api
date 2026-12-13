@@ -19,7 +19,7 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "src")
 
 
@@ -74,7 +74,7 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(args.write)), exist_ok=True)
         header = (
             "# 函数规模报告（圈复杂度 / NBNC）\n\n"
-            "> 本文件由 `python3 scripts/check-complexity.py --write docs/reports/complexity.md` 生成，"
+            "> 本文件由 `python3 scripts/gates/check-complexity.py --write docs/reports/complexity.md` 生成，"
             "请勿手改。\n\n"
             "口径：圈复杂度 = 1 + if/for/range/非 default 分支/&&/||；"
             "NBNC = 函数体内非空、非纯注释行数（签名行不计）。\n\n"

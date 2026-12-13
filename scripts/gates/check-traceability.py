@@ -13,13 +13,13 @@
    一律零填充。
 3. **章节连续性**：《设计文档》的 `### 15.N` 不得跳号或重复（编号规范的一部分）。
 
-用法：`python3 scripts/check-traceability.py`，退出码 0 表示通过。
+用法：`python3 scripts/gates/check-traceability.py`，退出码 0 表示通过。
 """
 import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DESIGN = os.path.join(ROOT, "docs", "design", "design-and-implementation.md")
 RTM = os.path.join(ROOT, "docs", "requirements", "rtm-ir-sr-ar.md")
 

@@ -12,8 +12,8 @@
 exe 不存在时（比如只跑了 `--quick`）会现场构建一份临时产物，慢一点但结论一致。
 
 用法：
-    python scripts/check-winres.py                    # 默认查 dist/bin/windows-{amd64,arm64}
-    python scripts/check-winres.py --exe path/to.exe  # 指定文件
+    python scripts/gates/check-winres.py                    # 默认查 dist/bin/windows-{amd64,arm64}
+    python scripts/gates/check-winres.py --exe path/to.exe  # 指定文件
 """
 import argparse
 import importlib.util
@@ -21,9 +21,12 @@ import os
 import subprocess
 import sys
 
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_EXES = [
     os.path.join(layout.bin_dir("windows", "amd64"), "codefree2api-server.exe"),
     os.path.join(layout.bin_dir("windows", "arm64"), "codefree2api-server.exe"),

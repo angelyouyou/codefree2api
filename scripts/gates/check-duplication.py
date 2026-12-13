@@ -24,7 +24,7 @@ import re
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "src")
 
 # 固定版本：门禁工具本身也要可复现；@latest 会让"今天绿、明天红"变成运气问题。

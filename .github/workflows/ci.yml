@@ -25,32 +25,32 @@ jobs:
           python-version: "3.x"
       - name: 编码与换行（无 BOM、shell/Go/Python 全 LF）
         shell: bash
-        run: bash scripts/check-encoding.sh
+        run: bash scripts/gates/check-encoding.sh
       - name: shell 可移植性（变量紧跟中文 / GNU-only 写法，含自检）
         shell: bash
         run: |
-          python scripts/check-shell-portability.py --self-test
-          python scripts/check-shell-portability.py
+          python scripts/gates/check-shell-portability.py --self-test
+          python scripts/gates/check-shell-portability.py
       - name: 需求追踪（UC 双向闭合 / 编号零填充 / §15.N 连续）
         shell: bash
-        run: python scripts/check-traceability.py
+        run: python scripts/gates/check-traceability.py
       - name: 脚本语法（scripts/ 与 build/ 的 python 全部可编译）
         shell: bash
         run: python -m compileall -q scripts build
       - name: 仓库布局（dist 四桶 / 目录归属 / 旧路径；含负向对照）
         shell: bash
         run: |
-          python scripts/check-layout.py --self-test
-          python scripts/check-layout.py
+          python scripts/gates/check-layout.py --self-test
+          python scripts/gates/check-layout.py
       - name: 注释规范（R1~R4 四条硬规则，含负向用例）
         shell: bash
         run: cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
       - name: 函数规模（圈复杂度 ≤10，NBNC ≤50）
         shell: bash
-        run: python scripts/check-complexity.py --go go
+        run: python scripts/gates/check-complexity.py --go go
       - name: 重复代码（重复行占比 ≤3%）
         shell: bash
-        run: python scripts/check-duplication.py
+        run: python scripts/gates/check-duplication.py
 
   build:
     name: 单元测试与构建（${{ matrix.os }}）
@@ -84,25 +84,25 @@ jobs:
       # 它不需要 C 编译器，两个 runner 都能跑。
       - name: macOS 菜单栏文件门控（.m 只在 desktop+cgo 下参与）
         shell: bash
-        run: python scripts/check-darwin-cgo-gating.py
+        run: python scripts/gates/check-darwin-cgo-gating.py
       - name: 四平台交叉编译 + 产物元数据校验 + 本机冒烟
         shell: bash
         # 矩阵是交叉编译，任一 runner 都能产出四个产物；"本机冒烟"只跑与本机同目标的那一个，
         # 因此两个 runner 合起来覆盖 windows/amd64 与 darwin/amd64|arm64 的真实启动。
-        run: python scripts/build-matrix.py --version "ci-${{ github.sha }}"
+        run: python scripts/build/build-matrix.py --version "ci-${{ github.sha }}"
       # 矩阵步骤已经把四个平台（含本机）构建到 dist/bin/<goos>-<goarch>/，
       # 这里只确认路径存在，不再重复编一份（旧版另存过一个角色命名的目录，多占十几 MB 且与矩阵不同步）。
       - name: 确认本机产物路径（dist/bin/<goos>-<goarch>，矩阵步骤已产出）
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
+          bin=$(python scripts/build/hostbin.py)
           test -f "$bin" || { echo "::error::矩阵步骤没有产出 $bin"; exit 1; }
           echo "本机产物：$bin"
       - name: 数据迁移与覆盖升级（搬目录 + 换二进制 + 扫路径泄漏）
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/check-migration.py --bin "$bin"
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-migration.py --bin "$bin"
 
       # IR-014 的前半边：在**本平台**造一份真实数据目录（别名 + 授权文件 + 留档）打包上传，
       # 交给另一个平台的作业解包启动。两台 runner 之间交换的才是"跨平台"的证据；
@@ -110,8 +110,8 @@ jobs:
       - name: 导出可跨平台搬运的数据目录（供 migration-cross 作业解包）
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/check-migration.py --bin "$bin" --export "dist/stage/migration/fixture-${{ matrix.os }}.tar.gz"
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-migration.py --bin "$bin" --export "dist/stage/migration/fixture-${{ matrix.os }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: migration-${{ matrix.os }}
@@ -123,8 +123,8 @@ jobs:
       - name: 平台黑盒探测（未授权路径 32 例，供 IR-019 对拍）
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/probe-platform.py --bin "$bin"
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/ops/probe-platform.py --bin "$bin"
       - uses: actions/upload-artifact@v4
         with:
           name: probe-${{ matrix.os }}
@@ -140,8 +140,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/check-firewall.py --bin "$bin"
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-firewall.py --bin "$bin"
 
       # IR-010 / SR-010-02 / A-27：长跑 + 留档清理。只在 macOS 上跑一份（判据与平台无关，
       # 没必要三台机器各烧 1 分钟）；判据是「0 失败 + 行数对得上 + 168h 不动档 + 1s 清空」，
@@ -150,8 +150,8 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/check-soak.py --bin "$bin" --duration 30 --rps 40 --concurrency 6
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-soak.py --bin "$bin" --duration 30 --rps 40 --concurrency 6
       # 下面两步是 v1.29.6 新增的「只能机器验」项。它们必须在 CI 里真跑，否则
       # 本机绿只能证明开发者那台机器没问题。退出码 3 是仓库约定的「这台机器没有
       # 可验对象」（比如 runner 上没装 Chromium），这里显式映射成跳过并打 notice，
@@ -160,7 +160,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python scripts/check-pe-imports.py
+          python scripts/gates/check-pe-imports.py
           code=$?
           if [ "$code" -eq 3 ]; then
             echo "::notice::没有待查产物（退出码 3），记为环境跳过"
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python scripts/check-console-browser.py --go go
+          python scripts/gates/check-console-browser.py --go go
           code=$?
           if [ "$code" -eq 3 ]; then
             echo "::notice::这台 runner 上没有 Edge/Chrome/Chromium（退出码 3），记为环境跳过"
@@ -206,24 +206,24 @@ jobs:
       - name: 构建 macOS 产物
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
+          bin=$(python scripts/build/hostbin.py)
           # $bin 是绝对路径（hostbin.py 的输出），再加 ../ 会拼出 "..D:/..." / "..//Users/..."：
           # go 会照着建一个奇怪目录、构建"成功"，产物却不在断言的位置。
           cd src && go build -trimpath -o "$bin" ./cmd/server
       - name: 解包 Windows 数据目录并在 macOS 上启动
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/check-migration.py --bin "$bin" \
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-migration.py --bin "$bin" \
             --import "dist/stage/migration/fixture-windows-latest.tar.gz"
       - name: 负向对照（篡改清单后必须导入失败）
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
+          bin=$(python scripts/build/hostbin.py)
           cp "dist/stage/migration/fixture-windows-latest.tar.gz" "dist/stage/migration/tampered.tar.gz"
           cp "dist/stage/migration/fixture-windows-latest.tar.gz.json" "dist/stage/migration/tampered.tar.gz.json"
-          python scripts/tamper-manifest.py "dist/stage/migration/tampered.tar.gz.json"
-          python scripts/check-migration.py --bin "$bin" \
+          python scripts/release/tamper-manifest.py "dist/stage/migration/tampered.tar.gz.json"
+          python scripts/gates/check-migration.py --bin "$bin" \
             --import "dist/stage/migration/tampered.tar.gz" --expect-fail
 
   migration-mac-to-win:
@@ -246,15 +246,15 @@ jobs:
       - name: 构建 Windows 产物
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
+          bin=$(python scripts/build/hostbin.py)
           # $bin 是绝对路径（hostbin.py 的输出），再加 ../ 会拼出 "..D:/..." / "..//Users/..."：
           # go 会照着建一个奇怪目录、构建"成功"，产物却不在断言的位置。
           cd src && go build -trimpath -o "$bin" ./cmd/server
       - name: 解包 macOS 数据目录并在 Windows 上启动
         shell: bash
         run: |
-          bin=$(python scripts/hostbin.py)
-          python scripts/check-migration.py --bin "$bin" \
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-migration.py --bin "$bin" \
             --import "dist/stage/migration/fixture-macos-latest.tar.gz"
 
   coverage:
@@ -285,7 +285,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（auto 必须全绿）
         shell: bash
-        run: python scripts/uc-coverage.py --run --write docs/reports/uc-coverage.md --json dist/report/parity/uc-windows.json
+        run: python scripts/ops/uc-coverage.py --run --write docs/reports/uc-coverage.md --json dist/report/parity/uc-windows.json
       - uses: actions/upload-artifact@v4
         with:
           name: uc-coverage
@@ -320,7 +320,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（macOS）
         shell: bash
-        run: python scripts/uc-coverage.py --run --json dist/report/parity/uc-macos.json
+        run: python scripts/ops/uc-coverage.py --run --json dist/report/parity/uc-macos.json
       - uses: actions/upload-artifact@v4
         with:
           name: uc-macos
@@ -328,7 +328,7 @@ jobs:
           if-no-files-found: error
 
   # IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44：把两侧结果真正相减的那一步。
-  # 判定口径见 scripts/check-platform-parity.py 的文档字符串：只在两端物理存在的检查
+  # 判定口径见 scripts/gates/check-platform-parity.py 的文档字符串：只在两端物理存在的检查
   # 才参与对拍，一侧环境缺失记"未对拍"，不冒充一致。
   parity:
     name: 双平台一致性对拍（IR-019）
@@ -358,7 +358,7 @@ jobs:
         shell: bash
         run: |
           ls -l dist/report/parity
-          python scripts/check-platform-parity.py --dir dist/report/parity --write docs/reports/platform-parity.md
+          python scripts/gates/check-platform-parity.py --dir dist/report/parity --write docs/reports/platform-parity.md
       - uses: actions/upload-artifact@v4
         with:
           name: platform-parity
@@ -380,7 +380,7 @@ jobs:
           python-version: "3.x"
       - name: 打包四平台并校验 checksums（含篡改反向自检）
         shell: bash
-        run: python scripts/make-release.py --version "ci-${GITHUB_SHA::7}"
+        run: python scripts/release/make-release.py --version "ci-${GITHUB_SHA::7}"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ github.sha }}
@@ -419,7 +419,7 @@ jobs:
           python-version: "3.x"
       - name: internal 核心包不得依赖平台实现
         # 与本地 `python scripts/ci.py` 同源同判据：一份实现，两处调用，避免漂移。
-        run: python scripts/check-package-boundary.py --go go
+        run: python scripts/gates/check-package-boundary.py --go go
 
   desktop:
     name: 形态 B 桌面集成（${{ matrix.os }}）
@@ -542,7 +542,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          python scripts/check-inno-installer.py --version "ci-${{ github.run_number }}"
+          python scripts/gates/check-inno-installer.py --version "ci-${{ github.run_number }}"
 
       - name: 打包（macOS .app + DMG）
         if: runner.os == 'macOS'
@@ -556,7 +556,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          python scripts/check-dmg-layout.py dist/out
+          python scripts/gates/check-dmg-layout.py dist/out
 
       # 4) 冒烟"发出去的那个 zip"：解压 → 跑 exe → 查 /healthz 与控制台 → 自启真落盘再删掉
       #    → 原样执行"启动"文件夹里的 .cmd 看服务是否真起来 → -desktop-selftest（问 Shell
@@ -568,7 +568,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          python scripts/check-package-smoke.py
+          python scripts/gates/check-package-smoke.py
 
       - uses: actions/upload-artifact@v4
         with:

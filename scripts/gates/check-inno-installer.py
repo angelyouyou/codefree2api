@@ -14,9 +14,9 @@
     没被动过（卸载默认不删数据）。
 
 用法：
-    python scripts/check-inno-installer.py --script      # 静态断言（任意平台）
-    python scripts/check-inno-installer.py               # Windows：装/卸 dist/out 里最新的 setup.exe
-    python scripts/check-inno-installer.py --exe dist/out/...-setup.exe --version 1.9.0
+    python scripts/gates/check-inno-installer.py --script      # 静态断言（任意平台）
+    python scripts/gates/check-inno-installer.py               # Windows：装/卸 dist/out 里最新的 setup.exe
+    python scripts/gates/check-inno-installer.py --exe dist/out/...-setup.exe --version 1.9.0
 
 退出码：0 通过；1 有失败；3 当前平台无法执行（非 Windows，或还没编译出 setup.exe）。
 """
@@ -39,7 +39,7 @@ def _use_utf8_stdio():
 
 _use_utf8_stdio()
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ISS = os.path.join(ROOT, "build", "windows", "installer.iss")
 BUILD_PS1 = os.path.join(ROOT, "build", "windows", "build-installer.ps1")
 OUT_DIR = os.path.join(ROOT, "dist", "out")

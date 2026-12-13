@@ -9,7 +9,7 @@
 同样报红，否则"绕过"只需要多包一层。
 
 用法：
-    python scripts/check-package-boundary.py [--go <go 可执行文件>] [--module-dir src]
+    python scripts/gates/check-package-boundary.py [--go <go 可执行文件>] [--module-dir src]
 
 退出码：0 通过；1 发现违例；2 环境问题（go 不可用 / 包列不出来）。
 """
@@ -19,7 +19,7 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PLATFORM_SUFFIX = "/internal/platform"
 
 

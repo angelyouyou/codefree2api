@@ -19,8 +19,8 @@
 4. **留证**：sha256 + 字节数 + 元数据写成 JSON 与 Markdown 表，供文档引用。
 
 用法：
-    python3 scripts/build-matrix.py
-    python3 scripts/build-matrix.py --version 1.9.0 --markdown docs/reports/build-matrix.md
+    python3 scripts/build/build-matrix.py
+    python3 scripts/build/build-matrix.py --version 1.9.0 --markdown docs/reports/build-matrix.md
 """
 import argparse
 import hashlib
@@ -36,9 +36,12 @@ import time
 import urllib.error
 import urllib.request
 
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "src")
 DIST = layout.DIST
 
@@ -365,7 +368,7 @@ def write_markdown(path, report):
     # 生成时间必须写在表里：没有时间戳的"全绿"无法判断是不是三天前的旧报告。
     stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
     lines = [
-        f"> 生成于 `{stamp}`；由 `scripts/build-matrix.py` 自动生成，勿手改。",
+        f"> 生成于 `{stamp}`；由 `scripts/build/build-matrix.py` 自动生成，勿手改。",
         "",
         "| 目标 | 字节 | sha256（前 16） | GOOS/GOARCH | CGO | 格式 | 本机运行 |",
         "|---|---|---|---|---|---|---|",

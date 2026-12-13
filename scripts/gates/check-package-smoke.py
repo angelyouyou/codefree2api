@@ -23,9 +23,9 @@
 这样 CI 里可以无条件调用。
 
 用法：
-    python scripts/check-package-smoke.py                     # 自动挑 dist/out 里最新的 -desktop.zip
-    python scripts/check-package-smoke.py --zip dist/out/xxx.zip
-    python scripts/check-package-smoke.py --skip-autostart     # 不碰用户"启动"文件夹
+    python scripts/gates/check-package-smoke.py                     # 自动挑 dist/out 里最新的 -desktop.zip
+    python scripts/gates/check-package-smoke.py --zip dist/out/xxx.zip
+    python scripts/gates/check-package-smoke.py --skip-autostart     # 不碰用户"启动"文件夹
 """
 
 import argparse
@@ -52,9 +52,12 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASH_CANDIDATES = [
     r"C:\Program Files\Git\bin\bash.exe",
     "/bin/bash",

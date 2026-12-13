@@ -6,10 +6,10 @@
 #      JSON 解析失败、Inno Setup 把 BOM 当成脚本首字符；排查成本极高（本项目已踩过一次）。
 #   2. CRLF —— *.sh / *.go 出现 CRLF 会让 shebang 变成 "bash\r" 而无法执行。
 #
-# 用法：bash scripts/check-encoding.sh    退出码 0 表示通过。
+# 用法：bash scripts/gates/check-encoding.sh    退出码 0 表示通过。
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 # 参与 BOM 检查的文件名模式

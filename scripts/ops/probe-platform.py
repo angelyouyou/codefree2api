@@ -9,8 +9,8 @@
 外层元数据说明"这是哪台机器跑的"，内层 `cases` 与 `probe.py` 的原始输出逐字一致。
 
 用法：
-    python scripts/probe-platform.py --bin dist/bin/darwin-arm64/codefree2api-server
-    python scripts/probe-platform.py --bin dist/bin/windows-amd64/codefree2api-server.exe \
+    python scripts/ops/probe-platform.py --bin dist/bin/darwin-arm64/codefree2api-server
+    python scripts/ops/probe-platform.py --bin dist/bin/windows-amd64/codefree2api-server.exe \
         --out dist/report/parity/probe-windows.json
 """
 import argparse
@@ -24,9 +24,12 @@ import tempfile
 import time
 import urllib.request
 
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PROBE = os.path.join(ROOT, "tests", "diff", "probe.py")
 
 

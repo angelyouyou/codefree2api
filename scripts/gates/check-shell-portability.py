@@ -13,8 +13,8 @@
 所以用一条静态检查把这三类钉住，别等 macOS runner 替我们发现。退出码：0 通过、1 有问题。
 
 用法：
-    python scripts/check-shell-portability.py            # 扫仓库里的 shell 脚本
-    python scripts/check-shell-portability.py --self-test # 负向对照：坏样本必须被报出来
+    python scripts/gates/check-shell-portability.py            # 扫仓库里的 shell 脚本
+    python scripts/gates/check-shell-portability.py --self-test # 负向对照：坏样本必须被报出来
 """
 
 import argparse
@@ -23,7 +23,7 @@ import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 只扫"会在 macOS 上被真跑"的脚本；测试夹具里的 Windows 专用片段不在其中。
 SCAN_DIRS = ("scripts", "tests", "build")

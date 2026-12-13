@@ -1,0 +1,85 @@
+# scripts/ 目录说明
+
+脚本按**职责**分目录，不再平铺。改脚本前先看这一页，避免把新文件塞回根目录。
+
+```
+scripts/
+├── ci.py               # 一键门禁入口：静态检查 → 单测 → 构建 → 打包 → 冒烟
+├── layout.py           # 公共布局常量（dist 四桶路径），被所有脚本 import
+├── gates/              # 静态门禁：只读仓库，失败即停
+├── build/              # 构建与产物矩阵
+├── release/            # 发布归档与防篡改
+├── ops/                # 覆盖率统计、平台探针
+└── dev/                # 本机开发入口
+```
+
+## gates/ —— 静态门禁（23 个）
+
+这些脚本**不产生交付物**，只做断言；`ci.py --quick` 会全部跑一遍（约 10 秒）。
+
+| 脚本 | 守什么 |
+|---|---|
+| `check-encoding.sh` / `.ps1` | 无 BOM；源码 LF；含中文的 `.ps1` 必须带 BOM（PS 5.1 按 ANSI 解码） |
+| `check-layout.py` | `dist/` 只有 `bin/ stage/ report/ out/`；目录归属固定；旧路径不得复活 |
+| `check-traceability.py` | 128 条 UC 与需求/测试双向闭合 |
+| `check-complexity.py` | 函数圈复杂度 ≤10、NBNC ≤50（基线 1 + 判定点口径见 `src/cmd/complexity`） |
+| `check-duplication.py` | Go 源码重复片段 |
+| `check-gofmt.py` | gofmt -l 为空 |
+| `check-shell-portability.py` | bash 5 + GNU 写法在 macOS bash 3.2 上也能跑 |
+| `check-package-boundary.py` | internal 包之间不得循环依赖/越界 import |
+| `check-migration.py` | 换二进制后旧 `data/` 仍可读（用真产物跑导入导出） |
+| `check-encoding.ps1` | 上面 shell 版的 PowerShell 等价物（Windows runner 用） |
+| `check-console-browser.py` | 控制台首屏真浏览器冒烟（无 Chromium 时退 3 跳过） |
+| `check-darwin-cgo-gating.py` | `.m` 只在 `desktop && cgo` 下参与编译 |
+| `check-dmg-layout.py` | DMG 的 `.DS_Store` 布局回读与自检 |
+| `check-exe-icon.py` | Windows exe 图标资源（PE 节）核对 |
+| `check-firewall.py` | Windows 防火墙规则真建/回读/删净（需提权，CI 专用） |
+| `check-inno-installer.py` | Inno Setup 脚本语义与编译器版本 |
+| `check-macos-bundle.py` | `.app` 结构 7 项断言 + 负向对照 |
+| `check-package-smoke.py` | 打包产物启动冒烟 |
+| `check-pe-imports.py` | Windows exe 只依赖系统 DLL |
+| `check-platform-parity.py` | Windows/macOS 两侧 UC 快照逐条对拍 |
+| `check-soak.py` | 长跑/泄漏探针 |
+| `check-winres.py` | `.syso` 版本资源与图标 |
+| `check-layout.py --self-test` | 负向对照：坏样本必须被报出来 |
+
+约定：会"读现场再判断"的关键门禁都配负向对照（`--self-test`），坏样本必须被报出来，否则门禁本身没被验证过。
+
+## build/ —— 构建与产物
+
+| 脚本 | 用途 |
+|---|---|
+| `build-matrix.py` | 四平台交叉编译 + 元数据校验 + 本机冒烟 + `docs/reports/build-matrix.md` |
+| `hostbin.py` | 当前平台产物路径（供冒烟步骤定位） |
+| `gen-icons.py` | 从 SVG 生成 `.ico` / `.icns` / `.syso` 所需图标 |
+
+## release/ —— 发布
+
+| 脚本 | 用途 |
+|---|---|
+| `make-release.py` | 四平台归档 + `SHA256SUMS` + 清单 |
+| `tamper-manifest.py` | 校验发布清单未被篡改 |
+
+## ops/ —— 统计与探针
+
+| 脚本 | 用途 |
+|---|---|
+| `uc-coverage.py` | 128 条 UC 逐条执行并生成 `docs/reports/uc-coverage.md` |
+| `probe-platform.py` | 黑盒探测各平台网关行为，供 parity 对拍 |
+
+## dev/ —— 本机开发
+
+| 脚本 | 用途 |
+|---|---|
+| `dev.sh` / `dev.ps1` | 起本地网关（默认 `127.0.0.1:7864`），带热重载参数 |
+
+## 新增脚本的约定
+
+1. **放对目录**：产生交付物 → `build/` 或 `release/`；只读断言 → `gates/`；一次性分析 → `ops/`。
+2. **顶层 `import layout`**：公共模块 `layout.py` 在 `scripts/`，子目录脚本必须先
+   `sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))`。
+3. **仓库根**：`ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))`
+   （脚本在 `scripts/<子目录>/`，比 `layout.py` 多一层）。
+4. **退出码**：0 通过；1 失败；3 "本机没有可验对象"（`ci.py` 记为跳过并保留原因）。
+5. **stdio**：显式 `reconfigure(encoding="utf-8")`，否则 Windows 控制台按 cp936 输出乱码。
+6. **路径引用**：文档/工作流里一律写全路径 `scripts/gates/check-xxx.py`，不要只写文件名。

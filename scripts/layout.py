@@ -10,7 +10,7 @@
 
 为什么单独一个模块：这些路径原先散落在 15 个脚本里，`dist/host`、`dist/release`、
 `dist/assemble`、`dist/parity` 各叫各的，改一次就漏一处。集中之后 Python 侧只有这一份；
-bash / PowerShell 不能 import，它们的字面量由 `scripts/check-layout.py` 扫描兜住。
+bash / PowerShell 不能 import，它们的字面量由 `scripts/gates/check-layout.py` 扫描兜住。
 
 布局说明见 docs/design/workspace-layout.md §2（唯一权威目录树）。
 """

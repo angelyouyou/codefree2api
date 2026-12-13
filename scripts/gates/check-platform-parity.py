@@ -10,8 +10,8 @@
 
 输入（放在同一目录，文件名决定平台标签）：
 
-- `uc-<平台>.json`：`scripts/uc-coverage.py --run --json` 产出的逐条执行结果；
-- `probe-<平台>.json`：`scripts/probe-platform.py` 产出的同一份黑盒请求矩阵的响应。
+- `uc-<平台>.json`：`scripts/ops/uc-coverage.py --run --json` 产出的逐条执行结果；
+- `probe-<平台>.json`：`scripts/ops/probe-platform.py` 产出的同一份黑盒请求矩阵的响应。
 
 判定规则（对应 SR-019-02 的"差异项不得进白名单"）：
 
@@ -31,10 +31,13 @@ import json
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tests", "diff"))
 
 import compare  # noqa: E402 - 复用同一套"契约比对"口径，避免两处实现漂移
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout  # noqa: E402 - dist 分桶的唯一来源
 
 # 跨平台必须一致的稳定字段。取值缺失时两边都是 _MISSING，因此不会误报。
@@ -161,7 +164,7 @@ def compare_probes(probes):
 def render(snapshots, probes, uc_rows, uc_counts, probe_rows, probe_counts):
     lines = ["# 双平台一致性对拍（IR-019）\n"]
     lines.append(
-        "> 由 `scripts/check-platform-parity.py` 生成。输入是各平台各自的"
+        "> 由 `scripts/gates/check-platform-parity.py` 生成。输入是各平台各自的"
         " `uc-coverage.py --run --json` 快照与 `probe-platform.py` 黑盒响应，"
         "**不解析中文报告文本**，只比机器可读的结果。\n"
     )

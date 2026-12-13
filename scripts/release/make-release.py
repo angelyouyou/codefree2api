@@ -12,8 +12,8 @@
 `checksums.txt` 复核一遍，任何不一致都让脚本以非零退出——否则发布页上的摘要就是自说自话。
 
 用法：
-    python3 scripts/make-release.py --version 1.9.0
-    python3 scripts/make-release.py --version 1.9.0 --out dist/out
+    python3 scripts/release/make-release.py --version 1.9.0
+    python3 scripts/release/make-release.py --version 1.9.0 --out dist/out
 """
 import argparse
 import hashlib
@@ -27,9 +27,12 @@ import tarfile
 import tempfile
 import zipfile
 
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 目标矩阵与《设计文档》§11.1 一致；扩展名决定归档格式。
 TARGETS = [

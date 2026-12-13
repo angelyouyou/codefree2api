@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Encoding and line-ending guard (Windows). Mirrors scripts/check-encoding.sh.
+    Encoding and line-ending guard (Windows). Mirrors scripts/gates/check-encoding.sh.
 
 .DESCRIPTION
     Catches two classes of invisible problems that make the toolchain fail with
@@ -16,7 +16,7 @@
     non-ASCII text, so PowerShell scripts are allowed (and expected) to carry BOM.
 
 .EXAMPLE
-    powershell -NoProfile -File scripts/check-encoding.ps1
+    powershell -NoProfile -File scripts/gates/check-encoding.ps1
     Exit code 0 means pass.
 #>
 [CmdletBinding()]

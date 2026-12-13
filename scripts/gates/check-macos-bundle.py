@@ -20,9 +20,9 @@
 | MAC-APP-07 | `快速开始.txt` 同时写明「真机出包有菜单栏」与「离线结构样本没有菜单栏」 | 两头都会撒谎：漏写前者让用户找不到图形入口，漏写后者就是把没有说成有 |
 
 用法：
-    python scripts/check-macos-bundle.py --app "dist/stage/macos/CodeFree 2API.app"
-    python scripts/check-macos-bundle.py --app ... --version dev --go /path/to/go
-    python scripts/check-macos-bundle.py --app ... --self-test   # 追加负向对照（默认开）
+    python scripts/gates/check-macos-bundle.py --app "dist/stage/macos/CodeFree 2API.app"
+    python scripts/gates/check-macos-bundle.py --app ... --version dev --go /path/to/go
+    python scripts/gates/check-macos-bundle.py --app ... --self-test   # 追加负向对照（默认开）
 
 退出码：0 全通过；1 有断言失败；2 参数/环境错误（例如找不到 app 目录）。
 """
@@ -37,7 +37,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 二进制魔数（Mach-O 32/64 位、两种字节序，以及 FAT/universal）
 MACHO_MAGICS = {

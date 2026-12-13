@@ -12,10 +12,10 @@
 输出 `docs/reports/uc-coverage.md`，并给出"未自动化原因"的分布——这才是补测试的优先级依据。
 
 用法：
-    python scripts/uc-coverage.py                      # 只做结构与引用校验
-    python scripts/uc-coverage.py --run                # 校验 + 执行全部可跑检查
-    python scripts/uc-coverage.py --run --only auto    # 只跑 auto
-    python scripts/uc-coverage.py --write docs/reports/uc-coverage.md
+    python scripts/ops/uc-coverage.py                      # 只做结构与引用校验
+    python scripts/ops/uc-coverage.py --run                # 校验 + 执行全部可跑检查
+    python scripts/ops/uc-coverage.py --run --only auto    # 只跑 auto
+    python scripts/ops/uc-coverage.py --write docs/reports/uc-coverage.md
 """
 import argparse
 import json
@@ -29,7 +29,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DESIGN = os.path.join(ROOT, "docs", "design", "design-and-implementation.md")
 REGISTRY = os.path.join(ROOT, "tests", "coverage", "uc-coverage.json")
 SRC = os.path.join(ROOT, "src")
@@ -317,7 +317,7 @@ def render(entries, cases, problems, results, elapsed_total):
     lines = []
     lines.append("# UC 覆盖报告（§15 全量 128 条）\n")
     lines.append(
-        "> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。"
+        "> 由 `scripts/ops/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。"
         f"生成时间：{time.strftime('%Y-%m-%d %H:%M')}，耗时 {elapsed_total:.1f}s。\n"
     )
     lines.append(

@@ -199,7 +199,7 @@ def build_steps(args, go, bash, py):
         Step(
             "encoding",
             "编码守卫（无 BOM、源码 LF）",
-            [bash, "scripts/check-encoding.sh"] if bash else None,
+            [bash, "scripts/gates/check-encoding.sh"] if bash else None,
             note="未找到 bash；Windows 上装 Git for Windows 或用 build 脚本里的 PowerShell 版守卫",
         )
     )
@@ -207,16 +207,16 @@ def build_steps(args, go, bash, py):
     # 「变量紧跟中文」「stat -c」「cp -p --」这三类已经各让 macOS runner 红过一次，
     # 所以静态钉住，并自带负向对照（--self-test 的坏样本必须被报出来）。
     add(Step("shell-port", "shell 可移植性自检（坏样本必须被报出来）",
-             [py, "scripts/check-shell-portability.py", "--self-test"]))
+             [py, "scripts/gates/check-shell-portability.py", "--self-test"]))
     add(Step("shell-scan", "shell 可移植性（全仓库扫描）",
-             [py, "scripts/check-shell-portability.py"]))
-    add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/check-traceability.py"]))
+             [py, "scripts/gates/check-shell-portability.py"]))
+    add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/gates/check-traceability.py"]))
     # 布局守卫：dist 只有 bin/stage/report/out 四桶，目录归属固定，旧路径不得复活。
     # 先跑负向对照：坏样本（旧分桶目录 + 旧字样）必须被报出来，否则这条门禁是摆设。
     add(Step("layout-selftest", "布局守卫负向对照（坏样本必须被报出来）",
-             [py, "scripts/check-layout.py", "--self-test"]))
+             [py, "scripts/gates/check-layout.py", "--self-test"]))
     add(Step("layout", "仓库布局（dist 四桶 + 目录归属 + 旧路径不得复活）",
-             [py, "scripts/check-layout.py"]))
+             [py, "scripts/gates/check-layout.py"]))
     # 脚本自身的语法：`python -m compileall` 只编译不执行，1 秒内跑完，任何平台都能跑。
     #
     # 这条是被 CI 打回来的：改 `check-package-smoke.py` 时往双引号字符串里塞了一句带 ASCII
@@ -229,18 +229,18 @@ def build_steps(args, go, bash, py):
     # 只判退出码会交付"打开后图标堆在左上角"的 DMG。自检用合成样本，任意平台都能跑；
     # 真挂载校验放在 macOS 打包之后（check-dmg-layout）。
     add(Step("dmg-layout-selftest", "DMG 布局校验自检（坏样本必须被报出来）",
-             [py, "scripts/check-dmg-layout.py", "--self-test"]))
+             [py, "scripts/gates/check-dmg-layout.py", "--self-test"]))
     # Inno Setup 7.1 安装包：脚本语义是"按用户装/目录一致/卸载关自启/编译器版本"这些
     # 一改就变味的东西，静态钉住；真编译与真装真卸只在 Windows 上做（见后面的 inno-* 步骤）。
     add(Step("inno-script-selftest", "安装包脚本语义自检（坏样本必须被报出来）",
-             [py, "scripts/check-inno-installer.py", "--self-test"]))
+             [py, "scripts/gates/check-inno-installer.py", "--self-test"]))
     add(Step("inno-script", "安装包脚本语义（按用户装 / 目录一致 / 卸载关自启 / 7.1+ 编译期断言）",
-             [py, "scripts/check-inno-installer.py", "--script"]))
+             [py, "scripts/gates/check-inno-installer.py", "--script"]))
     add(
         Step(
             "boundary",
             "包边界（internal 核心包不依赖 platform 层）",
-            [py, "scripts/check-package-boundary.py", "--go", go],
+            [py, "scripts/gates/check-package-boundary.py", "--go", go],
         )
     )
     add(
@@ -260,14 +260,14 @@ def build_steps(args, go, bash, py):
             cwd=os.path.join(ROOT, "src"),
         )
     )
-    add(Step("gofmt", "gofmt 无未格式化文件", [py, "scripts/check-gofmt.py", "--go", go]))
+    add(Step("gofmt", "gofmt 无未格式化文件", [py, "scripts/gates/check-gofmt.py", "--go", go]))
     # 圈复杂度 ≤10、NBNC ≤50：度量在 src/cmd/complexity 里用 Go AST 实现，
     # 这里只负责调用并把结果落盘（docs/reports/complexity.md 供评审看数字）。
     add(Step("complexity", "函数规模（圈复杂度≤10，NBNC≤50）",
-             [py, "scripts/check-complexity.py", "--go", go, "--top", "10"]))
+             [py, "scripts/gates/check-complexity.py", "--go", go, "--top", "10"]))
     # 重复代码：dupl 按 token 序列匹配，默认只看业务代码（测试夹具不计入 3%）。
     add(Step("duplication", "重复代码（重复行占比 ≤3%）",
-             [py, "scripts/check-duplication.py"]))
+             [py, "scripts/gates/check-duplication.py"]))
 
     # —— macOS 菜单栏的文件门控：.m 只能在 desktop+cgo 里参与 ——
     # 这条是被 CI 打回来的：Windows 上 `go build` 看不出问题（非 darwin 宿主根本不把 .m 算进包），
@@ -275,7 +275,7 @@ def build_steps(args, go, bash, py):
     # `Objective-C source files not allowed when not using cgo or SWIG`。
     # 用 `go list` 读真实的文件筛选结果，不需要 C 编译器，任何平台都能跑。
     add(Step("darwin-cgo-gating", "macOS 菜单栏文件门控（.m 只在 desktop+cgo 下参与）",
-             [py, "scripts/check-darwin-cgo-gating.py", "--go", go]))
+             [py, "scripts/gates/check-darwin-cgo-gating.py", "--go", go]))
 
     # —— 单测：--race 需要 cgo 与 C 编译器，默认不开（Windows 无 gcc 时直接报错）——
     test_argv = [go, "test", "./...", "-count=1"]
@@ -283,13 +283,43 @@ def build_steps(args, go, bash, py):
         test_argv.append("-race")
     add(Step("test", "go test ./...%s" % ("（-race）" if args.race else ""), test_argv, cwd=os.path.join(ROOT, "src")))
 
+    # —— 控制台契约：jsdom 直跑前端脚本，不需要浏览器 ——
+    # 这两步以前只在 GitHub Actions 的 console job 里跑，本地"一键全绿"完全没有前端信号，
+    # 于是 mock 与真实响应漂移了半年也没人发现（模型名称列、父响应列、SSE 回退都属此类）。
+    # 放在 --quick 的返回点之前：改前端/改文档也要跑，约 9 秒。
+    node = shutil.which("node")
+    add(
+        Step(
+            "console-smoke",
+            "控制台契约（jsdom：概览/模型/工具/Chat/Responses/历史 48 项）",
+            [node, "tests/console/smoke.mjs"] if node else None,
+            note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
+        )
+    )
+    add(
+        Step(
+            "console-auth",
+            "控制台授权链路（jsdom：过期/登录/粘贴/退出 24 项）",
+            [node, "tests/console/auth-flow.mjs"] if node else None,
+            note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
+        )
+    )
+    add(
+        Step(
+            "console-error",
+            "控制台异常路径（jsdom：503/5xx/中止/半帧/XSS 18 项）",
+            [node, "tests/console/error-paths.mjs"] if node else None,
+            note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
+        )
+    )
+
     if args.quick:
         return steps
 
     # —— 四平台构建矩阵：构建 + 元数据校验 + 本机平台冒烟 + 留证 ——
     matrix_argv = [
         py,
-        "scripts/build-matrix.py",
+        "scripts/build/build-matrix.py",
         "--go",
         go,
         "--version",
@@ -310,7 +340,7 @@ def build_steps(args, go, bash, py):
         Step(
             "winres",
             "Windows 资源（.syso 与源图同步 + exe 内 .rsrc 核对）",
-            [py, "scripts/check-winres.py", "--go", go],
+            [py, "scripts/gates/check-winres.py", "--go", go],
             platforms="win",
         )
     )
@@ -324,7 +354,7 @@ def build_steps(args, go, bash, py):
         Step(
             "peimports",
             "PE 导入表（只依赖系统 DLL，无 VC 运行库）",
-            [py, "scripts/check-pe-imports.py"],
+            [py, "scripts/gates/check-pe-imports.py"],
             note="没产出 dist/bin/windows-*/codefree2api-server.exe",
             exit3_skip=True,
         )
@@ -338,7 +368,7 @@ def build_steps(args, go, bash, py):
         Step(
             "console-browser",
             "控制台真实浏览器回归（Chromium 无头，首屏占位被 JS 替换）",
-            [py, "scripts/check-console-browser.py", "--go", go],
+            [py, "scripts/gates/check-console-browser.py", "--go", go],
             note="本机没有能跑的浏览器（缺 Chromium，或宿主不许它建沙箱）",
             exit3_skip=True,
         )
@@ -360,7 +390,7 @@ def build_steps(args, go, bash, py):
         Step(
             "probe",
             "平台黑盒探测（未授权路径矩阵 → dist/report/parity/probe-<平台>.json）",
-            [py, "scripts/probe-platform.py", "--bin", host_bin],
+            [py, "scripts/ops/probe-platform.py", "--bin", host_bin],
             note="需要上一步先构建本机产物",
         )
     )
@@ -368,7 +398,7 @@ def build_steps(args, go, bash, py):
         Step(
             "parity",
             "双平台一致性对拍（两侧快照相减）",
-            [py, "scripts/check-platform-parity.py", "--dir", layout.parity_dir()],
+            [py, "scripts/gates/check-platform-parity.py", "--dir", layout.parity_dir()],
             note="本机只有单平台快照；跨平台对拍在 CI 的 parity 作业里做",
             exit3_skip=True,
         )
@@ -381,7 +411,7 @@ def build_steps(args, go, bash, py):
         Step(
             "firewall",
             "防火墙入站规则（真建 → 回读 7 项 → 删净 → 2 项负向对照）",
-            [py, "scripts/check-firewall.py", "--bin", host_bin],
+            [py, "scripts/gates/check-firewall.py", "--bin", host_bin],
             note="非 Windows，或当前 shell 未提权",
             exit3_skip=True,
         )
@@ -393,7 +423,7 @@ def build_steps(args, go, bash, py):
         Step(
             "soak",
             "长跑与留档清理（本地假上游施压 + 168h/1s 对照）",
-            [py, "scripts/check-soak.py", "--bin", host_bin, "--duration", "20",
+            [py, "scripts/gates/check-soak.py", "--bin", host_bin, "--duration", "20",
              "--rps", "40", "--concurrency", "6"],
             note="需要上一步先构建本机产物",
         )
@@ -406,14 +436,14 @@ def build_steps(args, go, bash, py):
         Step(
             "migexport",
             "导出可搬运数据目录（别名 + 授权文件 + 留档 + 清单）",
-            [py, "scripts/check-migration.py", "--bin", host_bin, "--export", fixture],
+            [py, "scripts/gates/check-migration.py", "--bin", host_bin, "--export", fixture],
         )
     )
     add(
         Step(
             "migimport",
             "导入刚导出的数据目录（换路径启动 + 逐项回读）",
-            [py, "scripts/check-migration.py", "--bin", host_bin, "--import", fixture],
+            [py, "scripts/gates/check-migration.py", "--bin", host_bin, "--import", fixture],
             note="需要上一步先导出",
         )
     )
@@ -482,7 +512,7 @@ def build_steps(args, go, bash, py):
             "安装包端到端（静默装/卸 + 卸载项 + 数据保留）",
             [
                 py,
-                "scripts/check-inno-installer.py",
+                "scripts/gates/check-inno-installer.py",
                 "--version",
                 args.version,
                 "--exe",
@@ -522,7 +552,7 @@ def build_steps(args, go, bash, py):
             ".app 结构校验（7 项 + 4 个负向对照）",
             [
                 py,
-                "scripts/check-macos-bundle.py",
+                "scripts/gates/check-macos-bundle.py",
                 "--app",
                 os.path.join(layout.STAGE, "macos", "CodeFree 2API.app"),
                 "--version",
@@ -556,7 +586,7 @@ def build_steps(args, go, bash, py):
         Step(
             "check-dmg-layout",
             "DMG 布局回读（.DS_Store 坐标 / 背景 / 窗口）",
-            [py, "scripts/check-dmg-layout.py", layout.OUT],
+            [py, "scripts/gates/check-dmg-layout.py", layout.OUT],
             platforms="mac",
             note="需要上一步产出 DMG（Finder 布局已写入）",
             exit3_skip=True,
@@ -568,7 +598,7 @@ def build_steps(args, go, bash, py):
         Step(
             "smoke",
             "桌面包冒烟（解压后逐项实跑 + 托盘自检 9 项；断言数看输出）",
-            [py, "scripts/check-package-smoke.py", "--port", "7393"],
+            [py, "scripts/gates/check-package-smoke.py", "--port", "7393"],
             platforms="win",
         )
     )
@@ -578,7 +608,7 @@ def build_steps(args, go, bash, py):
             Step(
                 "uc-coverage",
                 "UC 覆盖（128 条逐条执行，约 20 分钟）",
-                [py, "scripts/uc-coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "reports", "uc-coverage.md")],
+                [py, "scripts/ops/uc-coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "reports", "uc-coverage.md")],
             )
         )
     if args.with_release:
@@ -586,7 +616,7 @@ def build_steps(args, go, bash, py):
             Step(
                 "release",
                 "发布归档（四平台 + checksums + 篡改自检）",
-                [py, "scripts/make-release.py", "--version", args.version, "--go", go, "--out", layout.OUT],
+                [py, "scripts/release/make-release.py", "--version", args.version, "--go", go, "--out", layout.OUT],
             )
         )
     return steps

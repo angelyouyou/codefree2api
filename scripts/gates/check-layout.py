@@ -21,8 +21,8 @@
 不在扫描范围内。`docs/reports/` 是生成物，同样不扫（它的内容由生成脚本决定）。
 
 用法：
-    python scripts/check-layout.py
-    python scripts/check-layout.py --self-test   # 负向对照：坏样本必须被报出来
+    python scripts/gates/check-layout.py
+    python scripts/gates/check-layout.py --self-test   # 负向对照：坏样本必须被报出来
 
 退出码：0 通过；1 有违规。
 """
@@ -32,7 +32,7 @@ import os
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DIST_BUCKETS = ("bin", "stage", "report", "out")
 
@@ -59,7 +59,7 @@ REQUIRED = [
     "tests/console/auth-flow.mjs",
     # —— 布局的单一来源与 CI 取路径的小工具 ——
     "scripts/layout.py",
-    "scripts/hostbin.py",
+    "scripts/build/hostbin.py",
     # —— 工作区：只有 use ./src（ADR-0006），校验和入库（否则每台机器各生成一份） ——
     "go.work",
     "go.work.sum",
@@ -130,7 +130,7 @@ SCAN_FILES = [
     "docs/guides/install-and-deploy.md",
 ]
 # 这两个文件本身要写出旧名字（说明为什么禁用它），不参与扫描。
-ALLOW_FILES = {"scripts/layout.py", "scripts/check-layout.py", "scripts/hostbin.py"}
+ALLOW_FILES = {"scripts/layout.py", "scripts/gates/check-layout.py", "scripts/build/hostbin.py"}
 # 有意引用旧路径的行尾标记（只豁免该行）。
 INTENTIONAL = "layout-guard:ok"
 SKIP_DIRS = {"node_modules", ".git", "dist", "__pycache__"}

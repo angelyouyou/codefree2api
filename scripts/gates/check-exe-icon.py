@@ -11,8 +11,8 @@ RT_GROUP_ICON 与 RT_ICON 数量对得上），也核对**内容**（每张图�
 （如果这里和 Windows 的读法不一致，先怀疑这份解析）。
 
 用法：
-    python scripts/check-exe-icon.py dist/bin/windows-amd64/codefree2api-server.exe
-    python scripts/check-exe-icon.py --arch amd64 --arch arm64   # 逐个构建并检查（慢）
+    python scripts/gates/check-exe-icon.py dist/bin/windows-amd64/codefree2api-server.exe
+    python scripts/gates/check-exe-icon.py --arch amd64 --arch arm64   # 逐个构建并检查（慢）
 """
 
 import argparse
@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ICO = os.path.join(ROOT, "build", "icons", "app.ico")
 
 RT_ICON = 3

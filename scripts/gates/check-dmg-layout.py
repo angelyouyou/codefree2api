@@ -12,8 +12,8 @@
 给出 B 树的根节点与页大小。这里只实现"读"所需的子集，不写文件。
 
 用法：
-    python scripts/check-dmg-layout.py dist/out/codefree2api-dev-macos-arm64.dmg
-    python scripts/check-dmg-layout.py --self-test
+    python scripts/gates/check-dmg-layout.py dist/out/codefree2api-dev-macos-arm64.dmg
+    python scripts/gates/check-dmg-layout.py --self-test
 
 退出码：0 通过、1 布局不合规、3 本机验不了（非 macOS / hdiutil 不可用）。
 """
@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 APP_ITEM = "CodeFree 2API.app"
 APP_POSITION = (150, 200)

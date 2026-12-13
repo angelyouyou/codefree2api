@@ -4,7 +4,7 @@
 `gofmt -l` 即使有输出也返回 0，直接放进脚本链里等于没检查；`go fmt ./...` 又会
 **改写**文件，不适合当"检查"用。这里把两者各取一半：只列不改，列出来就非零退出。
 
-用法：`python3 scripts/check-gofmt.py [--go go路径]`，退出码 0 表示全部已格式化。
+用法：`python3 scripts/gates/check-gofmt.py [--go go路径]`，退出码 0 表示全部已格式化。
 """
 import argparse
 import os
@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def main():

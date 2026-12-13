@@ -17,7 +17,7 @@
 图形：深色圆角方块 + 白色"穿越"箭头（请求从左边进来、从右上出去），中间一个节点圆点。
 16px 下仍能看出"方块 + 亮箭头"，不需要细节。
 
-用法：python scripts/gen-icons.py
+用法：python scripts/build/gen-icons.py
 """
 
 import io
@@ -31,7 +31,7 @@ except ImportError:  # pragma: no cover - 仅用于给出可读提示
     print("需要 Pillow：pip install pillow", file=sys.stderr)
     raise
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "build", "icons")
 EMBED = os.path.join(ROOT, "src", "internal", "desktop", "assets")
 

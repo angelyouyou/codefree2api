@@ -12,9 +12,9 @@ DOM 实现。历史上这类差异踩过两次——一次是 `.js` 的 MIME 被
 完 fetch 回调之后才会变成记录列表或「暂无记录」/「加载失败」。占位还在 = 脚本没跑或报了错。
 
 用法：
-    python scripts/check-console-browser.py
-    python scripts/check-console-browser.py --exe dist/bin/windows-amd64/codefree2api-server.exe
-    python scripts/check-console-browser.py --self-test      # 负向对照：断言检查本身会失败
+    python scripts/gates/check-console-browser.py
+    python scripts/gates/check-console-browser.py --exe dist/bin/windows-amd64/codefree2api-server.exe
+    python scripts/gates/check-console-browser.py --self-test      # 负向对照：断言检查本身会失败
 
 退出码：0 通过；1 失败；3 环境里没有浏览器（记为跳过，不算失败）。
 """
@@ -37,9 +37,12 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
+# 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PLACEHOLDER = "正在加载最近请求"
 
 

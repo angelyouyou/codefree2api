@@ -1,6 +1,6 @@
 # CodeFree2API 跨平台构建入口
 # 用法：make <target>，在仓库根执行；Go 命令内部 cd src。
-# Windows 无 make 时用 scripts/dev.ps1 或直接 go build。
+# Windows 无 make 时用 scripts/dev/dev.ps1 或直接 go build。
 
 SHELL := /bin/bash
 ARCH ?= amd64
@@ -50,10 +50,10 @@ app:
 	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" $(if $(DRY),--dry-run,)
 
 ## macOS .app 离线组装 + 结构校验（任意平台可跑；不签名、不出 DMG）
-## 校验项见 scripts/check-macos-bundle.py 表头（7 项断言 + 3 个负向对照）
+## 校验项见 scripts/gates/check-macos-bundle.py 表头（7 项断言 + 3 个负向对照）
 app-assemble:
 	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" --no-sign
-	python3 scripts/check-macos-bundle.py --app "$(STAGE)/macos/CodeFree 2API.app" --version "$(VERSION)"
+	python3 scripts/gates/check-macos-bundle.py --app "$(STAGE)/macos/CodeFree 2API.app" --version "$(VERSION)"
 
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
 win-package:
@@ -68,16 +68,16 @@ desktop-check:
 
 ## 四平台构建矩阵：构建 + 元数据/格式校验 + 本机冒烟 + 留证
 matrix:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build-matrix.py \
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/build-matrix.py \
 	  --version "$(VERSION)" --markdown docs/reports/build-matrix.md
 
 ## 发布打包：四平台归档 + checksums.txt + 篡改自检
 release:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/make-release.py --version "$(VERSION)"
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/release/make-release.py --version "$(VERSION)"
 
 ## 数据迁移与覆盖升级检查：搬目录 + 换二进制，扫绝对路径泄漏
 migrate-test:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/check-migration.py \
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gates/check-migration.py \
 	  --bin "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)"
 
 ## 测试
@@ -114,17 +114,17 @@ setup-parity:
 
 ## UC 覆盖报告：128 条 UC 逐条归属 + 真跑可执行检查 + 写 docs/reports/uc-coverage.md
 uc-coverage:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/uc-coverage.py --run --write docs/reports/uc-coverage.md
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ops/uc-coverage.py --run --write docs/reports/uc-coverage.md
 
 ## 图标：重画 .ico/.icns/预览图，并重新生成 Windows 资源段（.syso）
 icons:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gen-icons.py
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/gen-icons.py
 	cd src && go run ./cmd/winres
 	@echo "提示：改了图标记得一起提交 build/icons/ 与 src/cmd/server/rsrc_windows_*.syso"
 
 ## 追踪矩阵守卫：UC 双向闭合 + 编号零填充 + §15.N 连续
 trace-check:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/check-traceability.py
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gates/check-traceability.py
 ## 一键：静态检查 → 单测 → 四平台构建 → 打包 → 冒烟（本机平台全量；COVERAGE=1 追加 UC 覆盖，RELEASE=1 追加发布归档）
 ci:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ci.py --version "$(VERSION)" \
@@ -137,13 +137,13 @@ ci-quick:
 
 ## 质量
 lint:
-	@bash scripts/check-encoding.sh
+	@bash scripts/gates/check-encoding.sh
 	@$(MAKE) --no-print-directory trace-check
-	@python3 scripts/check-layout.py
+	@python3 scripts/gates/check-layout.py
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
-	@python3 scripts/check-complexity.py --top 10
-	@python3 scripts/check-duplication.py
+	@python3 scripts/gates/check-complexity.py --top 10
+	@python3 scripts/gates/check-duplication.py
 	@command -v staticcheck >/dev/null 2>&1 \
 	  && (cd src && staticcheck ./...) \
 	  || echo "staticcheck 未安装，跳过（go install honnef.co/go/tools/cmd/staticcheck@latest）"
