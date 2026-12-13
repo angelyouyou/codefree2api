@@ -2,7 +2,18 @@
 
 对 `src/web/console/` 的四个前端文件做**无浏览器**冒烟验证：用 jsdom 加载真实
 `index.html`，注入真实 `app.js`，用受控 `fetch` 桩替换网关，逐条断言《设计与实现文档》
-§16 的行为契约。
+§16 的行为契约。不引入构建步骤，不改动被测代码。
+
+两份脚本同住一个 package（一套依赖、一次安装）：
+
+| 脚本 | 覆盖 | 断言数 |
+|---|---|---|
+| `smoke.mjs` | 七个视图渲染、`/healthz` 字段消费、模型列表、别名 PUT 载荷、历史搜索与详情弹窗、SSE 测试页、主题切换 | 44 |
+| `auth-flow.mjs` | 授权链路：未授权首屏、点登录调 `start`、弹窗导航到 `/login/oauth/authorize`、2s 轮询带 `state`、`completed` 后停止、按钮翻转、用户脱敏、**粘贴回调 URL 完成登录**（成功/失败/空输入）、退出、无控制台错误 | 23 |
+
+两份都是"jsdom + 受控 fetch 桩"，差别只在被测行为：`smoke.mjs` 看契约面，
+`auth-flow.mjs` 看交互时序。曾经它们各自一个目录、各带一份
+`package.json`（jsdom 还一个 ^26 一个 ^27）——同一件事两份依赖，版本迟早漂移，已合并。
 
 - 用例来源：§16.1（七视图/hash 路由）、§16.2（11 个端点）、§16.3（授权交互）、
   §16.4（SSE 分帧）、§16.5（试聊视图）、§16.6（Markdown 安全）、§16.7（落地清单）。
@@ -11,19 +22,30 @@
 - 不覆盖：UC-UI-03~06（`/setup.sh` 生成与校验）——那部分属服务端 `internal/api` 与
   `docs/assets/baseline/setup*`，需 Go 侧实现后另测。
 
+## 为什么不用浏览器
+
+控制台是原生 ES2020 + `go:embed`，没有构建链。jsdom 能在 CI 里以毫秒级跑完全部断言，
+并且**失败信息能精确到某个 DOM 节点**；真浏览器（Playwright 等）留给 §15 的端到端验收
+（需要真实上游账号）。控制台在真 Chromium 里的首屏回归另有
+`scripts/check-console-browser.py`（CI 一步，环境缺浏览器时记跳过）。
+
 ## 运行
 
 ```bash
 cd tests/console
-pnpm install          # 仅 jsdom 一个 devDependency
-node smoke.mjs        # 或 pnpm test
+npm install           # 仅 jsdom 一个 devDependency
+npm test              # 44 项契约冒烟 = smoke.mjs
+npm run test:auth     # 23 项授权链路 = auth-flow.mjs
+npm run test:all      # 两份都跑（CI 里的用法）
 ```
 
 Windows 上若 `node` 不在 PATH，可直接用任意 Node ≥ 20 执行。
 
 ## 当前结果
 
-44/44 通过（2026-12-09）。覆盖点包括：
+`smoke.mjs` 44/44 通过（2026-12-09），`auth-flow.mjs` 23/23 通过（2026-12-11）。
+
+覆盖点（smoke）：
 
 | 组 | 断言 |
 |---|---|
@@ -41,7 +63,12 @@ Windows 上若 `node` 不在 PATH，可直接用任意 Node ≥ 20 执行。
 
 ## 维护约定
 
+- 断言失败以 `FAIL <名称> <- <实际值>` 打印并以退出码 1 结束，便于 CI 判断。
+- 时间相关断言使用「等一个 2s 周期再验证」而不是假定时器：假的定时器会把
+  "轮询间隔写错"这类真实缺陷掩盖掉（本次正是靠真实间隔发现了间隔与取消逻辑）。
 - 桩数据必须与 §5.1.1 的上游怪癖一致（`finish_reason: ""`、独立 usage 分片、
-  三别名 reasoning、`data: [DONE]`），改协议先改本文件再改实现。
+  三别名 reasoning、`data: [DONE]`），改协议先改桩再改实现。
+- 桩返回的 JSON 必须与 §6.2 契约**逐字段一致**；契约变更时先改桩，测试变红即为提醒。
 - 新增前端端点时同步补断言，并更新 §16.2 端点表；两端不一致即视为契约破坏。
 - 本测试**不**校验视觉，像素级比对见 §16.8 三层对齐法的"视觉"行。
+- UTF-8 无 BOM、LF 换行（与仓库编码守卫一致）。

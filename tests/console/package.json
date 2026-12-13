@@ -2,9 +2,11 @@
   "name": "codefree2api-console-tests",
   "private": true,
   "type": "module",
-  "description": "控制台前端契约冒烟测试（jsdom，无浏览器）",
+  "description": "控制台前端契约冒烟测试（jsdom，无浏览器；含授权链路交互）",
   "scripts": {
-    "test": "node smoke.mjs"
+    "test": "node smoke.mjs",
+    "test:auth": "node auth-flow.mjs",
+    "test:all": "node smoke.mjs && node auth-flow.mjs"
   },
   "devDependencies": {
     "jsdom": "^27.0.0"
