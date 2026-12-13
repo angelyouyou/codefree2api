@@ -1,4 +1,4 @@
-// desk_settings_test.go 覆盖桌面端端口设置与启动流程的衔接：
+// desk_settings_test.go 覆盖桌面端系统设置（端口自动/手动）与启动流程的衔接：
 // 桌面形态读 desktop.json，显式 -listen-addr 优先，命令行形态完全不碰。
 
 package main

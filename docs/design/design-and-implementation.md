@@ -266,6 +266,12 @@ codefree2api/
 | E-04 | OAuth 授权 | `GET {base}/login/oauth/authorize?...`（浏览器跳转；`redirect_uri` 固定为上游地址，本机回调编码进 `state`） | 二进制 + 联调 + 原版 1.12 客户端实测 |
 | E-05 | 换/刷 token | `POST {base}/api/usercenterbackend/oauth/access_token` | 二进制字面量 |
 | E-06 | 用户信息 | `POST/GET {base}/api/usercenterbackend/user` | 二进制字面量 |
+| E-07 | 额度查询 | `GET {base}/api/aebackend/quota/v1/me` | **2026-12-13 实测 200**：必须同时带 `X-Cf-Token`、`Authorization: Bearer <access_token>`、签名四件套与 `userId/projectId/Clienttype/Clientversion`，缺一即 **406**；返回 5H/7D 双窗口、工作时段与升级信息，计费口径见 [upstream-quota-billing.md](../analysis/upstream-quota-billing.md) |
+
+> **E-07 的三个要点**（2026-12-13 实测，细节见 [upstream-quota-billing.md](../analysis/upstream-quota-billing.md)）：
+> 1. 单位是 **token**，不是次数；5H（自首条消息起算 5 小时）与 7D（滚动 7 天）两个窗口同时卡。
+> 2. **只在工作日 08:30–17:30（Asia/Shanghai）生效**，其余时段 `quotaStatus=BYPASSED` + `statusReason=OUTSIDE_WORK_TIME`，既不拦也不计。
+> 3. 与 chat 端点不同，它**必须**带 `Authorization: Bearer`（只带 `X-Cf-Token` 会 406）；chat 端点则刻意不发该头，见 §5.2。
 
 > **实现决策（v1.21 按实测改正）**：模型目录以 **E-03**（`…/versions/<client_version>`）为主端点——实测它是唯一真给模型清单的端点；**E-02 `providers` 作为兜底**，实测它返回空数组，解析出 0 条时不得覆盖内置目录（否则一同步就"目录变空"）。两者都失败时回退 `model/catalog.go` 内置兜底表，`/v1/models` 永不因上游改形状而不可用。v1.4 的"以 E-02 为主"判断是**基于路径存在性猜的**，本轮实测推翻，见 R-19。
 
@@ -1088,6 +1094,7 @@ POST /v1/messages/count_tokens → handleAnthropicCountTokens（近似估算，�
 GET  /console*               → 内嵌控制台（index.html/app.css/app.js/favicon，go:embed）
 POST /console/api/models/refresh → 从上游同步目录
 GET/PUT /console/api/aliases → 别名读写
+GET  /console/api/quota                 → 上游额度（5H/7D 双窗口，20s 缓存，?force=1 穿透）
 GET  /console/api/model-usage           → 按模型聚合响应数
 GET  /console/api/request-history       → 近 1 小时请求直方图（5min 桶 {bucket,count}）
 GET  /console/api/responses?limit=&cursor= → 响应历史（cursor 分页，返回 next_cursor）
@@ -3008,7 +3015,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | 体积 | 实测四件套 **117,148 字节（114.4 KB）**：`index.html` 24,589 B / `app.css` 28,521 B / `app.js` 63,680 B / `favicon.svg` 358 B（IIFE + `"use strict"`），go:embed 内嵌 |
 | 结构 | 侧边栏（`nav-group` 三段：监控 / 测试 / 配置）+ 每视图一个 `<section class="view" id="view-*">`（`is-active` 表示当前视图）+ 顶栏（live 指示、`.theme-toggle`、`.menu-button`） |
 | 路由 | **hash 即视图名**：`#overview`…（`location.hash.slice(1)` 读取，`history.replaceState(null,"",\`#${view}\`)` 回写，`hashchange` 监听）；`/auth/codefree` 路径回落 `#auth` |
-| 视图 | overview（概览）、history（响应历史）、chat（调试台：页内 tab 切换「多轮对话」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理）、settings（设置：桌面端端口自动/手动，桌面菜单「端口设置…」直达 `#settings`） |
+| 视图 | overview（概览：服务状态 / 并发 / 保留期 + 上游额度 5H·7D 双窗口 + 最近请求 + 模型用量）、history（响应历史）、chat（调试台：页内 tab 切换「多轮对话」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理）、settings（系统设置：桌面端端口自动/手动 + 当前运行端口，桌面菜单「系统设置…」直达 `#settings`） |
 | 状态 | 单一 `state` 对象（models/aliases/health/游标/AbortController 引用等），无响应式框架 |
 | 主题 | cookie `console-theme`（1 年、samesite=strict）+ `document.body.classList.toggle("theme-dark", dark)`；**不跟随系统 `prefers-color-scheme`**（CSS 中该媒体查询 0 处），内置 SVG 月亮/太阳图标 |
 | 错误提示 | 全局 toast（3.2s 自动隐藏）；表格空态/错误态统一 `activity-empty` |
@@ -3029,9 +3036,10 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/console/api/chat/completions` | POST | 控制台「多轮对话」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
 | `/console/api/responses` | POST | 控制台「任务调用」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
 | `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
-| `/console/api/settings` | GET/PUT | 桌面端端口设置（**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port；PUT 同构回显并带 `restart_required:true`；手动端口保存前试绑 `127.0.0.1:<port>`，占用回 400 `settings_port_in_use`（当前监听端口跳过探测）；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
+| `/console/api/settings` | GET/PUT | 桌面端系统设置（端口自动/手动，**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port/listen_addr（当前实际监听地址，自动端口模式下推不出来）；PUT 同构回显并带 `restart_required:true`；手动端口保存前试绑 `127.0.0.1:<port>`，占用回 400 `settings_port_in_use`（当前监听端口跳过探测）；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
+| `/console/api/quota` | GET | 概览"上游额度"卡片（5 小时 / 7 天双窗口） | available/reason/message + quota{level,status,reason,five_hour,seven_day,work_start,work_end,work_time_zone,can_upgrade,next_level,next_upgrade_at,fetched_at}；读不到时 200 + available:false（reason: not_configured/unauthorized/upstream_error），前端按原因给一句人话；`?force=1` 跳过 20s 缓存 |
 | `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count} |
 | `/console/api/request-history` | GET | 概览"近 1 小时请求分布"柱状图（5min 桶） | data[]{bucket,count}，标注峰值 |
 | `/console/api/responses?limit=&cursor=` | GET | 响应历史（cursor 分页，limit=50） | data[]{id,model,status,created_at,expires_at,parent_response_id}、next_cursor |
@@ -3217,7 +3225,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 | 组 | 关键断言 | TC |
 |---|---|---|
 | 壳与路由 | 初始视图、`#<view>` 归一化、导航高亮、切换后 hash 同步 | TC-UI-01 |
-| 概览 | `/healthz` 全字段、chip、用户 id 脱敏、并发/保留期、最近请求、模型用量、柱状图峰值 | TC-UI-01 |
+| 概览 | `/healthz` 全字段、chip、用户 id 脱敏、并发/保留期、最近请求、模型用量、柱状图峰值；`/console/api/quota` 的 BYPASSED→"非工作时段·不限额"、NOT_STARTED→"未开始"、98%→告警色 | TC-UI-01 |
 | Chat | SSE 增量聚合、**只消费 `reasoning_content`**（三别名去重）、usage 分片、耗时、`stream:true` 载荷 | TC-UI-02 / TC-CHAT-10 |
 | Responses | `response.created` 取 ID、`output_text.delta` 聚合、事件计数、`store:true` 载荷 | TC-UI-02 |
 | 历史 | cursor 列表、搜索筛选、详情 `<dialog>`、删除级联提示 | TC-UI-01 |
@@ -3256,6 +3264,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 | `/console/api/responses/{id}` | GET / DEL | 同上包装 `handleResponseByID` / `handleDeleteResponse` | 同上 |
 | `/console/api/aliases` | GET / PUT | `console_api.go: handleConsoleAliases` | `model.Catalog`（`Aliases` / `SetAlias` / `DeleteAlias`） |
 | `/console/api/responses` | GET | `handleConsoleResponses` | `store.ListResponses(limit, cursor)` |
+| `/console/api/quota` | GET | `handleConsoleQuota` | `opts.Quota`（`cmd/server: quotaBackend` → `upstream.FetchQuota`，20s 缓存） |
 | `/console/api/model-usage` | GET | `handleConsoleModelUsage` | `store.ModelUsage()` |
 | `/console/api/request-history` | GET | `handleConsoleRequestHistory` | `store.RequestHistory(limit)` |
 | `/console/api/models/refresh` | POST | 已有（T-M1-05） | 上游 E-02 |
@@ -3305,12 +3314,12 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 > 仍未验证：真实浏览器渲染（jsdom 只验证逻辑）、记录表在长期运行下的清理与体积、`-race`。
 
-### 16.11 桌面端端口设置（v2.4 落地记录）
+### 16.11 桌面端系统设置（端口自动/手动，v2.4 落地记录）
 
 **问题**：桌面版双击图标启动，没有命令行可加；端口固定 7864 时，一旦被别的程序占用，用户只能
 去翻文档找 `-listen-addr`。控制台里又没有改端口的地方。
 
-**方案**：菜单加「端口设置…」→ 打开控制台 `#settings` 页 → 选「自动 / 手动」→ 保存到数据目录
+**方案**：菜单加「系统设置…」→ 打开控制台 `#settings` 页 → 选「自动 / 手动」→ 保存到数据目录
 `desktop.json` → **重启生效**。
 
 | 取舍 | 决定 | 理由 |
@@ -3928,6 +3937,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.5 | 2026-12-09 | §4.6 服务装配与对外路由（含真实二进制冒烟） |
 | v2.6 | 2026-12-13 | 新增附录 A/B/C；正文校准：`dist/` 四桶正名、`build/` → `packaging/`、门禁 43 步、§11 步骤清单与脚本路径 |
 | v2.7 | 2026-12-13 | §16.1/§16.2 补「设置」视图与 `/console/api/settings`；新增 §16.11 桌面端端口设置落地记录（desktop.json、启动顺序、实测） |
+| v2.8 | 2026-12-14 | 新增上游额度端点 E-07 与 `/console/api/quota`；概览页加「上游额度」卡片（5H/7D 双窗口）；`/console/api/settings` 补 `listen_addr`；「端口设置…」统一改「系统设置…」 |
 
 ## 附录 B：术语表
 

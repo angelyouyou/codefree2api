@@ -70,10 +70,14 @@ func TestSettingsEndpointWithoutDesktop(t *testing.T) {
 	}
 }
 
-// 桌面形态：GET 返回文件里的值。
+// 桌面形态：GET 返回文件里的值，并带上本进程实际监听地址。
+//
+// listen_addr 是设置页展示"当前运行端口"的唯一来源：自动端口模式下配置里是
+// 127.0.0.1:0，页面无法从 location.port 推出真实端口。
 func TestSettingsEndpointReadsDesktopValue(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) {
 		o.DesktopSettings = &fakeSettings{cur: desktop.Settings{PortMode: desktop.PortModeAuto, Port: 9000}}
+		o.ListenAddr = func() string { return "127.0.0.1:55984" }
 	})
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/console/api/settings", nil))
@@ -83,6 +87,23 @@ func TestSettingsEndpointReadsDesktopValue(t *testing.T) {
 	}
 	if !view.Configurable || view.PortMode != desktop.PortModeAuto {
 		t.Fatalf("视图 = %+v", view)
+	}
+	if view.ListenAddr != "127.0.0.1:55984" {
+		t.Fatalf("listen_addr 应为运行时地址，实际 %q", view.ListenAddr)
+	}
+}
+
+// 没有运行时地址时回退到配置里的监听地址；两者都没有则为空（前端显示"未知"）。
+func TestSettingsEndpointListenAddrFallsBackToConfig(t *testing.T) {
+	srv := newTestServer(t, nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/console/api/settings", nil))
+	var view settingsView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ListenAddr != srv.opts.Config.ListenAddr {
+		t.Fatalf("应回退到配置监听地址 %q，实际 %q", srv.opts.Config.ListenAddr, view.ListenAddr)
 	}
 }
 

@@ -58,10 +58,11 @@ window.fetch = async (path, init = {}) => {
       }
       // 回显保存结果：前端据此提示"重启生效"并刷新表单。
       return json({ port_mode: body.port_mode, port: body.port, configurable: true, restart_required: true,
-        default_port: 7864, min_port: 1024, max_port: 65535 });
+        default_port: 7864, min_port: 1024, max_port: 65535, listen_addr: "127.0.0.1:7864" });
     }
+    // listen_addr 是"当前运行端口"的唯一来源：自动端口模式下列表里只有它有真实端口。
     return json({ port_mode: "fixed", port: 7864, configurable: true,
-      default_port: 7864, min_port: 1024, max_port: 65535 });
+      default_port: 7864, min_port: 1024, max_port: 65535, listen_addr: "127.0.0.1:7864" });
   }
   if (path === "/v1/models" || path === "/console/api/models") {
     return json({ object: "list", data: [
@@ -140,6 +141,18 @@ window.fetch = async (path, init = {}) => {
     });
     return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   }
+  // 概览页的上游额度：形状对齐 GET /console/api/quota（BYPASSED = 非工作时段）。
+  if (path.startsWith("/console/api/quota")) {
+    return json({ available: true, quota: {
+      level: "L4", status: "BYPASSED", reason: "OUTSIDE_WORK_TIME",
+      five_hour: { period: "5H", status: "NOT_STARTED", used: 0, limit: 165000000,
+        usage_percent: 0, warning_percent: 70 },
+      seven_day: { period: "7D", status: "ACTIVE", used: 592806359, limit: 600000000,
+        usage_percent: 98, warning_percent: 70, reset_at: "2026-12-15T15:38:29+08:00" },
+      work_time_zone: "Asia/Shanghai", work_start: "08:30", work_end: "17:30",
+      fetched_at: "2026-12-13T10:00:00Z",
+    } });
+  }
   if (path.startsWith("/auth/codefree/status")) return json({ completed: false });
   if (path === "/auth/codefree/start") return json({ authorization_url: "https://srdcloud.cn/oauth/authorize?x=1", state: "st1" });
   return json({ error: { message: "unexpected " + path } }, 404);
@@ -180,6 +193,15 @@ check("模型用量行", $("#modelUsage").querySelectorAll(".usage-row").length 
 check("并发柱状图", $("#concurrencyBars").querySelectorAll("span").length === 12,
   String($("#concurrencyBars").querySelectorAll("span").length));
 check("峰值文案", txt("#concurrencyPeak").includes("峰值 12"), txt("#concurrencyPeak"));
+// 额度卡片：BYPASSED 要解释成「非工作时段 · 不限额」，周窗口 98% 要落成告警色。
+check("额度等级", txt("#quotaLevel") === "L4", txt("#quotaLevel"));
+check("额度整体状态", txt("#quotaState") === "非工作时段 · 不限额", txt("#quotaState"));
+check("额度窗口两个", $("#quotaWindows").querySelectorAll(".quota-window").length === 2);
+check("5H 未开始", $("#quotaWindows").textContent.includes("尚未开始计时"), txt("#quotaWindows"));
+check("7D 用量文案", $("#quotaWindows").textContent.includes("已用 98%"), txt("#quotaWindows"));
+check("7D 进度条告警", $("#quotaWindows").querySelectorAll(".quota-track i.is-warn").length === 1,
+  String($("#quotaWindows").querySelectorAll(".quota-track i").length));
+check("额度说明含工作时时段", txt("#quotaNote").includes("08:30"), txt("#quotaNote"));
 
 // 4. 模型目录
 check("模型表行数", $("#modelRows").querySelectorAll("tr").length === 2);
@@ -271,6 +293,9 @@ await sleep(80);
 check("设置页表单可见", !$("#settingsForm").hidden && $("#settingsUnsupported").hidden);
 check("设置页回显 fixed", $("#portModeFixed").checked === true);
 check("设置页回显端口", $("#portValue").value === "7864", $("#portValue").value);
+// 页面要回答"我现在跑在哪个端口"：自动端口模式下 location.port 推不出来，只能靠后端。
+check("设置页显示当前运行端口", txt("#settingsLiveAddr") === "127.0.0.1:7864", txt("#settingsLiveAddr"));
+check("运行端口条说明提示", txt("#settingsLiveHint").includes("默认 7864"), txt("#settingsLiveHint"));
 $("#portModeAuto").checked = true;
 $("#portModeAuto").dispatchEvent(new window.Event("change", { bubbles: true }));
 check("选自动后端口框禁用", $("#portValue").disabled === true);

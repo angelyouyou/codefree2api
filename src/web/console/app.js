@@ -136,7 +136,7 @@
     auth: { crumb: "配置", title: "授权管理" },
     models: { crumb: "配置", title: "模型管理" },
     tools: { crumb: "配置", title: "接入管理" },
-    settings: { crumb: "配置", title: "设置" },
+    settings: { crumb: "配置", title: "系统设置" },
   };
 
   // 多轮对话与任务调用共用一个"调试台"视图：导航只有一个入口，
@@ -554,6 +554,122 @@
     }
   }
 
+  // ── 上游额度 ─────────────────────────────────────────────
+  // token 数量级很大（亿级），页面一律用「万/亿」说话；精确值留在 title 里。
+  function fmtTokens(n) {
+    const v = Number(n) || 0;
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + " 亿";
+    if (v >= 1e4) return (v / 1e4).toFixed(1) + " 万";
+    return String(v);
+  }
+
+  // 上游窗口状态 → 徽章文案与配色。
+  function quotaWindowBadge(status) {
+    switch (String(status || "").toUpperCase()) {
+      case "ACTIVE": return { text: "计时中", cls: "ok" };
+      case "EXHAUSTED": return { text: "已耗尽", cls: "bad" };
+      case "NOT_STARTED": return { text: "未开始", cls: "" };
+      default: return { text: status || "未知", cls: "" };
+    }
+  }
+
+  // 整体状态 → 徽章。BYPASSED 分「非工作时段」和「VIP」两种，说清楚为什么不被拦。
+  function quotaStateBadge(q) {
+    if (!q) return { text: "不可用", cls: "warn" };
+    const status = String(q.status || "").toUpperCase();
+    const reason = String(q.reason || "").toUpperCase();
+    if (status === "BYPASSED") {
+      if (reason === "VIP") return { text: "VIP · 不限额", cls: "ok" };
+      if (reason === "OUTSIDE_WORK_TIME") return { text: "非工作时段 · 不限额", cls: "" };
+      return { text: "不限额", cls: "" };
+    }
+    if (status === "DEGRADED") return { text: "额度服务不可用", cls: "warn" };
+    const exhausted = (q.five_hour && q.five_hour.status === "EXHAUSTED") ||
+      (q.seven_day && q.seven_day.status === "EXHAUSTED");
+    if (exhausted) return { text: "额度耗尽", cls: "bad" };
+    return { text: "限额中", cls: "ok" };
+  }
+
+  function setChip(el, badge) {
+    if (!el) return;
+    el.textContent = badge.text;
+    el.className = "chip" + (badge.cls ? " " + badge.cls : "");
+  }
+
+  // 本地时间；上游给的是带时区的 RFC3339，浏览器会自动换算。
+  function fmtQuotaTime(v) {
+    if (!v) return "";
+    const d = new Date(v);
+    if (isNaN(d.getTime())) return "";
+    const p = (n) => String(n).padStart(2, "0");
+    return p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  function renderQuotaWindow(w, label) {
+    const used = Number(w.used) || 0;
+    const limit = Number(w.limit) || 0;
+    const pct = Number(w.usage_percent) || 0;
+    const warnAt = Number(w.warning_percent) || 70;
+    // 进度条按真实比例画，但视觉上封顶 100%：耗尽时不要撑破卡片。
+    const width = Math.max(0, Math.min(100, limit > 0 ? (used / limit) * 100 : pct));
+    const cls = pct >= 100 ? " is-bad" : pct >= warnAt ? " is-warn" : "";
+    const badge = quotaWindowBadge(w.status);
+    const reset = fmtQuotaTime(w.reset_at);
+    const meta = [];
+    if (w.status === "NOT_STARTED") meta.push("尚未开始计时");
+    else meta.push("已用 " + pct + "%");
+    if (reset) meta.push(reset + " 重置");
+    return '<div class="quota-window">' +
+      '<div class="quota-window-head"><span class="quota-window-name">' + escapeHTML(label) + "</span>" +
+      '<span class="chip ' + badge.cls + '">' + escapeHTML(badge.text) + "</span>" +
+      '<span class="quota-amount" title="' + used + " / " + limit + ' tokens">' +
+      fmtTokens(used) + " / " + fmtTokens(limit) + "</span></div>" +
+      '<div class="quota-track"><i class="' + cls.trim() + '" style="width:' + width.toFixed(1) + '%"></i></div>' +
+      '<p class="quota-meta">' + escapeHTML(meta.join(" · ")) + "</p></div>";
+  }
+
+  async function loadQuota(force) {
+    const box = $("#quotaWindows");
+    const note = $("#quotaNote");
+    if (!box) return;
+    const btn = $("#quotaRefresh");
+    if (btn && force) btn.disabled = true;
+    try {
+      const r = await api("/console/api/quota" + (force ? "?force=1" : ""));
+      const q = r && r.quota;
+      if (!r || !r.available || !q) {
+        setText($("#quotaLevel"), "--");
+        setChip($("#quotaState"), { text: r && r.reason === "unauthorized" ? "未授权" : "不可用", cls: "warn" });
+        box.innerHTML = '<div class="quota-window is-empty">' +
+          escapeHTML((r && r.message) || "暂时读不到上游额度") + "</div>";
+        setText(note, r && r.reason === "unauthorized" ? "完成授权后即可在这里看到额度。" : "");
+        return;
+      }
+      setText($("#quotaLevel"), q.level || "--");
+      setChip($("#quotaState"), quotaStateBadge(q));
+      box.innerHTML = renderQuotaWindow(q.five_hour || {}, "5 小时窗口") +
+        renderQuotaWindow(q.seven_day || {}, "7 天窗口");
+      // 说明行：生效时段 + 抓取时刻 + 升级提示。
+      const parts = [];
+      if (q.work_start && q.work_end) {
+        parts.push("额度仅在 " + q.work_start + "–" + q.work_end + "（" +
+          (q.work_time_zone || "本地时区") + "）的工作日生效");
+      }
+      const at = fmtQuotaTime(q.fetched_at);
+      if (at) parts.push("数据时间 " + at);
+      if (q.grading_pending) parts.push("等级评定中");
+      else if (q.can_upgrade) parts.push("可申请升级" + (q.next_level ? "到 " + q.next_level : ""));
+      else if (q.next_level && q.next_upgrade_at) parts.push("下次可升级 " + fmtQuotaTime(q.next_upgrade_at));
+      setText(note, parts.join(" · "));
+    } catch (e) {
+      setChip($("#quotaState"), { text: "读取失败", cls: "warn" });
+      box.innerHTML = '<div class="quota-window is-empty">加载失败：' + escapeHTML(e.message) + "</div>";
+      setText(note, "");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function loadConcurrency() {
     try {
       const r = await api("/console/api/request-history");
@@ -563,7 +679,9 @@
     }
   }
 
-  ON_ENTER.overview = () => { loadHealth(); loadActivity(); loadUsage(); loadConcurrency(); };
+  ON_ENTER.overview = () => { loadHealth(); loadActivity(); loadUsage(); loadConcurrency(); loadQuota(false); };
+  // 刷新按钮绕过 20 秒缓存（上游额度查询要走完整签名，后端默认带缓存）。
+  if ($("#quotaRefresh")) $("#quotaRefresh").addEventListener("click", () => loadQuota(true));
 
   // ── 响应历史 ─────────────────────────────────────────────
   function historyMatches(it) {
@@ -1431,8 +1549,15 @@
       portInput.value = data.port;
       portInput.disabled = auto;
     }
-    setText($("#settingsCurrent"), "当前页面端口 " + (location.port || "80") +
-      "；默认端口 " + data.default_port + "。");
+    // 当前运行端口以服务端的 listen_addr 为准：自动端口模式下配置里是 127.0.0.1:0，
+    // 页面从 location.port 推不出真实端口（反向代理、换 host 时更会偏）。
+    const addr = String(data.listen_addr || "").trim();
+    setText($("#settingsLiveAddr"), addr || "未知");
+    const via = location.port || "80";
+    const hint = addr && addr.endsWith(":" + via)
+      ? "本页就从这个端口访问 · 默认 " + data.default_port
+      : "本页经 " + via + " 访问 · 默认 " + data.default_port;
+    setText($("#settingsLiveHint"), hint);
   }
 
   async function loadSettingsView() {
@@ -1475,11 +1600,17 @@
     ON_ENTER.settings = loadSettingsView;
     const save = $("#settingsSave");
     if (save) save.addEventListener("click", saveSettings);
-    $$("input[name=portMode]").forEach((radio) => {
-      radio.addEventListener("change", () => {
-        if ($("#portValue")) $("#portValue").disabled = $("#portModeAuto").checked;
+    // 联动挂在表单上做委托：单选按钮的 change 一定冒泡到 form，单个 input 绑不上时
+    // 也不会出现"点了没反应"（之前逐元素绑定时有过这个症状）。
+    const form = $("#settingsForm");
+    if (form) {
+      form.addEventListener("change", (ev) => {
+        const t = ev.target;
+        if (!t || t.name !== "portMode") return;
+        const portInput = $("#portValue");
+        if (portInput) portInput.disabled = $("#portModeAuto") ? $("#portModeAuto").checked : false;
       });
-    });
+    }
   }
 
   // ── 输出面板 Tab ────────────────────────────────────────

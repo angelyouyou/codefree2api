@@ -50,13 +50,15 @@ type Options struct {
 	Catalog Catalog
 	// ModelSync 拉取一次上游目录并落库；nil 表示不支持（刷新端点返回 501）。
 	ModelSync ModelSync
-	// DesktopSettings 是桌面端端口设置读写口；nil 表示非桌面形态（设置端点返回 501）。
+	// DesktopSettings 是桌面端系统设置读写口；nil 表示非桌面形态（设置端点返回 501）。
 	DesktopSettings DesktopSettings
 	// ListenAddr 返回本进程**实际**监听地址（如 "127.0.0.1:55984"）；nil 或空表示未知。
 	//
 	// 配置里的 `127.0.0.1:0`（自动端口）看不出真实端口，而保存设置时又必须认出
 	// "用户填的就是自己正在用的端口"——否则旧实例自占会被误报成端口冲突。
 	ListenAddr func() string
+	// Quota 是上游额度只读通道；nil 表示未装配（页面显示"先完成授权"）。
+	Quota QuotaBackend
 	// ProbePort 判断端口此刻能否绑定；nil 用 desktop.ProbePort（试绑 127.0.0.1）。
 	//
 	// 抽成函数只为测试：真实实现要真占一个端口，断言"被占用"时不能依赖环境。
@@ -146,6 +148,8 @@ func (s *Server) routes() {
 	// 控制台背景页消费的只读数据 + 别名读写（§16.2）。
 	s.mux.HandleFunc("/console/api/aliases", s.handleConsoleAliases)
 	s.mux.HandleFunc("GET /console/api/responses", s.handleConsoleResponses)
+	// 概览页的上游额度：只读、带短缓存，读不到不报 5xx。
+	s.mux.HandleFunc("GET /console/api/quota", s.handleConsoleQuota)
 	s.mux.HandleFunc("GET /console/api/model-usage", s.handleConsoleModelUsage)
 	s.mux.HandleFunc("GET /console/api/request-history", s.handleConsoleRequestHistory)
 	// 一键接入脚本（§8.2）：只允许本机来源，默认地址按实际监听地址改写。

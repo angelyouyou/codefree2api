@@ -72,8 +72,8 @@
 4. 首次使用点控制台里的「登录 CodeFree」（最省事），或按第 3 节打开 `import_local_auth` 让它导入本机
    codefree-o 的登录态（**注意**：导入会接管那份刷新令牌，codefree-o 之后需要重新登录）。
 
-托盘菜单项：打开控制台 / 端口设置… / 打开数据目录 / 打开日志 / 授权状态（只读）/ 开机自动启动 / 退出。
-「端口设置…」直达控制台「设置」页（端口自动/手动），「打开日志」在没有日志文件时置灰。
+托盘菜单项：打开控制台 / 系统设置… / 打开数据目录 / 打开日志 / 授权状态（只读）/ 开机自动启动 / 退出。
+「系统设置…」直达控制台「系统设置」页（端口自动/手动），「打开日志」在没有日志文件时置灰。
 
 打完包自检：`codefree2api-server.exe -desktop-selftest`（退出码 0=通过，1=有失败，
 3=当前会话没有通知区域，例如远程无桌面，不算失败）。
@@ -188,7 +188,7 @@ open "dist/staging/macos/CodeFree 2API.app"   # DMG 产在 dist/release/codefree
 - `.app`/`.dmg` 为 **ad-hoc 签名、未公证**：如被 Gatekeeper 拦，去掉隔离标记
   `xattr -d com.apple.quarantine "dist/staging/macos/CodeFree 2API.app"`，或到「系统设置 → 隐私与安全性 → 仍要打开」。
 - **开机自启**：`-apply-autostart on|off`（写 `~/Library/LaunchAgents` + `launchctl load -w`，见第 5 节）。
-- **端口设置**：菜单「端口设置…」→ 控制台「设置」页，选自动/手动并保存到数据目录 `desktop.json`，重启生效；
+- **系统设置**：菜单「系统设置…」→ 控制台「系统设置」页，选自动/手动并保存到数据目录 `desktop.json`，重启生效；
   以 `--listen-addr` 启动时以参数为准。
 
 ---

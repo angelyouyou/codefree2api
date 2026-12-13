@@ -68,9 +68,9 @@ func TestDispatchOpenActions_SendExactTargets(t *testing.T) {
 	if (*got)[0] != tray.cfg.ConsoleURL {
 		t.Errorf("控制台目标错误：%q ≠ %q", (*got)[0], tray.cfg.ConsoleURL)
 	}
-	// 「端口设置…」必须直达设置页：只开首页会让用户自己找导航，菜单的快捷意义就没了。
+	// 「系统设置…」必须直达设置页：只开首页会让用户自己找导航，菜单的快捷意义就没了。
 	if want := tray.cfg.ConsoleURL + "#settings"; (*got)[1] != want {
-		t.Errorf("端口设置目标错误：%q ≠ %q", (*got)[1], want)
+		t.Errorf("系统设置目标错误：%q ≠ %q", (*got)[1], want)
 	}
 	if (*got)[2] != dataDir {
 		t.Errorf("数据目录目标错误：%q ≠ %q", (*got)[2], dataDir)

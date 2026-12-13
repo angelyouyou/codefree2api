@@ -369,6 +369,7 @@
 倒序追加：最新在上。每条记录当时做了什么、证据在哪、以及**诚实边界**（哪些没验）。
 文档结构层面的版本（v2.x）记在《设计文档》附录 A。
 
+- **v1.38：概览页展示上游额度 + 设置页更名「系统设置」（2026-12-14）**：① 用户要求「分析清楚配额逻辑后，在监控概览页展示」。新增 `upstream.FetchQuota`（`GET /api/aebackend/quota/v1/me`，与前序 chat 端点的差异是**必须**带 `Authorization: Bearer`，`Request.Bearer` 显式开关）、`GET /console/api/quota`（读不到时 200 + `available:false`，reason 分 not_configured / unauthorized / upstream_error）、装配层 `quotaBackend`（20 秒缓存，`?force=1` 穿透）；概览页新增「上游额度」卡片：等级徽章、整体状态（BYPASSED → 「非工作时段 · 不限额」）、5H/7D 双进度条（≥warningPercent 转橙、≥100% 转红）、token 以「万/亿」展示、重置时刻与「数据时间」。证据：上游单测 5 例（真实响应解析 + Bearer/非 chat 头 + 401 分类）、api 4 例、装配层 2 例、jsdom 冒烟 64/64、真实二进制拉到 L4 / 7D 98% 并截图核对浅色与深色。② 设置页文案统一为「系统设置」（菜单项、页面标题、导航、文档 §16.11 与 README/安装指南），接口补 `listen_addr` 让页面显示"当前运行端口"（自动端口模式下 `location.port` 推不出来）；单选项改为卡片式，圆点用 radial-gradient 画在几何中心（此前第二个伪元素定位会偏 1–2px）。**诚实边界**：额度只在工作日 08:30–17:30 生效，实测时处于 BYPASSED，**未验**真实等待到 ACTIVE 且耗尽的拦截路径（429 body / SSE 配额帧）在页面上如何呈现；Windows 真机未跑。
 - **v1.37：桌面端端口设置（2026-12-13）**：用户选中方案 A——托盘/菜单栏加「端口设置…」→ 控制台
   「设置」页（`#settings`）→ 自动（内核挑空闲端口）/ 手动（1024–65535）→ 写入数据目录
   `desktop.json` → **重启生效**。边界：只桌面形态接管（命令行/服务形态 PUT 回 501）；显式

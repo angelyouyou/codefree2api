@@ -1,7 +1,7 @@
-// settings.go 提供控制台「设置」页的端口设置端点。
+// settings.go 提供控制台「系统设置」页的端口设置端点。
 //
 // 桌面端用户没法改命令行参数：双击图标启动后，端口就固定在程序里。这里让菜单
-// 「端口设置…」把控制台开到 #settings，页内选自动/手动，保存到数据目录下的
+// 「系统设置…」把控制台开到 #settings，页内选自动/手动，保存到数据目录下的
 // desktop.json，重启后由启动流程读取。非桌面形态不注入 DesktopSettings，
 // 端点返回 501，页面只读展示——命令行用户继续用 -listen-addr。
 
@@ -42,6 +42,11 @@ type settingsView struct {
 	DefaultPort int `json:"default_port"`
 	MinPort     int `json:"min_port"`
 	MaxPort     int `json:"max_port"`
+	// ListenAddr 是本进程**此刻**的监听地址（如 `127.0.0.1:7864`），空表示未知。
+	//
+	// 设置页要回答"我现在到底跑在哪个端口"：自动端口模式下配置里是 `127.0.0.1:0`，
+	// 页面自己从 location.port 推也推不出来（反向代理、改了 host 都会偏）。
+	ListenAddr string `json:"listen_addr"`
 }
 
 // settingsRequest 是 PUT 的入参；只收这两个字段，多余字段忽略。
@@ -60,6 +65,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		MaxPort:     desktop.MaxPort,
 	}
 	if s.opts.DesktopSettings == nil {
+		view.ListenAddr = s.currentListenAddr()
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
@@ -74,7 +80,23 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	view.PortMode = cur.PortMode
 	view.Port = cur.Port
 	view.Configurable = true
+	view.ListenAddr = s.currentListenAddr()
 	writeJSON(w, http.StatusOK, view)
+}
+
+// currentListenAddr 返回本进程实际监听地址，取不到时回空串。
+//
+// 先问运行时地址（自动端口下只有它有真实端口），再回退配置值。
+func (s *Server) currentListenAddr() string {
+	if s.opts.ListenAddr != nil {
+		if addr := s.opts.ListenAddr(); addr != "" {
+			return addr
+		}
+	}
+	if s.opts.Config != nil {
+		return s.opts.Config.ListenAddr
+	}
+	return ""
 }
 
 // isCurrentListenPort 判断 port 是否就是本进程正在监听的端口。
@@ -147,5 +169,6 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		DefaultPort:     desktop.DefaultPort,
 		MinPort:         desktop.MinPort,
 		MaxPort:         desktop.MaxPort,
+		ListenAddr:      s.currentListenAddr(),
 	})
 }

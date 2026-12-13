@@ -30,6 +30,7 @@
 | 根 [README](../README.md) | L0 | 面向使用者的门面：是什么、装哪个、怎么跑、怎么构建 | 产品形态或入口变化 |
 | 本文 | L0 | 文档分层、清单、阅读路径、编写规范 | 增删文档、调整分层 |
 | [逆向分析报告](analysis/reverse-engineering-report.md) | L1 | 上游客户端的架构、协议、符号（历史快照，不改写） | 不做修订，仅追加勘误 |
+| [上游计费与限额](analysis/upstream-quota-billing.md) | L1 | 上游按 token 记账的双窗口额度、状态机、耗尽协议（实测 + 代码还原） | 上游接口或规则变化时更新 |
 | [需求追踪矩阵](requirements/rtm-ir-sr-ar.md) | L1 | IR→SR→AR→TC 的编号、状态、任务跟踪、逐轮变更 | 需求状态变化、验收结论变化 |
 | [设计与实现文档](design/design-and-implementation.md) | L2 | 协议、转换、控制台、桌面、存储、构建、测试用例定义 | 设计决策变化 |
 | [ADR](adr/) | L2 | 已定型的架构决策与取舍（只增不改，废止在头部标注） | 出现新的不可逆决策 |

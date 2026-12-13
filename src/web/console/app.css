@@ -290,6 +290,30 @@ p { margin: 0; }
 .usage-row .track i { display: block; height: 100%; background: var(--brand); }
 .usage-row .count { flex: 0 0 auto; font-family: var(--font-code); color: var(--ink-2); }
 
+/* ── 上游额度（概览页） ──────────────────────────────────── */
+/* 两个窗口并排：窄屏自动叠成一列，避免进度条被挤成一根线。 */
+.quota-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.quota-window {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+/* 占位与错误提示要跨两列，否则"加载中"只缩在左半边。 */
+.quota-window.is-loading, .quota-window.is-empty { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; }
+.quota-window-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quota-window-name { font-size: 13px; font-weight: 600; }
+.quota-window-head .chip { font-size: 11px; padding: 1px 7px; }
+.quota-amount { margin-left: auto; font-family: var(--font-code); font-size: 12px; color: var(--ink-2); }
+.quota-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.quota-track i { display: block; height: 100%; background: var(--brand); transition: width .3s ease; }
+.quota-track i.is-warn { background: var(--warn); }
+.quota-track i.is-bad { background: var(--err); }
+.quota-meta { font-size: 11px; color: var(--ink-3); }
+.quota-note { font-size: 12px; color: var(--ink-3); }
+.button-sm { padding: 5px 10px; font-size: 12px; }
+
 /* ── tables ──────────────────────────────────────────────── */
 .table-wrap { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -306,8 +330,77 @@ p { margin: 0; }
 .field-inline { flex-direction: row; align-items: center; gap: 8px; flex-shrink: 0; }
 .field-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .field-row > .field { flex: 1 1 140px; }
-.radio-row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-1); cursor: pointer; }
-.radio-row input { width: auto; margin: 0; }
+/* 设置页：单选做成整块可点的卡片，原生 radio 藏起来只保留可聚焦语义。
+   原生控件在卡片里是一颗 13px 的圆点，行距一拉开就显脏；卡片化后选中态靠边框与
+   背景表达，点击区域是整张卡。 */
+.choice-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.choice { position: relative; display: block; cursor: pointer; }
+.choice input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.choice-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px 11px 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.choice-body::before {
+  content: "";
+  position: absolute; left: 13px; top: 14px;
+  box-sizing: border-box;
+  width: 16px; height: 16px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--panel);
+  transition: border-color .15s ease;
+}
+/* 选中点用 radial-gradient 画在圆的几何中心：之前用第二个伪元素定位，受 border-box
+   与字号舍入影响会偏一两个像素，放大看就是"点不在圈里"。 */
+.choice:hover .choice-body { border-color: var(--brand); }
+.choice input:checked + .choice-body { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 1px var(--brand) inset; }
+.choice input:checked + .choice-body::before {
+  border-color: var(--brand);
+  background: radial-gradient(circle at center, var(--brand) 0 3.5px, var(--panel) 3.5px 100%);
+}
+.choice input:focus-visible + .choice-body { outline: 2px solid var(--brand); outline-offset: 2px; }
+.choice-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.choice-desc { font-size: 12px; color: var(--ink-3); line-height: 1.45; }
+.choice-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.choice input:checked + .choice-body .choice-badge { background: var(--panel); color: var(--brand-ink); }
+body.theme-dark .choice input:checked + .choice-body { background: rgba(79, 131, 255, .14); }
+body.theme-dark .choice input:checked + .choice-body::before {
+  background: radial-gradient(circle at center, var(--brand) 0 3.5px, var(--panel) 3.5px 100%);
+}
+
+/* 设置页整体：字段之间留出组间距，别让"当前运行端口"贴着单选卡片。 */
+#settingsForm { display: flex; flex-direction: column; gap: 16px; }
+.settings-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+.settings-live-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.settings-live-label { font-size: 12px; color: var(--ink-2); }
+.settings-live-addr { font-size: 12px; font-weight: 600; color: var(--ink); }
+.settings-live-hint { margin-left: auto; }
+.field-narrow { max-width: 260px; }
+.input:disabled { background: var(--panel-2); color: var(--ink-3); cursor: not-allowed; }
 
 .input {
   width: 100%;
@@ -503,7 +596,7 @@ select.input { cursor: pointer; }
   }
   .menu-button { display: inline-flex; }
   .content { padding: 16px; }
-  .hero-grid, .grid2 { grid-template-columns: 1fr; }
+  .hero-grid, .grid2, .quota-grid { grid-template-columns: 1fr; }
   .health-list, .detail-list { grid-template-columns: 1fr; }
 }
 

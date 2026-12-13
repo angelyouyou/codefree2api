@@ -317,6 +317,11 @@ type Request struct {
 	Stream bool
 	// TraceID 非空时用作 X-Trace-Id，使网关与上游两侧日志可对账；为空时自行生成。
 	TraceID string
+	// Bearer 为真时额外地发 `Authorization: Bearer <access_token>`。
+	//
+	// 只有额度类端点要它：chat 端点实测只认 X-Cf-Token，多带 Authorization 反而会在
+	// JWT 过期后把本来可用的请求拖坏（见 setCredentialHeaders 的说明）。
+	Bearer bool
 }
 
 // Response 是一次上游调用的结果。
@@ -375,6 +380,7 @@ func (c *Client) newHTTPRequest(ctx context.Context, req Request) (*http.Request
 	requestID := requestIDFor(req.TraceID)
 	c.setCommonHeaders(httpReq.Header, req, requestID)
 	c.setCredentialHeaders(ctx, httpReq.Header)
+	c.setBearerHeader(ctx, httpReq.Header, req.Bearer)
 	c.setChatHeaders(httpReq.Header, req)
 	setHeaderIfNotEmpty(httpReq.Header, HeaderSessionID, req.SessionID)
 	if err := c.applySignature(httpReq.Header, method); err != nil {
@@ -456,6 +462,19 @@ func (c *Client) setCredentialHeaders(ctx context.Context, h http.Header) {
 	// 406「认证失败,可能原因:鉴权字段未传或鉴权路由不匹配」，
 	// 即使签名完全正确也一样；原版固定发 `0`，这里跟随同一默认值。
 	h.Set(HeaderProjectID, firstNonEmptyString(projectID, DefaultProjectID))
+}
+
+// setBearerHeader 按需补 `Authorization: Bearer`。
+//
+// 额度端点（`/api/aebackend/quota/v1/me`）与 chat 不同：实测只带 X-Cf-Token 会 406
+// 「认证失败,可能原因:鉴权字段未传或鉴权路由不匹配」，必须同时带 access_token。
+func (c *Client) setBearerHeader(ctx context.Context, h http.Header, need bool) {
+	if !need {
+		return
+	}
+	if token := c.credentialToken(ctx); token != "" {
+		h.Set(HeaderAuthorization, "Bearer "+token)
+	}
 }
 
 // identity 在未注入凭据时返回空身份（请求仍会发出，只是必然被上游拒绝）。

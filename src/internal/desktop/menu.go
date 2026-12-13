@@ -82,7 +82,7 @@ type Menu struct {
 
 // BuildMenu 按当前运行状态生成菜单。
 //
-// 顺序固定为：打开控制台 → 端口设置… → 打开数据目录 → 打开日志 → 分隔线 → 授权状态（置灰）
+// 顺序固定为：打开控制台 → 系统设置… → 打开数据目录 → 打开日志 → 分隔线 → 授权状态（置灰）
 // → 开机自启（可勾选）→ 分隔线 → 退出。固定顺序的理由很实际：用户形成肌肉记忆后，
 // 菜单位置跳动会点错；而"授权状态"置灰而不是隐藏，是为了让用户一眼看到"现在是未授权"，
 // 而不是以为程序坏了。
@@ -101,7 +101,7 @@ func BuildMenu(consoleURL, logPath, authStatus string, autostart bool) Menu {
 	// 将来若要做"复制地址"菜单项也能直接复用。
 	return Menu{Items: []Item{
 		{ID: ActionOpenConsole, Label: "打开控制台", Symbol: "globe"},
-		{ID: ActionPortSettings, Label: "端口设置…", Symbol: "gearshape"},
+		{ID: ActionPortSettings, Label: "系统设置…", Symbol: "gearshape"},
 		{ID: ActionOpenDataDir, Label: "打开数据目录", Symbol: "folder"},
 		{ID: ActionOpenLog, Label: "打开日志", Symbol: "doc.text", Disabled: strings.TrimSpace(logPath) == ""},
 		{Separator: true},

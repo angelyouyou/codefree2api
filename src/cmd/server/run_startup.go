@@ -370,6 +370,7 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 			return syncCatalog(ctx, up, catalog, lg)
 		},
 		Chat:           chatBackend{client: up},
+		Quota:          newQuotaBackend(up),
 		Limiter:        limiter,
 		ActiveRequests: limiter.Active,
 		// Responses 链式追问与 GET/DELETE 靠留档；库未打开时保持 nil，相关端点透明地返回 501。
