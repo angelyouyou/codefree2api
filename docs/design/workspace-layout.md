@@ -49,6 +49,8 @@ codefree2api/
 ├── src/                            # ══ 源码区（Go module 根）════════════════
 │   ├── go.mod  go.sum
 │   ├── cmd/server/                 # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
+│   ├── cmd/winres/                 # PE 资源段生成器（图标入库的生成工具）
+│   ├── cmd/complexity/             # 函数规模门禁（圈复杂度 / NBNC；见 code-quality.md）
 │   ├── internal/                   # 核心（平台无关）+ platform/（唯一平台差异层）
 │   ├── web/console/                # 内嵌前端（index.html / app.css / app.js / favicon.svg）
 │   └── testdata/                   # 就近夹具（Go test 约定）
@@ -184,7 +186,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | `make matrix` | `dist/report/build-matrix.json` + `docs/reports/build-matrix.md` | 任意机 + Python 3 |
 | `make release` | `dist/out/` 四平台归档 + `checksums.txt` | 任意机 |
 | `make test` | — | 任意机（`cd src && go test ./... -race`） |
-| `make lint` | — | 任意机（编码 / 追踪 / 布局 / vet / 注释 / gofmt） |
+| `make lint` | — | 任意机（编码 / 追踪 / 布局 / vet / 注释 / gofmt / 函数规模） |
 | `make ci` | — | 任意机（Windows/macOS；Linux 直接拒绝，ADR-0005） |
 
 ---
@@ -203,6 +205,9 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 4. **`dist/` 下只允许四个桶**（跑过构建时生效）。
 
 历史文档里描述当时路径的句子已就地归一化为当前布局（语义不变）；只有上述三处快照保留原文。
+
+函数规模（圈复杂度 / NBNC）不在本守卫里：口径与工具见 `docs/design/code-quality.md`，
+由 `scripts/check-complexity.py`（`make lint` / `ci.py` / CI `guard` 作业）单独把关。
 
 ---
 
