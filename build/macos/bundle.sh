@@ -467,6 +467,21 @@ APPLESCRIPT
         osascript "$LAYOUT_SCRIPT" "$VOLNAME" >>"$LAYOUT_LOG" 2>&1 || true
         sleep 2
     fi
+    # 卷图标：Finder 里 DMG 文件显示的是"卷图标"，默认是白色磁盘。把 .app 的同一张
+    # Icon.icns 放到卷根 .VolumeIcon.icns，再给卷打上"自定义图标"位（SetFile 随 CLT 提供）。
+    # 少了这一步，DMG 在 Finder 里就是一个空白磁盘，跟 .app 的图标对不上。
+    if [ -n "${ICON_SRC:-}" ] && [ -f "$ICON_SRC" ]; then
+        cp "$ICON_SRC" "$MNT/.VolumeIcon.icns"
+        if command -v SetFile >/dev/null 2>&1; then
+            if ! SetFile -a C "$MNT"; then
+                echo "警告：SetFile -a C 失败，DMG 图标可能仍是默认磁盘" >&2
+            fi
+        else
+            echo "警告：找不到 SetFile（Xcode CLT），DMG 卷图标可能不生效" >&2
+        fi
+    else
+        echo "警告：缺应用图标源（build/icons/Icon.icns），DMG 沿用默认磁盘图标" >&2
+    fi
     # .fseventsd 是 Finder 接触卷时留下的索引目录，没必要进镜像。
     rm -rf "$MNT/.fseventsd"
     sync
@@ -494,6 +509,26 @@ APPLESCRIPT
         rm -rf "$DMG_STAGE"
         rm -f "$DMG_RW" "$DMG_PATH"
         exit 4
+    fi
+    # Finder 在卷卸载时会重写卷根的 FinderInfo，把上面设好的 C 位覆盖掉（真机复现：
+    # 卸载前 GetFileInfo -a 有 C，成品 DMG 里没有）。所以卸载后重新以读写方式挂载
+    # 一次（-noautoopen 不让 Finder 打开），再设一次卷图标位并回读确认，然后才转换。
+    if [ -n "${ICON_SRC:-}" ] && [ -f "$ICON_SRC" ]; then
+        REFRESH_MNT="$(hdiutil attach "$DMG_RW" -readwrite -noautoopen 2>/dev/null | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -n 1)"
+        if [ -n "${REFRESH_MNT:-}" ]; then
+            cp "$ICON_SRC" "$REFRESH_MNT/.VolumeIcon.icns"
+            if ! SetFile -a C "$REFRESH_MNT"; then
+                echo "警告：重新挂载后 SetFile -a C 失败，DMG 图标可能仍是默认磁盘" >&2
+            fi
+            attrs="$(GetFileInfo -a "$REFRESH_MNT" 2>/dev/null || true)"
+            case "$attrs" in
+                *C*) : ;;
+                *) echo "警告：卷自定义图标位没设上（GetFileInfo -a = ${attrs:-空}），DMG 图标可能仍是默认磁盘" >&2 ;;
+            esac
+            hdiutil detach "$REFRESH_MNT" >/dev/null 2>&1 || true
+        else
+            echo "警告：重新挂载 $DMG_RW 失败，无法确认 DMG 卷图标位" >&2
+        fi
     fi
     hdiutil convert "$DMG_RW" -format UDZO -ov -o "${DMG_PATH%.dmg}" >/dev/null
     # 转换后再确认一次：UDZO 里丢了 .DS_Store 时前面所有布局工作都白费，

@@ -160,7 +160,7 @@ cd codefree2api-1.9.0-darwin-arm64
 
 ```bash
 make app VERSION=1.9.0
-open "dist/stage/macos/CodeFree 2API.app"   # DMG 产在 dist/out/codefree2api-1.9.0-macos-<arch>.dmg
+open "dist/stage/macos/CodeFree 2API.app"   # DMG 产在 dist/out/codefree2api-1.9.0-macos-<arch>.dmg（卷图标与 .app 一致）
 ```
 
 - **菜单栏已实现**（AppKit `NSStatusItem`，无 Dock 图标、模板图标自适应深浅色）；用

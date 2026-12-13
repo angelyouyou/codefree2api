@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -271,6 +272,19 @@ def check_e2e(setup, version):
                 head = handle.read(0x100)
             if len(head) < 0x40 or head[0:2] != b"MZ":
                 fails.append(("INNO-E03", "安装出来的 exe 不是 PE", exe))
+        if os.path.isfile(exe):
+            try:
+                with open(exe, "rb") as handle:
+                    pe_raw = handle.read()
+                pe_off = struct.unpack_from("<I", pe_raw, 0x3C)[0]
+                sections = struct.unpack_from("<H", pe_raw, pe_off + 6)[0]
+                section_base = pe_off + 24 + struct.unpack_from("<H", pe_raw, pe_off + 20)[0]
+                names = [pe_raw[section_base + i * 40: section_base + i * 40 + 8].rstrip(b"\0").decode("latin1") for i in range(sections)]
+            except (struct.error, IndexError, ValueError):
+                names = []
+            if ".rsrc" not in names:
+                fails.append(("INNO-E17", "装出来的 exe 没有 .rsrc 节（图标没嵌进去）", ",".join(names) or "解析失败"))
+
         version_file = os.path.join(target, "VERSION.txt")
         if os.path.isfile(version_file) and version:
             content = read(version_file).strip()

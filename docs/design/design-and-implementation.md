@@ -1635,7 +1635,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 | `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `build/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
 | 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
 | 双击可用性 | ✅ 设计为"启动服务→等 `/healthz`→`open` 控制台→等退出" | `launcher.sh` 由脚本生成；`stop` 脚本负责优雅停止 |
-| DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过 |
+| DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过；卷图标 = 卷根 `.VolumeIcon.icns`（与 `.app` 同一张 `Icon.icns`）+ `SetFile -a C`，Finder 卸载时会覆盖 C 位，所以在 `hdiutil convert` 前重新读写挂载再设一次并回读；`check-dmg-layout.py` 断言图标与 C 位 |
 | 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
 | 菜单栏图标（AppKit/NSStatusItem） | ✅ 已实现，macOS CI 编译 + 8 项自检 | `desktop_darwin.go/.m/.h`；`CGO_ENABLED=1`；模板图 + `setActivationPolicy:Accessory`；自检退出码 3 = 本 runner 无图形会话 |
 
@@ -2216,7 +2216,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 
 | 脚本 | 做什么 | 内建校验 |
 | --- | --- | --- |
-| `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
+| `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建；exe 图标来自包目录里已提交的 `rsrc_windows_{amd64,arm64}.syso`（`cmd/winres` 生成，`check-winres.py` 保证与 `build/icons/app.ico` 字节一致），`go build` 自动链进 PE `.rsrc`；打包后额外断言 `.rsrc` 节存在（防 syso 被误删后交付空白图标）→ 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
 | `build/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前先结束运行中的实例（`taskkill` 不带 `/F`，发 WM_CLOSE 让程序自己收尾）再关自启；`CloseApplications=force`；版本/架构/源目录/输出目录全由 `/D` 传入 | `check-inno-installer.py --script` 钉住 17 条语义（按用户装 / 目录与旧安装一致 / 卸载前关实例 / 卸载关自启 / 自启默认不勾 / 7.1+ 编译期断言），4 个负向对照证明断言真会报错 |
 | `build/windows/build-installer.ps1` | 定位 ISCC（7.1+ 由 `installer.iss` 的 `#if Ver` 在编译期断言；ISCC.exe 的 FileVersion 官方没填）→ 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
 | `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |

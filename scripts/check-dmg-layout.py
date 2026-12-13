@@ -292,6 +292,35 @@ def check_volume(mount):
         problems.append(
             "%s 指向 %s，期望 /Applications" % (LINK_ITEM, os.readlink(link))
         )
+
+    problems.extend(check_volume_icon(mount))
+    return problems
+
+
+def check_volume_icon(mount):
+    """DMG 在 Finder 里显示的是"卷图标"：卷根要有 .VolumeIcon.icns，且卷要带自定义图标位。"""
+    problems = []
+    icon = os.path.join(mount, ".VolumeIcon.icns")
+    src = os.path.join(ROOT, "build", "icons", "Icon.icns")
+    if not os.path.isfile(icon):
+        problems.append("卷里没有 .VolumeIcon.icns（DMG 在 Finder 里会是默认磁盘图标）")
+    elif os.path.isfile(src):
+        with open(icon, "rb") as handle:
+            got = handle.read()
+        with open(src, "rb") as handle:
+            want = handle.read()
+        if got != want:
+            problems.append(".VolumeIcon.icns 与 build/icons/Icon.icns 不一致（%d vs %d 字节）" % (len(got), len(want)))
+    try:
+        out = subprocess.run(["GetFileInfo", "-a", mount], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        problems.append("找不到 GetFileInfo（Xcode CLT），无法确认卷自定义图标位")
+        return problems
+    attrs = (out.stdout or "").strip()
+    if out.returncode != 0:
+        problems.append("GetFileInfo 读取卷属性失败：%s" % (out.stderr or out.stdout).strip())
+    elif "C" not in attrs:
+        problems.append("卷没有自定义图标位（GetFileInfo -a = %r），Finder 可能仍显示默认磁盘" % attrs)
     return problems
 
 

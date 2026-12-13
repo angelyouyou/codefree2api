@@ -131,6 +131,22 @@ if ($machine -ne $wantMachine) {
 }
 Write-Step ("PE 校验通过：Machine=0x{0:X4}（{1}）、Subsystem=2（无控制台窗口）" -f $machine, $Arch)
 
+# 3) 图标资源：Go 默认不产出 .rsrc 节；有 .rsrc 就说明 rsrc 生成的 .syso 真的被链接进去了。
+#    检查节名而不是解析资源树，失败时更容易看懂；图标内容由 check-package-smoke.py 在
+#    Windows 上再验一遍 RT_GROUP_ICON。
+$lfanew = [BitConverter]::ToInt32($bytes, 0x3c)
+$nsecIcon = [BitConverter]::ToUInt16($bytes, $lfanew + 6)
+$optBaseIcon = $lfanew + 24
+$secBaseIcon = $optBaseIcon + [BitConverter]::ToUInt16($bytes, $lfanew + 20)
+$secNames = @()
+for ($i = 0; $i -lt $nsecIcon; $i++) {
+    $secNames += [System.Text.Encoding]::ASCII.GetString($bytes, $secBaseIcon + $i * 40, 8).TrimEnd([char]0)
+}
+if ($secNames -notcontains ".rsrc") {
+    throw ("exe 没有 .rsrc 节：图标没嵌进去（开始菜单与「设置 → 应用」里会显示空白）。当前节：" + ($secNames -join "," ))
+}
+Write-Step "图标校验通过：exe 含 .rsrc 节（app.ico 已由 rsrc 嵌入）"
+
 # 3) 组装发布包内容：exe + 安装/卸载脚本 + 自启开关脚本 + 快速开始 + 配置示例 + VERSION.txt。
 # 统一按"无 BOM 的 UTF-8"落盘：PowerShell 5.1 的 -Encoding UTF8 会写 BOM，
 # 用户用记事本/编辑器打开会看到多余字节，也与仓库的编码守卫策略不一致。
