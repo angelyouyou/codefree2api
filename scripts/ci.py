@@ -291,7 +291,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "console-smoke",
-            "控制台契约（jsdom：概览/模型/工具/Chat/Responses/历史 48 项）",
+            "控制台契约（jsdom：概览/模型/接入/调试台/历史 48 项）",
             [node, "tests/console/smoke.mjs"] if node else None,
             note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
         )
