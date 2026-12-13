@@ -1,4 +1,4 @@
-// firewall_test.go 锁死三个平台的限流命令文案（UC-SEC-04）。
+// firewall_test.go 锁死两个平台的限流命令文案（UC-SEC-04）。
 //
 // 为什么要逐平台断言：这些字符串会被用户**原样粘贴**到终端里。写错一个参数
 // （例如漏掉 -RemoteAddress 变成对全世界放行）不会让任何测试变红，只会让用户的
@@ -27,11 +27,6 @@ func TestFirewallAdvice_UC_SEC_04(t *testing.T) {
 			goos:        "darwin",
 			mustHave:    []string{"pfctl", "com.codefree2api", "pass in proto tcp from 192.168.0.0/16 to any port 7864", "pfctl -e"},
 			mustNotHave: []string{"any to any"},
-		},
-		{
-			goos:        "linux",
-			mustHave:    []string{"ufw allow from 192.168.0.0/16 to any port 7864 proto tcp", "comment 'CodeFree 2API (7864)'"},
-			mustNotHave: []string{"ufw allow 7864", "ufw default allow"},
 		},
 	}
 	for _, tc := range cases {

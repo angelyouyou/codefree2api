@@ -128,11 +128,11 @@ codefree2api/
 │       └── package.ps1                # -tags desktop + -H windowsgui + zip + 回读 PE 校验
 │
 ├── deploy/                            # ── 部署区 ──────────────────────────
-│   ├── README.md                      # 三种形态怎么选 + 为什么脚本都很薄
+│   ├── README.md                      # 两种形态怎么选 + 为什么脚本都很薄
 │   ├── macos/  install-autostart.sh  uninstall-autostart.sh   # launchd（plist 由二进制生成）
 │   ├── windows/  install-autostart.ps1                        # 转调 -apply-autostart
 │   │             install.ps1  uninstall.ps1                   # 按用户安装/卸载（PowerShell，无需管理员）
-│   └── linux/  codefree2api.service                           # systemd 单元
+│   └── （linux/ 已删除：Linux 不在交付范围，见 ADR-0005）
 │
 ├── scripts/                           # ── 开发辅助区 ──────────────────────
 │   ├── dev.ps1  dev.sh                # 本机热启（go run + 自动开控制台）
@@ -147,7 +147,7 @@ codefree2api/
 │   └── release/                        # zip / dmg / checksums.txt
 │
 └── .github/workflows/
-    ├── ci.yml                         # 矩阵：windows/macos/ubuntu × amd64/arm64
+    ├── ci.yml                         # 矩阵：windows/macos × amd64/arm64（Linux 不再参与）
     └── release.yml                    # tag 触发全平台产物 + checksums
 ```
 
@@ -242,7 +242,7 @@ replace codefree2api => ../src
 | `go.work` | ✅ | `go 1.26` + `use (./src ./tests)`，BOM 已清除 |
 | `src/go.mod`、`src/go.sum` | ✅ | `module codefree2api`；仅 `gopkg.in/yaml.v3 v3.0.1`（+ 间接 `check.v1`） |
 | `src/internal/platform/datadir.go` | ✅ | 三级探测、`EnsureDir` 0700、`ErrNoDataDir`；**不 import 上层包** |
-| `src/internal/platform/datadir_{windows,darwin,linux,other}.go` | ✅ | 构建标签互斥；五平台交叉编译通过 |
+| `src/internal/platform/datadir_{windows,darwin,other}.go` | ✅ | 构建标签互斥；Windows/macOS 真跑，其他平台只验可编译（ADR-0005；`ErrUnsupportedPlatform` 分支无机器执行） |
 | `src/internal/platform/datadir_test.go` | ✅ | 4 用例 |
 | `src/internal/config/{config,file,env,flags,validate}.go` | ✅ | 四级合并 + 稀疏 YAML + 校验；**不含 token 字段** |
 | `src/internal/config/config_test.go` | ✅ | 25 用例（UC-CFG-01~10 逐条对应），覆盖率 84.9% |
@@ -254,7 +254,7 @@ replace codefree2api => ../src
 | `src/internal/logging/logging.go` | ✅ | JSON 行日志 + 大小轮转 + 敏感键脱敏；10 用例 |
 | `tests/ui/auth-flow.mjs` | ✅ | 登录/退出/粘贴完成交互：23 项断言；`package.json` 显式声明 jsdom，`README.md` 说明运行方式 |
 | `src/internal/auth/{auth,store,refresh,env}.go` | ✅ | 授权三模式、凭据持久化（原子写 + 0600）、单飞刷新、JWT exp 兜底；19 用例，覆盖率 81.4% |
-| `src/internal/platform/singleton.go` + `singleton_{windows,unix,other}.go` | ✅ | 单实例锁：命名互斥体（Windows）/ flock（macOS·Linux）/ 明确不支持（其他）；6 用例 |
+| `src/internal/platform/singleton.go` + `singleton_{windows,darwin,other}.go` | ✅ | 单实例锁：命名互斥体（Windows）/ flock（macOS）/ 明确不支持（其他）；6 用例 |
 | `src/internal/model/{catalog,builtin}.go` | ✅ | 模型目录 + 别名 + 内置兜底（4 条 canonical ID）；10 用例，覆盖率 93.6% |
 | `src/internal/api/models.go` | ✅ | `GET /v1/models` + 网关鉴权（Bearer / x-api-key）；5 用例 |
 | `src/internal/store/models.go` | ✅ | 目录/别名持久化（`__all__` 汇总行）；4 用例 |

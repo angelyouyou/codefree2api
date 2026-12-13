@@ -6,7 +6,7 @@
 //
 // 实现分平台：
 //   - Windows：命名互斥体（CreateMutexW），进程崩溃时内核自动释放，无残留。
-//   - macOS/Linux：数据目录里的锁文件 + flock(LOCK_EX|LOCK_NB)，
+//   - macOS：数据目录里的锁文件 + flock(LOCK_EX|LOCK_NB)，
 //     进程退出（含 kill -9）时内核关闭 fd → 锁自动释放，同样没有"陈旧锁"问题。
 //
 // 关键设计：**Release 必须幂等**。cmd/server 会在正常退出、监听失败、
@@ -34,7 +34,7 @@ type Singleton interface {
 }
 
 // NewSingleton 创建单实例锁；name 用于区分不同用途的实例（如 "codefree2api"），
-// dir 是数据目录——两个平台都把锁绑到这个目录上（macOS/Linux 是目录内的锁文件，
+// dir 是数据目录——两个平台都把锁绑到这个目录上（macOS 是目录内的锁文件，
 // Windows 是把目录摘要拼进互斥体名），因此"换 `-data-dir` 就能再起一个实例"在两个
 // 平台都成立。
 //

@@ -4,8 +4,8 @@
 //
 // 为什么不在进程里做 IP 过滤：UC-SEC-04 的验收口径是「功能可用但告警提示；文档明示需
 // 防火墙/反代」，不是「进程内拦包」。把「谁能访问」做成应用层开关有三个具体坏处：
-// 策略藏进配置项，用户在系统防火墙里看不到它；Windows 防火墙 / pf / ufw 的规则模型差得
-// 很远，同一语义要维护三套还要和用户既有规则打架；出问题时无法用系统工具排查。
+// 策略藏进配置项，用户在系统防火墙里看不到它；Windows 防火墙 / pf 的规则模型差得
+// 很远，同一语义要维护两套还要和用户既有规则打架；出问题时无法用系统工具排查。
 //
 // 所以这里只做一件**能被机器验证**的事：给出恰好一条可直接粘进终端的命令。
 // 告警文案、安装脚本、文档三处都引用同一份文本（`-print-firewall-command` 的输出），
@@ -20,7 +20,7 @@ import (
 // FirewallCommand 是一条"限制来源"的防火墙命令及其说明。
 type FirewallCommand struct {
 	// DisplayName 是规则名，用来让用户之后能认出并删除它（Windows 的 -DisplayName、
-	// pf anchor 名、ufw 的 comment 都用它）。
+	// pf anchor 名都用它）。
 	DisplayName string
 	// Command 可直接粘贴到终端执行；本进程只打印，不执行。
 	Command string
@@ -39,8 +39,8 @@ const trustedCIDR = "192.168.0.0/16"
 
 // FirewallAdviceFor 按目标平台生成命令。
 //
-// 入参用 goos 字符串而不是 runtime.GOOS，是为了让三个平台的文案都能在本机单元测试里
-// 断言——否则只有当前平台那一条能被测到，另外两条永远是"写完没跑过"。
+// 入参用 goos 字符串而不是 runtime.GOOS，是为了让两个平台的文案都能在本机单元测试里
+// 断言——否则只有当前平台那一条能被测到，另一条永远是"写完没跑过"。
 func FirewallAdviceFor(goos string, port int) (FirewallCommand, error) {
 	if port <= 0 || port > 65535 {
 		return FirewallCommand{}, fmt.Errorf("端口必须在 1~65535 之间，当前 %d", port)
@@ -73,17 +73,8 @@ func FirewallAdviceFor(goos string, port int) (FirewallCommand, error) {
 				" 到本端口的入站 TCP。撤销用 sudo pfctl -a com.codefree2api -F rules；" +
 				"若 /etc/pf.conf 未引用该锚点，需按 Apple 文档在主规则集里加一行",
 		}, nil
-	case "linux":
-		return FirewallCommand{
-			DisplayName: name,
-			Command: fmt.Sprintf(
-				`sudo ufw allow from %s to any port %d proto tcp comment '%s'`,
-				trustedCIDR, port, name),
-			Note: "只放行 " + trustedCIDR + " 到本端口的入站 TCP；撤销用 sudo ufw delete allow from " +
-				trustedCIDR + fmt.Sprintf(" to any port %d proto tcp", port),
-		}, nil
 	}
-	return FirewallCommand{}, fmt.Errorf("不支持的平台 %q：当前只有 windows / darwin / linux 三份命令", goos)
+	return FirewallCommand{}, fmt.Errorf("不支持的平台 %q：当前只有 windows / darwin 两份命令（Linux 不在交付范围，见 ADR-0005）", goos)
 }
 
 // FirewallAdvice 是本机平台的命令，等价于 FirewallAdviceFor(runtime.GOOS, port)。

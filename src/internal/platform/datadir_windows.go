@@ -13,6 +13,9 @@ import (
 
 const appDirName = "codefree2api"
 
+// platformSupported 表示本平台在交付范围内（Windows 是）。
+func platformSupported() bool { return true }
+
 // platformDataDir 返回 %APPDATA%\codefree2api。
 // 与原版（exe 同目录 data/）兼容，但默认放用户级目录，避免 Program Files 只读。
 func platformDataDir() string {

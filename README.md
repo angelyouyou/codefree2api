@@ -98,8 +98,12 @@ Windows 先试计划任务；受管机器上普通用户常被拒（`Access is d
 | --- | --- |
 | Windows 发布包 | `powershell -NoProfile -ExecutionPolicy Bypass -File build\windows\package.ps1 -Version 1.9.0` |
 | macOS 打包（仅 macOS） | `bash build/macos/bundle.sh --version 1.9.0`；任意平台可加 `--dry-run` 只看结构 |
-| 部署脚本 | `deploy/windows/install-autostart.ps1`、`deploy/macos/{install,uninstall}-autostart.sh`、`deploy/linux/codefree2api.service` |
+| 部署脚本 | `deploy/windows/install-autostart.ps1`、`deploy/macos/{install,uninstall}-autostart.sh` |
 | 产物冒烟（解压后真跑） | `python scripts/check-package-smoke.py`（Windows；48 项：包内 exe 起服务、自启落盘、**原样执行"启动"脚本看服务真起来**、**托盘自检 9 项**、**投递 WM_COMMAND 验证菜单动作真执行**、plist/Info.plist 可解析） |
+
+> **Linux 不在交付范围**（[ADR-0005](docs/adr/0005-drop-linux-support.md)）：没有构建目标、发布包、
+> systemd 单元或防火墙命令，CI 也不在 Linux 上跑。代码在 Linux 上仍能编译（仅为让依赖图检查不报
+> "文件缺失"），但启动时会明确报"当前操作系统不在交付范围内"并退出。
 
 桌面外壳的自检：`codefree2api-server.exe -desktop-selftest` —— 问 Shell 要图标的真实屏幕坐标、
 把真 HMENU 读回来与菜单模型逐项比对、并用"删除后再查必须查不到"做负向对照（9 项，
@@ -173,4 +177,3 @@ dist/        构建产物（不入版本控制）
 
 仓库尚未指定开源许可证（默认"保留所有权利"）。如果你要对外分发，请先选定一个（如 MIT / Apache-2.0）
 并在根目录放置 `LICENSE`；在此之前，他人复制、修改、再分发均未获授权。
-

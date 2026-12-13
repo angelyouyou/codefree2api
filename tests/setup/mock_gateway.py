@@ -43,7 +43,7 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
     `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn(host)` 填 `server_name`。
     在没有反向解析、或 DNS 被黑洞的机器上（GitHub 的 macOS runner 就是），这一句会卡住
     几十秒，表现成"网关/=假上游根本没启动、日志里一个字都没有"，而同一份代码在 Windows
-    和 Linux 上秒过。自己 bind 一次就够了，不需要那个名字。
+    上秒过。自己 bind 一次就够了，不需要那个名字。
     """
 
     daemon_threads = True

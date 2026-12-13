@@ -111,7 +111,6 @@ func TestBannerShowsFirewallAdviceOnNonLoopback_UC_SEC_04(t *testing.T) {
 	want := map[string]string{
 		"windows": "New-NetFirewallRule",
 		"darwin":  "pfctl",
-		"linux":   "ufw",
 	}[runtime.GOOS]
 	if want != "" && !strings.Contains(got, want) {
 		t.Fatalf("%s 上应给出 %s 命令：\n%s", runtime.GOOS, want, got)

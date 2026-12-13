@@ -32,7 +32,10 @@
 
 ### 1.3 不在本版范围
 
-- Linux 桌面（CLI 形态天然可用，构建矩阵加一行即可，不承诺验收）；
+- **Linux 全形态（含 CLI 与桌面）——已正式废弃（ADR-0005）**：不再有构建目标、打包产物、
+  systemd 单元、防火墙命令与 CI 作业；`platform.DataDir` 在非 Windows/macOS 上直接返回
+  `ErrUnsupportedPlatform`，启动即失败。代码之所以仍能在 Linux 上编译，只为让 `go build ./...`
+  与依赖图检查不在非交付平台上报"文件缺失"——**能编译不等于支持**；
 - 客户端鉴权（与原版一致：默认仅监听回环；`gateway_auth_required` 为可选槽位）；
 - `codeFreeSignature` 签名算法之外的任何上游私有协议扩展。
 
@@ -147,7 +150,7 @@ codefree2api/
 |---|---|---|
 | Windows | `%APPDATA%\codefree2api\`（即 `C:\Users\<u>\AppData\Roaming\codefree2api`） | `<exe 目录>\data\` |
 | macOS | `~/Library/Application Support/codefree2api/` | `<exe 目录>/data/` |
-| Linux（未承诺验收） | `$XDG_DATA_HOME/codefree2api/` 或 `~/.local/share/codefree2api/` | `<exe 目录>/data/` |
+| 其他（含 Linux） | **不支持**：`DataDir()` 返回 `ErrUnsupportedPlatform` | — |
 
 目录内容：`config.yaml`、`codefree-auth.json`、`codefree2api.db`（+WAL/shm）、`gateway.log`。
 
@@ -162,7 +165,7 @@ codefree2api/
 
 | 平台 | 实际动作 | 断言方式 |
 |---|---|---|
-| macOS / Linux | `chmod 0600`（文件）/ `0700`（目录），`EnsureDir` 也用 0700 创建 | `os.Stat().Mode().Perm()` 直接断言 |
+| macOS（POSIX） | `chmod 0600`（文件）/ `0700`（目录），`EnsureDir` 也用 0700 创建 | `os.Stat().Mode().Perm()` 直接断言 |
 | Windows | `SetNamedSecurityInfoW` 写入**受保护** DACL（`SE_DACL_PROTECTED`：断开父目录继承）+ 三条 `FILE_ALL_ACCESS` ACE：`NT AUTHORITY\SYSTEM`、`BUILTIN\Administrators`、当前用户 SID；目录带 `(OI)(CI)` | 用系统自带 `icacls` 把权限**读回来**：必须恰 3 条、且**没有任何 `(I)` 标记** |
 
 调用点固定三处：`platform.EnsureDir`（数据目录）、`auth.SaveFile`（**先**收紧目录 → `CreateTemp` → **再**收紧临时文件 → 才写内容 → `Rename`）、
@@ -189,7 +192,7 @@ codefree2api/
 | 包/文件 | 内容 | 验证方式 | 状态 |
 |---|---|---|---|
 | `src/internal/platform/datadir.go` | `DataDir()` 三级探测（返回 `(dir, fallback, err)`）、`ExecutableDir()`（EvalSymlinks 解软链）、`EnsureDir()`（`MkdirAll 0700`，空路径返回 `ErrNoDataDir`） | 4 个用例（默认目录绝对性/回退目录名/0700 权限/幂等/空路径错误/可执行目录真实性） | 已实现 |
-| `datadir_windows.go` / `_darwin.go` / `_linux.go` / `_other.go` | Windows `%APPDATA%\codefree2api`；macOS `~/Library/Application Support/codefree2api`；Linux `$XDG_DATA_HOME` 或 `~/.local/share`；其他 `os.UserConfigDir()` | 五平台交叉编译全绿；本机（Windows）实测走 `%APPDATA%` | 已实现 |
+| `datadir_windows.go` / `_darwin.go` / `_other.go` | Windows `%APPDATA%\codefree2api`；macOS `~/Library/Application Support/codefree2api`；**其他平台（含 Linux）`platformSupported()=false`，`DataDir()` 返回 `ErrUnsupportedPlatform`**（`_linux.go` 已于 ADR-0005 删除） | 两平台真跑；`TestPlatformSupportedOnlyDeliveredOS` 钉住交付范围；其他平台只验可编译——**拒绝启动那条分支没有机器执行**（Linux 已退出 CI），属代码审查保证 | 已实现 |
 | `src/internal/config/config.go` | `AuthMode` 三态、11 个默认常量、`Config` 全字段 + `sources`/`notes`/`warnings`、`Load/LoadWith` 七步流水线、`GatewayAuthRequired()` | 25 个用例；语句覆盖率 **84.9%** | 已实现 |
 | `src/internal/config/file.go` | 指针字段稀疏视图（**不含任何 token 字段**）、`KnownFields(true)` 拒绝未知键、相对路径按配置文件目录解析 | UC-CFG-04/06/09 + 未知键/相对路径用例 | 已实现 |
 | `src/internal/config/env.go` | 11 个环境变量，空串视作未设置，`MAX_CONCURRENT` 强制整数 | UC-CFG-03/05 + 优先级矩阵用例 | 已实现 |
@@ -1797,7 +1800,7 @@ codefree2api-server -apply-autostart on|off                  # 直接开关
 >   关闭时 `unload` → 删文件 → 兜底 `launchctl remove`；状态判定要求「文件在 **且** `launchctl list <label>` 成功」。
 > - 接线在 `src/cmd/server/autostart_darwin.go`（`//go:build darwin`）：`os.Executable()` + `EvalSymlinks` 写进 plist，
 >   错误信息带上 launchctl 自己的输出（plist 语法错/标签冲突的唯一线索）。
-> - 无自启能力的构建（Windows 命令行版、Linux）移到 `src/cmd/server/autostart_unavailable.go`，行为不变：显式报不支持。
+> - 无自启能力的构建（Windows 命令行版、以及所有非交付平台）移到 `src/cmd/server/autostart_unavailable.go`，行为不变：显式报不支持。
 > - `deploy/macos/install-autostart.sh` 改成**薄包装**（`exec "$EXE" -apply-autostart on`），不再自己拼 XML。
 >
 > 因此这部分能在开发机（Windows）上单测：`go test ./internal/autostart` 8 例全过（含幂等、加载失败保留 plist、
@@ -1873,7 +1876,7 @@ macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判
 | 平台 | 机制 | 崩溃/强杀后是否残留 | 为什么不用另一种 |
 |---|---|---|---|
 | Windows | `CreateMutexW` 命名互斥体，名 `Local\codefree2api-<数据目录 sha256 前 8 字节>` | 否，内核在最后句柄关闭时释放 | 锁文件在 Windows 上可能残留 → 用户遇到"上次崩了现在打不开" |
-| macOS / Linux | 数据目录内 `codefree2api.lock` + `flock(LOCK_EX\|LOCK_NB)` | 否，fd 关闭即释放 | pid 文件会被 pid 复用误判，且 `kill -9` 后需手删 |
+| macOS | 数据目录内 `codefree2api.lock` + `flock(LOCK_EX\|LOCK_NB)` | 否，fd 关闭即释放 | pid 文件会被 pid 复用误判，且 `kill -9` 后需手删 |
 | 其他 GOOS | 明确返回"不支持" | — | 静默放行会导致多实例互踩数据目录 |
 
 关键细节（都有用例或实测覆盖）：
@@ -2002,10 +2005,10 @@ tidy / clean / help
 交叉编译约束：**CGO=0 可全平台交叉；CGO=1（macOS 菜单栏/AppKit、bundle 签名）必须在目标平台本机构建** —— 这是双平台唯一的构建机差异。
 
 > 与早期设计的一处偏差：Windows 托盘**不需要 CGO**。它只用 `syscall.NewLazyDLL` 调 `user32`/`shell32`，
-> 所以 `GOOS=windows go build -tags desktop` 可以在 Linux/macOS 上交叉编译并进 CI。
+> 所以 `GOOS=windows go build -tags desktop` 可以在 macOS 上交叉编译并进 CI。
 > 这减少了"托盘只能在 Windows runner 上构建"的约束，也让 `desktop-check` 能在任意机器跑。
 
-**一键入口（`scripts/ci.py`，Windows / macOS / Linux 通用）**：上面这些目标是"零件"，
+**一键入口（`scripts/ci.py`，仅 Windows / macOS）**：上面这些目标是"零件"，
 按什么顺序敲、哪些能在这台机器上验，一直是手工决定——顺序错（先打包后改代码）、漏一步
 （忘了 `trace-check`）、把交叉编译当"macOS 也测过了"，都不会当场报错。`scripts/ci.py` 把这些
 固化成一条命令，**失败即停**、结束后按平台写明"哪些没验、为什么"：
@@ -2018,14 +2021,17 @@ python3 scripts/ci.py --with-release   # 追加四平台发布归档 + checksums
 python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译器）
 ```
 
-| 步骤 | Windows | macOS | Linux | 说明 |
-|---|---|---|---|---|
-| 编码守卫 / 追踪闭合 / 注释守卫 / vet / gofmt | ✅ | ✅ | ✅ | 与平台无关 |
-| `go test ./...` | ✅ | ✅ | ✅ | 默认不开 `-race`（Windows 无 gcc） |
-| 四平台构建矩阵 + 元数据校验 | ✅ | ✅ | ✅ | `CGO=0` 全平台交叉 |
-| 本机平台产物冒烟 | ✅ windows | ✅ darwin | ⛔ 跳过 | 只跑能在这台机器上执行的产物 |
-| Windows 桌面包 + 兜底冒烟（逐项实跑，本轮 53 项）+ 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
-| macOS `.app` / DMG | ⛔ 跳过 | ✅ | ⛔ 跳过 | 需要 `hdiutil`/`codesign` |
+| 步骤 | Windows | macOS | 说明 |
+|---|---|---|---|
+| 编码守卫 / 追踪闭合 / 注释守卫 / vet / gofmt | ✅ | ✅ | 与平台无关 |
+| `go test ./...` | ✅ | ✅ | 默认不开 `-race`（Windows 无 gcc） |
+| 四平台构建矩阵 + 元数据校验 | ✅ | ✅ | `CGO=0` 全平台交叉 |
+| 本机平台产物冒烟 | ✅ windows | ✅ darwin | 只跑能在这台机器上执行的产物 |
+| Windows 桌面包 + 兜底冒烟（逐项实跑，本轮 53 项）+ 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
+| macOS `.app` / DMG | ⛔ 跳过 | ✅ | 需要 `hdiutil`/`codesign` |
+
+> Linux 上没有这一行：脚本在 Linux 上直接以退出码 2 拒绝运行（ADR-0005），不再"跑一半、
+> 跳一半，最后打印一屏绿"——那是最容易让人误以为受支持的输出。
 
 "跳过"不算失败，但会在汇总里单列——**跨平台产物只验了构建与元数据，运行时行为必须在目标
 平台跑同一条命令**。每次运行写 `dist/ci-report.json`，加 `--markdown docs/assets/ci-report.md`
@@ -2169,7 +2175,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 | `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / install.ps1 / uninstall.ps1 / VERSION.txt，共 8 条，exe 在根层与原版一致） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
 | `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
 | `scripts/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **4 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
-| `deploy/{windows,macos,linux}` | 自启安装/卸载、systemd 单元 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现 |
+| `deploy/{windows,macos}` | 自启安装/卸载 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现；Linux 的 systemd 单元已删除（ADR-0005） |
 | `scripts/check-package-smoke.py` | **开跑前先清 `%TEMP%\\pkg-smoke-*` 里上一轮残留的实例**（脚本被杀时子进程会变孤儿：既占端口，又会把**托盘图标**留在通知区域，让人分不清看到的是哪个程序；清理判据只看 exe 路径前缀，绝不按进程名乱杀）→ 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按「窗口类名 + 子进程 PID」投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
 | `scripts/gen-icons.py` | 用 Pillow 确定性画出 `tray.ico` / `IconTemplate*.png` / `Icon.icns` / 预览图，并把 `.ico` 复制进 `src/internal/desktop/assets/` 供 `go:embed` | 输出后可直接肉眼看 `preview-128.png`；同一份几何定义保证四份产物不漂移 |
 
@@ -3459,7 +3465,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 | `UC-DIFF-03` 上游请求头/体 | 需要 mitmproxy 抓包 | 人工黑盒：固定 nonce 重放，diff 出签名输入与头全集（§5.2 H-01~H-16） |
 | 上游 429 | 需要故障注入上游 | 已有单测（`upstream_rate_limited` + `Retry-After`），未与真上游对拍 |
 | 网关 Bearer 鉴权 | 原版未实现该开关（§17.2-4） | 只对比"未开启"路径；开启路径是我们新增能力 |
-| macOS/Linux 运行时 | 本机只有 Windows | v1.31 起不再"待 macOS 机器"：macOS 与 linux 运行由 CI 三个 runner 各跑一份 `probe-platform.py` 快照，再由 `parity` 作业相减（§18.9）；本机仍只能出 windows 侧那一份 |
+| macOS 运行时 | 本机只有 Windows | v1.31 起不再"待 macOS 机器"：macOS 运行由 CI 的 macOS runner 跑一份 `probe-platform.py` 快照，再由 `parity` 作业与 Windows 侧相减（§18.9）；本机仍只能出 windows 侧那一份。Linux 不再参与（ADR-0005） |
 
 ### 18.7 复现方式
 
@@ -3596,12 +3602,14 @@ v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一�
 | CI 门禁 | `python scripts/check-firewall.py --bin <本机产物>` | 真建规则 → 回读 7 项 → 删净 |
 
 命令生成放在 `src/internal/desktop/firewall.go`（纯文本生成，不 import `internal/platform`，
-不违反 §14.2），三平台各一条，**都带来源限制**：
+不违反 §14.2），两个交付平台各一条，**都带来源限制**：
 
 - Windows：`New-NetFirewallRule ... -RemoteAddress LocalSubnet -Profile Private`（只放行专用网络里
   的本子网；公网与"公用网络"不在放行范围）
 - macOS：`sudo pfctl -a com.codefree2api -f -` 装进独立锚点后 `pfctl -e`（不动用户既有规则）
-- Linux：`sudo ufw allow from 192.168.0.0/16 to any port <port> proto tcp comment '...'`
+
+> Linux 的 `ufw` 那一条已随 Linux 支持一并删除（ADR-0005）：一条没人执行过、也没人回读过
+> 的命令，留在 `-print-firewall-command` 里就是在暗示"Linux 可用"。
 
 `scripts/check-firewall.py` 只执行 `-print-firewall-command` **打印出来的那一行**，不另写一份
 命令——验的是"用户会复制的东西"。7 项回读断言（`Direction=Inbound`、`Action=Allow`、
@@ -3625,9 +3633,9 @@ v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一�
 `Windows System Error 5`）。这条缺陷只有当检查**真的接进门禁**才会暴露，写在文档里是为了
 记住：门禁的假红与假绿一样有害。
 
-macOS/Linux 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewall` 逐平台断言
+macOS 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewall` 逐平台断言
 命令内容与"绝不允许出现"的写法）。原因写在脚本头注释里：pf/ufw 没有 netfilters 这种可回读的
-规则接口，在 CI 里装 pf 规则要碰全局开关、`ufw enable` 会改 runner 的网络行为，风险大于收益。
+规则接口，在 CI 里装 pf 规则要碰全局开关，风险大于收益。
 这条限制写进了 RTM 的 IR-015 备注，不作为"已闭合"论据。
 
 ### 18.11 长跑、库体积与"过期真的会被删"（IR-010 / SR-010-02 / A-27，v1.31）

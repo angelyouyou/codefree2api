@@ -14,7 +14,7 @@ import "os"
 // auth 需要的只是"收紧权限"这一个动作，不需要 platform 的其余能力，所以注入两个函数
 // 就够了——而不是把整个平台层拉进来。
 //
-// 默认实现是 POSIX 语义的 `os.Chmod`：它在 macOS/Linux 上就是最终答案；但在 Windows 上
+// 默认实现是 POSIX 语义的 `os.Chmod`：它在 macOS 上就是最终答案；但在 Windows 上
 // **只翻转只读位**，等于没收紧。所以 `cmd/server` 启动时必须注入
 // `platform.HardenFile` / `platform.HardenDir`（写受保护 DACL）。`HardenerInjected()`
 // 用来给这一步加断言，免得"忘了注入"变成静默的安全降级。

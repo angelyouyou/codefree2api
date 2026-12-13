@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""一键构建与测试（Windows / macOS / Linux 都能跑，能做哪些事按平台自动裁剪）。
+"""一键构建与测试（Windows / macOS 两个交付平台，能做哪些事按平台自动裁剪）。
 
 为什么要有这个脚本：Makefile 里每个目标只解决一件事（`build`/`test`/`lint`/`matrix`/
 `release`/`uc-coverage`），"发版前该跑的全都跑一遍"一直靠人按顺序敲命令——顺序错
@@ -9,16 +9,19 @@
 
 平台边界（是"这台机器做不到"，不是"没做"）：
 
-| 步骤 | Windows | macOS | Linux |
-|---|---|---|---|
-| 交叉编译四平台 CLI | ✅ | ✅ | ✅ |
-| 冒烟 windows 二进制 | ✅ | ⛔ 跳过（PE 跑不了） | ⛔ 跳过 |
-| 冒烟 darwin 二进制 | ⛔ 跳过（Mach-O 跑不了） | ✅ | ⛔ 跳过 |
-| Win32 托盘 / `-desktop-selftest` | ✅ | ⛔ 跳过 | ⛔ 跳过 |
-| Windows exe 图标（`.syso` + `.rsrc` 核对） | ✅ | ⛔ 跳过（PE 资源只在 Windows 侧有意义） | ⛔ 跳过 |
-| 安装/卸载脚本（真装真卸） | ✅ | ⛔ 跳过（PowerShell + HKCU） | ⛔ 跳过 |
-| `.app` 离线组装 + 结构校验 | ✅ | ✅ | ✅ |
-| `.app` 签名 / DMG | ⛔ 跳过（需 macOS 工具链） | ✅ | ⛔ 跳过 |
+| 步骤 | Windows | macOS |
+|---|---|---|
+| 交叉编译四平台 CLI | ✅ | ✅ |
+| 冒烟 windows 二进制 | ✅ | ⛔ 跳过（PE 跑不了） |
+| 冒烟 darwin 二进制 | ⛔ 跳过（Mach-O 跑不了） | ✅ |
+| Win32 托盘 / `-desktop-selftest` | ✅ | ⛔ 跳过 |
+| Windows exe 图标（`.syso` + `.rsrc` 核对） | ✅ | ⛔ 跳过（PE 资源只在 Windows 侧有意义） |
+| 安装/卸载脚本（真装真卸） | ✅ | ⛔ 跳过（PowerShell + HKCU） |
+| `.app` 离线组装 + 结构校验 | ✅ | ✅ |
+| `.app` 签名 / DMG | ⛔ 跳过（需 macOS 工具链） | ✅ |
+
+**Linux 不是交付平台**（ADR-0005）：本脚本在 Linux 上直接以退出码 2 拒绝运行，
+而不是"跳过大半步骤后打印一堆绿"——那会让人误以为 Linux 受支持。
 
 所以"Windows + macOS 一键"指的是**一条命令产出两边的可交付物并跑完本机能跑的全部验证**；
 macOS 的运行时行为（菜单栏交互、`open`、真实安装）只能在 macOS 真机上跑同一个脚本得到，
@@ -31,7 +34,7 @@ macOS 的运行时行为（菜单栏交互、`open`、真实安装）只能在 m
     python3 scripts/ci.py --with-release   # 追加四平台发布归档 + checksums + 篡改自检
     python3 scripts/ci.py --version 1.9.0  # 显式版本号（默认 dev）
 
-退出码：0 全通过（跳过不算失败）；1 有步骤失败；2 环境不满足（如找不到 go）。
+退出码：0 全通过（跳过不算失败）；1 有步骤失败；2 环境不满足（如找不到 go、在 Linux 上运行）。
 """
 import argparse
 import json
@@ -521,7 +524,7 @@ def platform_notes():
         lines.append("Windows 产物：本机只验了构建与元数据（PE、GOOS/GOARCH、CGO=0），**运行时未执行**。")
         lines.append("Windows 运行时（托盘、-H windowsgui、桌面包冒烟）必须在 Windows 上跑同一条命令复核。")
     else:
-        lines.append("本机（Linux）两个平台的产物都只验构建与元数据，运行时均未执行。")
+        lines.append("本机（非交付平台）不受支持：Linux 既无打包产物也不进 CI（ADR-0005）。")
     lines.append("macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），"
                  "真机 launchctl 与登录触发未验。")
     lines.append("macOS 菜单栏（AppKit/NSStatusItem）**已实现**（src/cmd/server/desktop_darwin.go/.m/.h），"
@@ -542,7 +545,7 @@ def platform_notes():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="一键构建与测试（Windows / macOS / Linux）")
+    parser = argparse.ArgumentParser(description="一键构建与测试（Windows / macOS）")
     parser.add_argument("--version", default="dev", help="写入产物的版本号（默认 dev）")
     parser.add_argument("--go", help="go 可执行文件路径（默认 PATH 里的 go）")
     parser.add_argument("--quick", action="store_true", help="只跑静态检查与单测")
@@ -557,6 +560,13 @@ def main():
     parser.add_argument("--list", action="store_true", help="列出所有步骤的 sid 与标题后退出")
     args = parser.parse_args()
     setup_stdout()
+
+    # 交付平台只有 Windows 与 macOS（ADR-0005）。在 Linux 上"跑一半再跳过一半"
+    # 会给出误导性的绿色结论，所以这里直接拒绝，并说明去哪儿看原因。
+    if not IS_WIN and not IS_MAC:
+        log("本脚本只在交付平台（Windows / macOS）上运行；当前 %s 不在交付范围。" % sys.platform)
+        log("原因见 docs/adr/0005-drop-linux-support.md。")
+        return 2
 
     go = find_go(args.go)
     if not go:

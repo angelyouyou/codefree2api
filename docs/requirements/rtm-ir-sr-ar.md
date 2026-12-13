@@ -85,7 +85,7 @@
 | IR-005 | CodeFree 授权三模式 | oauth（PKCE 弹窗+轮询）/ auto（codefree-o 导入）/ environment | 逆向实测 | ✅ 关闭（2026-12-13：三条路都闭合。oauth = 真实账号浏览器整遍 + 回调粘贴；environment = `CODEFREE_*` 直连只读；**auto = 真的导入**：`internal/auth/codefreeo` 解 `v1:<iv>:<ct>:<tag>`（AES-256-GCM，key=`SHA-256("codefree-o-refresh-token-local-encryption-key-v1")`，口令从 codefree-o 混淆包里的字符串数组解出），真实样本解出的 13 字符令牌向上游换回 200 + 新 cf 令牌；失败按「没登录态」静默降级 oauth，上游拒绝则告警但继续启动。诚实边界：干净机器完整链路未跑） |
 | IR-006 | 凭据生命周期与安全存储 | 自动刷新（singleflight）、私有权限原子写入、脱敏 | 逆向实测 | ✅ 关闭（双链刷新 singleflight + `epoch` 判序丢弃注销后的回写；原子写 + **两平台私有权限都已闭合**：POSIX `chmod 0600`，Windows 写受保护 DACL 并由 `icacls` 实测断言，见 §5.5.5；日志/`/healthz` 零敏感内容由 grep 断言） |
 | IR-007 | Web 控制台 | 七视图、原生 JS、go:embed、明暗主题 | 逆向实测 | ✅ 关闭（七视图 + `go:embed` 单二进制 + 明暗主题 cookie；控制台 smoke 44 项、授权流 23 项；v1.27 修「浅色模式侧边栏不变浅」并加 `theme_test.go` 回归守卫） |
-| IR-008 | 一键接入 | `/setup.sh`（macOS/Linux）+ `/setup.ps1`（Windows）等价安装器 | 逆向实测 | ✅ 关闭（两脚本各自实测 + 对拍 31 断言；真实客户端联动见 SR-008-03/05 备注） |
+| IR-008 | 一键接入 | `/setup.sh`（macOS）+ `/setup.ps1`（Windows）等价安装器 | 逆向实测 | ✅ 关闭（两脚本各自实测 + 对拍 31 断言；真实客户端联动见 SR-008-03/05 备注。Linux 不在交付范围，ADR-0005） |
 | IR-009 | 网关可选鉴权 | gateway_auth_required（缺省无鉴权），Bearer 校验 | 逆向实测 | ✅ 关闭（`requireGatewayAuth` 覆盖 7 个 `/v1` 处理器；UC-AUT-01~04 用例） |
 | IR-010 | 响应留档与统计 | SQLite 留档、cursor 分页、级联删除、168h 清理 | 逆向实测 | ✅ 关闭（留档/游标/级联/清理/摘要与控制台三个查询端点已实测，§16.10；v1.31 补长跑：`scripts/check-soak.py` 限速 40 req/s 压 20 s（808 次请求）0 失败、p95 59 ms、库 5.1 MB、`responses` 行数 == `/v1/responses` 成功数、168h 重启不动档、1s 重启清空留档而 `requests` 保留，§18.11） |
 | IR-011 | 配置体系 | flag > env > yaml > 默认，四级合并与校验 | 逆向实测 | ✅ 关闭（`internal/config`：四级合并 + 逐字段来源标记 + `Validate` 幂等告警；25 用例，含示例 yaml 键覆盖率三例） |
@@ -335,6 +335,11 @@
 - **编号可机读性**：主矩阵与附录 A 已消除 `UC-XXX-01,02,04` 这类省略前缀的简写，一律写全 `UC-XXX-01, UC-XXX-02, UC-XXX-04` ✅
 - **状态覆盖**：四张表（IR/SR/AR/UC）逐行带状态列 ✅
 - **双平台覆盖**：平台专属用例 `UC-WIN-01~03`（Windows）、`UC-MAC-01~07`（macOS），其余 **全 UC 双平台执行**（SR-019-01 强制）；`UC-MAC-*` 的逐条状态见 §5.1（v1.19 补挂）✅
+- **平台范围收敛（2026-12-13，ADR-0005）**：Linux 全形态（CLI 与桌面）**不再交付**，
+  Linux 平台实现、`deploy/linux/` systemd 单元、ufw 防火墙文案均已删除；CI 的 ubuntu 作业
+  全部迁到 `macos-latest`，`build` 矩阵只剩 windows/macos。IR/SR/AR/UC 编号未变、
+  用例集合未变——删掉的是"从没被验过"的那部分承诺，不是已验证的覆盖。
+  代码在 Linux 上仍可编译，但 `platform.DataDir()` 返回 `ErrUnsupportedPlatform`，启动即拒绝。
 - **黑盒终局（2026-12-09）**：#1/#3/#5/#6/#7 闭合、#4 证据定论、#2 延后至 M1。**全部 ⏸ 阻塞已解除，M0~M5 可全量开工。**
 - **与原版逐字段对拍（v1.14，2026-12-10）**：`tests/diff/` 起双进程跑同一份 32 用例矩阵，**28 一致 / 4 已登记差异 / 0 非预期差异**；据此修正 12 处入站契约（《设计文档》§18.5）。`UC-DIFF-04`、`UC-DIFF-05` 关闭，`UC-RSP-12` 补挂 `SR-002-01`；`UC-DIFF-01/02/03` 仍 ⏸（真实凭据 + mitmproxy）。编号校正：`UC-DIFF-06` 独立于控制台对拍。守卫 `scripts/check-traceability.py` 已接入 `make lint`。
 - **UC 覆盖报告（v1.18 建立 / v1.19 重跑）**：`tests/coverage/uc-coverage.json` + `scripts/uc-coverage.py` + `docs/assets/uc-coverage.md`。§15 的 128 条逐条归属：自动可跑 82、部分自动化 30、需真凭据 4、需真机 10、需界面 2、依赖未实现 0；可执行 **105 条实跑 105 通过**（83 批 `go test` + 13 个脚本检查）。v1.19 重跑后 `blocked` 清零，代价是 `partial` 从 25 涨到 30——菜单模型/plist/`schtasks` 参数都能单测，但"图标真的出现、点击真的生效"单测证明不了，只能靠人工清单（《设计文档》§9.6）。把这些项写成 `auto` 才是真自欺。

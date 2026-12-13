@@ -39,7 +39,7 @@
 
 | 类别 | 处数 | 分布 | 严重度 |
 |---|---|---|---|
-| R1 文件头缺失 | 11 | `config/{env,file,flags,validate}.go`、`config_test.go`、`platform/datadir_{windows,darwin,linux,other}.go`、`platform/datadir_test.go`、`console/embed_test.go` | 中（可维护性） |
+| R1 文件头缺失 | 11 | `config/{env,file,flags,validate}.go`、`config_test.go`、`platform/datadir_{windows,darwin,other}.go`、`platform/datadir_test.go`、`console/embed_test.go` | 中（可维护性） |
 | R2 导出字段无文档 | 17 | `Config` 全部 17 个导出字段 | **高**（跨包契约无说明，单位/默认值靠猜） |
 | R3 常量无注释 | 3 | `AuthModeAuto/OAuth/Environment`（各自有注释但常量块无组注释——**属守卫过严，已修规则**） | 低（规则缺陷） |
 | R4 测试函数无注释 | 5 | `TestInvalidAuthMode`、`TestListenAddrInvalid`、`TestMaxConcurrentInvalid`、`TestRetentionParsing`、`TestEnsureDirEmpty` | 中 |
@@ -65,7 +65,7 @@
 | `internal/platform/datadir.go` | 58 | 16 | 36 | 30.8% | 合理（含 0700 安全理由） |
 | `internal/platform/datadir_windows.go` | 30 | 6 | 18 | 25.0% | 合理 |
 | `internal/platform/datadir_darwin.go` | 25 | 6 | 13 | 31.6% | 合理 |
-| `internal/platform/datadir_linux.go` | 28 | 6 | 16 | 27.3% | 合理 |
+| ~~`internal/platform/datadir_linux.go`~~ | — | — | — | — | 已删除（ADR-0005：Linux 不再交付） |
 | `internal/platform/datadir_other.go` | 24 | 5 | 13 | 27.8% | 合理 |
 | `internal/platform/datadir_test.go` | 93 | 10 | 76 | 11.6% | 合理 |
 | `web/console/embed.go` | 27 | 12 | 9 | 57.1% | 偏高但正常（短文件，主体就是说明） |
@@ -86,7 +86,7 @@
 | `flags.go` | ✅ 新增 | ✅ `flagValues` 与 `set` 表 | ✅ `fs.Visit` 判定显式设置的**原因**（否则会盖掉 env/file）、`Usage` 置空原因、`parseRetention` 双写法 | **合格** |
 | `validate.go` | ✅ 新增 | ✅ `Validate` 契约（error vs warning） | ✅ 幂等实现方式、非回环告警的安全含义、https 例外、空主机名不算回环 | **合格** |
 | `datadir.go` | ✅ 包文档 + §4.3/§9.4 依据 | ✅ `ErrNoDataDir`、3 个导出函数、返回三元组语义 | ✅ 三级探测顺序、`EvalSymlinks` 为何必要、**0700 与 token 同目录的关系** | **合格** |
-| `datadir_{windows,darwin,linux,other}.go` | ✅ 新增（置于 `//go:build` 之上） | ✅ `platformDataDir` 各一处 | ✅ 各自路径惯例与依据章节；Linux 明确"不承诺验收" | **合格** |
+| `datadir_{windows,darwin,other}.go` | ✅ 新增（置于 `//go:build` 之上） | ✅ `platformDataDir` / `platformSupported` 各一处 | ✅ 各自路径惯例与依据章节；非交付平台明确"能编译不等于支持" | **合格** |
 | `embed.go` | ✅ 包文档 + §16.7 依据 | ✅ `FS`/`Asset`/`Names` | ✅ `Names` 必须与 `//go:embed` 同步、缺失只会在运行时 404 | **合格** |
 | `config_test.go` | ✅ 新增 | ✅ `harness` 等辅助类型 | ✅ 每个 UC 用例标注"验证什么"，错误路径注明"为何必须失败" | **合格** |
 | `datadir_test.go` | ✅ 新增 | — | ✅ 说明"只断言平台无关契约"以避免硬编码路径 | **合格** |

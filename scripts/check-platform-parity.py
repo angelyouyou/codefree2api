@@ -41,14 +41,17 @@ PROBE_FIELDS = ["error.type", "error.code", "object", "type"]
 
 
 def canonical_host(label):
-    """把文件名里的平台标签归一到 registry 用的三个词。"""
+    """把文件名里的平台标签归一到 registry 用的两个交付平台词。
+
+    Linux 刻意**不再归一**：对拍只发生在两个交付平台之间（ADR-0005）。
+    若哪天有人塞进一份 linux 快照，它落的标签就是原始字符串，不会与
+    windows/macos 混为一谈，从而在报告里显形而不是被静默吸收。
+    """
     low = label.lower()
     if "win" in low:
         return "windows"
     if "mac" in low or "darwin" in low:
         return "macos"
-    if "linux" in low or "ubuntu" in low:
-        return "linux"
     return low
 
 

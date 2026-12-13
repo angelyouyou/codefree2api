@@ -1,7 +1,7 @@
 // singleton_test.go 覆盖单实例锁：重复获取被拒、释放后可再次获取、
 // Release 幂等、空名称拒绝、不同名称互不干扰。
 //
-// 这些用例在两个平台上跑同一份代码：Windows 走命名互斥体，macOS/Linux 走 flock。
+// 这些用例在两个交付平台上跑同一份代码：Windows 走命名互斥体，macOS 走 flock。
 // 跨进程语义由 cmd/server 的 TestSecondInstanceRejected 用真实二进制验证
 // （同进程内的两次 Acquire 只能证明"同一进程第二次被拒"）。
 

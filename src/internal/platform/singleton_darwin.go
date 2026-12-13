@@ -1,6 +1,6 @@
-//go:build linux || darwin
+//go:build darwin
 
-// singleton_unix.go 用 flock 锁文件实现单实例锁（macOS 与 Linux 共用）。
+// singleton_darwin.go 用 flock 锁文件实现单实例锁（macOS 实现）。
 //
 // 为什么用 flock 而不是"写 pid 文件再检查进程是否存在"：
 //   - pid 会被复用，误判会拒绝合法启动；
@@ -10,6 +10,9 @@
 //
 // 锁文件放在**数据目录**里，而不是固定路径：不同数据目录的实例本就服务不同配置，
 // 应当允许并存；这也是错误信息里"指定不同的数据目录"能生效的原因。
+//
+// Linux 上这段代码同样成立，但 Linux 已不在交付范围（ADR-0005）：那里的
+// newSingleton 走 singleton_other.go 的"明确不支持"分支。
 
 package platform
 

@@ -1,12 +1,12 @@
 //go:build !windows
 
-// addrinuse_unix.go 判定监听失败是否由"端口被占用"引起，并找出占用者 PID（macOS / Linux 实现）。
+// addrinuse_unix.go 判定监听失败是否由"端口被占用"引起，并找出占用者 PID（macOS 实现）。
 //
-// Unix 上 net.Listen 的底层 errno 就是 EADDRINUSE（macOS 48、Linux 98），
+// POSIX 上 net.Listen 的底层 errno 就是 EADDRINUSE（macOS 为 48），
 // 与 syscall.EADDRINUSE 一致，因此直接 errors.Is 即可；内层还有
 // *net.OpError / *os.SyscallError 两层包装，errors.Is 会自动逐层展开。
 //
-// 找 PID 用 `lsof -t`：macOS 与多数 Linux 发行版自带 lsof，且 `-t` 只输出 PID，
+// 找 PID 用 `lsof -t`：macOS 自带 lsof，且 `-t` 只输出 PID，
 // 不用解析列宽或标题行。取不到就返回错误——提示里少一行比给错 PID 好，
 // 所以这里绝不做"猜一个"的兜底。**本机（Windows）无法执行这条分支**，属未实测代码。
 

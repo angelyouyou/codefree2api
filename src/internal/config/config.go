@@ -259,7 +259,7 @@ type Options struct {
 // Load 用进程真实参数与环境变量加载配置（等价于 LoadWith 的零注入形式）。
 //
 // cmd/server 走 LoadWith 注入 platform 能力；本函数保留给脚本、测试与工具使用，
-// 此时数据目录退回 os.UserConfigDir()（Linux 上与 platform 的 XDG 路径略有差异，见 §4.5）。
+// 此时数据目录退回 os.UserConfigDir()（与 platform 的用户级路径可能略有差异，见 §4.5）。
 func Load(args []string) (*Config, error) {
 	return LoadWith(Options{Args: args, Getenv: os.Getenv})
 }

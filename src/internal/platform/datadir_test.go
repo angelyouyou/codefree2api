@@ -1,7 +1,7 @@
 // datadir_test.go 验证数据目录探测、目录创建权限与可执行文件目录解析。
 //
 // 只断言与平台无关的契约（绝对路径、目录名、0700、幂等），不硬编码 %APPDATA% 等
-// 具体路径，这样同一份测试在 Windows/macOS/Linux 都能跑。
+// 具体路径，这样同一份测试在 Windows/macOS 都能跑。
 
 package platform
 
@@ -77,7 +77,7 @@ func TestExecutableDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取目录失败: %v", err)
 	}
-	// go test 的二进制就在该目录；至少在 Windows/Linux/macOS 上应能找到含包名或 .test 的文件。
+	// go test 的二进制就在该目录；至少在 Windows/macOS 上应能找到含包名或 .test 的文件。
 	found := false
 	for _, e := range entries {
 		name := strings.ToLower(e.Name())
@@ -88,6 +88,24 @@ func TestExecutableDir(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("目录 %q 中未找到测试二进制，ExecutableDir 可能解析错误", dir)
+	}
+}
+
+// TestPlatformSupportedOnlyDeliveredOS 钉住交付范围：只有 Windows 与 macOS 返回 true。
+//
+// 这条断言看着像废话，作用却是负向守卫（ADR-0005）：谁把 Linux 加回
+// datadir_other.go 的 platformSupported，这条会立刻变红——而不是等到某天有人
+// 在 Linux 上跑起来一堆没人验过的路径。
+func TestPlatformSupportedOnlyDeliveredOS(t *testing.T) {
+	switch runtime.GOOS {
+	case "windows", "darwin":
+		if !platformSupported() {
+			t.Fatalf("%s 属于交付平台，platformSupported 应为 true", runtime.GOOS)
+		}
+	default:
+		if platformSupported() {
+			t.Fatalf("%s 不属于交付平台，platformSupported 应为 false", runtime.GOOS)
+		}
 	}
 }
 

@@ -19,7 +19,7 @@
 ## 运行
 
 ```bash
-# setup.sh 功能测试（macOS / Linux 直接跑；Windows 用 Git Bash）
+# setup.sh 功能测试（macOS 直接跑；Windows 用 Git Bash）
 bash tests/setup/run.sh
 PYTHON='C:/path/to/python.exe' bash tests/setup/run.sh --keep   # 保留现场
 
@@ -50,7 +50,7 @@ make setup-parity        # parity.py
 | F | 鉴权模式（mock 要求 Bearer） | 未给 key 失败、正确 key 写入 provider 与 env、错误 key 被拒 | 8 |
 | G | PATH 里没有 `codex`/`claude`/`omo` | 安装仍以 0 退出，三类配置全部写入（回归"裸 `return` 被 `set -e` 当成失败"的缺陷） | 5 |
 
-**Windows 上 `run.sh` 会跳过 4 条权限断言**（`0600`/`0755`）：Windows 不实现 POSIX 权限位，MSYS 一律回报 644，`umask 077` + `chmod` 必须在 macOS/Linux 上复核——跳过会打印 `skip` 行，不算通过。
+**Windows 上 `run.sh` 会跳过 4 条权限断言**（`0600`/`0755`）：Windows 不实现 POSIX 权限位，MSYS 一律回报 644，`umask 077` + `chmod` 必须在 macOS 上复核——跳过会打印 `skip` 行，不算通过。Linux 不在交付范围（ADR-0005），不作为复核环境。
 
 ## `run.ps1` 用例分组（`setup.ps1`）
 
@@ -99,6 +99,6 @@ make setup-parity        # parity.py
 |---|---|
 | 真实 daemon 重启 | `pkill` / `launchctl` / `schtasks` 分支在替身下不触发；真实 Codex daemon 重启未验证 |
 | 真实客户端联动 | `omo auth check`、`claude` 对话、`codex debug models` 的真实输出未验证，只验证调用契约 |
-| POSIX 权限位 | Windows 不模拟 `0600`/`0755`，权限断言只在 macOS/Linux 有意义（`run.sh` 在 Windows 上跳过 4 条） |
-| MSYS PATH | 在 Git Bash 上 `PATH` 必须用 POSIX 形式（`/c/...`），Windows 形式（`C:/...`）会让 `command -v` 找不到替身；这只影响开发机测试，不影响 macOS/Linux 目标平台 |
+| POSIX 权限位 | Windows 不模拟 `0600`/`0755`，权限断言只在 macOS 有意义（`run.sh` 在 Windows 上跳过 4 条） |
+| MSYS PATH | 在 Git Bash 上 `PATH` 必须用 POSIX 形式（`/c/...`），Windows 形式（`C:/...`）会让 `command -v` 找不到替身；这只影响开发机测试，不影响 macOS 目标平台 |
 | 真实网关 | 对拍用 mock；真实二进制的联调另有手工实测（见设计文档 §8.3） |

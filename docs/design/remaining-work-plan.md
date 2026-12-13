@@ -42,7 +42,7 @@ UC-MAC-06/07（DMG 出包与离线降级）、SR-007-02 + A-18 + UC-UI-08 的 Sa
 > v1.31 移出：SR-019-01/02 + UC-DIFF-06 + A-44 + IR-019（双平台 128 条一致）、
 > SR-013-01 + A-30 + UC-BLD-02（另外三个产物的运行时）、**SR-014-01 + A-32 + UC-MIG-01/03
 > （Windows↔macOS 互拷）**——它们不再是"等机器"，而是"等一次真跑"：GitHub Actions 上就有
-> macOS/linux runner，缺的是流水线而不是机器。迁移那项的做法是**两台 runner 交换数据目录**
+> macOS runner，缺的是流水线而不是机器。迁移那项的做法是**两台 runner 交换数据目录**
 > （Windows 导出 → macOS 解包启动，反向再来一遍），不是"等一台 Mac 放在手边"，见《设计文档》§18.12。
 >
 > 仍在表里的一项：UC-MIG-03 的「ACL 自动修正」（迁过来的目录权限不对时自动修好）。
@@ -70,7 +70,8 @@ CI 的 `desktop-macos-latest` job 现在会**真的**在 macOS 上 `CGO_ENABLED=
 前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了
 `-print-firewall-command`（横幅、安装脚本、文档取同一份文本）与 `scripts/check-firewall.py`
 （在 `windows-latest` 的提权 runner 上真建规则 → 回读 7 项 → 删净 → 2 项负向对照，硬门禁）。
-本机（普通用户）该脚本如实退 3，不冒充通过；macOS pf / Linux ufw 仍只验文案，**没有**被算作已验证。
+本机（普通用户）该脚本如实退 3，不冒充通过；macOS pf 仍只验文案，**没有**被算作已验证。
+Linux 的 ufw 文案已随 Linux 支持一并删除（ADR-0005）。
 详见《设计文档》§18.10。
 
 ### 1.5 一条曾被误当「已通过」的项——现已真跑关闭

@@ -154,7 +154,7 @@ open "dist/release/CodeFree 2API.app"     # DMG 也产在 dist/release/codefree2
 回退规则：如果 exe 同目录已经存在原版的 `data\`（或 `data/`），程序会**沿用那份目录**，避免"升级后
 授权和历史记录看起来丢了"。显式指定用 `-data-dir` 或 `CODEFREE2API_DATA_DIR`。
 
-**权限（v1.29 起两平台都真的收紧）**：数据目录一律由程序自己改成"仅当前用户可访问"——macOS/Linux 是
+**权限（v1.29 起两平台都真的收紧）**：数据目录一律由程序自己改成"仅当前用户可访问"——macOS 是
 `chmod 0700`，Windows 是写一份**受保护的 DACL**（断开继承，只保留当前用户 + `SYSTEM` +
 `Administrators`）。凭据文件 `codefree-auth.json` 更严：`0600` / 同样的三条 ACE。
 
@@ -203,7 +203,7 @@ icacls "$env:APPDATA\codefree2api\codefree-auth.json"
 一键安装脚本（网关自己提供，只接受本机回环访问）：
 
 ```bash
-curl -fsS http://127.0.0.1:7864/setup.sh | sh      # macOS / Linux
+curl -fsS http://127.0.0.1:7864/setup.sh | sh      # macOS
 ```
 
 ```powershell
@@ -263,7 +263,7 @@ schtasks /Delete /TN codefree2api /F        # 取消
 
 **迁移**：拷贝数据目录到新机器 → 装新包 → 首次启动前设 `CODEFREE2API_DATA_DIR` 指过去。
 权限不用手工修：拷过来的文件会带着源机器的 DACL/权限位，而本程序启动时会对数据目录和
-`codefree-auth.json` 各做一次收紧（Windows 重写 DACL、macOS/Linux 重设 `0700`/`0600`），
+`codefree-auth.json` 各做一次收紧（Windows 重写 DACL、macOS 重设 `0700`/`0600`），
 `gateway.log` 里能看到「授权文件权限已收紧」。**但令牌本身不跨用户有效**：上游把刷新令牌
 与设备/会话绑定，换人使用仍应重新登录一次。
 
@@ -307,7 +307,8 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 |---|---|---|
 | 双击 exe 没反应，也没有托盘图标 | 桌面版被 SmartScreen/杀软拦了，或该会话没有通知区域 | 右键属性解除锁定；用 `-desktop-selftest` 看退出码（3=无通知区域） |
 | 控制台打不开 | 进程没起来，或端口被占 | 看控制台窗口/日志；换 `-listen-addr 127.0.0.1:8080` |
-| 启动即退出，提示「端口已被占用」 | 同端口已有别的进程（多半是本程序的旧实例） | 提示里直接给出占用者 PID：Windows `taskkill /PID <PID> /F`，macOS/Linux `kill <PID>`；确认那是旧实例再结束，别误杀别的服务 |
+| 启动即退出，提示「端口已被占用」 | 同端口已有别的进程（多半是本程序的旧实例） | 提示里直接给出占用者 PID：Windows `taskkill /PID <PID> /F`，macOS `kill <PID>`；确认那是旧实例再结束，别误杀别的服务 |
+| 启动即退出，提示「当前操作系统不在交付范围内」 | 在 Linux 或其他非交付平台上运行 | 本项目只交付 Windows 与 macOS（ADR-0005）；Linux 上没有任何受支持的产品形态，不要用它做迁移或部署 |
 | 控制台显示「未授权」，请求 502 | 上游登录态缺失或过期 | 点「登录 CodeFree」重新授权；确认没有和原版共用同一份授权 |
 | 点「登录 CodeFree」后弹窗停在 `www.srdcloud.cn/404…` | 上游页面按自己的会话判断后给了 404（v1.23 已修正我们发出的授权地址形状；若仍出现，是云端会话/权限问题） | 确认浏览器已登录 `www.srdcloud.cn`；若页面显示了回调地址，直接粘到底部输入框完成登录；否则重新点一次登录 |
 | 授权页登录完没有跳回本机 | 授权页只展示了回调地址（或浏览器拦了本机跳转） | 复制整串回调地址（含 `code=…`）粘到授权面板输入框，点「用粘贴的内容完成登录」 |
@@ -321,6 +322,10 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 ---
 
 ## 9. 平台边界（如实清单）
+
+> **Linux 不在交付范围**（ADR-0005）：没有构建目标、没有安装包、没有 systemd 单元、没有防火墙命令，
+> CI 也不在 Linux 上跑。代码在 Linux 上仍可编译，但 `platform.DataDir` 会直接拒绝启动——
+> 这是刻意的失败方式，不是待修的缺陷。
 
 | 项 | Windows | macOS |
 |---|---|---|

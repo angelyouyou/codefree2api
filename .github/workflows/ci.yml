@@ -11,7 +11,9 @@ env:
 jobs:
   guard:
     name: 仓库守卫（编码 / 编号 / 注释）
-    runs-on: ubuntu-latest
+    # 交付平台只有 Windows 与 macOS（ADR-0005），CI 也不再在 Linux 上跑任何作业：
+    # 跑得越多，"Linux 看起来能用"这个错觉越强。
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -45,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -55,7 +57,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: 单元测试（含 -race，三平台各跑一遍）
+      - name: 单元测试（含 -race，两个交付平台各跑一遍）
         shell: bash
         run: cd src && go test ./... -race -count=1
       - name: 静态检查
@@ -68,14 +70,14 @@ jobs:
       # .m 与 stub 必须各归各位：目标平台上出现 .m 而本次构建没开 cgo，包直接不合法
       # （Objective-C source files not allowed when not using cgo or SWIG）。
       # 在非 darwin 宿主上 `go build` 看不出这一点，所以用 `go list` 读文件筛选结果——
-      # 它不需要 C 编译器，三个 runner 都能跑。
+      # 它不需要 C 编译器，两个 runner 都能跑。
       - name: macOS 菜单栏文件门控（.m 只在 desktop+cgo 下参与）
         shell: bash
         run: python scripts/check-darwin-cgo-gating.py
       - name: 四平台交叉编译 + 产物元数据校验 + 本机冒烟
         shell: bash
         # 矩阵是交叉编译，任一 runner 都能产出四个产物；"本机冒烟"只跑与本机同目标的那一个，
-        # 因此三个 runner 合起来覆盖 windows/amd64 与 darwin/amd64|arm64 的真实启动。
+        # 因此两个 runner 合起来覆盖 windows/amd64 与 darwin/amd64|arm64 的真实启动。
         run: python scripts/build-matrix.py --version "ci-${{ github.sha }}"
       - name: 构建本机目标二进制
         shell: bash
@@ -105,7 +107,7 @@ jobs:
           path: dist/migration/fixture-${{ matrix.os }}.tar.gz*
 
       # 跨平台对拍的第一步：在**本平台**真起一次服务，跑同一份黑盒请求矩阵。
-      # 三个 runner 各产一份 probe-<平台>.json，最后由 parity 作业相减。
+      # 两个 runner 各产一份 probe-<平台>.json，最后由 parity 作业相减。
       # 没有这一步，"双平台一致"就只能靠嘴说——两边的结果从来没放在一起比过。
       - name: 平台黑盒探测（未授权路径 32 例，供 IR-019 对拍）
         shell: bash
@@ -120,7 +122,7 @@ jobs:
           if-no-files-found: error
 
       # UC-SEC-04：把 `-print-firewall-command` 打印的那一行**原样执行**，回读五项属性，
-      # 再删干净。只在 Windows 上做：macOS/Linux 的 pf/ufw 没有可回读的规则接口，
+      # 再删干净。只在 Windows 上做：macOS 的 pf 没有可回读的规则接口，
       # 在那两台上"验证"只能验证字符串，而那本来就由单元测试覆盖（见 §18.10）。
       # windows-latest 的 runner 进程是提权的，所以这里必须真跑，不允许以
       # 「没有管理员权限」跳过——跳过就等于这条需求永远没人验。
@@ -132,11 +134,11 @@ jobs:
           [ -f "$bin.exe" ] && bin="$bin.exe"
           python scripts/check-firewall.py --bin "$bin"
 
-      # IR-010 / SR-010-02 / A-27：长跑 + 留档清理。只在 ubuntu 上跑一份（判据与平台无关，
+      # IR-010 / SR-010-02 / A-27：长跑 + 留档清理。只在 macOS 上跑一份（判据与平台无关，
       # 没必要三台机器各烧 1 分钟）；判据是「0 失败 + 行数对得上 + 168h 不动档 + 1s 清空」，
       # 见 §18.11。本机用 scripts/ci.py 的 soak 步骤跑同样的脚本。
       - name: 长跑与留档清理（假上游限速施压 30 s + 168h/1s 双对照）
-        if: runner.os == 'Linux'
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           bin="dist/host/codefree2api-server"
@@ -239,9 +241,9 @@ jobs:
   coverage:
     name: UC 覆盖报告（128 条逐条归属 + 真跑）
     # 这台 job 跑的是仓库里的 86 批 go test + 15 个脚本检查，其中不少检查是本机
-    # Windows 环境写成的（sh/ps1 对等、计划任务、DACL 等）。放在 ubuntu 上会有两类
+    # Windows 环境写成的（sh/ps1 对等、计划任务、DACL 等）。放在 macOS 上会有两类
     # 噪音：缺 powershell 被当成"用例失败"，以及根本验不了 Windows 侧的用例。
-    # 所以宿主固定 windows-latest；Linux 侧的诚实信号由单元测试矩阵（三平台）提供。
+    # 所以宿主固定 windows-latest；另一侧的诚实信号由单元测试矩阵（两个交付平台）提供。
     runs-on: windows-latest
     needs: [guard]
     steps:
@@ -317,7 +319,7 @@ jobs:
   # 才参与对拍，一侧环境缺失记"未对拍"，不冒充一致。
   parity:
     name: 双平台一致性对拍（IR-019）
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     needs: [build, coverage, coverage-macos]
     steps:
       - uses: actions/checkout@v4
@@ -352,7 +354,7 @@ jobs:
 
   release:
     name: 发布打包与 checksums
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     needs: [guard, build]
     steps:
       - uses: actions/checkout@v4
@@ -377,7 +379,7 @@ jobs:
 
   console:
     name: 控制台前端契约测试
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -396,7 +398,7 @@ jobs:
 
   platform-isolation:
     name: 平台无关包边界检查
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

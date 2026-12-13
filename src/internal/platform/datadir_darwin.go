@@ -13,6 +13,9 @@ import (
 
 const appDirName = "codefree2api"
 
+// platformSupported 表示本平台在交付范围内（macOS 是）。
+func platformSupported() bool { return true }
+
 // platformDataDir 返回 ~/Library/Application Support/codefree2api。
 // macOS 惯例：Application Support 用于非用户可见的应用数据。
 func platformDataDir() string {

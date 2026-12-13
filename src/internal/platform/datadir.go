@@ -1,4 +1,4 @@
-// Package platform 收敛两个平台的差异：数据目录、可执行文件目录、私有文件权限、
+// Package platform 收敛两个交付平台的差异：数据目录、可执行文件目录、私有文件权限、
 // 单实例锁与开机自启。
 //
 // 本文件只放与平台无关的公共逻辑；平台分支在同目录的 datadir_<goos>.go 中用构建标签实现。
@@ -13,6 +13,14 @@ import (
 
 // ErrNoDataDir 表示既拿不到用户级数据目录，也拿不到可执行文件目录。
 var ErrNoDataDir = errors.New("无法确定数据目录")
+
+// ErrUnsupportedPlatform 表示当前操作系统不在交付范围内。
+//
+// 交付范围只有 Windows 与 macOS（ADR-0005）：Linux 既没有打包产物、没有桌面外壳，
+// 也不进 CI。这里**显式拒绝启动**而不是"凑合跑起来"——一个能跑但没人验过的
+// Linux 构建，比一个明确说"不支持"的构建更容易让人踩坑。
+var ErrUnsupportedPlatform = errors.New(
+	"当前操作系统不在交付范围内：本项目只交付 Windows 与 macOS（见 docs/adr/0005-drop-linux-support.md）")
 
 // 以下三个变量只为可测：生产里就是真实环境，测试里换成临时目录再断言选择顺序。
 var (
@@ -35,6 +43,9 @@ var (
 //
 // 返回的 fallback 为 true 表示走的是第 2 条，调用方应打印提示说明来源。
 func DataDir() (dir string, fallback bool, err error) {
+	if !platformSupported() {
+		return "", false, ErrUnsupportedPlatform
+	}
 	userPath := userDataDir()
 	exePath, exeErr := exeDirOf()
 

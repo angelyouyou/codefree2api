@@ -59,12 +59,13 @@ expect_mode() {
   expect_eq "$actual" "$2" "$3"
 }
 # Windows 不实现 POSIX 权限位：MSYS 下 stat 一律回报 644，chmod 只影响只读属性。
-# 权限断言在真实目标平台（macOS/Linux）上必须成立，这里明确跳过而不是放宽期望。
+# 权限断言在真实目标平台（macOS）上必须成立，这里明确跳过而不是放宽期望。
+# Linux 不在交付范围（ADR-0005），不再作为复核环境。
 IS_WINDOWS=0
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1 ;; esac
 expect_mode_posix() {
   if [[ "$IS_WINDOWS" == "1" ]]; then
-    printf '  skip  %s（Windows 无 POSIX 权限位，改由 macOS/Linux 验证）\n' "$3"
+    printf '  skip  %s（Windows 无 POSIX 权限位，改由 macOS 验证）\n' "$3"
     return
   fi
   expect_mode "$1" "$2" "$3"

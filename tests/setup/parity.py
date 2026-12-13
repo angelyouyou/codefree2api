@@ -295,8 +295,8 @@ def main():
     args = parser.parse_args()
 
     bash = args.bash or shutil.which("bash") or shutil.which("bash.exe") or r"C:\Program Files\Git\bin\bash.exe"
-    # PowerShell 三个候选：Windows 上是 powershell.exe；Linux/macOS 的 runner 只有 pwsh（PowerShell 7）。
-    # 只探测一个名字会在 Linux 上把"工具没装"变成"用例失败"——那两件事的结论完全不同。
+    # PowerShell 三个候选：Windows 上是 powershell.exe；macOS 的 runner 只有 pwsh（PowerShell 7）。
+    # 只探测一个名字会把"工具没装"变成"用例失败"——那两件事的结论完全不同。
     powershell = args.powershell
     if powershell is None:
         for candidate in ("powershell", "pwsh", "powershell.exe"):

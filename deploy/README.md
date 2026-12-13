@@ -1,12 +1,15 @@
 # 部署脚本
 
-三种形态，按场景选一种即可：
+两种形态，按场景选一种即可：
 
 | 场景 | 用哪个 | 说明 |
 | --- | --- | --- |
 | Windows 桌面用户 | `build/windows/package.ps1` 产出的 zip | 内含带托盘的 exe；自启用包里 `install-autostart.cmd` 或托盘菜单 |
 | macOS 桌面用户 | `build/macos/bundle.sh` 产出的 `.app` | 双击启动并打开控制台；自启用 `deploy/macos/install-autostart.sh` |
-| Linux 服务器 | `deploy/linux/codefree2api.service` | 形态 A（无 GUI），systemd 托管 |
+
+> **Linux 不在交付范围**（ADR-0005）：曾经放在这里的 `linux/codefree2api.service` 已删除。
+> 它会让人以为"Linux 有官方部署方式"，而实际上没有打包、没有门禁、没有真机验收。
+> Linux 上 `platform.DataDir` 会直接拒绝启动并说明原因。
 
 ## 为什么这些脚本都很薄
 

@@ -1,6 +1,6 @@
-//go:build linux || darwin
+//go:build darwin
 
-// singleton_unix_test.go 覆盖 macOS/Linux 特有的锁文件行为：
+// singleton_darwin_test.go 覆盖 macOS 特有的锁文件行为：
 // 锁文件位置、文件名由实例名派生、名字里的路径分隔符不会把锁写到目录外。
 
 package platform
@@ -24,7 +24,7 @@ func TestLockFileLivesInDataDir(t *testing.T) {
 	}
 	fs, ok := s.(*fileSingleton)
 	if !ok {
-		t.Fatalf("unix 实现应为 *fileSingleton，实际 %T", s)
+		t.Fatalf("macOS 实现应为 *fileSingleton，实际 %T", s)
 	}
 	if got := filepath.Dir(fs.path); got != filepath.Clean(dir) {
 		t.Fatalf("锁文件应在数据目录内，实际 %s", fs.path)
