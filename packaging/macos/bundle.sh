@@ -2,7 +2,7 @@
 # bundle.sh —— 把服务二进制打成 macOS 的 .app（可选再接一个 DMG）。
 #
 # 现状（必须说清楚）：
-#   * 打包本身是完整可用的：双击 .app 会起服务、等 /healthz 就绪、再打开控制台；
+#   * 打包本身是完整可用的：双击 .app 会起服务、等它打印 console_url 再打开控制台；
 #     退出用 Contents/MacOS/stop（或 launchctl）。
 #   * 菜单栏外壳（形态 B）**已实现**：AppKit + CGO，代码在 src/cmd/server/desktop_darwin.m。
 #     因此**打 .app 需要 Command Line Tools（clang）**：没有 C 编译器时链接会失败，
@@ -18,7 +18,7 @@
 #     `xattr -d com.apple.quarantine`（见《安装指南》§5）。
 #
 # 为什么用 launcher.sh 而不是直接把 binary 当 CFBundleExecutable：
-# launcher 负责"起服务 → 等 /healthz 就绪 → 首次打开控制台"；菜单栏图标由二进制
+# launcher 负责"起服务 → 读 console_url 行 → 首次打开控制台"；菜单栏图标由二进制
 # 自身提供（desktop+CGO 的 NSStatusItem），双击后在状态栏出现。
 #
 # 用法：
