@@ -18,10 +18,10 @@
 |---|---|---|---|---|
 | `codefree2api-1.9.0-windows-amd64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,297,652 B | 已实跑验证（53 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 20 项） |
 | `codefree2api-1.9.0-windows-amd64-desktop-setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows amd64 | 待 CI 产出 | 由 Windows CI 真编译 + 静默装/卸端到端（本机 macOS 没有 ISCC，编不出来） |
-| `codefree2api-1.9.0-windows-arm64-desktop-setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows arm64 | 5,851,185 B（dev 实测） | 仅编译 + 静态校验：安装包只允许原生 ARM64 安装，x64 机器装不上，未在 ARM64 真机跑 |
+| `codefree2api-1.9.0-windows-arm64-desktop-setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows arm64 | 约 5.85 MB（dev 实测；字节数随每次构建小幅波动，校验以同目录 `.sha256` 为准） | 仅编译 + 静态校验：安装包只允许原生 ARM64 安装，x64 机器装不上，未在 ARM64 真机跑 |
 | `codefree2api-1.9.0-windows-amd64.zip` | 命令行版 | Windows amd64 | 5,226,990 B | 已实跑验证（`-version` / `/healthz`） |
 | `codefree2api-1.9.0-windows-arm64.zip` | 命令行版 | Windows arm64 | 4,721,731 B | 仅构建 + 元数据（本机 x64 跑不了） |
-| `codefree2api-1.9.0-windows-arm64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 4,787,636 B | 仅构建 + 元数据（PE 头断言 ARM64 + GUI 子系统；未冒烟） |
+| `codefree2api-1.9.0-windows-arm64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 约 5.09 MB（dev 实测；以 `.sha256` 为准） | 仅构建 + 元数据（PE 头断言 ARM64 + GUI 子系统；未冒烟） |
 | `codefree2api-1.9.0-darwin-amd64.tar.gz` | 命令行版 | macOS Intel | 5,192,313 B | 仅构建 + 元数据（需真机复核） |
 | `codefree2api-1.9.0-darwin-arm64.tar.gz` | 命令行版 | macOS Apple Silicon | 4,849,502 B | 仅构建 + 元数据（需真机复核） |
 | `checksums.txt` / `manifest.json` | 摘要与清单 | 通用 | 416 B / 1,490 B | 打包脚本自校验通过 |

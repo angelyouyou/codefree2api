@@ -753,9 +753,17 @@ def write_markdown(path, report):
     header = [
         "# 一键构建与测试报告",
         "",
-        "由 `python3 scripts/ci.py` 生成，平台 `%s`，版本 `%s`，"
+        "由 `python3 scripts/ci.py` 生成于 `%s`，平台 `%s`，版本 `%s`，"
         "通过 %d / 失败 %d / 跳过 %d，用时 %.1fs。"
-        % (report["platform"], report["version"], report["passed"], report["failed"], report["skipped"], report["total_seconds"]),
+        % (
+            report.get("finished_at", "未知"),
+            report["platform"],
+            report["version"],
+            report["passed"],
+            report["failed"],
+            report["skipped"],
+            report["total_seconds"],
+        ),
         "",
         "跳过＝当前平台无法执行（跨平台产物只验元数据），不是失败；边界见文末。",
         "",

@@ -30,6 +30,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from datetime import datetime
 import tempfile
 import time
 import urllib.error
@@ -361,7 +362,11 @@ def main():
 
 def write_markdown(path, report):
     """生成给文档引用的表格；"未执行"与"通过"必须能一眼区分。"""
+    # 生成时间必须写在表里：没有时间戳的"全绿"无法判断是不是三天前的旧报告。
+    stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
     lines = [
+        f"> 生成于 `{stamp}`；由 `scripts/build-matrix.py` 自动生成，勿手改。",
+        "",
         "| 目标 | 字节 | sha256（前 16） | GOOS/GOARCH | CGO | 格式 | 本机运行 |",
         "|---|---|---|---|---|---|---|",
     ]
