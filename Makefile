@@ -22,7 +22,7 @@ STAGE     := $(DIST)/staging
 REPORT    := $(DIST)/reports
 OUT       := $(DIST)/release
 
-.PHONY: all build build-all universal app win-package desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
+.PHONY: all build build-all universal app win-package win-package-py desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
 
 all: build
 
@@ -58,6 +58,11 @@ app-assemble:
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
 win-package:
 	powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(OUT)"
+
+## 同上，但不依赖 PowerShell：macOS/Linux 上交叉编译 + Python 打包，产物同名同结构。
+## 包内文本（快速开始.txt、两个自启 .cmd）仍从 package.ps1 提取，不另存一份。
+win-package-py:
+	python3 scripts/build/package-windows.py --version "$(VERSION)" --arch all --out "$(OUT)"
 
 ## 桌面外壳编译检查（不需要 Windows 运行时；CI 用）
 desktop-check:

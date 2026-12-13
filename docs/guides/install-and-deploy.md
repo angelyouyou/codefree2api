@@ -116,6 +116,16 @@
 python scripts/gates/check-inno-installer.py --exe dist/release/codefree2api_<version>_windows_amd64_desktop_setup.exe
 ```
 
+没有 PowerShell 的机器（macOS/Linux）也能出**绿色版 zip**：托盘代码是纯 syscall、`-H windowsgui`
+只是 PE 头的一个字段，交叉编译即可，`scripts/build/package-windows.py` 会复刻
+`package.ps1` 的全部校验（PE 子系统、`.rsrc` 图标段、6 个条目、固定时间戳、sha256）：
+
+```bash
+make win-package-py VERSION=<version>     # 两个架构都打，产物与 pwsh 版同名
+```
+
+Inno 安装包（`setup.exe`）仍必须在 Windows 上编译——那一步要 ISCC。
+
 `build-installer.ps1` 调 ISCC 编译（`installer.iss` 用 `#if Ver` 在编译期断言 ≥7.1；`ISCC.exe` 的
 FileVersion 资源官方没填，读出来是 0.0.0.0，不能当判据）、回读 setup.exe 的 PE 头并写 `.sha256`；
 `check-inno-installer.py` 在 Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载
