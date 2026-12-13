@@ -36,8 +36,10 @@ type settingsView struct {
 	Port int `json:"port"`
 	// Configurable 为 false 表示本进程不接管端口（非桌面形态）。
 	Configurable bool `json:"configurable"`
-	// RestartRequired 只在 PUT 成功后为 true：改端口必须重启进程才生效。
+	// RestartRequired 只在 PUT 成功后且未热切换时为 true：改端口必须重启进程才生效。
 	RestartRequired bool `json:"restart_required,omitempty"`
+	// Switched 为 true 表示已在线切换监听端口，前端可直接跳转到新的 ListenAddr。
+	Switched bool `json:"switched,omitempty"`
 	// DefaultPort/MinPort/MaxPort 供前端做输入提示，避免两端各写一套数字。
 	DefaultPort int `json:"default_port"`
 	MinPort     int `json:"min_port"`
@@ -161,14 +163,27 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "settings_write_failed", "保存设置失败："+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, settingsView{
-		PortMode:        next.PortMode,
-		Port:            next.Port,
-		Configurable:    true,
-		RestartRequired: true,
-		DefaultPort:     desktop.DefaultPort,
-		MinPort:         desktop.MinPort,
-		MaxPort:         desktop.MaxPort,
-		ListenAddr:      s.currentListenAddr(),
-	})
+	view := settingsView{
+		PortMode:     next.PortMode,
+		Port:         next.Port,
+		Configurable: true,
+		DefaultPort:  desktop.DefaultPort,
+		MinPort:      desktop.MinPort,
+		MaxPort:      desktop.MaxPort,
+		ListenAddr:   s.currentListenAddr(),
+	}
+	needSwitch := next.PortMode == desktop.PortModeAuto || !s.isCurrentListenPort(next.Port)
+	if s.opts.SwitchPort != nil && needSwitch {
+		newAddr, err := s.opts.SwitchPort(next)
+		if err != nil {
+			s.writeError(w, http.StatusBadRequest, "settings_port_in_use",
+				fmt.Sprintf("切换到目标端口失败：%v", err))
+			return
+		}
+		view.Switched = true
+		view.ListenAddr = newAddr
+	} else if needSwitch {
+		view.RestartRequired = true
+	}
+	writeJSON(w, http.StatusOK, view)
 }

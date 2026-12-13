@@ -41,6 +41,9 @@ window.fetch = async (path, init = {}) => {
   const body = init.body ? JSON.parse(init.body) : null;
   calls.push({ path, method: init.method || "GET", body });
 
+  if (path === "http://127.0.0.1:7865/healthz") {
+    return json({ status: "ok" });
+  }
   if (path === "/healthz") {
     return json({
       status: "ok", database: "ok", auth_mode: "oauth", auth_status: "authorized",
@@ -55,6 +58,11 @@ window.fetch = async (path, init = {}) => {
       // 19999 模拟"端口被占用"：后端保存前试绑失败会回 400。
       if (body.port === 19999) {
         return json({ error: { code: "settings_port_in_use", message: "端口 19999 现在被占用（可能已有旧实例或别的程序在用）：换一个端口，或选「自动」。" } }, 400);
+      }
+      // 7865 模拟桌面端热切换成功：switched=true，前端轮询新端口后跳转。
+      if (body.port === 7865) {
+        return json({ port_mode: body.port_mode, port: 7865, configurable: true, switched: true,
+          default_port: 7864, min_port: 1024, max_port: 65535, listen_addr: "127.0.0.1:7865" });
       }
       // 回显保存结果：前端据此提示"重启生效"并刷新表单。
       return json({ port_mode: body.port_mode, port: body.port, configurable: true, restart_required: true,
@@ -312,6 +320,14 @@ $("#portValue").value = "19999";
 $("#settingsSave").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 await sleep(80);
 check("端口占用时显示后端提示", txt("#toast").includes("被占用"), txt("#toast"));
+// 热切换成功：保存 7865 后探测新端口并自动跳转。
+let redirectedTo = "";
+window.__cfNavigate = (u) => { redirectedTo = u; };
+$("#portValue").value = "7865";
+$("#settingsSave").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(320);
+check("热切换提示新端口", txt("#toast").includes("7865"), txt("#toast"));
+check("热切换自动跳转新地址", redirectedTo === "http://127.0.0.1:7865/console/#settings", redirectedTo);
 
 // 13. 错误处理：fetch 失败不应崩溃
 check("无控制台错误", errors.length === 0, errors.join(" | "));

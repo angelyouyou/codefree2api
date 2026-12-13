@@ -249,6 +249,13 @@ func (t *windowsTray) SetAutostart(on bool) {
 	t.mu.Unlock()
 }
 
+// SetConsoleURL 更新托盘菜单打开的控制台地址。
+func (t *windowsTray) SetConsoleURL(url string) {
+	t.mu.Lock()
+	t.cfg.ConsoleURL = url
+	t.mu.Unlock()
+}
+
 // Run 建立隐藏窗口与托盘图标，然后跑消息循环直到窗口销毁或 ctx 结束。
 func (t *windowsTray) Run(ctx context.Context, quit func()) {
 	runtime.LockOSThread()

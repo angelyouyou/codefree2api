@@ -39,11 +39,14 @@ func (a *application) awaitAndShutdown() int {
 	// 9) 优雅关闭：先停监听并等待在途请求，超时后强制断开。
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	if err := a.server.Shutdown(shutdownCtx); err != nil {
-		a.lg.Error("优雅关闭超时，强制退出", "err", err)
-		fmt.Fprintf(a.stderr, "优雅关闭超时，强制退出：%v\n", err)
-		_ = a.server.Close()
-		return exitRuntime
+	srv := a.currentServer()
+	if srv != nil {
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			a.lg.Error("优雅关闭超时，强制退出", "err", err)
+			fmt.Fprintf(a.stderr, "优雅关闭超时，强制退出：%v\n", err)
+			_ = srv.Close()
+			return exitRuntime
+		}
 	}
 
 	// 等待 Serve goroutine 收尾，确保监听器确实已释放（否则退出码会抢跑）。

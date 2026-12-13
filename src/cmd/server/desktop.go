@@ -59,6 +59,8 @@ type desktopShell interface {
 	SetAuthStatus(status string)
 	// SetAutostart 更新自启状态展示（切换后刷新勾选）。
 	SetAutostart(on bool)
+	// SetConsoleURL 在热切换端口后更新菜单打开的控制台地址。
+	SetConsoleURL(url string)
 }
 
 // consoleURL 由监听地址拼出可点开的控制台地址。

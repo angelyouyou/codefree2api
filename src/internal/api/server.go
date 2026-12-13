@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"codefree2api/internal/config"
+	"codefree2api/internal/desktop"
 )
 
 // AuthInfo 是 /healthz 需要的上游授权快照（由 auth 包提供，当前未接入）。
@@ -52,6 +53,8 @@ type Options struct {
 	ModelSync ModelSync
 	// DesktopSettings 是桌面端系统设置读写口；nil 表示非桌面形态（设置端点返回 501）。
 	DesktopSettings DesktopSettings
+	// SwitchPort 在保存桌面端端口设置后在线切换监听端口（nil 表示仅落盘、需重启生效）。
+	SwitchPort func(desktop.Settings) (string, error)
 	// ListenAddr 返回本进程**实际**监听地址（如 "127.0.0.1:55984"）；nil 或空表示未知。
 	//
 	// 配置里的 `127.0.0.1:0`（自动端口）看不出真实端口，而保存设置时又必须认出

@@ -360,10 +360,15 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 		Config:  cfg,
 		Console: console.FS(),
 		Logger:  lg,
-		// 桌面形态才接管端口：设置页保存后，下次以 -desktop 启动时生效。
+		// 桌面形态才接管端口：设置页保存后可热切换监听端口并落盘。
 		DesktopSettings: desktopSettingsFor(app),
+		SwitchPort:      app.switchListenPort,
 		// 实际监听地址要等 listenForService 之后才有；闭包读字段，天然拿到最新值。
-		ListenAddr:  func() string { return app.listenAddr },
+		ListenAddr: func() string {
+			app.srvMu.RLock()
+			defer app.srvMu.RUnlock()
+			return app.listenAddr
+		},
 		Catalog:     catalog,
 		AuthControl: app.aud.control,
 		ModelSync: func(ctx context.Context) (int, error) {

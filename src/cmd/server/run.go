@@ -18,9 +18,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"codefree2api/internal/api"
 	"codefree2api/internal/config"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
@@ -162,11 +164,14 @@ type application struct {
 
 	// listenAddr 是监听成功后的实际地址（自动端口时与 cfg.ListenAddr 不同），
 	// 供控制台设置页识别"这个端口就是自己在用"，也留给排障读。
+	srvMu      sync.RWMutex
 	listenAddr string
 
 	// serve 阶段填充，awaitAndShutdown 使用。
+	apiSrv      *api.Server
+	desk        desktopShell
 	server      *http.Server
-	serveErr    <-chan error
+	serveErr    chan error
 	cleanupDone <-chan struct{}
 	catalogDone <-chan struct{}
 	quit        <-chan struct{}

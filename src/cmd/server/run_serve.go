@@ -16,6 +16,7 @@ import (
 
 	"codefree2api/internal/api"
 	"codefree2api/internal/config"
+	"codefree2api/internal/desktop"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
 	"codefree2api/internal/store"
@@ -38,10 +39,12 @@ func (a *application) serve() int {
 	if done {
 		return code
 	}
-	// 自动端口（:0）时 cfg 里看不出真实端口；记下实际地址供设置页识别"自己"。
+	a.apiSrv = srv
+	a.srvMu.Lock()
 	a.listenAddr = ln.Addr().String()
-
 	a.server = newHTTPServer(srv)
+	a.srvMu.Unlock()
+	a.serveErr = make(chan error, 1)
 
 	// 8.1) 过期留档清理：启动先清一次，之后每小时一次，退出时随 ctx 结束。
 	a.cleanupDone = startRetentionCleanup(a.ctx, a.st, a.cfg, a.lg)
@@ -50,7 +53,7 @@ func (a *application) serve() int {
 	//      失败只告警——继续用旧目录比让 /v1/models 变空更安全。
 	a.catalogDone = startCatalogRefresh(a.ctx, a.up, a.catalog, a.lg)
 
-	a.serveErr = startServing(a.server, ln)
+	a.serveListener(a.server, ln)
 
 	logServiceStarted(a, ln)
 	fmt.Fprintf(a.stdout, "已开始监听 %s（Ctrl+C 停止）\n", ln.Addr().String())
@@ -62,6 +65,9 @@ func (a *application) serve() int {
 	//      退出走独立 channel 而不是复用 ctx：托盘退出要让日志写明"是用户点的退出"，
 	//      与收到信号的处理路径分开，排障时才能区分。
 	desk, quit, quitFn, consoleAddr := newDesktopShell(a, ln.Addr().String())
+	a.srvMu.Lock()
+	a.desk = desk
+	a.srvMu.Unlock()
 	a.quit = quit
 	return runDesktopOrAwait(desk, a, quitFn, consoleAddr)
 }
@@ -176,15 +182,65 @@ func startCatalogRefresh(ctx context.Context, up *upstream.Client, catalog *mode
 	return done
 }
 
-// startServing 在后台调用 Serve，并把返回的错误留给收尾流程判断。
-//
-// Serve 正常关闭时返回 ErrServerClosed，由 awaitAndShutdown 统一处理。
-func startServing(hs *http.Server, ln net.Listener) <-chan error {
-	serveErr := make(chan error, 1)
+// serveListener 在后台启动 hs.Serve(ln)；仅当 hs 仍是当前活动服务器时才把退出错误送入 serveErr，
+// 避免热切换端口关闭旧服务器时误触发整个进程退出。
+func (a *application) serveListener(hs *http.Server, ln net.Listener) {
 	go func() {
-		serveErr <- hs.Serve(ln)
+		err := hs.Serve(ln)
+		a.srvMu.RLock()
+		isCurrent := a.server == hs
+		a.srvMu.RUnlock()
+		if isCurrent && a.serveErr != nil {
+			select {
+			case a.serveErr <- err:
+			default:
+			}
+		}
 	}()
-	return serveErr
+}
+
+// switchListenPort 在线切换监听端口：先绑定新端口成功，再切换活动服务器并延迟优雅关闭旧端口，
+// 保证当前设置请求的 HTTP 响应先完整写回浏览器。
+func (a *application) switchListenPort(next desktop.Settings) (string, error) {
+	if !desktopShellEnabled || a.apiSrv == nil {
+		return "", fmt.Errorf("当前运行形态不支持在线切换端口")
+	}
+	ln, err := net.Listen("tcp", next.ListenAddr())
+	if err != nil {
+		return "", err
+	}
+	newAddr := ln.Addr().String()
+	newSrv := newHTTPServer(a.apiSrv)
+
+	a.srvMu.Lock()
+	oldSrv := a.server
+	a.server = newSrv
+	a.listenAddr = newAddr
+	desk := a.desk
+	a.srvMu.Unlock()
+
+	a.serveListener(newSrv, ln)
+	if desk != nil {
+		desk.SetConsoleURL(consoleURL(newAddr, ""))
+	}
+	a.lg.Info("服务端口已热切换", "listen_addr", newAddr)
+
+	if oldSrv != nil {
+		go func() {
+			time.Sleep(150 * time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+			defer cancel()
+			_ = oldSrv.Shutdown(ctx)
+		}()
+	}
+	return newAddr, nil
+}
+
+// currentServer 返回当前活动的 http.Server。
+func (a *application) currentServer() *http.Server {
+	a.srvMu.RLock()
+	defer a.srvMu.RUnlock()
+	return a.server
 }
 
 // newDesktopShell 按运行时状态创建桌面端，并返回退出通道与"请求退出"函数。

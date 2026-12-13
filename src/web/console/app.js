@@ -402,6 +402,19 @@
     }
   }
 
+  function fmtRetention(raw) {
+    if (!raw) return "--";
+    const m = String(raw).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+    if (!m) return String(raw);
+    const h = Number(m[1] || 0);
+    const min = Number(m[2] || 0);
+    if (h >= 24 && h % 24 === 0 && min === 0) return (h / 24) + " 天";
+    if (h > 0 && min === 0) return h + " 小时";
+    if (h > 0) return h + " 小时 " + min + " 分";
+    if (min > 0) return min + " 分钟";
+    return String(raw);
+  }
+
   // ── 概览 ─────────────────────────────────────────────────
   async function loadHealth() {
     try {
@@ -416,6 +429,7 @@
       setText($("#authStatus"), authStatusLabel(h.auth_status));
       setText($("#authExpiry"), h.auth_expires_at ? fmtTime(h.auth_expires_at) : "--");
       setText($("#retentionValue"), h.response_retention || "--");
+      setText($("#retentionFriendly"), fmtRetention(h.response_retention));
       const conc = h.concurrency || {};
       setText($("#concurrencyActive"), conc.active != null ? conc.active : "--");
       setText($("#concurrencyLimit"), conc.limit != null ? "/ 上限 " + conc.limit : "/ 上限 --");
@@ -652,11 +666,10 @@
       // 说明行：生效时段 + 抓取时刻 + 升级提示。
       const parts = [];
       if (q.work_start && q.work_end) {
-        parts.push("额度仅在 " + q.work_start + "–" + q.work_end + "（" +
-          (q.work_time_zone || "本地时区") + "）的工作日生效");
+        parts.push("仅在 " + q.work_start + "–" + q.work_end + " 工作日生效");
       }
       const at = fmtQuotaTime(q.fetched_at);
-      if (at) parts.push("数据时间 " + at);
+      if (at) parts.push("更新于 " + at);
       if (q.grading_pending) parts.push("等级评定中");
       else if (q.can_upgrade) parts.push("可申请升级" + (q.next_level ? "到 " + q.next_level : ""));
       else if (q.next_level && q.next_upgrade_at) parts.push("下次可升级 " + fmtQuotaTime(q.next_upgrade_at));
@@ -1571,6 +1584,7 @@
   }
 
   async function saveSettings() {
+    const saveBtn = $("#settingsSave");
     const auto = $("#portModeAuto") && $("#portModeAuto").checked;
     const port = Number($("#portValue") && $("#portValue").value);
     if (!auto && (!Number.isInteger(port) || port < 1024 || port > 65535)) {
@@ -1578,6 +1592,7 @@
       return;
     }
     const body = { port_mode: auto ? "auto" : "fixed", port: Number.isInteger(port) ? port : 0 };
+    if (saveBtn) saveBtn.disabled = true;
     try {
       const res = await fetch("/console/api/settings", {
         method: "PUT",
@@ -1590,9 +1605,36 @@
         return;
       }
       applySettingsView(data);
-      toast("已保存，重启程序后生效", "ok");
+      if (data.switched && data.listen_addr) {
+        const m = String(data.listen_addr).match(/:(\d+)$/);
+        const newPort = m ? m[1] : "";
+        if (newPort && newPort !== (location.port || "80")) {
+          const nextOrigin = location.protocol + "//" + location.hostname + ":" + newPort;
+          const nextURL = nextOrigin + "/console/#settings";
+          toast("已切换到端口 " + newPort + "，正在跳转…", "ok");
+          for (let i = 0; i < 25; i++) {
+            await new Promise((r) => setTimeout(r, 200));
+            try {
+              await fetch(nextOrigin + "/healthz", { mode: "no-cors", cache: "no-store" });
+              break;
+            } catch (_) {
+              // 新端口正在就绪，继续等待
+            }
+          }
+          if (typeof window.__cfNavigate === "function") window.__cfNavigate(nextURL);
+          else location.replace(nextURL);
+          return;
+        }
+        toast("设置已保存", "ok");
+      } else if (data.restart_required) {
+        toast("已保存，重启程序后生效", "ok");
+      } else {
+        toast("设置已保存", "ok");
+      }
     } catch (err) {
       toast("保存失败：" + err.message, "bad");
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 
@@ -1662,6 +1704,14 @@
     initTools();
     initSettings();
     initTabs();
+
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-copy]");
+      if (!btn) return;
+      const target = document.getElementById(btn.dataset.copy);
+      if (!target) return;
+      copyText(("value" in target ? target.value : target.textContent) || "");
+    });
 
     // 初始视图：hash 优先；/auth/codefree 回落 auth（§16.1）
     let initial = location.hash.slice(1);

@@ -106,6 +106,15 @@ func (b *macMenuBar) SetAutostart(on bool) {
 	C.cf_macos_schedule_rebuild()
 }
 
+// SetConsoleURL 更新菜单打开的控制台地址。
+func (b *macMenuBar) SetConsoleURL(url string) {
+	b.mu.Lock()
+	b.cfg.ConsoleURL = url
+	b.menu = menuFor(b.cfg, b.auth, b.auto)
+	b.mu.Unlock()
+	C.cf_macos_schedule_rebuild()
+}
+
 // Run 建立菜单栏图标并跑 AppKit 事件循环，直到用户选「退出」或 ctx 结束。
 func (b *macMenuBar) Run(ctx context.Context, quit func()) {
 	runtime.LockOSThread()

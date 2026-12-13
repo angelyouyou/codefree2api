@@ -7,7 +7,7 @@
 <title>CodeFree 2API 控制台</title>
 <!-- ?v=2：Chrome 会把标签页图标缓存在自己的库里，Cache-Control 管不到，只能换 URL -->
 <link rel="icon" href="/console/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/console/app.css?v=4">
+<link rel="stylesheet" href="/console/app.css?v=8">
 </head>
 <body>
 <div class="shell">
@@ -20,37 +20,60 @@
     </div>
 
     <nav class="nav" aria-label="控制台导航">
-      <div class="nav-group">监控</div>
-      <button class="nav-item is-active" data-view="overview" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>
-        <span>概览</span>
-      </button>
-      <button class="nav-item" data-view="history" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 1 0 8.5 12h-2.2A7 7 0 1 1 18 12h3l-4 4-4-4h3a6 6 0 1 0-6 6v2a8 8 0 0 1-1-16h4Z"/></svg>
-        <span>响应历史</span>
-      </button>
-      <div class="nav-group">测试</div>
-      <button class="nav-item" data-view="chat" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 6h10V8H7v2Zm0 4h7v-2H7v2Z"/></svg>
-        <span>调试台</span>
-      </button>
-      <div class="nav-group">配置</div>
-      <button class="nav-item" data-view="auth" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v7h16v-7a2 2 0 0 0-2-2h-1V8a5 5 0 0 0-5-5Zm-3 8V8a3 3 0 1 1 6 0v3H9Z"/></svg>
-        <span>授权管理</span>
-      </button>
-      <button class="nav-item" data-view="models" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 4.5v9L12 20l-8-4.5v-9L12 2Zm0 2.3L6.2 7.5 12 10.8l5.8-3.3L12 4.3Zm-6 5 5 2.8v5.7l-5-2.8V9.3Zm12 0v5.7l-5 2.8v-5.7l5-2.8Z"/></svg>
-        <span>模型管理</span>
-      </button>
-      <button class="nav-item" data-view="tools" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.1 5.1l-6 6a2.1 2.1 0 1 0 3 3l6-6a4 4 0 0 0 5.1-5.1l-2.4 2.4-2.4-.6-.6-2.4 2.4-2.4ZM5.1 19.3a.8.8 0 1 1-1.1-1.1.8.8 0 0 1 1.1 1.1Z"/></svg>
-        <span>接入管理</span>
-      </button>
-      <button class="nav-item" data-view="settings" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.9 4c0-.4 0-.8-.1-1.2l2-1.5-2-3.4-2.3.9a7.7 7.7 0 0 0-2.1-1.2L16.1 3h-4l-.3 2.6c-.8.3-1.5.7-2.1 1.2l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2.1 1.2l.3 2.6h4l.3-2.6c.8-.3 1.5-.7 2.1-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
-        <span>系统设置</span>
-      </button>
+      <div class="nav-section">
+        <div class="nav-group">
+          <svg class="nav-group-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg>
+          <span>监控</span>
+        </div>
+        <div class="nav-children">
+          <button class="nav-item is-active" data-view="overview" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>
+            <span>概览</span>
+          </button>
+          <button class="nav-item" data-view="history" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 1 0 8.5 12h-2.2A7 7 0 1 1 18 12h3l-4 4-4-4h3a6 6 0 1 0-6 6v2a8 8 0 0 1-1-16h4Z"/></svg>
+            <span>响应历史</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-group">
+          <svg class="nav-group-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>
+          <span>测试</span>
+        </div>
+        <div class="nav-children">
+          <button class="nav-item" data-view="chat" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 6h10V8H7v2Zm0 4h7v-2H7v2Z"/></svg>
+            <span>调试台</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-group">
+          <svg class="nav-group-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>
+          <span>配置</span>
+        </div>
+        <div class="nav-children">
+          <button class="nav-item" data-view="auth" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v7h16v-7a2 2 0 0 0-2-2h-1V8a5 5 0 0 0-5-5Zm-3 8V8a3 3 0 1 1 6 0v3H9Z"/></svg>
+            <span>授权管理</span>
+          </button>
+          <button class="nav-item" data-view="models" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 4.5v9L12 20l-8-4.5v-9L12 2Zm0 2.3L6.2 7.5 12 10.8l5.8-3.3L12 4.3Zm-6 5 5 2.8v5.7l-5-2.8V9.3Zm12 0v5.7l-5 2.8v-5.7l5-2.8Z"/></svg>
+            <span>模型管理</span>
+          </button>
+          <button class="nav-item" data-view="tools" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.1 5.1l-6 6a2.1 2.1 0 1 0 3 3l6-6a4 4 0 0 0 5.1-5.1l-2.4 2.4-2.4-.6-.6-2.4 2.4-2.4ZM5.1 19.3a.8.8 0 1 1-1.1-1.1.8.8 0 0 1 1.1 1.1Z"/></svg>
+            <span>接入管理</span>
+          </button>
+          <button class="nav-item" data-view="settings" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.9 4c0-.4 0-.8-.1-1.2l2-1.5-2-3.4-2.3.9a7.7 7.7 0 0 0-2.1-1.2L16.1 3h-4l-.3 2.6c-.8.3-1.5.7-2.1 1.2l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2.1 1.2l.3 2.6h4l.3-2.6c.8-.3 1.5-.7 2.1-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
+            <span>系统设置</span>
+          </button>
+        </div>
+      </div>
     </nav>
 
     <div class="sidebar-foot"><span class="local-dot"></span><span>本机单用户模式</span></div>
@@ -77,64 +100,97 @@
     <div class="content">
       <!-- 概览 -->
       <section class="view is-active" id="view-overview">
-        <div class="hero-grid">
-          <div class="card card-pad" id="healthCard">
-            <span class="section-label">服务状态</span>
-            <div class="health-head">
-              <h2 id="healthTitle">正在检查</h2>
+        <div class="kpi-grid">
+          <div class="card kpi-card" id="healthCard">
+            <div class="kpi-top">
+              <span class="kpi-label">网关服务</span>
               <span class="chip" id="healthChip">检查中</span>
             </div>
-            <dl class="health-list">
-              <div><dt>数据库</dt><dd id="databaseStatus">--</dd></div>
-              <div><dt>授权模式</dt><dd id="authMode">--</dd></div>
-              <div><dt>授权状态</dt><dd id="authStatus">--</dd></div>
-              <div><dt>访问令牌到期</dt><dd class="mono" id="authExpiry">--</dd></div>
-            </dl>
+            <div class="kpi-val" id="healthTitle">正在检查</div>
+            <div class="kpi-meta">
+              <span>数据库状态：<strong class="mono" id="databaseStatus">--</strong></span>
+            </div>
             <p class="health-note" id="healthNote">正在检查服务状态…</p>
           </div>
 
-          <div class="card stat">
-            <span class="section-label">并发请求</span>
-            <span class="num"><b id="concurrencyActive">--</b> <small id="concurrencyLimit">/ 上限 --</small></span>
-            <div class="bars" id="concurrencyBars" aria-hidden="true"></div>
-            <div class="bars-axis" id="concurrencyAxis" aria-hidden="true"></div>
-            <small class="stat-note" id="concurrencyPeak">近 1 小时请求分布 · 加载中…</small>
+          <div class="card kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">上游授权</span>
+              <span class="chip neutral">模式 <strong class="mono" id="authMode">--</strong></span>
+            </div>
+            <div class="kpi-val" id="authStatus">--</div>
+            <div class="kpi-meta">
+              <span>令牌到期：<strong class="mono" id="authExpiry">--</strong></span>
+            </div>
           </div>
 
-          <div class="card stat">
-            <span class="section-label">响应保留</span>
-            <span class="num"><b id="retentionValue">--</b></span>
-            <small class="stat-note">过期记录自动清理</small>
+          <div class="card kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">在途并发</span>
+              <span class="chip info">实时</span>
+            </div>
+            <div class="kpi-val num"><b id="concurrencyActive">--</b> <small id="concurrencyLimit">/ 上限 --</small></div>
+            <div class="kpi-meta">
+              <span id="concurrencyPeak">近 1 小时请求分布 · 加载中…</span>
+            </div>
+          </div>
+
+          <div class="card kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">响应保留</span>
+              <span class="chip neutral">自动清理</span>
+            </div>
+            <div class="kpi-val" id="retentionFriendly">--</div>
+            <div class="kpi-meta">
+              <span>保留策略：<strong class="mono" id="retentionValue">--</strong></span>
+            </div>
           </div>
         </div>
 
-        <div class="card card-pad" id="quotaCard">
-          <div class="card-head">
-            <div>
-              <h2>上游额度</h2>
-              <p class="sub">研发云按 token 计数：5 小时 + 7 天两个窗口，只在工作日时段内生效</p>
+        <div class="mid-grid">
+          <div class="card card-pad" id="quotaCard">
+            <div class="card-head">
+              <div>
+                <h2>上游额度</h2>
+                <p class="sub">按 Token 计费 · 5 小时短窗与 7 天周窗</p>
+              </div>
+              <div class="button-row">
+                <span class="chip neutral">档位 <strong id="quotaLevel">--</strong></span>
+                <span class="chip" id="quotaState">读取中</span>
+                <button class="button button-secondary button-sm" id="quotaRefresh" type="button">刷新</button>
+              </div>
             </div>
-            <div class="button-row">
-              <span class="chip" id="quotaLevel">--</span>
-              <span class="chip" id="quotaState">读取中</span>
-              <button class="button button-secondary button-sm" id="quotaRefresh" type="button">刷新</button>
+            <div class="quota-grid" id="quotaWindows">
+              <div class="quota-window is-loading">正在读取上游额度…</div>
             </div>
+            <p class="quota-note" id="quotaNote"></p>
           </div>
-          <div class="quota-grid" id="quotaWindows">
-            <div class="quota-window is-loading">正在读取上游额度…</div>
+
+          <div class="card card-pad">
+            <div class="card-head">
+              <div>
+                <h2>近 1 小时请求分布</h2>
+                <p class="sub">每 5 分钟请求数采样</p>
+              </div>
+            </div>
+            <div class="bars" id="concurrencyBars" aria-hidden="true"></div>
+            <div class="bars-axis" id="concurrencyAxis" aria-hidden="true"></div>
           </div>
-          <p class="quota-note" id="quotaNote"></p>
         </div>
 
         <div class="grid2">
           <div class="card card-pad">
-            <h2>最近请求</h2>
-            <p class="sub">最近保存在本机的请求</p>
+            <div>
+              <h2>最近请求</h2>
+              <p class="sub">最近保存在本机的请求</p>
+            </div>
             <div class="activity" id="recentActivity"><div class="activity-empty">正在加载最近请求…</div></div>
           </div>
           <div class="card card-pad">
-            <h2>模型用量 · 近 24 小时</h2>
-            <p class="sub">按上游模型统计网关响应数</p>
+            <div>
+              <h2>模型用量 · 近 24 小时</h2>
+              <p class="sub">按上游模型统计网关响应数</p>
+            </div>
             <div class="usage-list" id="modelUsage"><div class="activity-empty">正在加载模型用量…</div></div>
           </div>
         </div>
@@ -193,14 +249,19 @@
             </div>
             <p class="hint">像聊天一样一问一答，可设系统提示并连续追问；对应 Chat Completions 接口。</p>
             <label class="field"><span>模型</span><select class="input" id="chatModel"></select></label>
-            <label class="field"><span>系统提示（System）</span><textarea class="input" id="chatSystem" rows="2" placeholder="可选，系统提示"></textarea></label>
             <label class="field"><span>用户消息（User）</span><textarea class="input" id="chatUser" rows="4" placeholder="输入要发送的内容" required></textarea></label>
             <div class="field-row">
               <label class="field"><span>温度</span><input class="input" id="chatTemperature" type="number" step="0.1" min="0" max="2" value="0.7"></label>
               <label class="field"><span>最大输出长度</span><input class="input" id="chatMaxTokens" type="number" min="1" value="1024"></label>
             </div>
-            <label class="field"><span>工具定义（JSON，可选）</span><textarea class="input mono" id="chatTools" rows="3" placeholder='[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]'></textarea></label>
-            <label class="field"><span>图片（可选）</span><input class="input" id="chatImage" type="file" accept="image/*"></label>
+            <details class="advanced-box">
+              <summary>高级参数（System / 工具 / 图片）</summary>
+              <div class="advanced-body">
+                <label class="field"><span>系统提示（System）</span><textarea class="input" id="chatSystem" rows="2" placeholder="可选，系统提示"></textarea></label>
+                <label class="field"><span>工具定义（JSON，可选）</span><textarea class="input mono" id="chatTools" rows="3" placeholder='[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]'></textarea></label>
+                <label class="field"><span>图片（可选）</span><input class="input" id="chatImage" type="file" accept="image/*"></label>
+              </div>
+            </details>
             <div class="field-row">
               <label class="switch"><input id="chatStream" type="checkbox" checked><span>流式输出（SSE）</span></label>
               <label class="switch"><input id="chatMarkdownToggle" type="checkbox" checked><span>渲染 Markdown</span></label>
@@ -241,7 +302,6 @@
             <p class="hint">一次任务可带指令、工具和图片，结果按事件流返回；填上一条响应 ID 可接着跑。对应 Responses 接口。</p>
             <label class="field"><span>模型</span><select class="input" id="responseModel"></select></label>
             <label class="field"><span>输入内容（Input）</span><textarea class="input" id="responseInput" rows="4" placeholder="输入内容" required></textarea></label>
-            <label class="field"><span>指令（Instructions）</span><textarea class="input" id="responseInstructions" rows="2" placeholder="可选"></textarea></label>
             <div class="field-row">
               <label class="field"><span>上一条响应 ID</span><input class="input mono" id="previousResponse" placeholder="resp_…"></label>
               <label class="field"><span>推理强度</span>
@@ -250,8 +310,14 @@
                 </select>
               </label>
             </div>
-            <label class="field"><span>工具定义（JSON，可选）</span><textarea class="input mono" id="responseTools" rows="3" placeholder='[{"type":"function","name":"lookup","parameters":{"type":"object"}}]'></textarea></label>
-            <label class="field"><span>图片（可选）</span><input class="input" id="responseImage" type="file" accept="image/*"></label>
+            <details class="advanced-box">
+              <summary>高级参数（Instructions / 工具 / 图片）</summary>
+              <div class="advanced-body">
+                <label class="field"><span>指令（Instructions）</span><textarea class="input" id="responseInstructions" rows="2" placeholder="可选"></textarea></label>
+                <label class="field"><span>工具定义（JSON，可选）</span><textarea class="input mono" id="responseTools" rows="3" placeholder='[{"type":"function","name":"lookup","parameters":{"type":"object"}}]'></textarea></label>
+                <label class="field"><span>图片（可选）</span><input class="input" id="responseImage" type="file" accept="image/*"></label>
+              </div>
+            </details>
             <div class="field-row">
               <label class="switch"><input id="responseStream" type="checkbox" checked><span>流式输出</span></label>
               <label class="switch"><input id="responseStore" type="checkbox" checked><span>保存响应</span></label>
@@ -321,14 +387,12 @@
           <aside class="auth-notes">
             <h3>授权流程</h3>
             <ol>
-              <li>点击登录后，网关生成一次性 <span class="mono">state</span> 并返回研发云授权地址；</li>
-              <li><span class="mono">redirect_uri</span> 是研发云已注册的回调地址，本机回调地址编码在 <span class="mono">state</span> 里；</li>
-              <li>授权页会把浏览器送回本机 <span class="mono">/oauth2callback</span>，网关收到后立即换 token；</li>
-              <li>若页面只显示回调地址（没自动跳转），把整串地址粘贴到上面的输入框同样能完成；</li>
-              <li>控制台每 2 秒轮询 <span class="mono">/auth/codefree/status</span>，完成后自动刷新；</li>
-              <li>访问令牌到期前自动刷新；失败则提示重新登录。</li>
+              <li>点击「登录 CodeFree」，在打开的浏览器窗口完成研发云账号登录；</li>
+              <li>授权完成后会自动跳回本机页面，网关立即保存并激活令牌；</li>
+              <li>若浏览器未自动跳回，将回调地址粘贴到左侧下方输入框即可完成登录；</li>
+              <li>访问令牌到期前会自动续期，无需人工干预或重启服务。</li>
             </ol>
-            <p class="hint">凭据保存在数据目录的 <span class="mono">codefree-auth.json</span>（macOS 0600 / Windows 仅当前用户可读）。</p>
+            <p class="hint">凭据仅保存在本机数据目录 <span class="mono">codefree-auth.json</span>（仅当前用户可读）。</p>
           </aside>
         </div>
       </section>
@@ -377,7 +441,7 @@
       <section class="view" id="view-settings">
         <div class="card card-pad">
           <div class="card-head">
-            <div><h2>系统设置</h2><p class="sub">桌面端端口：保存后重启程序生效</p></div>
+            <div><h2>系统设置</h2><p class="sub">桌面端端口：保存后自动切换端口</p></div>
           </div>
           <div class="empty" id="settingsUnsupported" hidden>
             当前不是桌面形态：端口由启动参数 <span class="mono">-listen-addr</span> 或
@@ -417,7 +481,7 @@
 
             <div class="button-row">
               <button class="button button-primary" id="settingsSave" type="button">保存</button>
-              <span class="sub">保存写入数据目录的 desktop.json；重启后才会换端口。</span>
+              <span class="sub">保存写入数据目录的 desktop.json，并自动切换端口。</span>
             </div>
           </div>
         </div>
@@ -438,29 +502,53 @@
           </div>
           <div class="tool-body">
             <div class="tab-panel is-active" id="tool-curl">
-              <pre class="code-block" id="curlManual"></pre>
+              <div class="copy-box">
+                <button class="button button-secondary button-sm copy-btn" type="button" data-copy="curlManual">复制</button>
+                <pre class="code-block" id="curlManual"></pre>
+              </div>
             </div>
             <div class="tab-panel" id="tool-codex">
-              <pre class="code-block" id="codexManual"></pre>
-              <p class="sub">模型配置（写入 <span class="mono">~/.codex/</span> 后用 debug 校验）：</p>
-              <pre class="code-block mono" id="codexModelInventory"></pre>
+              <div class="copy-box">
+                <button class="button button-secondary button-sm copy-btn" type="button" data-copy="codexManual">复制</button>
+                <pre class="code-block" id="codexManual"></pre>
+              </div>
+              <p class="sub tool-sub">模型配置（写入 <span class="mono">~/.codex/</span> 后用 debug 校验）：</p>
+              <div class="copy-box">
+                <button class="button button-secondary button-sm copy-btn" type="button" data-copy="codexModelInventory">复制</button>
+                <pre class="code-block mono" id="codexModelInventory"></pre>
+              </div>
             </div>
             <div class="tab-panel" id="tool-claude">
-              <pre class="code-block" id="claudeManual"></pre>
+              <div class="copy-box">
+                <button class="button button-secondary button-sm copy-btn" type="button" data-copy="claudeManual">复制</button>
+                <pre class="code-block" id="claudeManual"></pre>
+              </div>
             </div>
             <div class="tab-panel" id="tool-omo">
-              <pre class="code-block" id="omoManual"></pre>
+              <div class="copy-box">
+                <button class="button button-secondary button-sm copy-btn" type="button" data-copy="omoManual">复制</button>
+                <pre class="code-block" id="omoManual"></pre>
+              </div>
             </div>
             <div class="tab-panel" id="tool-sdk">
-              <pre class="code-block" id="sdkManual"></pre>
+              <div class="copy-box">
+                <button class="button button-secondary button-sm copy-btn" type="button" data-copy="sdkManual">复制</button>
+                <pre class="code-block" id="sdkManual"></pre>
+              </div>
             </div>
           </div>
           <div class="button-row">
             <span class="sub">一键安装（复制后在本机终端执行）：</span>
           </div>
           <div class="field-row">
-            <label class="field"><span>Windows（PowerShell）</span><textarea class="input mono" id="windowsSetupCommand" rows="3" readonly></textarea></label>
-            <label class="field"><span>macOS / Linux（bash）</span><textarea class="input mono" id="unixSetupCommand" rows="3" readonly></textarea></label>
+            <label class="field">
+              <span class="field-head"><span>Windows（PowerShell）</span><button class="button button-ghost button-sm" type="button" data-copy="windowsSetupCommand">复制命令</button></span>
+              <textarea class="input mono" id="windowsSetupCommand" rows="3" readonly></textarea>
+            </label>
+            <label class="field">
+              <span class="field-head"><span>macOS / Linux（bash）</span><button class="button button-ghost button-sm" type="button" data-copy="unixSetupCommand">复制命令</button></span>
+              <textarea class="input mono" id="unixSetupCommand" rows="3" readonly></textarea>
+            </label>
           </div>
         </div>
       </section>

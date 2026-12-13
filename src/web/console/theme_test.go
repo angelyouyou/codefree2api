@@ -102,6 +102,31 @@ func TestSidebarFollowsTheme(t *testing.T) {
 	for _, name := range []string{"--sidebar-bg", "--sidebar", "--sidebar-strong", "--sidebar-hover", "--sidebar-line"} {
 		_ = cssVar(t, root, name)
 	}
+
+	// 主画布与品牌高亮对比度检查：保证两套主题下卡片正文、次要文字与选中胶囊都满足 WCAG ≥ 4.5:1。
+	for _, c := range cases {
+		assertMainThemeContrast(t, css, c.name, c.sel)
+	}
+}
+
+// assertMainThemeContrast 校验两套主题下卡片正文（--ink/--ink-2 对 --panel）与高亮态（--brand-ink 对 --brand-soft）的对比度。
+func assertMainThemeContrast(t *testing.T, css, name, sel string) {
+	t.Helper()
+	block := cssBlock(t, css, sel)
+	panelLum := hexLuminance(t, cssVar(t, block, "--panel"))
+	for _, pair := range []struct {
+		fg, bg string
+		bgLum  float64
+	}{
+		{fg: "--ink", bg: "--panel", bgLum: panelLum},
+		{fg: "--ink-2", bg: "--panel", bgLum: panelLum},
+		{fg: "--brand-ink", bg: "--brand-soft", bgLum: hexLuminance(t, cssVar(t, block, "--brand-soft"))},
+	} {
+		fgVal := cssVar(t, block, pair.fg)
+		if ratio := contrastRatio(pair.bgLum, hexLuminance(t, fgVal)); ratio < 4.5 {
+			t.Errorf("%s 下 %s(%s) 与 %s 对比度 %.2f:1 < 4.5:1", name, pair.fg, fgVal, pair.bg, ratio)
+		}
+	}
 }
 
 // assertSidebarTheme 断言单个主题块下侧边栏底色的亮度区间，

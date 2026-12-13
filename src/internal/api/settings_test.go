@@ -316,3 +316,52 @@ func TestSettingsEndpointIgnoresGatewayAuth(t *testing.T) {
 		t.Fatalf("控制台设置端点不应要求网关凭据，状态 = %d", rec.Code)
 	}
 }
+
+// 热切换端口：SwitchPort 注入时返回 switched=true 与新地址，不返回 restart_required。
+func TestSettingsEndpointSwitchPort(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	srv := newTestServer(t, func(o *Options) {
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { return nil }
+		o.SwitchPort = func(s desktop.Settings) (string, error) {
+			return "127.0.0.1:18081", nil
+		}
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":18081}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT 状态 = %d，body=%s", rec.Code, rec.Body.String())
+	}
+	var view settingsView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if !view.Switched || view.RestartRequired {
+		t.Fatalf("热切换后应返回 switched=true 且 restart_required=false，实际 %+v", view)
+	}
+	if view.ListenAddr != "127.0.0.1:18081" {
+		t.Fatalf("listen_addr = %q，期望 127.0.0.1:18081", view.ListenAddr)
+	}
+}
+
+// 热切换失败：SwitchPort 返回错误时回 400 settings_port_in_use。
+func TestSettingsEndpointSwitchPortError(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	srv := newTestServer(t, func(o *Options) {
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { return nil }
+		o.SwitchPort = func(desktop.Settings) (string, error) {
+			return "", errors.New("bind: address already in use")
+		}
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":18082}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT 状态 = %d，期望 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "settings_port_in_use") {
+		t.Fatalf("错误码缺失：%s", rec.Body.String())
+	}
+}
