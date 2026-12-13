@@ -164,7 +164,7 @@ PLIST
 launcher_script() {
     cat <<'LAUNCHER'
 #!/bin/sh
-# 由 packaging/macos/bundle.sh 生成。启动服务 → 等待健康检查 → 打开控制台 → 等退出。
+# 由 packaging/macos/bundle.sh 生成。启动服务 → 等服务打印 console_url → 打开控制台 → 等退出。
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # -desktop 显式声明桌面形态：自启项、安装器快捷方式与这里保持同一个约定。

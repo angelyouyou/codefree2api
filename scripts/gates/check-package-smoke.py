@@ -841,7 +841,10 @@ def main():
                 io.open(lp, "w", encoding="utf-8", newline="\n").write("#!/bin/bash\n" + launcher)
                 r = subprocess.run([bash, "-n", lp], capture_output=True)
                 rep.check("launcher.sh 过 bash -n", r.returncode == 0, r.stderr.decode("utf-8", "replace")[:160])
-                rep.check("launcher.sh 带 /healthz 轮询", "healthz" in launcher)
+                # 端口可配之后，launcher 不能再写死 7864，也不能只看 /healthz（它不知道真实端口）：
+                # 服务启动后会打印 console_url=…，launcher 解析这一行拿地址，解析不到才退回默认端口。
+                rep.check("launcher.sh 从 console_url 行取真实端口", "console_url=" in launcher)
+                rep.check("launcher.sh 有用默认端口兜底", "127.0.0.1:7864" in launcher)
                 rep.check("launcher.sh 带控制台路径", "/console/" in launcher)
         return rep.finish()
     finally:
