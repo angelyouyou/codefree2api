@@ -5,7 +5,7 @@
 **单代码库，双平台产物**：Windows（amd64/arm64）+ macOS（Apple Silicon / Intel / universal）。核心逻辑 100% 平台无关，差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
-> 门禁 `python scripts/ci.py` 已增至 **36 步**；macOS 本机实测 **29 通过 / 0 失败 / 7 环境跳过**（跳过的
+> 门禁 `python scripts/ci.py` 已增至 **40 步**；macOS 本机实测 **31 通过 / 0 失败 / 9 环境跳过**（跳过的
 > 是 Windows 专属步骤、跨平台对拍、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
 > 建盘被拒——两项都记"环境跑不了"，不伪装成通过），`go test -race ./...` 16 包全绿；128 条 UC 逐条执行，
 > Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
@@ -23,7 +23,7 @@
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 代码质量门禁 | [docs/design/code-quality.md](docs/design/code-quality.md) | 圈复杂度 ≤10 / NBNC ≤50 的口径、工具、豁免与坏味道清单 |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起 |
-| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 36 步结果与耗时 |
+| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 40 步结果与耗时 |
 | UC 覆盖（生成物） | [docs/reports/uc-coverage.md](docs/reports/uc-coverage.md) | 128 条用例的判据、归属与最近一次结果 |
 | 构建矩阵（生成物） | [docs/reports/build-matrix.md](docs/reports/build-matrix.md) | 四平台产物的元数据校验结果 |
 
@@ -68,6 +68,7 @@ go build -trimpath -ldflags "-s -w" -o ..\dist\windows-amd64\codefree2api-server
 | `codefree2api-server` | macOS arm64/amd64/universal | 0 | 无（形态 A） | 任意（`universal` 需 macOS 的 `lipo`） |
 | `CodeFree 2API.app` | macOS | 1（AppKit 菜单栏） | 服务 + 菜单栏 + 打开控制台 | 真打包仅 macOS |
 | `codefree2api-<ver>-windows-amd64-desktop.zip` | Windows | 0 | 托盘 exe + 自启脚本 + 快速开始 | 任意（需 PowerShell） |
+| `codefree2api-<ver>-windows-<arch>-desktop-setup.exe` | Windows | 0 | 托盘 exe 的 Inno Setup 7.1 安装包（按用户装、开始菜单、卸载项；界面英文、未签名） | Windows + Inno Setup 7.1.x（CI 预装 7.1.1） |
 | `codefree2api-<ver>.dmg` | macOS | 0 | 拖拽安装 | 仅 macOS |
 
 > Windows 托盘**不需要 CGO**：它用 `syscall.NewLazyDLL` 直接调 `user32`/`shell32`。

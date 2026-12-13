@@ -504,6 +504,44 @@ jobs:
         run: |
           ./build/windows/package.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/out
 
+      # Inno Setup 7.1.1 钉版本 + 钉 SHA256：从 GitHub Releases 取官方安装器（7.1.1 是 7.1 的
+      # 补丁版；7.1 系列修了 MAX_PATH 与若干安全项）。装到 RUNNER_TEMP，不污染 runner。
+      - name: 安装 Inno Setup 7.1.1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "7.1.1"
+          $sha = "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0"
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-$version-x64.exe"
+          $exe = Join-Path $env:RUNNER_TEMP "innosetup-$version-x64.exe"
+          Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing
+          $actual = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $sha) { throw "Inno Setup 安装器摘要不符：期望 $sha，实际 $actual" }
+          $dir = Join-Path $env:RUNNER_TEMP "InnoSetup7"
+          Start-Process -FilePath $exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/NOICONS","/DIR=$dir" -Wait
+          $iscc = Join-Path $dir "ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "安装后找不到 $iscc" }
+          $ver = (Get-Item $iscc).VersionInfo.FileVersion
+          if (-not $ver.StartsWith("7.1.")) { throw "ISCC 版本不是 7.1.x：$ver" }
+          Write-Host "ISCC $ver OK"
+
+      # setup.exe 与 zip 是两种交付物：zip 是绿色版，setup.exe 是"下载 → 双击 → 下一步"。
+      # 编译完由 build-installer.ps1 回读 PE 头并写 .sha256。
+      - name: 编译 Windows 安装包（Inno Setup 7.1）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./build/windows/build-installer.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/out -InnoSetupDir "$env:RUNNER_TEMP\InnoSetup7"
+
+      # 编译成功证明不了"装对了、卸干净"：静默装到临时目录，查文件/开始菜单/卸载项，
+      # 再静默卸载，确认目录、快捷方式、注册表键都没了，而 %APPDATA%\codefree2api 没被动过。
+      - name: 安装包端到端校验（静默装/卸）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/check-inno-installer.py --version "ci-${{ github.run_number }}"
+
       - name: 打包（macOS .app + DMG）
         if: runner.os == 'macOS'
         shell: bash

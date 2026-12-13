@@ -230,6 +230,12 @@ def build_steps(args, go, bash, py):
     # 真挂载校验放在 macOS 打包之后（check-dmg-layout）。
     add(Step("dmg-layout-selftest", "DMG 布局校验自检（坏样本必须被报出来）",
              [py, "scripts/check-dmg-layout.py", "--self-test"]))
+    # Inno Setup 7.1 安装包：脚本语义是"按用户装/目录一致/卸载关自启/编译器版本"这些
+    # 一改就变味的东西，静态钉住；真编译与真装真卸只在 Windows 上做（见后面的 inno-* 步骤）。
+    add(Step("inno-script-selftest", "安装包脚本语义自检（坏样本必须被报出来）",
+             [py, "scripts/check-inno-installer.py", "--self-test"]))
+    add(Step("inno-script", "安装包脚本语义（按用户装 / 目录一致 / 卸载关自启 / 7.1.x）",
+             [py, "scripts/check-inno-installer.py", "--script"]))
     add(
         Step(
             "boundary",
@@ -450,6 +456,42 @@ def build_steps(args, go, bash, py):
                 note="需要 Windows PowerShell",
             )
         )
+    # Inno Setup 7.1 安装包：真正编出 setup.exe 再静默装/卸一遍。
+    # 没有 ISCC 的机器（大多数 macOS/Linux，以及没装 Inno 的 Windows）记"跳过"，
+    # 不让"我这里没装工具"变成代码错。
+    add(
+        Step(
+            "inno-setup",
+            "Windows 安装包（Inno Setup 7.1，setup.exe）",
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                os.path.join(ROOT, "build", "windows", "build-installer.ps1"),
+                "-Version",
+                args.version,
+                "-Arch",
+                "amd64",
+                "-OutDir",
+                layout.OUT,
+            ],
+            platforms="win",
+            note="需要 Inno Setup 7.1.x 的 ISCC.exe（没装时退出码 3 记跳过）",
+            exit3_skip=True,
+        )
+    )
+    add(
+        Step(
+            "inno-installer",
+            "安装包端到端（静默装/卸 + 卸载项 + 数据保留）",
+            [py, "scripts/check-inno-installer.py", "--version", args.version],
+            platforms="win",
+            note="需要上一步先产出 setup.exe；没有则退出码 3 记跳过",
+            exit3_skip=True,
+        )
+    )
     add(
         Step(
             "package-mac-assemble",

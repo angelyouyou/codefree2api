@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""校验 Windows 安装包（Inno Setup 7.1）：静态断言脚本语义，Windows 上再真装真卸一遍。
+
+为什么不能只看"ISCC 编译成功"：编译通过只证明语法对，证明不了"装完在设置里能找到、
+卸载能删干净、数据不被误删"。所以分两层：
+
+  * **静态（任意平台）**：把 `installer.iss` 与 `build-installer.ps1` 里那些"一改就变味"
+    的语义钉住——按用户装（不要管理员）、与 install.ps1 同一个安装目录、卸载前关自启、
+    自启默认不勾、版本/源目录由参数传入、编译器必须是 7.1.x。`--self-test` 用三类坏样本
+    证明这些断言真的会报错。
+  * **端到端（仅 Windows）**：把 setup.exe 静默装到临时目录，逐项查文件/开始菜单/卸载项，
+    再静默卸载并确认目录、快捷方式、注册表键都不在了，而 `%APPDATA%\\codefree2api`
+    没被动过（卸载默认不删数据）。
+
+用法：
+    python scripts/check-inno-installer.py --script      # 静态断言（任意平台）
+    python scripts/check-inno-installer.py               # Windows：装/卸 dist/out 里最新的 setup.exe
+    python scripts/check-inno-installer.py --exe dist/out/...-setup.exe --version 1.9.0
+
+退出码：0 通过；1 有失败；3 当前平台无法执行（非 Windows，或还没编译出 setup.exe）。
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ISS = os.path.join(ROOT, "build", "windows", "installer.iss")
+BUILD_PS1 = os.path.join(ROOT, "build", "windows", "build-installer.ps1")
+OUT_DIR = os.path.join(ROOT, "dist", "out")
+DISPLAY_NAME = "CodeFree 2API 网关"
+PS = shutil.which("powershell") or shutil.which("pwsh")
+
+# 静态断言：坏样本自检时把这些替换掉，必须每条都能被报出来。
+SCRIPT_RULES = [
+    ("INNO-01", "AppId 固定（升级识别键）", "AppId={{", "AppId 里没有固定的 GUID"),
+    ("INNO-02", "按当前用户安装（不要管理员）", "PrivilegesRequired=lowest", "PrivilegesRequired 不是 lowest"),
+    ("INNO-03", "安装目录与 install.ps1 一致", "DefaultDirName={localappdata}\\Programs\\codefree2api", "安装目录不是 %LOCALAPPDATA%\\Programs\\codefree2api"),
+    ("INNO-04", "带桌面版 exe", "{#SourceDir}\\codefree2api-server.exe", "[Files] 里没有 codefree2api-server.exe"),
+    ("INNO-05", "带快速开始", "{#SourceDir}\\快速开始.txt", "[Files] 里没有 快速开始.txt"),
+    ("INNO-06", "带配置示例", "{#SourceDir}\\config.yaml.example", "[Files] 里没有 config.yaml.example"),
+    ("INNO-07", "带版本文件", "{#SourceDir}\\VERSION.txt", "[Files] 里没有 VERSION.txt"),
+    ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API 网关', "[Icons] 里没有开始菜单快捷方式"),
+    ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
+    ("INNO-10", "自启默认不勾选", 'Flags: unchecked', "[Tasks] 的 autostart 默认会被勾上"),
+    ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api-{#AppVersion}-windows-{#Arch}-desktop-setup", "OutputBaseFilename 不是 codefree2api-<ver>-windows-<arch>-desktop-setup"),
+    ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
+]
+
+# INNO-10 要更精确：只认 autostart 那一行的 unchecked，别的任务也有 unchecked 不算。
+AUTOSTART_LINE = 'Name: "autostart"; Description: "开机自动启动（登录后在通知区域运行）"; GroupDescription: "附加任务："; Flags: unchecked'
+
+PS1_RULES = [
+    ("INNO-20", "编译器版本必须是 7.1.x", "StartsWith(\"7.1.\")", "build-installer.ps1 没有断言 ISCC 7.1.x"),
+    ("INNO-21", "版本由参数传入", "/DAppVersion=$Version", "没有把版本传给 ISCC"),
+    ("INNO-22", "源目录由参数传入", "/DSourceDir=$SourceDir", "没有把源目录传给 ISCC"),
+    ("INNO-23", "回读产物 PE 头", "0x4D", "没有回读 setup.exe 的 MZ 头"),
+]
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def check_script(iss_text, ps1_text):
+    """返回失败列表；空列表 = 静态语义齐全。"""
+    fails = []
+    for rule_id, desc, needle, message in SCRIPT_RULES:
+        if rule_id == "INNO-10":
+            if AUTOSTART_LINE not in iss_text:
+                fails.append((rule_id, desc, message))
+            continue
+        if needle not in iss_text:
+            fails.append((rule_id, desc, message))
+    for rule_id, desc, needle, message in PS1_RULES:
+        if needle not in ps1_text:
+            fails.append((rule_id, desc, message))
+    # 7.1 已移除 WizardStyle；留着会被编译器报未知指令，等于"按 6.x 写的"。
+    if "WizardStyle=" in iss_text:
+        fails.append(("INNO-13", "不写 6.x 的 WizardStyle", "installer.iss 里还有 WizardStyle（7.1 已移除）"))
+    return fails
+
+
+def self_test(iss_text, ps1_text):
+    """负向对照：三类坏样本必须被报出来，否则断言是摆设。"""
+    cases = [
+        ("把管理员要求打开", iss_text.replace("PrivilegesRequired=lowest", "PrivilegesRequired=admin"), ps1_text, "INNO-02"),
+        ("卸载前不关自启", iss_text.replace('Parameters: "-apply-autostart off"', 'Parameters: "-apply-autostart on"'), ps1_text, "INNO-09"),
+        ("自启默认勾选", iss_text.replace(AUTOSTART_LINE, AUTOSTART_LINE.replace("; Flags: unchecked", "")), ps1_text, "INNO-10"),
+        ("编译器版本不钉", iss_text, ps1_text.replace('StartsWith("7.1.")', 'StartsWith("6.")'), "INNO-20"),
+    ]
+    bad = []
+    for name, bad_iss, bad_ps1, want_id in cases:
+        hits = {rule_id for rule_id, _, _ in check_script(bad_iss, bad_ps1)}
+        if want_id not in hits:
+            bad.append((name, want_id, sorted(hits)))
+    if bad:
+        print("✗ 负向对照失败（坏样本没被报出来）：")
+        for name, want, got in bad:
+            print("  %s：期望报 %s，实际 %s" % (name, want, got or "一条都没报"))
+        return 1
+    print("✓ 静态断言通过（%d 条规则），负向对照 4/4 被报出来" % (len(SCRIPT_RULES) + len(PS1_RULES) + 1))
+    return 0
+
+
+def ps(command, timeout=300):
+    """跑 PowerShell 并返回 (退出码, stdout, stderr)，统一按 UTF-8 解码。"""
+    prefix = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; "
+    proc = subprocess.run(
+        [PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", prefix + command],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def find_setup(exe):
+    if exe:
+        return exe if os.path.isfile(exe) else None
+    if not os.path.isdir(OUT_DIR):
+        return None
+    candidates = [os.path.join(OUT_DIR, n) for n in os.listdir(OUT_DIR) if n.endswith("-desktop-setup.exe")]
+    if not candidates:
+        return None
+    return max(candidates, key=os.path.getmtime)
+
+
+def uninstall_entries(name):
+    """读 HKCU 卸载项，返回 DisplayName 匹配的条目（不依赖 Inno 的键名拼接规则）。"""
+    script = (
+        "$items = @(); "
+        "Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' -ErrorAction SilentlyContinue | "
+        "ForEach-Object { $p = $_.PSPath; "
+        "$n = (Get-ItemProperty -Path $p -ErrorAction SilentlyContinue).DisplayName; "
+        "if ($n -eq '%s') { $items += [pscustomobject]@{ Key = $_.PSChildName; "
+        "DisplayName = $n; DisplayVersion = (Get-ItemProperty -Path $p).DisplayVersion; "
+        "InstallLocation = (Get-ItemProperty -Path $p).InstallLocation; "
+        "UninstallString = (Get-ItemProperty -Path $p).UninstallString } } }; "
+        "$items | ConvertTo-Json -Compress" % name
+    )
+    code, out, err = ps(script)
+    if code != 0:
+        raise RuntimeError("读卸载项失败：%s" % (err or out))
+    raw = (out or "").strip()
+    if not raw:
+        return []
+    data = json.loads(raw)
+    return data if isinstance(data, list) else [data]
+
+
+def run_installer(setup, target, log_path):
+    argv = [
+        setup,
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/SP-",
+        "/DIR=%s" % target,
+        "/LOG=%s" % log_path,
+    ]
+    proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def wait_for(predicate, timeout=30.0):
+    import time
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.2)
+    return predicate()
+
+
+def check_e2e(setup, version):
+    """静默装到临时目录，逐项断言，再静默卸载。返回失败列表。"""
+    fails = []
+    target = tempfile.mkdtemp(prefix="inno-install-")
+    # mkdtemp 自带目录；/DIR 可指向已存在目录（Inno 允许），这里保留它。
+    log_path = os.path.join(target, "install.log")
+    data_dir = os.path.join(os.environ.get("APPDATA", ""), "codefree2api")
+    created_marker = False
+    if not os.path.isdir(data_dir):
+        os.makedirs(data_dir, exist_ok=True)
+        with open(os.path.join(data_dir, ".inno-check-marker"), "w", encoding="utf-8") as handle:
+            handle.write("keep me")
+        created_marker = True
+
+    try:
+        code, output = run_installer(setup, target, log_path)
+        if code != 0:
+            fails.append(("INNO-E01", "静默安装退出码 0（实际 %d）" % code, output[-800:]))
+            return fails
+
+        exe = os.path.join(target, "codefree2api-server.exe")
+        for name in ("codefree2api-server.exe", "快速开始.txt", "config.yaml.example", "VERSION.txt"):
+            if not os.path.isfile(os.path.join(target, name)):
+                fails.append(("INNO-E02", "安装目录缺少 %s" % name, target))
+        if os.path.isfile(exe):
+            with open(exe, "rb") as handle:
+                head = handle.read(0x100)
+            if len(head) < 0x40 or head[0:2] != b"MZ":
+                fails.append(("INNO-E03", "安装出来的 exe 不是 PE", exe))
+        version_file = os.path.join(target, "VERSION.txt")
+        if os.path.isfile(version_file) and version:
+            content = read(version_file).strip()
+            if content != version:
+                fails.append(("INNO-E04", "VERSION.txt 是 %r，期望 %r" % (content, version), version_file))
+
+        lnk = os.path.join(
+            os.environ.get("APPDATA", ""),
+            "Microsoft", "Windows", "Start Menu", "Programs", "%s.lnk" % DISPLAY_NAME,
+        )
+        if not os.path.isfile(lnk):
+            fails.append(("INNO-E05", "开始菜单快捷方式不存在", lnk))
+        else:
+            target_script = (
+                "$ws = New-Object -ComObject WScript.Shell; "
+                "$s = $ws.CreateShortcut('%s'); Write-Output $s.TargetPath" % lnk.replace("'", "''")
+            )
+            code, out, err = ps(target_script)
+            got = (out or "").strip()
+            if code != 0 or os.path.normcase(got) != os.path.normcase(exe):
+                fails.append(("INNO-E06", "快捷方式指向 %r，期望 %r" % (got or err, exe), lnk))
+
+        entries = uninstall_entries(DISPLAY_NAME)
+        if not entries:
+            fails.append(("INNO-E07", "HKCU 里没有「%s」卸载项" % DISPLAY_NAME, ""))
+        else:
+            entry = entries[0]
+            if entry.get("InstallLocation") and os.path.normcase(entry["InstallLocation"]) != os.path.normcase(target):
+                fails.append(("INNO-E08", "卸载项 InstallLocation=%r，期望 %r" % (entry["InstallLocation"], target), entry.get("Key")))
+            if version and entry.get("DisplayVersion") and entry["DisplayVersion"] != version:
+                fails.append(("INNO-E09", "卸载项 DisplayVersion=%r，期望 %r" % (entry["DisplayVersion"], version), entry.get("Key")))
+
+        if os.path.isfile(log_path):
+            # Inno 日志只在真失败时写 "Fatal"；不匹配中文统计行，避免误报。
+            if "Fatal" in read(log_path):
+                fails.append(("INNO-E10", "安装日志里有 Fatal", log_path))
+
+        uninstaller = os.path.join(target, "unins000.exe")
+        if not os.path.isfile(uninstaller):
+            fails.append(("INNO-E11", "安装目录里没有 unins000.exe", target))
+        else:
+            proc = subprocess.run(
+                [uninstaller, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+            )
+            if proc.returncode != 0:
+                fails.append(("INNO-E12", "静默卸载退出码 %d" % proc.returncode, (proc.stderr or "")[-400:]))
+            if not wait_for(lambda: not os.path.isdir(target), 30):
+                fails.append(("INNO-E13", "卸载后安装目录还在", target))
+            if not wait_for(lambda: not os.path.isfile(lnk), 30):
+                fails.append(("INNO-E14", "卸载后开始菜单快捷方式还在", lnk))
+            if not wait_for(lambda: not uninstall_entries(DISPLAY_NAME), 30):
+                fails.append(("INNO-E15", "卸载后 HKCU 卸载项还在", DISPLAY_NAME))
+
+        if created_marker:
+            marker = os.path.join(data_dir, ".inno-check-marker")
+            if not os.path.isfile(marker):
+                fails.append(("INNO-E16", "卸载把数据目录删了（默认应保留）", data_dir))
+    finally:
+        if created_marker:
+            shutil.rmtree(data_dir, ignore_errors=True)
+        shutil.rmtree(target, ignore_errors=True)
+    return fails
+
+
+def main():
+    parser = argparse.ArgumentParser(description="校验 Inno Setup 7.1 安装包")
+    parser.add_argument("--script", action="store_true", help="只做静态断言（任意平台）")
+    parser.add_argument("--self-test", action="store_true", help="静态断言的负向对照")
+    parser.add_argument("--exe", default="", help="setup.exe 路径（默认取 dist/out 里最新的）")
+    parser.add_argument("--version", default="", help="期望版本（校验 VERSION.txt 与卸载项）")
+    args = parser.parse_args()
+
+    iss_text, ps1_text = read(ISS), read(BUILD_PS1)
+    if args.self_test:
+        return self_test(iss_text, ps1_text)
+    if args.script:
+        fails = check_script(iss_text, ps1_text)
+        if fails:
+            print("✗ 安装包脚本语义不完整：")
+            for rule_id, desc, message in fails:
+                print("  [%s] %s：%s" % (rule_id, desc, message))
+            return 1
+        print("✓ 安装包脚本语义通过（%d 条规则：按用户装、目录一致、卸载关自启、自启默认不勾、版本/路径参数化、7.1.x 断言）"
+              % (len(SCRIPT_RULES) + len(PS1_RULES) + 1))
+        return 0
+
+    if os.name != "nt":
+        print("跳过：端到端安装/卸载只能在 Windows 上跑（静态断言用 --script）", file=sys.stderr)
+        return 3
+    setup = find_setup(args.exe)
+    if not setup:
+        print("跳过：dist/out 里没有 *-desktop-setup.exe（先跑 build/windows/build-installer.ps1）", file=sys.stderr)
+        return 3
+
+    print("→ 安装包：%s" % setup)
+    fails = check_e2e(setup, args.version)
+    if fails:
+        print("✗ 安装包端到端校验失败 %d 项：" % len(fails))
+        for rule_id, message, detail in fails:
+            print("  [%s] %s" % (rule_id, message))
+            if detail:
+                print("        %s" % detail)
+        return 1
+    print("✓ 安装包端到端通过：静默装/卸、文件、开始菜单、卸载项、数据保留")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

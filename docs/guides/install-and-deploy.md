@@ -17,6 +17,7 @@
 | 文件 | 形态 | 平台 | 大小 | 状态 |
 |---|---|---|---|---|
 | `codefree2api-1.9.0-windows-amd64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,297,652 B | 已实跑验证（53 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 20 项） |
+| `codefree2api-1.9.0-windows-amd64-desktop-setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows amd64 | 待 CI 产出 | 由 Windows CI 真编译 + 静默装/卸端到端（本机 macOS 没有 ISCC，编不出来） |
 | `codefree2api-1.9.0-windows-amd64.zip` | 命令行版 | Windows amd64 | 5,226,990 B | 已实跑验证（`-version` / `/healthz`） |
 | `codefree2api-1.9.0-windows-arm64.zip` | 命令行版 | Windows arm64 | 4,721,731 B | 仅构建 + 元数据（本机 x64 跑不了） |
 | `codefree2api-1.9.0-windows-arm64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 4,787,636 B | 仅构建 + 元数据（PE 头断言 ARM64 + GUI 子系统；未冒烟） |
@@ -47,6 +48,15 @@
 
 ### 2.1 Windows 桌面版（推荐个人用户）
 
+有两条路，装出来的东西一样，选一条即可：
+
+- **安装包（推荐"下载完就想用"的人）**：双击 `codefree2api-<ver>-windows-amd64-desktop-setup.exe`，
+  一路下一步。装到当前用户目录，开始菜单有入口，「设置 → 应用」里能卸载，**不需要管理员**。
+  细节见 §2.1.0。
+- **绿色版**：解压 zip，直接双击 exe（下面 1–4 步）。
+
+绿色版步骤：
+
 1. 把 `codefree2api-1.9.0-windows-amd64-desktop.zip` 解压到任意目录（**不要**放 `C:\Program Files`，
    放系统目录只会让数据目录权限变麻烦）。
 2. 双击 `codefree2api-server.exe`。**不弹黑窗口、不弹启动框**，任务栏通知区出现托盘图标。
@@ -59,6 +69,44 @@
 
 打完包自检：`codefree2api-server.exe -desktop-selftest`（退出码 0=通过，1=有失败，
 3=当前会话没有通知区域，例如远程无桌面，不算失败）。
+
+### 2.1.0 安装包（Inno Setup 7.1）
+
+安装包是 `codefree2api-<ver>-windows-<arch>-desktop-setup.exe`，由 Windows CI 用
+**Inno Setup 7.1.1** 编译（本机 macOS 没有 `ISCC.exe`，只能编 zip）。它能做的事与
+`install.ps1` 等价，但不需要用户先解压、再开 PowerShell：
+
+| 你看到的 | 实际落到哪儿 | 卸载时 |
+| --- | --- | --- |
+| 安装目录 | `%LOCALAPPDATA%\Programs\codefree2api` | 整个目录删除 |
+| 开始菜单「CodeFree 2API 网关」 | `…\Start Menu\Programs\CodeFree 2API 网关.lnk` | 删除 |
+| 「设置 → 应用」里的卸载项 | `HKCU\…\Uninstall\{4F0D7C9A-6B21-4A8E-9C33-5E1B7D2A8F64}_is1` | 删除 |
+| 可选「桌面快捷方式」/「开机自动启动」 | 前者建 `.lnk`；后者走程序自己的 `-apply-autostart` | 卸载前先关自启 |
+
+几个要提前知道的边界：
+
+- **安装向导正文是英文**：Inno Setup 官方发行版只带英文消息，简体中文语言包要另取；本轮不引入
+  第三方 `.isl`（少一个下载依赖、少一个校验点）。应用名、快捷方式、任务描述是中文。
+- **没有代码签名**：首次运行 Windows 会弹 SmartScreen，点「更多信息 → 仍要运行」即可。校验
+  摘要用同目录的 `.sha256`（`certutil -hashfile <文件> SHA256` 或 PowerShell 的 `Get-FileHash`）。
+- **卸载默认不删数据**：授权、留档、日志仍在 `%APPDATA%\codefree2api`；要连数据一起清，
+  卸载后手动删这个目录。
+- **与 `install.ps1` 二选一**：两条路都会登记卸载项，同时用会在「设置 → 应用」里出现两条。
+  安装包在开始前会检测 `install.ps1` 的注册表键并提示（静默安装不弹框）。
+- 静默安装（批量部署用）：
+  `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。
+
+自己编译安装包：装好 Inno Setup 7.1.x 后
+
+```powershell
+./build/windows/package.ps1 -Version 1.9.0 -OutDir dist/out
+./build/windows/build-installer.ps1 -Version 1.9.0 -OutDir dist/out
+python scripts/check-inno-installer.py --exe dist/out/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
+```
+
+`build-installer.ps1` 会断言 `ISCC.exe` 的版本是 7.1.x、回读 setup.exe 的 PE 头并写 `.sha256`；
+`check-inno-installer.py` 在 Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载
+并确认数据目录没被动过（非 Windows 只跑 `--script` 静态语义）。
 
 ### 2.1.1 用安装脚本装成"正规程序"（可选）
 
@@ -84,9 +132,11 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 或运行安装目录里的 `uninstall.ps1`。**卸载默认不删数据**（授权、留档、日志都在
 `%APPDATA%\codefree2api`）；要连数据一起清，加 `-PurgeData`。
 
-> 为什么是 PowerShell 而不是 Inno Setup / NSIS：开发机上没有这两个工具链，写了也编译不出来、
-> 更没法验证，只能算"看起来有安装包"。这份脚本能真装真卸，`scripts/check-installer.py`
-> 会临时装一次、逐项查 20 条断言、再卸干净（不碰你真实的"应用和功能"）。
+> 安装包（§2.1.0）与 `install.ps1` 是两条等价的路：前者面向"下载双击"的用户，后者面向
+> "已经解压了 zip、想就地装一下"的用户。两者都按当前用户安装、都不删数据，**不要同时用**
+> （会出现两条卸载项）。`install.ps1` 这条路由 `scripts/check-installer.py` 真装真卸；
+> 安装包由 Windows CI 用 Inno Setup 7.1.1 真编译，再由 `scripts/check-inno-installer.py`
+> 静默装/卸一遍。
 
 ### 2.2 Windows 命令行版
 
@@ -332,7 +382,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、UC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
-| 安装包 | zip（无安装器） | `make app` 产出 `.app`（在 `dist/stage/macos/`）+ `codefree2api-<ver>-macos-<arch>.dmg`（在 `dist/out/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
+| 安装包 | `desktop.zip`（绿色版）+ `desktop-setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/stage/macos/`）+ `codefree2api-<ver>-macos-<arch>.dmg`（在 `dist/out/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
 | 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |
 | 代码签名 | 未签名（SmartScreen 会提示） | ad-hoc `codesign --sign -`（第 20 步真跑）；**正式签名/公证未做**，需 Apple Developer 账号，Gatekeeper 首次可能拦 |
 
