@@ -18,13 +18,13 @@
 #   powershell -ExecutionPolicy Bypass -File build/windows/build-installer.ps1 -Version 1.9.0 `
 #       -InnoSetupDir "C:\Program Files\Inno Setup 7"
 #
-# 编译产物：dist/out/codefree2api-<ver>-windows-<arch>-desktop-setup.exe
+# 编译产物：dist/release/codefree2api-<ver>-windows-<arch>-desktop-setup.exe
 [CmdletBinding()]
 param(
     [string]$Version = "dev",
     [ValidateSet("amd64", "arm64")]
     [string]$Arch = "amd64",
-    [string]$OutDir = "dist/out",
+    [string]$OutDir = "dist/release",
     [string]$SourceDir = "",
     [string]$InnoSetupDir = ""
 )
@@ -43,7 +43,7 @@ if (-not $SourceDir) {
     $SourceDir = Join-Path $Root "dist\stage\win-package-$Arch"
 }
 $IssPath = Join-Path $Root "build\windows\installer.iss"
-$SetupName = "codefree2api-$Version-windows-$Arch-desktop-setup.exe"
+$SetupName = "codefree2api_${Version}_windows_${Arch}_desktop_setup.exe"
 $SetupPath = Join-Path $OutPath $SetupName
 
 # 1) 找 ISCC：参数 > 环境变量 > 三个默认安装位置 > PATH。

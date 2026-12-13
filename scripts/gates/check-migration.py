@@ -16,9 +16,9 @@
 跨平台搬家（IR-014 / SR-014-01 / A-32，v1.31 新增）分两段，在两台 runner 上分别执行：
 
     # 平台 A：造一份真实数据目录并打包（附带清单）
-    python3 scripts/gates/check-migration.py --bin <A 平台二进制> --export dist/stage/migration/fixture.tar.gz
+    python3 scripts/gates/check-migration.py --bin <A 平台二进制> --export dist/staging/migration/fixture.tar.gz
     # 平台 B：解包 → 用 B 平台二进制启动 → 回读别名/授权/留档
-    python3 scripts/gates/check-migration.py --bin <B 平台二进制> --import dist/stage/migration/fixture.tar.gz
+    python3 scripts/gates/check-migration.py --bin <B 平台二进制> --import dist/staging/migration/fixture.tar.gz
 
 清单里记的是导出侧的**事实**（数据目录路径、别名映射、授权文件 sha256、留档行数），
 导入侧拿它当期望值，不写死任何平台假设。
@@ -431,7 +431,7 @@ def import_fixture(binary, fixture_path, expect_fail=False):
 def main():
     parser = argparse.ArgumentParser(description="数据目录搬移与覆盖升级检查")
     parser.add_argument("--bin", required=True, help="被测网关二进制")
-    parser.add_argument("--json", help="结果 JSON 路径（默认 dist/report/migration-check.json）")
+    parser.add_argument("--json", help="结果 JSON 路径（默认 dist/reports/migration-check.json）")
     parser.add_argument("--export", metavar="TAR", help="导出可跨平台搬运的数据目录（附带 .json 清单）")
     parser.add_argument("--import", dest="import_path", metavar="TAR", help="导入别的平台导出的 tar")
     parser.add_argument("--expect-fail", action="store_true",

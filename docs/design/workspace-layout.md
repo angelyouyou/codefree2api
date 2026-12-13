@@ -102,13 +102,16 @@ codefree2api/
 | 桶 | 放什么 | 谁写 | 谁读 | 入库 |
 |---|---|---|---|---|
 | `dist/bin/<goos>-<goarch>/` | `codefree2api-server[.exe]`、`codefree2api-desktop.exe` | `make build`/`build-all`、`build-matrix.py`、`ci.py` 的 hostbin | 冒烟、迁移、探测、打包脚本 | 否 | <!-- layout-guard:ok -->
-| `dist/stage/` | `macos/`（.app 装配）、`migration/`（夹具 tar.gz + 清单）、`win-package-<arch>/`（打包暂存）、`desktop/`（CI 试编） | `bundle.sh --stage`、`check-migration.py --export`、`package.ps1`、CI desktop 作业 | 结构校验、跨平台迁移作业 | 否 | <!-- layout-guard:ok -->
-| `dist/report/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,uc-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 产物上传、生成文档 | 否 | <!-- layout-guard:ok -->
-| `dist/out/` | `codefree2api-<ver>-<os>-<arch>[.zip|.tar.gz]`、`codefree2api-<ver>-macos-<arch>.dmg`、`codefree2api-<ver>-windows-<arch>-desktop.zip`、`checksums.txt`、`manifest.json` | `make-release.py`、`bundle.sh`、`package.ps1` | 发布/交付，**人只从这里拿东西** | 否 | <!-- layout-guard:ok -->
+| `dist/staging/` | `macos/`（.app 装配）、`migration/`（夹具 tar.gz + 清单）、`win-package-<arch>/`（打包暂存）、`desktop/`（CI 试编） | `bundle.sh --stage`、`check-migration.py --export`、`package.ps1`、CI desktop 作业 | 结构校验、跨平台迁移作业 | 否 | <!-- layout-guard:ok -->
+| `dist/reports/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,uc-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 产物上传、生成文档 | 否 | <!-- layout-guard:ok -->
+| `dist/release/` | `codefree2api_<ver>_<os>_<arch>[.zip|.tar.gz]`、`codefree2api_<ver>_macos_<arch>.dmg`、`codefree2api_<ver>_windows_<arch>_desktop.zip`、`checksums.txt`、`manifest.json` | `make-release.py`、`bundle.sh`、`package.ps1` | 发布/交付，**人只从这里拿东西** | 否 | <!-- layout-guard:ok -->
 
-**命名规则（交付件必须一致）**：`<product>-<version>-<os>-<arch>[-desktop].<ext>`。
-带 `-desktop` 的是托盘/菜单栏桌面包，不带的是 CLI 归档；DMG 必须带 arch
-（`codefree2api-1.9.0-macos-arm64.dmg`），不再出现无 arch 的 `...-macos.dmg`。
+**命名规则（交付件必须一致）**：`<product>_<version>_<os>_<arch>[_<form>].<ext>`。
+用下划线分隔（goreleaser 的默认风格），`<os>` 只用 `windows` / `macos`，不混用 Go 的 `darwin`；
+`<form>` 缺省是 CLI，托盘/菜单栏桌面包写 `desktop`，安装包写 `desktop_setup`。
+例：`codefree2api_1.34.0_windows_amd64.zip`（CLI）、`codefree2api_1.34.0_windows_amd64_desktop.zip`、
+`codefree2api_1.34.0_windows_amd64_desktop_setup.exe`、`codefree2api_1.34.0_macos_arm64.dmg`。
+`checksums.txt` 覆盖 `release/` 下的**全部**发布物（含 DMG 与桌面包 zip），不再只有四平台归档。
 
 **禁用的旧名字**（`scripts/gates/check-layout.py` 会拦）：
 
@@ -116,10 +119,10 @@ codefree2api/
 |---|---|
 | `dist/<goos>-<goarch>/` | `dist/bin/<goos>-<goarch>/` | <!-- layout-guard:ok -->
 | 角色命名的 `dist/host/` | `dist/bin/<本机 goos-goarch>/`（与矩阵同一份，不再多编一份） | <!-- layout-guard:ok -->
-| `dist/assemble/macos/` | `dist/stage/macos/` | <!-- layout-guard:ok -->
-| `dist/parity/`、`dist/migration/` | `dist/report/parity/`、`dist/stage/migration/` | <!-- layout-guard:ok -->
-| `dist/release/` | `dist/out/` | <!-- layout-guard:ok -->
-| 根下 `dist/*.json` | `dist/report/*.json` | <!-- layout-guard:ok -->
+| `dist/assemble/macos/` | `dist/staging/macos/` | <!-- layout-guard:ok -->
+| `dist/parity/`、`dist/migration/` | `dist/reports/parity/`、`dist/staging/migration/` | <!-- layout-guard:ok -->
+| `dist/stage/`、`dist/out/`、`dist/report/` | `dist/staging/`、`dist/release/`、`dist/reports/` | <!-- layout-guard:ok -->
+| 根下 `dist/*.json` | `dist/reports/*.json` | <!-- layout-guard:ok -->
 
 **架构口径**：`make universal` 仍保留（本机 `lipo` 调试用），但**不是交付物**——
 DMG 按 arch 各出一个，`.app` 里装的是本机架构的二进制；跨架构 cgo 需要目标平台工具链，
@@ -185,11 +188,11 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | `make build` | `dist/bin/<本机 os-arch>/codefree2api-server[.exe]` | 任意机 |
 | `make build-all` | `dist/bin/{windows-amd64,windows-arm64,darwin-arm64,darwin-amd64}/` | 任意机（CGO=0） |
 | `make universal` | `dist/bin/darwin-universal/codefree2api-server`（仅调试，不交付） | 仅 macOS（`lipo`） |
-| `make app` | `.app` 装配到 `dist/stage/macos/`，DMG 到 `dist/out/` | 仅 macOS（CGO=1） |
-| `make app-assemble` | `dist/stage/macos/CodeFree 2API.app` + 结构校验 | 任意机（`--no-sign`） |
-| `make win-package` | `dist/out/codefree2api-<ver>-windows-<arch>-desktop.zip` | Windows |
-| `make matrix` | `dist/report/build-matrix.json` + `docs/reports/build-matrix.md` | 任意机 + Python 3 |
-| `make release` | `dist/out/` 四平台归档 + `checksums.txt` | 任意机 |
+| `make app` | `.app` 装配到 `dist/staging/macos/`，DMG 到 `dist/release/` | 仅 macOS（CGO=1） |
+| `make app-assemble` | `dist/staging/macos/CodeFree 2API.app` + 结构校验 | 任意机（`--no-sign`） |
+| `make win-package` | `dist/release/codefree2api_<ver>_windows_<arch>_desktop.zip` | Windows |
+| `make matrix` | `dist/reports/build-matrix.json` + `docs/reports/build-matrix.md` | 任意机 + Python 3 |
+| `make release` | `dist/release/` 四平台归档 + `checksums.txt` | 任意机 |
 | `make test` | — | 任意机（`cd src && go test ./... -race`） |
 | `make lint` | — | 任意机（编码 / 追踪 / 布局 / vet / 注释 / gofmt / 函数规模） |
 | `make ci` | — | 任意机（Windows/macOS；Linux 直接拒绝，ADR-0005） |

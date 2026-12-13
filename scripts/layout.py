@@ -23,9 +23,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DIST = os.path.join(ROOT, "dist")
 BIN = os.path.join(DIST, "bin")
-STAGE = os.path.join(DIST, "stage")
-REPORT = os.path.join(DIST, "report")
-OUT = os.path.join(DIST, "out")
+STAGE = os.path.join(DIST, "staging")
+REPORT = os.path.join(DIST, "reports")
+OUT = os.path.join(DIST, "release")
 
 # module 名到 Go 风格的映射：产物目录名必须与 `go env GOOS/GOARCH` 一致，
 # 否则 make 写的路径和脚本找的路径会各说各话。
@@ -69,15 +69,15 @@ def host_bin():
 
 
 def parity_dir():
-    """跨平台对拍快照目录：dist/report/parity（机器结果，不是交付件）。"""
+    """跨平台对拍快照目录：dist/reports/parity（机器结果，不是交付件）。"""
     return os.path.join(REPORT, "parity")
 
 
 def migration_dir():
-    """迁移夹具目录：dist/stage/migration（中间物）。"""
+    """迁移夹具目录：dist/staging/migration（中间物）。"""
     return os.path.join(STAGE, "migration")
 
 
 def release_dir():
-    """可交付件目录：dist/out。"""
+    """可交付件目录：dist/release。"""
     return OUT

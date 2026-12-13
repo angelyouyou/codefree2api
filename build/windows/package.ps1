@@ -11,14 +11,14 @@
 #
 # 参数：
 #   -Version   版本号，注入 main.version 并进入文件名
-#   -OutDir    输出目录（默认 dist/out）
+#   -OutDir    输出目录（默认 dist/release）
 #   -Go        go 可执行文件路径（默认取 PATH 里的 go）
 #   -Arch      目标架构 amd64|arm64（默认 amd64）；arm64 产物只能交叉编译，本机无法运行
 #   -SkipBuild 复用已构建的 dist 产物（调试打包流程时用）
 [CmdletBinding()]
 param(
     [string]$Version = "dev",
-    [string]$OutDir = "dist/out",
+    [string]$OutDir = "dist/release",
     [string]$Go = "",
     [ValidateSet("amd64", "arm64")]
     [string]$Arch = "amd64",
@@ -43,9 +43,9 @@ $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-
 $StageDir = Join-Path (Join-Path $DistDir "stage") "win-package-$Arch"
 $ExeName = "codefree2api-server.exe"
 # 名字里必须带 desktop：scripts/release/make-release.py 已经占用了
-# codefree2api-<ver>-windows-amd64.zip 这个名字（CLI 归档）。两个脚本都往 dist/out 写，
+# codefree2api-<ver>-windows-amd64.zip 这个名字（CLI 归档）。两个脚本都往 dist/release 写，
 # 同名就会互相覆盖——而且是在"都成功"的情况下悄悄覆盖，最难查。
-$PackageName = "codefree2api-$Version-windows-$Arch-desktop"
+$PackageName = "codefree2api_${Version}_windows_${Arch}_desktop"
 $ZipPath = Join-Path $OutPath "$PackageName.zip"
 
 # 1) 找 go：优先参数，其次 PATH。找不到就明确报错，不让后面出现"凭空失败"。
@@ -173,7 +173,7 @@ CodeFree 2API 网关（Windows $Arch，版本 $Version）
 ================================================
 
 $($archNote)0. 安装（可选，推荐）
-   运行发布包里的 codefree2api-$Version-windows-$Arch-desktop-setup.exe（Inno Setup 安装包）：
+   运行发布包里的 codefree2api_${Version}_windows_${Arch}_desktop_setup.exe（Inno Setup 安装包）：
    按当前用户装到 %LOCALAPPDATA%\Programs\codefree2api，开始菜单出现"CodeFree 2API 网关"，
    "设置 → 应用"里能卸载（卸载不删数据）。不需要管理员。
    不想安装也可以直接双击 exe（绿色版，行为完全一样）。

@@ -12,7 +12,7 @@
 给出 B 树的根节点与页大小。这里只实现"读"所需的子集，不写文件。
 
 用法：
-    python scripts/gates/check-dmg-layout.py dist/out/codefree2api-dev-macos-arm64.dmg
+    python scripts/gates/check-dmg-layout.py dist/release/codefree2api_dev_macos_arm64.dmg
     python scripts/gates/check-dmg-layout.py --self-test
 
 退出码：0 通过、1 布局不合规、3 本机验不了（非 macOS / hdiutil 不可用）。
@@ -420,7 +420,7 @@ def self_test():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="校验 DMG 的 Finder 窗口布局")
-    parser.add_argument("dmg", nargs="?", help="DMG 路径（默认取 dist/out 下最新一个）")
+    parser.add_argument("dmg", nargs="?", help="DMG 路径（默认取 dist/release 下最新一个）")
     parser.add_argument("--self-test", action="store_true", help="只跑负向对照")
     args = parser.parse_args(argv)
 
@@ -432,7 +432,7 @@ def main(argv=None):
         return 3
 
     target = args.dmg or os.path.join(ROOT, "dist", "out")
-    # 允许传目录：CI 里产物文件名带版本号，传 dist/out 比拼通配符稳。
+    # 允许传目录：CI 里产物文件名带版本号，传 dist/release 比拼通配符稳。
     if os.path.isdir(target):
         candidates = [
             os.path.join(target, name)

@@ -389,7 +389,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "probe",
-            "平台黑盒探测（未授权路径矩阵 → dist/report/parity/probe-<平台>.json）",
+            "平台黑盒探测（未授权路径矩阵 → dist/reports/parity/probe-<平台>.json）",
             [py, "scripts/ops/probe-platform.py", "--bin", host_bin],
             note="需要上一步先构建本机产物",
         )
@@ -538,9 +538,9 @@ def build_steps(args, go, bash, py):
                 "--version",
                 args.version,
                 "--out",
-                "dist/out",
+                "dist/release",
                 "--stage",
-                "dist/stage/macos",
+                "dist/staging/macos",
                 "--no-sign",
             ],
             note="需要 bash + go（交叉编译 darwin 二进制；跳过 codesign/DMG）",

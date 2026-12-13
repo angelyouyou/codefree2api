@@ -15,8 +15,8 @@
 
 用法：
     python scripts/gates/check-inno-installer.py --script      # 静态断言（任意平台）
-    python scripts/gates/check-inno-installer.py               # Windows：装/卸 dist/out 里最新的 setup.exe
-    python scripts/gates/check-inno-installer.py --exe dist/out/...-setup.exe --version 1.9.0
+    python scripts/gates/check-inno-installer.py               # Windows：装/卸 dist/release 里最新的 setup.exe
+    python scripts/gates/check-inno-installer.py --exe dist/release/...-setup.exe --version 1.9.0
 
 退出码：0 通过；1 有失败；3 当前平台无法执行（非 Windows，或还没编译出 setup.exe）。
 """
@@ -58,7 +58,7 @@ SCRIPT_RULES = [
     ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API 网关', "[Icons] 里没有开始菜单快捷方式"),
     ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
     ("INNO-10", "自启默认不勾选", 'Flags: unchecked', "[Tasks] 的 autostart 默认会被勾上"),
-    ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api-{#AppVersion}-windows-{#Arch}-desktop-setup", "OutputBaseFilename 不是 codefree2api-<ver>-windows-<arch>-desktop-setup"),
+    ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 不是 codefree2api_<ver>_windows_<arch>_desktop_setup"),
     ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
     ("INNO-20", "编译器版本守卫（7.1+）", "#if Ver < EncodeVer(7, 1, 0)", "installer.iss 没有 7.1+ 的编译期版本守卫"),
     ("INNO-21", "卸载前关闭运行中的实例", "taskkill /IM codefree2api-server.exe", "installer.iss 卸载前没有先关闭运行中的实例（exe 被占用会留残目录）"),
@@ -154,7 +154,7 @@ def find_setup(exe):
         return exe if os.path.isfile(exe) else None
     if not os.path.isdir(OUT_DIR):
         return None
-    candidates = [os.path.join(OUT_DIR, n) for n in os.listdir(OUT_DIR) if n.endswith("-desktop-setup.exe")]
+    candidates = [os.path.join(OUT_DIR, n) for n in os.listdir(OUT_DIR) if n.endswith("_desktop_setup.exe")]
     if not candidates:
         return None
     return max(candidates, key=os.path.getmtime)
@@ -354,7 +354,7 @@ def main():
     parser = argparse.ArgumentParser(description="校验 Inno Setup 7.1 安装包")
     parser.add_argument("--script", action="store_true", help="只做静态断言（任意平台）")
     parser.add_argument("--self-test", action="store_true", help="静态断言的负向对照")
-    parser.add_argument("--exe", default="", help="setup.exe 路径（默认取 dist/out 里最新的）")
+    parser.add_argument("--exe", default="", help="setup.exe 路径（默认取 dist/release 里最新的）")
     parser.add_argument("--version", default="", help="期望版本（校验 VERSION.txt 与卸载项）")
     args = parser.parse_args()
 
@@ -377,7 +377,7 @@ def main():
         return 3
     setup = find_setup(args.exe)
     if not setup:
-        print("跳过：dist/out 里没有 *-desktop-setup.exe（先跑 build/windows/build-installer.ps1）", file=sys.stderr)
+        print("跳过：dist/release 里没有 *_desktop_setup.exe（先跑 build/windows/build-installer.ps1）", file=sys.stderr)
         return 3
 
     print("→ 安装包：%s" % setup)

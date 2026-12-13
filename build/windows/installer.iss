@@ -57,7 +57,7 @@ PrivilegesRequired=lowest
 ; Windows 10 以下不装（与《设计文档》的目标平台一致）。
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename=codefree2api-{#AppVersion}-windows-{#Arch}-desktop-setup
+OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup
 Compression=lzma2/max
 SolidCompression=yes
 ; 安装向导界面仍是英文：Inno Setup 官方发行版只带英文消息，简体中文需要另取语言包；

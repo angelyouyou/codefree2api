@@ -11,7 +11,7 @@
 用法：
     python scripts/ops/probe-platform.py --bin dist/bin/darwin-arm64/codefree2api-server
     python scripts/ops/probe-platform.py --bin dist/bin/windows-amd64/codefree2api-server.exe \
-        --out dist/report/parity/probe-windows.json
+        --out dist/reports/parity/probe-windows.json
 """
 import argparse
 import json
@@ -74,7 +74,7 @@ def list_models(base):
 def main():
     parser = argparse.ArgumentParser(description="跨平台黑盒探测快照")
     parser.add_argument("--bin", required=True, help="本机构建出的 server 产物路径")
-    parser.add_argument("--out", help="输出 JSON；缺省 dist/report/parity/probe-<system>.json")
+    parser.add_argument("--out", help="输出 JSON；缺省 dist/reports/parity/probe-<system>.json")
     parser.add_argument("--python", default=sys.executable, help="运行 probe.py 的解释器")
     args = parser.parse_args()
 

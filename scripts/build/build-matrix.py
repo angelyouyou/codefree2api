@@ -294,7 +294,7 @@ def main():
     parser = argparse.ArgumentParser(description="四平台构建矩阵 + 产物元数据校验 + 本机冒烟")
     parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH 里的 go）")
     parser.add_argument("--version", default="dev", help="写入产物的版本号（-X main.version）")
-    parser.add_argument("--json", help="把结果写成 JSON（默认 dist/report/build-matrix.json）")
+    parser.add_argument("--json", help="把结果写成 JSON（默认 dist/reports/build-matrix.json）")
     parser.add_argument("--markdown", help="把结果写成 Markdown 表（供文档引用）")
     parser.add_argument("--skip-smoke", action="store_true", help="只构建与校验元数据，不启动服务")
     args = parser.parse_args()

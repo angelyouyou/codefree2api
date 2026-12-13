@@ -6,7 +6,7 @@
 根下的 `dist/*.json`），三份目录文档各抄一份树，抄完就过期——代码没错、测试全绿，
 但新人按文档找不到东西。这个脚本把"文档里写的布局"变成可执行的断言：
 
-1. **四桶存在性**：`dist/` 下只允许 `bin/ stage/ report/ out/` 四个目录（产物树在
+1. **四桶存在性**：`dist/` 下只允许 `bin/ staging/ reports/ release/` 四个目录（产物树在
    仓库里不存在，所以这一条只在跑过构建时有约束力）；
 2. **必备路径**：Windows 安装包脚本在 `build/windows/`、目标机自启/配置在
    `deploy/windows/`、报告在 `docs/reports/`、前端测试只有
@@ -34,7 +34,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-DIST_BUCKETS = ("bin", "stage", "report", "out")
+DIST_BUCKETS = ("bin", "staging", "reports", "release")
 
 # 必备路径：相对仓库根。
 REQUIRED = [
@@ -78,7 +78,9 @@ FORBIDDEN_PATHS = [
     "deploy/windows/install.ps1",
     "deploy/windows/uninstall.ps1",
     "dist/host",
-    "dist/release",
+    "dist/stage",
+    "dist/out",
+    "dist/report",
     "dist/assemble",
     "dist/parity",
     "dist/migration",
@@ -96,7 +98,9 @@ FORBIDDEN_PATHS = [
 # 旧字样：出现在当前有效文件里即失败（说明注释/用法/CI 没跟着搬）。
 LEGACY_TOKENS = [
     "dist/host",
-    "dist/release",
+    "dist/stage/",
+    "dist/out/",
+    "dist/report/",
     "dist/assemble",
     "dist/parity",
     "dist/migration",
@@ -185,7 +189,7 @@ def check_buckets(root, fails):
             continue
         checked += 1
         if name not in DIST_BUCKETS:
-            fails.append(("dist/ 只允许 bin|stage|report|out", "dist/" + name))
+            fails.append(("dist/ 只允许 bin|staging|reports|release", "dist/" + name))
     return checked
 
 
@@ -242,17 +246,17 @@ def self_test():
             path = os.path.join(tmp, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             open(path, "w", encoding="utf-8").write("use ./src\n")
-        os.makedirs(os.path.join(tmp, "dist", "release"), exist_ok=True)
+        os.makedirs(os.path.join(tmp, "dist", "out"), exist_ok=True)
         os.makedirs(os.path.join(tmp, "scripts"), exist_ok=True)
         open(os.path.join(tmp, "scripts", "bad.py"), "w", encoding="utf-8").write(
             'OUT = "dist/host/codefree2api-server"\n')
         bad, _, bad_hits = run(tmp)
         kinds = [f[0] for f in bad]
         problems = []
-        if not any(k == "dist/ 只允许 bin|stage|report|out" for k in kinds):
-            problems.append("没报出 dist/release")
+        if not any(k == "dist/ 只允许 bin|staging|reports|release" for k in kinds):
+            problems.append("没报出 dist/out 这个旧桶")
         if not any(k == "禁用路径复活" for k in kinds):
-            problems.append("没报出 dist/release 这个禁用路径")
+            problems.append("没报出 dist/out 这个禁用路径")
         if bad_hits == 0:
             problems.append("没报出 dist/host 字样")
         if problems:
@@ -265,7 +269,7 @@ def self_test():
             path = os.path.join(tmp, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             open(path, "w", encoding="utf-8").write("use ./src\n")
-        os.makedirs(os.path.join(tmp, "dist", "out"), exist_ok=True)
+        os.makedirs(os.path.join(tmp, "dist", "release"), exist_ok=True)
         good, _, good_hits = run(tmp)
         if good or good_hits:
             print("✗ 布局守卫正向对照失败：干净树仍报出 %r" % good)

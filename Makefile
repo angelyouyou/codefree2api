@@ -18,9 +18,9 @@ HOST_OS   := $(shell cd src && go env GOOS)
 HOST_ARCH := $(shell cd src && go env GOARCH)
 DIST      := dist
 BIN       := $(DIST)/bin
-STAGE     := $(DIST)/stage
-REPORT    := $(DIST)/report
-OUT       := $(DIST)/out
+STAGE     := $(DIST)/staging
+REPORT    := $(DIST)/reports
+OUT       := $(DIST)/release
 
 .PHONY: all build build-all universal app win-package desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check uc-coverage ci fmt tidy clean help
 

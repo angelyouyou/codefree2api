@@ -29,8 +29,8 @@
 set -euo pipefail
 
 VERSION="dev"
-OUT="dist/out"
-STAGE="dist/stage/macos"
+OUT="dist/release"
+STAGE="dist/staging/macos"
 ARCH=""
 BINARY=""
 DRY_RUN=0
@@ -42,8 +42,8 @@ usage() {
 用法：bash build/macos/bundle.sh [选项]
 
   --version <v>    版本号（默认 dev；写入 Info.plist 与文件名）
-  --out <dir>      可交付件目录（默认 dist/out；DMG 落这里）
-  --stage <dir>    中间装配目录（默认 dist/stage/macos；未签名的 .app 落这里，不进交付目录）
+  --out <dir>      可交付件目录（默认 dist/release；DMG 落这里）
+  --stage <dir>    中间装配目录（默认 dist/staging/macos；未签名的 .app 落这里，不进交付目录）
   --arch <a>       覆盖 DMG 文件名里的架构标签（默认本机 go env GOARCH）
   --binary <path>  复用已编译的二进制，跳过 go build
   --no-dmg         只出 .app，不出 DMG
@@ -120,7 +120,7 @@ fi
 APP_DIR="$ROOT/$STAGE/$APP_NAME"
 EXE_NAME="codefree2api-server"
 BUNDLE_ID="com.codefree2api.app"
-DMG_PATH="$ROOT/$OUT/codefree2api-$VERSION-macos-$ARCH.dmg"
+DMG_PATH="$ROOT/$OUT/codefree2api_${VERSION}_macos_${ARCH}.dmg"
 
 # 应用图标：真源是 `scripts/build/gen-icons.py` 的产物 build/icons/Icon.icns（与 .ico、模板图同
 # 一张源图）。这里保留 build/macos/AppIcon.icns 作为兼容路径，但**不再静默跳过**——

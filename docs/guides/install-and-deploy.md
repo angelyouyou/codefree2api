@@ -11,35 +11,40 @@
 
 ## 1. 交付物在哪儿
 
-全部产物在本仓库的 `dist/out/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
+全部产物在本仓库的 `dist/release/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
 发给谁，目前还没有定渠道）：
 
 | 文件 | 形态 | 平台 | 大小 | 状态 |
 |---|---|---|---|---|
-| `codefree2api-1.9.0-windows-amd64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,297,652 B | 已实跑验证（53 项冒烟 + 托盘自检 9 项 + 安装/卸载往返 20 项） |
-| `codefree2api-1.9.0-windows-amd64-desktop-setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows amd64 | 待 CI 产出 | 由 Windows CI 真编译 + 静默装/卸端到端（本机 macOS 没有 ISCC，编不出来） |
-| `codefree2api-1.9.0-windows-arm64-desktop-setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows arm64 | 约 5.85 MB（dev 实测；字节数随每次构建小幅波动，校验以同目录 `.sha256` 为准） | 仅编译 + 静态校验：安装包只允许原生 ARM64 安装，x64 机器装不上，未在 ARM64 真机跑 |
-| `codefree2api-1.9.0-windows-amd64.zip` | 命令行版 | Windows amd64 | 5,226,990 B | 已实跑验证（`-version` / `/healthz`） |
-| `codefree2api-1.9.0-windows-arm64.zip` | 命令行版 | Windows arm64 | 4,721,731 B | 仅构建 + 元数据（本机 x64 跑不了） |
-| `codefree2api-1.9.0-windows-arm64-desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 约 5.09 MB（dev 实测；以 `.sha256` 为准） | 仅构建 + 元数据（PE 头断言 ARM64 + GUI 子系统；未冒烟） |
-| `codefree2api-1.9.0-darwin-amd64.tar.gz` | 命令行版 | macOS Intel | 5,192,313 B | 仅构建 + 元数据（需真机复核） |
-| `codefree2api-1.9.0-darwin-arm64.tar.gz` | 命令行版 | macOS Apple Silicon | 4,849,502 B | 仅构建 + 元数据（需真机复核） |
-| `checksums.txt` / `manifest.json` | 摘要与清单 | 通用 | 416 B / 1,490 B | 打包脚本自校验通过 |
+| `codefree2api_1.34.0_windows_amd64_desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | 5,645,137 B | 打包脚本回读 6 条目 + PE 头断言 GUI 子系统；托盘自检需 Windows 真机 |
+| `codefree2api_1.34.0_windows_arm64_desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | 5,091,661 B | 仅构建 + PE 元数据（本机跑不了；未在 ARM64 真机装/跑） |
+| `codefree2api_1.34.0_windows_amd64_desktop_setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows amd64 | 待 CI 产出 | 由 Windows CI 真编译 + 静默装/卸端到端（本机 macOS 没有 ISCC） |
+| `codefree2api_1.34.0_windows_arm64_desktop_setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows arm64 | 待 CI 产出 | 仅编译 + 静态校验：只允许原生 ARM64 安装，x64 机器装不上 |
+| `codefree2api_1.34.0_windows_amd64.zip` | 命令行版 | Windows amd64 | 5,582,528 B | 仅构建 + 元数据（CLI 归档随包 README/快速开始） |
+| `codefree2api_1.34.0_windows_arm64.zip` | 命令行版 | Windows arm64 | 5,039,356 B | 仅构建 + 元数据 |
+| `codefree2api_1.34.0_macos_amd64.tar.gz` | 命令行版 | macOS Intel | 5,539,559 B | 仅构建 + 元数据（需真机复核） |
+| `codefree2api_1.34.0_macos_arm64.tar.gz` | 命令行版 | macOS Apple Silicon | 5,160,667 B | 仅构建 + 元数据 |
+| `codefree2api_1.34.0_macos_arm64.dmg` | 桌面版（菜单栏，拖进 Applications） | macOS Apple Silicon | 5,660,690 B | 布局回读通过（窗口/坐标/背景）；本地已装并冒烟 |
+| `checksums.txt` / `manifest.json` | 摘要与清单 | 通用 | 7 条 / 4 项 | 打包脚本自校验 + 篡改反向自检 |
+
+> **命名规则（v1.34 起）**：`codefree2api_<version>_<os>_<arch>[_<form>].<ext>`——下划线分隔，
+> `<os>` 只用 `windows` / `macos`（不再出现 `darwin`），`<form>` 缺省 CLI、桌面写 `desktop`、
+> 安装包写 `desktop_setup`。`checksums.txt` 覆盖 `dist/release/` 下全部发布物（含 DMG 与桌面包）。
 
 > **Windows 桌面版有两个架构**：`amd64` 与 `arm64`（后者给骁龙 X 这类 ARM 机器）。两者都是
 > `-tags desktop -H windowsgui` 产物，打包脚本会回读 PE 头断言「机器类型对、子系统是 GUI」；
 > 区别只在本机（x64）只能实跑 amd64 那份，arm64 那份靠 PE 头证明没打错架构。
 >
 > **macOS 的 `.app`（含菜单栏）与 DMG 需在 Mac 上打包**（`hdiutil`/`codesign`；菜单栏是 AppKit + CGO）。
-> 在 macOS 上 `make app VERSION=1.9.0` 即可产出 `dist/stage/macos/CodeFree 2API.app` 与
-> `dist/out/codefree2api-1.9.0-macos-arm64.dmg`（文件名带架构；ad-hoc 签名、未公证；菜单栏 `NSStatusItem` 已实现，
+> 在 macOS 上 `make app VERSION=1.9.0` 即可产出 `dist/staging/macos/CodeFree 2API.app` 与
+> `dist/release/codefree2api-1.9.0-macos-arm64.dmg`（文件名带架构；ad-hoc 签名、未公证；菜单栏 `NSStatusItem` 已实现，
 > 并被 `-desktop-selftest` 8 项覆盖）。任意平台可先 `make app-assemble` 产结构样本、`make app DRY=1` 只看脚本逻辑。
 
 归档内容（解压后是一个以版本命名的目录）：
 
 | 归档 | 包内文件 |
 |---|---|
-| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…-desktop-setup.exe`，见 §2.1.0） |
+| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…_desktop_setup.exe`，见 §2.1.0） |
 | Windows 命令行版 zip | `codefree2api-server.exe`、`README.md`、`快速开始.txt` |
 | macOS 命令行版 tar.gz | `codefree2api-server`、`README.md`、`快速开始.txt`、`install-autostart.sh`、`uninstall-autostart.sh` |
 
@@ -51,7 +56,7 @@
 
 有两条路，装出来的东西一样，选一条即可：
 
-- **安装包（推荐"下载完就想用"的人）**：双击 `codefree2api-<ver>-windows-<arch>-desktop-setup.exe`
+- **安装包（推荐"下载完就想用"的人）**：双击 `codefree2api_<ver>_windows_<arch>_desktop_setup.exe`
   （Intel/AMD 机器选 `amd64`，骁龙 X 这类 ARM 机器选 `arm64`），一路下一步。装到当前用户目录，
   开始菜单有入口，「设置 → 应用」里能卸载，**不需要管理员**。细节见 §2.1.0。
 - **绿色版**：解压 zip，直接双击 exe（下面 1–4 步）。
@@ -73,7 +78,7 @@
 
 ### 2.1.0 安装包（Inno Setup 7.1）
 
-安装包是 `codefree2api-<ver>-windows-<arch>-desktop-setup.exe`，由 Windows CI 用
+安装包是 `codefree2api_<ver>_windows_<arch>_desktop_setup.exe`，由 Windows CI 用
 **Inno Setup 7.1.1** 编译（本机 macOS 没有 `ISCC.exe`，只能编 zip）。它替代了已废弃的
 `install.ps1`（v1.31.4 起 zip 不再带安装脚本），不需要用户先解压、再开 PowerShell：
 
@@ -104,9 +109,9 @@
 自己编译安装包：装好 Inno Setup 7.1.x 后
 
 ```powershell
-./build/windows/package.ps1 -Version 1.9.0 -OutDir dist/out
-./build/windows/build-installer.ps1 -Version 1.9.0 -OutDir dist/out
-python scripts/gates/check-inno-installer.py --exe dist/out/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
+./build/windows/package.ps1 -Version 1.9.0 -OutDir dist/release
+./build/windows/build-installer.ps1 -Version 1.9.0 -OutDir dist/release
+python scripts/gates/check-inno-installer.py --exe dist/release/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
 ```
 
 `build-installer.ps1` 调 ISCC 编译（`installer.iss` 用 `#if Ver` 在编译期断言 ≥7.1；`ISCC.exe` 的
@@ -161,7 +166,7 @@ cd codefree2api-1.9.0-darwin-arm64
 
 ```bash
 make app VERSION=1.9.0
-open "dist/stage/macos/CodeFree 2API.app"   # DMG 产在 dist/out/codefree2api-1.9.0-macos-<arch>.dmg（卷图标与 .app 一致）
+open "dist/staging/macos/CodeFree 2API.app"   # DMG 产在 dist/release/codefree2api-1.9.0-macos-<arch>.dmg（卷图标与 .app 一致）
 ```
 
 - **菜单栏已实现**（AppKit `NSStatusItem`，无 Dock 图标、模板图标自适应深浅色）；用
@@ -169,7 +174,7 @@ open "dist/stage/macos/CodeFree 2API.app"   # DMG 产在 dist/out/codefree2api-1
   `desktop_stub.go`（有意保留的合法降级路径）。
 - 双击 / `open` 后：后台起服务 → 等 `/healthz` → 打开控制台，菜单栏出现图标（`LSUIElement=1`）。
 - `.app`/`.dmg` 为 **ad-hoc 签名、未公证**：如被 Gatekeeper 拦，去掉隔离标记
-  `xattr -d com.apple.quarantine "dist/stage/macos/CodeFree 2API.app"`，或到「系统设置 → 隐私与安全性 → 仍要打开」。
+  `xattr -d com.apple.quarantine "dist/staging/macos/CodeFree 2API.app"`，或到「系统设置 → 隐私与安全性 → 仍要打开」。
 - **开机自启**：`-apply-autostart on|off`（写 `~/Library/LaunchAgents` + `launchctl load -w`，见第 5 节）。
 
 ---
@@ -374,7 +379,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、UC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
-| 安装包 | `desktop.zip`（绿色版）+ `desktop-setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/stage/macos/`）+ `codefree2api-<ver>-macos-<arch>.dmg`（在 `dist/out/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
+| 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<ver>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
 | 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |
 | 代码签名 | 未签名（SmartScreen 会提示） | ad-hoc `codesign --sign -`（第 20 步真跑）；**正式签名/公证未做**，需 Apple Developer 账号，Gatekeeper 首次可能拦 |
 
@@ -394,7 +399,7 @@ shasum -a 256 -c checksums.txt
 （zip/tar/gzip 时间戳已钉死）。自己重打：
 
 ```bash
-python3 scripts/release/make-release.py --version 1.9.0 --out dist/out
+python3 scripts/release/make-release.py --version 1.9.0 --out dist/release
 python3 scripts/ci.py --with-release          # 一条命令跑完全套并重打归档
 ```
 

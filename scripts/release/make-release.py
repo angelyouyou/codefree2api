@@ -13,7 +13,7 @@
 
 用法：
     python3 scripts/release/make-release.py --version 1.9.0
-    python3 scripts/release/make-release.py --version 1.9.0 --out dist/out
+    python3 scripts/release/make-release.py --version 1.9.0 --out dist/release
 """
 import argparse
 import hashlib
@@ -61,10 +61,15 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def os_label(target_os):
+    """产物名里的 OS 标签：对外统一 macos，不用 Go 的 darwin 混着写。"""
+    return "macos" if target_os == "darwin" else target_os
+
+
 def archive_name(version, target_os, arch):
-    """发布包命名：`codefree2api-<ver>-<os>-<arch>.<ext>`。"""
+    """发布包命名：`codefree2api_<ver>_<os>_<arch>.<ext>`（下划线分隔，见 workspace-layout §2）。"""
     ext = "zip" if target_os == "windows" else "tar.gz"
-    return f"codefree2api-{version}-{target_os}-{arch}.{ext}"
+    return f"codefree2api_{version}_{os_label(target_os)}_{arch}.{ext}"
 
 
 def pack(version, target_os, arch, binary, docs, out_dir):
@@ -78,7 +83,7 @@ def pack(version, target_os, arch, binary, docs, out_dir):
     （之前 zip 用条目 mtime、tar.gz 用文件 mtime，重复打包字节每次都不同）。
     zip 能表示的最早时间是 1980-01-01，tar 用 0（Unix epoch），gzip 头也写 0。
     """
-    stem = f"codefree2api-{version}-{target_os}-{arch}"
+    stem = f"codefree2api_{version}_{os_label(target_os)}_{arch}"
     inner = os.path.basename(binary)
     dest = os.path.join(out_dir, archive_name(version, target_os, arch))
     members = [(f"{stem}/{inner}", binary, 0o755)]
@@ -154,7 +159,7 @@ def main():
     parser = argparse.ArgumentParser(description="四平台发布打包 + checksums")
     parser.add_argument("--version", required=True, help="发布版本号（写入产物与文件名）")
     parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH）")
-    parser.add_argument("--out", default=layout.OUT, help="输出目录（默认 dist/out）")
+    parser.add_argument("--out", default=layout.OUT, help="输出目录（默认 dist/release）")
     args = parser.parse_args()
 
     bm = load_build_matrix()
@@ -206,19 +211,34 @@ def main():
         print(f"  打包 {os.path.basename(archive):<44} {os.path.getsize(archive):>9} B  "
               f"binsha={binary_digest[:12]}")
 
+    # checksums.txt 覆盖 out 目录里的**全部**发布物：四平台 CLI 归档之外，
+    # 可能还有 DMG、Windows 桌面 zip、安装包（由 bundle.sh / package.ps1 产出）。
+    # 只列四平台会让「发布页上有一条校验不到的文件」长期存在。
+    entries = [(item["archive"], item["archive_sha256"]) for item in manifest["files"]]
+    known = {name for name, _ in entries}
+    extras = []
+    for name in sorted(os.listdir(out_dir)):
+        if name in known or name in ("checksums.txt", "manifest.json") or name.endswith(".sha256"):
+            continue
+        if not name.endswith((".zip", ".tar.gz", ".dmg", ".exe", ".msi", ".pkg")):
+            continue
+        extras.append((name, sha256_file(os.path.join(out_dir, name))))
+    if extras:
+        manifest["extras"] = [{"file": name, "sha256": digest} for name, digest in extras]
+    entries = sorted(entries + extras)
     checksums = os.path.join(out_dir, "checksums.txt")
     with open(checksums, "w", encoding="utf-8", newline="\n") as handle:
-        for item in manifest["files"]:
-            handle.write(f"{item['archive_sha256']}  {item['archive']}\n")
+        for name, digest in entries:
+            handle.write(f"{digest}  {name}\n")
     manifest_path = os.path.join(out_dir, "manifest.json")
     with open(manifest_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
 
     count, problems = verify_checksums(checksums, out_dir)
-    expected = len(TARGETS)
+    expected = len(entries)
     if count != expected:
-        problems.append(f"checksums.txt 只有 {count} 条，期望 {expected} 条（四平台齐全）")
+        problems.append(f"checksums.txt 只有 {count} 条，期望 {expected} 条（四平台 + 其它发布物）")
     # 反向自检：篡改一个字节必须被验出，避免"校验逻辑永远通过"。
     scratch = tempfile.mkdtemp(prefix="cf-release-neg-")
     try:
