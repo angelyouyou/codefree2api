@@ -1,6 +1,12 @@
-# 产物：dist/ 是唯一产物根（bin/ 编译物、stage/ 中间物、report/ 机器结果、out/ 可交付件），
-# 见 docs/design/workspace-layout.md §2；产物不落到这四个目录之外，所以这里只忽略一个根。
+# 产物：dist/ 是唯一产物根（bin/ 编译物、staging/ 中间物、reports/ 机器结果、
+# release/ 可交付件），见 docs/design/workspace-layout.md §2；产物不落到这四个目录之外，
+# 所以这里只忽略一个根。
 dist/
+
+# 注意：旧目录 build/ 已改名 packaging/，这里**故意不忽略 build/**——万一它被复活，
+# 要让它出现在 git status 里，由 check-layout.py 报"禁用路径复活"，而不是被静默藏起来。
+# 同理 *.syso 不忽略：src/cmd/server/rsrc_windows_*.syso 是入库文件，
+# 由 cmd/winres 的 -check 保证与 packaging/icons/app.ico 同步。
 
 # 本地数据与机密（绝不入库）
 data/
@@ -9,6 +15,8 @@ data/
 *.db-shm
 *.log
 .env
+.env.*
+!.env.example
 *.local.json
 codefree-auth.json
 codefree.json
@@ -19,6 +27,12 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+*~
+.#*
+
+# 补丁/合并残留
+*.orig
+*.rej
 
 # Go
 vendor/
