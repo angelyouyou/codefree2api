@@ -45,7 +45,7 @@ import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本
 ROOT = layout.ROOT
 ISS = os.path.join(ROOT, "packaging", "windows", "installer.iss")
 BUILD_PS1 = os.path.join(ROOT, "packaging", "windows", "build-installer.ps1")
-OUT_DIR = os.path.join(ROOT, "dist", "out")
+OUT_DIR = os.path.join(ROOT, "dist", "release")
 DISPLAY_NAME = "CodeFree 2API"
 PS = shutil.which("powershell") or shutil.which("pwsh")
 

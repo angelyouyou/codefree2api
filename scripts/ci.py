@@ -516,7 +516,7 @@ def build_steps(args, go, bash, py):
                 "--version",
                 args.version,
                 "--exe",
-                os.path.join(layout.OUT, f"codefree2api-{args.version}-windows-amd64-desktop-setup.exe"),
+                os.path.join(layout.OUT, f"codefree2api_{args.version}_windows_amd64_desktop_setup.exe"),
             ],
             platforms="win",
             note="需要上一步先产出 setup.exe；没有则退出码 3 记跳过",
