@@ -3540,6 +3540,22 @@ v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口
 这是设计如此，不是漏跑。真正的相减发生在 CI 的 `parity` 作业（`needs: build, coverage,
 coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为 `platform-parity` 产物上传）。
 
+**首次真跑结论（run `49071100389`，commit `7a575d0`，14 个 job 全绿）**：
+
+| 项 | 结果 |
+|---|---|
+| UC 逐条对拍（Windows vs macOS，同一份 128 条登记表） | 一致 **104** / 不一致 **0** / 未对拍 **5** / 仅单平台 **6** |
+| 黑盒响应矩阵（同 32 例，三平台各跑一遍） | 一致字段比较 **64** / 不一致 **0** / 缺用例 **0** |
+| 报告 | `docs/assets/platform-parity.md`（由脚本生成，**不手改**） |
+
+"未对拍 5 条"是 `UC-BLD-02`、`UC-MAC-07`、`UC-MIG-01,02,03`——它们在登记表里标"不可自动化"，
+两侧都没执行，所以如实记未对拍而不是"一致"。"仅单平台 6 条"是 `platforms` 声明的物理独占
+（要 Windows 原版 exe、要 powershell 跑 `package.ps1`）。两者都不参与相减，这是口径，不是白名单。
+
+同一轮里 macOS 的 `build` 作业还给了 `SR-013-01` 的运行时证据：矩阵中 **darwin/amd64 产物在
+arm64 runner 上通过**（`arch -x86_64`，Rosetta 2），与原生 darwin/arm64 一起把"另外两个产物的
+运行时"补齐，剩下的只有 `universal` 合并（需 macOS `lipo`，属 R-06 打包项）。
+
 #### 第一次在 macOS 上跑，红出来的是**测试自己**的三个可移植性缺陷（v1.31.1）
 
 第一次接上 `coverage-macos` 作业时，macOS 侧 9 条 UC 失败（`UC-SET-01..06`、`UC-UI-03/04/05`）。
