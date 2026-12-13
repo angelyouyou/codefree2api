@@ -89,26 +89,7 @@ func TestSidebarFollowsTheme(t *testing.T) {
 		{name: "暗色（body.theme-dark）", sel: "body.theme-dark", bgLumMax: 0.15},
 	}
 	for _, c := range cases {
-		block := cssBlock(t, css, c.sel)
-		bg := cssVar(t, block, "--sidebar-bg")
-		ink := cssVar(t, block, "--sidebar")
-		bgLum := hexLuminance(t, bg)
-		inkLum := hexLuminance(t, ink)
-
-		if c.bgLumMin > 0 && bgLum < c.bgLumMin {
-			t.Errorf("%s 的 --sidebar-bg=%s 亮度 %.3f < %.2f：浅色主题的侧边栏不是浅底，用户会看到一块深色菜单", c.name, bg, bgLum, c.bgLumMin)
-		}
-		if c.bgLumMax > 0 && bgLum > c.bgLumMax {
-			t.Errorf("%s 的 --sidebar-bg=%s 亮度 %.3f > %.2f：暗色主题的侧边栏应是深底", c.name, bg, bgLum, c.bgLumMax)
-		}
-		if ratio := contrastRatio(bgLum, inkLum); ratio < 4.5 {
-			t.Errorf("%s 下 --sidebar(%s) 与 --sidebar-bg(%s) 对比度 %.2f:1 < 4.5:1，文字不可读", c.name, ink, bg, ratio)
-		}
-		// --sidebar-dim 用在导航分组标题与底部状态（11px 小字），对比度也不能低于 4.5:1。
-		dim := cssVar(t, block, "--sidebar-dim")
-		if ratio := contrastRatio(bgLum, hexLuminance(t, dim)); ratio < 4.5 {
-			t.Errorf("%s 下 --sidebar-dim(%s) 与 --sidebar-bg(%s) 对比度 %.2f:1 < 4.5:1，分组标题看不清", c.name, dim, bg, ratio)
-		}
+		assertSidebarTheme(t, css, c.name, c.sel, c.bgLumMin, c.bgLumMax)
 	}
 
 	// 暗色块必须把侧边栏相关变量全部覆盖，否则切到暗色会残留浅色底上的一段深字。
@@ -120,5 +101,31 @@ func TestSidebarFollowsTheme(t *testing.T) {
 	root := cssBlock(t, css, ":root")
 	for _, name := range []string{"--sidebar-bg", "--sidebar", "--sidebar-strong", "--sidebar-hover", "--sidebar-line"} {
 		_ = cssVar(t, root, name)
+	}
+}
+
+// assertSidebarTheme 断言单个主题块下侧边栏底色的亮度区间，
+// 以及文字色/次要文字色与底色的 WCAG 对比度。
+func assertSidebarTheme(t *testing.T, css, name, sel string, bgLumMin, bgLumMax float64) {
+	t.Helper()
+	block := cssBlock(t, css, sel)
+	bg := cssVar(t, block, "--sidebar-bg")
+	ink := cssVar(t, block, "--sidebar")
+	bgLum := hexLuminance(t, bg)
+	inkLum := hexLuminance(t, ink)
+
+	if bgLumMin > 0 && bgLum < bgLumMin {
+		t.Errorf("%s 的 --sidebar-bg=%s 亮度 %.3f < %.2f：浅色主题的侧边栏不是浅底，用户会看到一块深色菜单", name, bg, bgLum, bgLumMin)
+	}
+	if bgLumMax > 0 && bgLum > bgLumMax {
+		t.Errorf("%s 的 --sidebar-bg=%s 亮度 %.3f > %.2f：暗色主题的侧边栏应是深底", name, bg, bgLum, bgLumMax)
+	}
+	if ratio := contrastRatio(bgLum, inkLum); ratio < 4.5 {
+		t.Errorf("%s 下 --sidebar(%s) 与 --sidebar-bg(%s) 对比度 %.2f:1 < 4.5:1，文字不可读", name, ink, bg, ratio)
+	}
+	// --sidebar-dim 用在导航分组标题与底部状态（11px 小字），对比度也不能低于 4.5:1。
+	dim := cssVar(t, block, "--sidebar-dim")
+	if ratio := contrastRatio(bgLum, hexLuminance(t, dim)); ratio < 4.5 {
+		t.Errorf("%s 下 --sidebar-dim(%s) 与 --sidebar-bg(%s) 对比度 %.2f:1 < 4.5:1，分组标题看不清", name, dim, bg, ratio)
 	}
 }

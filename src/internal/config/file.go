@@ -45,56 +45,74 @@ type fileConfig struct {
 // explicit=false 时文件缺失属正常（默认路径可能尚未创建）；explicit=true 时必须存在，
 // 否则返回 ErrConfigNotFound，避免"以为加载了配置其实没加载"（UC-CFG-10）。
 func (c *Config) loadFile(path string, explicit bool) error {
-	raw, err := os.ReadFile(path)
+	raw, missing, err := readConfigFile(path, explicit)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			if explicit {
-				return fmt.Errorf("%w：%s（来源：--config 或 CODEFREE_CONFIG_FILE）", ErrConfigNotFound, path)
-			}
-			return nil
-		}
-		return fmt.Errorf("读取配置文件 %s 失败: %w", path, err)
+		return err
+	}
+	if missing {
+		return nil
 	}
 
+	fc, err := decodeFileConfig(path, raw)
+	if err != nil {
+		return err
+	}
+	if fc == nil {
+		return nil // 空文件等价于未配置
+	}
+	return c.applyFileConfig(path, fc)
+}
+
+// readConfigFile 读取配置文件内容，并把"默认路径不存在"与真实读取错误区分开。
+//
+// 默认路径不存在不是错误（首次启动就应能起来）；显式指定的路径不存在则必须报错，
+// 否则用户会以为配置已生效。
+func readConfigFile(path string, explicit bool) (raw []byte, missing bool, err error) {
+	raw, err = os.ReadFile(path)
+	if err == nil {
+		return raw, false, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, fmt.Errorf("读取配置文件 %s 失败: %w", path, err)
+	}
+	if !explicit {
+		return nil, true, nil
+	}
+	return nil, false, fmt.Errorf("%w：%s（来源：--config 或 %s）", ErrConfigNotFound, path, envConfigFile)
+}
+
+// decodeFileConfig 把 YAML 解码成稀疏视图；空文件返回 (nil, nil)。
+//
+// KnownFields(true) 让拼错的键直接报错，而不是静默忽略——后者会表现为
+// "改了配置却没生效"，排查成本远高于启动时报错。
+func decodeFileConfig(path string, raw []byte) (*fileConfig, error) {
 	var fc fileConfig
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true) // 拼错的键直接报错，而不是静默忽略
+	dec.KnownFields(true)
 	if err := dec.Decode(&fc); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil // 空文件等价于未配置
+			return nil, nil
 		}
 		// yaml.v3 的错误信息自带 "line N"，与文件路径一起给出定位（UC-CFG-09）
-		return fmt.Errorf("解析配置文件 %s 失败: %w", path, err)
+		return nil, fmt.Errorf("解析配置文件 %s 失败: %w", path, err)
 	}
+	return &fc, nil
+}
 
+// applyFileConfig 把稀疏视图逐项合并进 Config；未出现的键保持低优先级来源不动。
+func (c *Config) applyFileConfig(path string, fc *fileConfig) error {
 	base := filepath.Dir(path)
-	// str 把"指针值 → Config 字段"：nil（键未出现）跳过、空值跳过、
-	// 路径字段做"相对配置文件目录"展开，最后统一走 set 记录来源。
-	str := func(field string, v *string) {
-		if v == nil {
-			return
-		}
-		val := strings.TrimSpace(*v)
-		if val == "" {
-			return // 空值视为未设置，保持稀疏语义
-		}
-		if isPathField(field) && !filepath.IsAbs(val) {
-			val = filepath.Join(base, val) // 相对路径相对配置文件所在目录
-		}
-		c.set(field, SourceFile, val)
-	}
-
-	str(FieldListenAddr, fc.ListenAddr)
-	str(FieldAuthMode, fc.AuthMode)
-	str(FieldDataDir, fc.DataDir)
-	str(FieldAuthFile, fc.AuthFile)
-	str(FieldLocalAuthFile, fc.LocalAuthFile)
-	str(FieldBaseURL, fc.BaseURL)
-	str(FieldClientVersion, fc.ClientVersion)
-	str(FieldSQLitePath, fc.SQLitePath)
-	str(FieldAPIKey, fc.APIKey)
-	str(FieldLogFile, fc.LogFile)
-	str(FieldLogLevel, fc.LogLevel)
+	c.setFileString(FieldListenAddr, fc.ListenAddr, base)
+	c.setFileString(FieldAuthMode, fc.AuthMode, base)
+	c.setFileString(FieldDataDir, fc.DataDir, base)
+	c.setFileString(FieldAuthFile, fc.AuthFile, base)
+	c.setFileString(FieldLocalAuthFile, fc.LocalAuthFile, base)
+	c.setFileString(FieldBaseURL, fc.BaseURL, base)
+	c.setFileString(FieldClientVersion, fc.ClientVersion, base)
+	c.setFileString(FieldSQLitePath, fc.SQLitePath, base)
+	c.setFileString(FieldAPIKey, fc.APIKey, base)
+	c.setFileString(FieldLogFile, fc.LogFile, base)
+	c.setFileString(FieldLogLevel, fc.LogLevel, base)
 
 	if fc.ImportLocalAuth != nil {
 		c.setBool(FieldImportLocalAuth, SourceFile, *fc.ImportLocalAuth)
@@ -103,14 +121,42 @@ func (c *Config) loadFile(path string, explicit bool) error {
 		c.MaxConcurrent = *fc.MaxConcurrent
 		c.mark(FieldMaxConcurrent, SourceFile)
 	}
-	if fc.ResponseRetention != nil {
-		d, perr := time.ParseDuration(strings.TrimSpace(*fc.ResponseRetention))
-		if perr != nil {
-			return fmt.Errorf("配置文件 %s：response_retention 需为时长（如 168h）: %w", path, perr)
-		}
-		c.ResponseRetention = d
-		c.mark(FieldResponseRetention, SourceFile)
+	return c.applyFileRetention(path, fc.ResponseRetention)
+}
+
+// setFileString 合并一个字符串字段。
+//
+// 稀疏语义：指针为 nil（键未出现）跳过；去空白后为空也跳过（空值不等于"显式设空"）。
+// 路径字段的相对值相对配置文件所在目录展开，而不是相对进程 CWD——用户把配置放在
+// 任意目录时，里面的相对路径应该跟着配置文件走。
+func (c *Config) setFileString(field string, v *string, base string) {
+	if v == nil {
+		return
 	}
+	val := strings.TrimSpace(*v)
+	if val == "" {
+		return
+	}
+	if isPathField(field) && !filepath.IsAbs(val) {
+		val = filepath.Join(base, val)
+	}
+	c.set(field, SourceFile, val)
+}
+
+// applyFileRetention 解析并应用配置文件里的 response_retention。
+//
+// 文件层只接受 Go 时长写法（如 168h），不接受命令行层的"纯小时数"简写：
+// YAML 里写 168 很容易被误读成纳秒或天，显式单位更不容易出错。
+func (c *Config) applyFileRetention(path string, v *string) error {
+	if v == nil {
+		return nil
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(*v))
+	if err != nil {
+		return fmt.Errorf("配置文件 %s：response_retention 需为时长（如 168h）: %w", path, err)
+	}
+	c.ResponseRetention = d
+	c.mark(FieldResponseRetention, SourceFile)
 	return nil
 }
 

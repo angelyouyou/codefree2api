@@ -15,22 +15,22 @@ package model
 var builtin = []Model{
 	{
 		ID:           "GLM-5.3-TokenPlan",
-		OwnedBy:      "codefree",
+		OwnedBy:      defaultOwnedBy,
 		Capabilities: Capabilities{Tools: true, Reasoning: true, Image: false},
 	},
 	{
 		ID:           "DeepSeek-V4.1-Flash-1017-TokenPlan",
-		OwnedBy:      "codefree",
+		OwnedBy:      defaultOwnedBy,
 		Capabilities: Capabilities{Tools: true, Reasoning: true, Image: false},
 	},
 	{
 		ID:           "Qwen3.8-27B-TokenPlan",
-		OwnedBy:      "codefree",
+		OwnedBy:      defaultOwnedBy,
 		Capabilities: Capabilities{Tools: true, Reasoning: false, Image: true},
 	},
 	{
 		ID:           "TeleXing4.0-29B-A4B",
-		OwnedBy:      "codefree",
+		OwnedBy:      defaultOwnedBy,
 		Capabilities: Capabilities{Tools: true, Reasoning: false, Image: false},
 	},
 }

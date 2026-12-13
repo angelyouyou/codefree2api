@@ -87,6 +87,22 @@ const (
 	desktopSelfTestUnsupported = 3
 )
 
+// -print-autostart 支持的输出格式。
+//
+// 提成常量而不是散落的字符串字面量：格式名同时出现在参数解析、switch 分发与错误提示里，
+// 拼错一处就会得到"未知格式"——而这条路径正是部署脚本依赖的。
+const (
+	autostartFormatPlist    = "plist"
+	autostartFormatSchtasks = "schtasks"
+	autostartFormatStatus   = "status"
+)
+
+// autostartLaunchArg 是写入自启配置的"以桌面形态启动"参数。
+//
+// 自启的意义是让用户看到托盘/菜单栏，所以必须带 -desktop；打包脚本导出的配置
+// 与程序内菜单写下的配置因此完全一致。
+const autostartLaunchArg = "-desktop"
+
 // desktopModeRequested 判断用户是否显式要求桌面形态（`-desktop` / `--desktop`）。
 //
 // 用途只有一个：在**没有桌面外壳的构建**里给出明确提示。否则 macOS 用户双击 .app、
@@ -115,6 +131,62 @@ func maybeRunDesktopSelfTest(args []string, stdout, stderr io.Writer) (bool, int
 	return false, 0
 }
 
+// autostartOptions 是 `-print-autostart` 家族参数的解析结果。
+type autostartOptions struct {
+	// format 是输出格式（plist / schtasks / status）；空表示没请求导出。
+	format string
+	// dataDir 是自启配置里要写入的数据目录。
+	dataDir string
+	// apply 是 `-apply-autostart on|off` 的取值；空表示不执行写法。
+	apply string
+	// exePath 是自启配置里的可执行文件路径；空表示取当前进程。
+	exePath string
+}
+
+// parseAutostartOptions 扫描参数，规则与旧实现逐字一致。
+//
+// 这里唯一的特例是 `-print-autostart` 本身：它后面可以跟格式，也可以直接跟别的开关，
+// 因此"下一个参数以 - 开头时不消费它，格式回落到 plist"。其余带值开关照旧无条件
+// 消费下一个参数（即使它长得像开关）——那是历史行为，改掉会让现有脚本语义变化。
+func parseAutostartOptions(args []string) autostartOptions {
+	var opts autostartOptions
+	valueFlags := []struct {
+		name string
+		dst  *string
+	}{
+		{"data-dir", &opts.dataDir},
+		{"apply-autostart", &opts.apply},
+		{"exe", &opts.exePath},
+	}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if value, hasValue, ok := matchFlag(arg, "print-autostart"); ok {
+			if !hasValue {
+				// 单独出现：只有下一个参数不是选项时才把它当格式，否则按默认 plist。
+				if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+					value, i = consumeNext(args, i)
+				} else {
+					value = autostartFormatPlist
+				}
+			}
+			opts.format = value
+			continue
+		}
+		for _, slot := range valueFlags {
+			value, hasValue, ok := matchFlag(arg, slot.name)
+			if !ok {
+				continue
+			}
+			if !hasValue {
+				value, i = consumeNext(args, i)
+			}
+			*slot.dst = value
+			break
+		}
+	}
+	return opts
+}
+
 // printAutostartIfRequested 处理 `-print-autostart plist|schtasks`。
 //
 // 支持 plist / schtasks / status 三种输出。
@@ -123,108 +195,140 @@ func maybeRunDesktopSelfTest(args []string, stdout, stderr io.Writer) (bool, int
 // 打包/部署脚本（.app 里的 LaunchAgent、安装包里的计划任务）。如果脚本自己拼一份，
 // 两份必然漂移（改个参数只改一边）。让脚本向二进制要配置，只有一个真相来源。
 func printAutostartIfRequested(args []string, stdout, stderr io.Writer) (bool, int) {
-	format := ""
-	dataDir := ""
-	exePath := ""
-	apply := ""
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		value := func() string {
-			if i+1 < len(args) {
-				i++
-				return args[i]
-			}
-			return ""
-		}
-		switch {
-		case arg == "-print-autostart" || arg == "--print-autostart":
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				format = value()
-			} else {
-				format = "plist"
-			}
-		case strings.HasPrefix(arg, "-print-autostart=") || strings.HasPrefix(arg, "--print-autostart="):
-			_, after, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			format = after
-		case arg == "-data-dir" || arg == "--data-dir":
-			dataDir = value()
-		case strings.HasPrefix(arg, "-data-dir=") || strings.HasPrefix(arg, "--data-dir="):
-			_, after, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			dataDir = after
-		case arg == "-apply-autostart" || arg == "--apply-autostart":
-			apply = value()
-		case strings.HasPrefix(arg, "-apply-autostart=") || strings.HasPrefix(arg, "--apply-autostart="):
-			_, after, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			apply = after
-		case arg == "-exe" || arg == "--exe":
-			exePath = value()
-		case strings.HasPrefix(arg, "-exe=") || strings.HasPrefix(arg, "--exe="):
-			_, after, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			exePath = after
-		}
+	opts := parseAutostartOptions(args)
+	if opts.format == "" && opts.apply == "" {
+		return false, exitOK
 	}
-	if format == "" && apply == "" {
-		return false, 0
+	if opts.apply != "" {
+		return true, runAutostartApply(opts, stdout, stderr)
 	}
-	if apply != "" {
-		if dataDir == "" {
-			if dir, _, err := platform.DataDir(); err == nil {
-				dataDir = dir
-			}
-		}
-		on := apply == "on" || apply == "true" || apply == "1"
-		if !on && apply != "off" && apply != "false" && apply != "0" {
-			fmt.Fprintf(stderr, "参数无效：-apply-autostart 只接受 on / off，收到 %q\n", apply)
-			return true, 2
-		}
-		if err := applyAutostart(dataDir, on); err != nil {
-			fmt.Fprintf(stderr, "设置开机自启失败：%v\n", err)
-			return true, 2
-		}
-		fmt.Fprintf(stdout, "开机自启已%s\n", map[bool]string{true: "开启", false: "关闭"}[on])
-		return true, 0
+	return true, printAutostartConfig(opts, stdout, stderr)
+}
+
+// runAutostartApply 执行 `-apply-autostart on|off`，返回退出码。
+func runAutostartApply(opts autostartOptions, stdout, stderr io.Writer) int {
+	// 数据目录先于取值校验解析：保持旧实现的副作用顺序（DataDir 可能触达文件系统）。
+	dataDir := opts.dataDir
+	if dataDir == "" {
+		dataDir = defaultDataDir()
 	}
+	on, valid := parseAutostartToggle(opts.apply)
+	if !valid {
+		fmt.Fprintf(stderr, "参数无效：-apply-autostart 只接受 on / off，收到 %q\n", opts.apply)
+		return exitConfig
+	}
+	if err := applyAutostart(dataDir, on); err != nil {
+		fmt.Fprintf(stderr, "设置开机自启失败：%v\n", err)
+		return exitConfig
+	}
+	fmt.Fprintf(stdout, "开机自启已%s\n", autostartStateLabel(on))
+	return exitOK
+}
+
+// parseAutostartToggle 把命令行里的 on/off 写法归一成 bool。
+//
+// 接受 on/true/1 与 off/false/0 两组写法：脚本作者习惯用 on/off，
+// 而环境变量与配置文件那边习惯用 true/false，两者都认可以减少"照抄文档却报参数无效"。
+func parseAutostartToggle(value string) (on, valid bool) {
+	switch value {
+	case "on", "true", "1":
+		return true, true
+	case "off", "false", "0":
+		return false, true
+	}
+	return false, false
+}
+
+// autostartStateLabel 返回写给人看的结果文案。
+func autostartStateLabel(on bool) string {
+	if on {
+		return "开启"
+	}
+	return "关闭"
+}
+
+// defaultDataDir 取平台默认数据目录；取不到时返回空串，由 applyAutostart 给出可读错误。
+func defaultDataDir() string {
+	if dir, _, err := platform.DataDir(); err == nil {
+		return dir
+	}
+	return ""
+}
+
+// printAutostartConfig 输出指定格式的自启配置（plist / schtasks / status）。
+func printAutostartConfig(opts autostartOptions, stdout, stderr io.Writer) int {
+	dataDir, exePath, ok := resolveAutostartTargets(opts.dataDir, opts.exePath, stderr)
+	if !ok {
+		return exitConfig
+	}
+	spec := desktop.AutostartSpec{
+		ProgramPath: exePath,
+		DataDir:     dataDir,
+		ExtraArgs:   []string{autostartLaunchArg},
+	}
+	switch opts.format {
+	case autostartFormatPlist:
+		return printLaunchdPlist(spec, stdout, stderr)
+	case autostartFormatStatus:
+		printAutostartStatus(dataDir, stdout)
+		return exitOK
+	case autostartFormatSchtasks:
+		return printScheduledTask(spec, stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "未知格式 %q：只支持 plist / schtasks / status\n", opts.format)
+		return exitConfig
+	}
+}
+
+// resolveAutostartTargets 补齐可执行路径与数据目录。
+//
+// 顺序与旧实现一致：先确定自身路径（失败直接报错），再回退数据目录。
+// 自身路径取不到时不猜：写进自启配置的路径错了，开机只会静默不启动。
+func resolveAutostartTargets(dataDir, exePath string, stderr io.Writer) (string, string, bool) {
 	if exePath == "" {
 		resolved, err := os.Executable()
 		if err != nil {
 			fmt.Fprintf(stderr, "无法确定自身路径：%v\n", err)
-			return true, 2
+			return "", "", false
 		}
 		exePath = resolved
 	}
 	if dataDir == "" {
-		if dir, _, err := platform.DataDir(); err == nil {
-			dataDir = dir
-		}
+		dataDir = defaultDataDir()
 	}
-	spec := desktop.AutostartSpec{ProgramPath: exePath, DataDir: dataDir, ExtraArgs: []string{"-desktop"}}
-	switch format {
-	case "plist":
-		text, err := desktop.LaunchdPlist(spec)
-		if err != nil {
-			fmt.Fprintf(stderr, "生成 launchd 配置失败：%v\n", err)
-			return true, 2
-		}
-		fmt.Fprint(stdout, text)
-	case "status":
-		state := "未开启"
-		if autostartEnabled(dataDir) {
-			state = "已开启"
-		}
-		fmt.Fprintf(stdout, "开机自启：%s\n", state)
-	case "schtasks":
-		items, err := desktop.ScheduledTaskArgs(spec)
-		if err != nil {
-			fmt.Fprintf(stderr, "生成计划任务参数失败：%v\n", err)
-			return true, 2
-		}
-		fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(items, " "))
-		fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(desktop.ScheduledTaskDeleteArgs(), " "))
-	default:
-		fmt.Fprintf(stderr, "未知格式 %q：只支持 plist / schtasks / status\n", format)
-		return true, 2
+	return dataDir, exePath, true
+}
+
+// printLaunchdPlist 输出 macOS LaunchAgent 的 plist 文本。
+func printLaunchdPlist(spec desktop.AutostartSpec, stdout, stderr io.Writer) int {
+	text, err := desktop.LaunchdPlist(spec)
+	if err != nil {
+		fmt.Fprintf(stderr, "生成 launchd 配置失败：%v\n", err)
+		return exitConfig
 	}
-	return true, 0
+	fmt.Fprint(stdout, text)
+	return exitOK
+}
+
+// printAutostartStatus 输出当前自启状态（只读查询）。
+func printAutostartStatus(dataDir string, stdout io.Writer) {
+	state := "未开启"
+	if autostartEnabled(dataDir) {
+		state = "已开启"
+	}
+	fmt.Fprintf(stdout, "开机自启：%s\n", state)
+}
+
+// printScheduledTask 输出 Windows 计划任务的创建与删除命令。
+func printScheduledTask(spec desktop.AutostartSpec, stdout, stderr io.Writer) int {
+	items, err := desktop.ScheduledTaskArgs(spec)
+	if err != nil {
+		fmt.Fprintf(stderr, "生成计划任务参数失败：%v\n", err)
+		return exitConfig
+	}
+	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(items, " "))
+	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(desktop.ScheduledTaskDeleteArgs(), " "))
+	return exitOK
 }
 
 // applyAutostart 供命令行与菜单共用：把"开启/关闭自启"落到平台实现上。

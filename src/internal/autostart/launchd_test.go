@@ -19,6 +19,7 @@ type recorder struct {
 	failOn string
 }
 
+// run 记录一次外部命令调用并返回预设结果。
 func (r *recorder) run(name string, args ...string) error {
 	r.calls = append(r.calls, append([]string{name}, args...))
 	if r.failOn != "" && len(args) > 0 && args[0] == r.failOn {
@@ -27,6 +28,7 @@ func (r *recorder) run(name string, args ...string) error {
 	return nil
 }
 
+// joined 把已记录的命令拼成一行，便于断言顺序与参数。
 func (r *recorder) joined() string {
 	parts := make([]string, 0, len(r.calls))
 	for _, c := range r.calls {

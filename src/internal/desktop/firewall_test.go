@@ -31,34 +31,58 @@ func TestFirewallAdvice_UC_SEC_04(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.goos, func(t *testing.T) {
-			advice, err := FirewallAdviceFor(tc.goos, 7864)
-			if err != nil {
-				t.Fatalf("生成失败：%v", err)
-			}
-			if advice.DisplayName != "CodeFree 2API (7864)" {
-				t.Fatalf("规则名应带端口便于用户识别，实际 %q", advice.DisplayName)
-			}
-			if !strings.Contains(advice.Note, "删除") && !strings.Contains(advice.Note, "撤销") {
-				t.Fatalf("说明里必须写怎么撤销，否则用户只会上规则：%q", advice.Note)
-			}
-			for _, want := range tc.mustHave {
-				if !strings.Contains(advice.Command, want) {
-					t.Fatalf("命令缺少 %q：\n%s", want, advice.Command)
-				}
-			}
-			for _, bad := range tc.mustNotHave {
-				if strings.Contains(advice.Command, bad) {
-					t.Fatalf("命令里出现了危险写法 %q：\n%s", bad, advice.Command)
-				}
-			}
-			// 用户会原样粘贴，所以不能留「示例」占位符。注意 `<` 不能一概禁：macOS 的
-			// heredoc（`<<'EOF'`）本身就有 `<<`——那条误判曾在 macOS runner 上把三平台的
-			// 打印路径测试打成红。先去掉 `<<` 再查剩余的 `<`。
-			squeezed := strings.ReplaceAll(advice.Command, "<<", "")
-			if strings.Contains(squeezed, "<") || strings.Contains(advice.Command, "…") {
-				t.Fatalf("%s 命令含占位符，用户照抄会失败：\n%s", tc.goos, advice.Command)
-			}
+			assertFirewallAdvice(t, tc.goos, tc.mustHave, tc.mustNotHave)
 		})
+	}
+}
+
+// assertFirewallAdvice 校验单个平台生成的规则命令：名称、撤销说明、
+// 必备片段、禁止片段与占位符五项。
+func assertFirewallAdvice(t *testing.T, goos string, mustHave, mustNotHave []string) {
+	t.Helper()
+	advice, err := FirewallAdviceFor(goos, 7864)
+	if err != nil {
+		t.Fatalf("生成失败：%v", err)
+	}
+	if advice.DisplayName != "CodeFree 2API (7864)" {
+		t.Fatalf("规则名应带端口便于用户识别，实际 %q", advice.DisplayName)
+	}
+	if !strings.Contains(advice.Note, "删除") && !strings.Contains(advice.Note, "撤销") {
+		t.Fatalf("说明里必须写怎么撤销，否则用户只会上规则：%q", advice.Note)
+	}
+	assertCommandContains(t, advice.Command, mustHave)
+	assertCommandOmits(t, advice.Command, mustNotHave)
+	assertNoCommandPlaceholder(t, goos, advice.Command)
+}
+
+// assertCommandContains 断言命令包含每一条必备片段。
+func assertCommandContains(t *testing.T, command string, wants []string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(command, want) {
+			t.Fatalf("命令缺少 %q：\n%s", want, command)
+		}
+	}
+}
+
+// assertCommandOmits 断言命令不含任何危险写法（负向对照）。
+func assertCommandOmits(t *testing.T, command string, bads []string) {
+	t.Helper()
+	for _, bad := range bads {
+		if strings.Contains(command, bad) {
+			t.Fatalf("命令里出现了危险写法 %q：\n%s", bad, command)
+		}
+	}
+}
+
+// assertNoCommandPlaceholder 断言命令不含「示例」占位符。注意 `<` 不能一概禁：
+// macOS 的 heredoc（`<<'EOF'`）本身就有 `<<`——那条误判曾在 macOS runner 上把三平台的
+// 打印路径测试打成红。先去掉 `<<` 再查剩余的 `<`。
+func assertNoCommandPlaceholder(t *testing.T, goos, command string) {
+	t.Helper()
+	squeezed := strings.ReplaceAll(command, "<<", "")
+	if strings.Contains(squeezed, "<") || strings.Contains(command, "…") {
+		t.Fatalf("%s 命令含占位符，用户照抄会失败：\n%s", goos, command)
 	}
 }
 

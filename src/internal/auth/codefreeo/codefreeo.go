@@ -165,50 +165,86 @@ func Decrypt(payload string) (string, error) {
 	if payload == "" {
 		return "", ErrNoRefreshToken
 	}
-	parts := strings.Split(payload, ":")
-	if len(parts) != encryptedParts {
-		return "", fmt.Errorf("%w：密文段数 %d，期望 %d", ErrUnsupportedVersion, len(parts), encryptedParts)
-	}
-	if parts[0] != encryptedPrefix {
-		return "", fmt.Errorf("%w：密文版本 %q", ErrUnsupportedVersion, parts[0])
-	}
-	iv, err := base64.StdEncoding.DecodeString(parts[1])
+	parts, err := splitEncrypted(payload)
 	if err != nil {
-		return "", fmt.Errorf("%w：IV 不是合法 base64（%v）", ErrUndecryptable, err)
+		return "", err
 	}
-	if len(iv) != ivLength {
-		return "", fmt.Errorf("%w：IV 长度 %d，期望 %d", ErrUndecryptable, len(iv), ivLength)
-	}
-	ct, err := base64.StdEncoding.DecodeString(parts[2])
+	iv, ct, tag, err := decodeEncryptedParts(parts)
 	if err != nil {
-		return "", fmt.Errorf("%w：密文不是合法 base64（%v）", ErrUndecryptable, err)
+		return "", err
 	}
-	tag, err := base64.StdEncoding.DecodeString(parts[3])
+	plain, err := openGCM(iv, ct, tag)
 	if err != nil {
-		return "", fmt.Errorf("%w：认证标签不是合法 base64（%v）", ErrUndecryptable, err)
-	}
-	if len(ct) == 0 {
-		return "", fmt.Errorf("%w：密文为空", ErrUndecryptable)
-	}
-
-	block, err := aes.NewCipher(deriveKey())
-	if err != nil {
-		return "", fmt.Errorf("%w：%v", ErrUndecryptable, err)
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", fmt.Errorf("%w：%v", ErrUndecryptable, err)
-	}
-	plain, err := aead.Open(nil, iv, append(ct, tag...), nil)
-	if err != nil {
-		// GCM 认证失败只有一种含义：口令不对或密文被改过，不区分（区分会泄露信息）。
-		return "", fmt.Errorf("%w：%v", ErrUndecryptable, err)
+		return "", err
 	}
 	token := strings.TrimSpace(string(plain))
 	if token == "" {
 		return "", ErrNoRefreshToken
 	}
 	return token, nil
+}
+
+// splitEncrypted 校验密文段数与版本前缀，返回四段原始字段。
+func splitEncrypted(payload string) ([]string, error) {
+	parts := strings.Split(payload, ":")
+	if len(parts) != encryptedParts {
+		return nil, fmt.Errorf("%w：密文段数 %d，期望 %d", ErrUnsupportedVersion, len(parts), encryptedParts)
+	}
+	if parts[0] != encryptedPrefix {
+		return nil, fmt.Errorf("%w：密文版本 %q", ErrUnsupportedVersion, parts[0])
+	}
+	return parts, nil
+}
+
+// decodeEncryptedParts 解出 IV/密文/认证标签，并校验 IV 长度与非空密文。
+func decodeEncryptedParts(parts []string) (iv, ct, tag []byte, err error) {
+	// label 里带中文排版需要的空格差异："IV " 与"密文"（错误文案与旧实现逐字一致）。
+	iv, err = decodeBase64Field(parts[1], "IV ")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(iv) != ivLength {
+		return nil, nil, nil, fmt.Errorf("%w：IV 长度 %d，期望 %d", ErrUndecryptable, len(iv), ivLength)
+	}
+	ct, err = decodeBase64Field(parts[2], "密文")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	tag, err = decodeBase64Field(parts[3], "认证标签")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(ct) == 0 {
+		return nil, nil, nil, fmt.Errorf("%w：密文为空", ErrUndecryptable)
+	}
+	return iv, ct, tag, nil
+}
+
+// decodeBase64Field 解码一个标准 base64 字段；label 只用于错误文案。
+func decodeBase64Field(value, label string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		return nil, fmt.Errorf("%w：%s不是合法 base64（%v）", ErrUndecryptable, label, err)
+	}
+	return b, nil
+}
+
+// openGCM 用内置口令派生的密钥做 AES-256-GCM 解密。
+func openGCM(iv, ct, tag []byte) ([]byte, error) {
+	block, err := aes.NewCipher(deriveKey())
+	if err != nil {
+		return nil, fmt.Errorf("%w：%v", ErrUndecryptable, err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("%w：%v", ErrUndecryptable, err)
+	}
+	plain, err := aead.Open(nil, iv, append(ct, tag...), nil)
+	if err != nil {
+		// GCM 认证失败只有一种含义：口令不对或密文被改过，不区分（区分会泄露信息）。
+		return nil, fmt.Errorf("%w：%v", ErrUndecryptable, err)
+	}
+	return plain, nil
 }
 
 // deriveKey 返回 AES-256 密钥：SHA-256(口令)。与客户端 Fr() 的实现一致。

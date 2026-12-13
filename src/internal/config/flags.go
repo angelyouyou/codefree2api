@@ -15,6 +15,28 @@ import (
 	"time"
 )
 
+// 命令行参数名常量。
+//
+// 参数名同时出现在 newFlagSet（定义）与 applyFlags（判断是否显式设置）里，
+// 直接写两遍字面量时，改一处漏一处会让某个参数"能解析但永远不生效"。
+const (
+	flagListenAddr        = "listen-addr"
+	flagAuthMode          = "auth-mode"
+	flagBaseURL           = "base-url"
+	flagClientVersion     = "client-version"
+	flagConfig            = "config"
+	flagDataDir           = "data-dir"
+	flagAuthFile          = "auth-file"
+	flagSQLitePath        = "sqlite-path"
+	flagLogFile           = "log-file"
+	flagLogLevel          = "log-level"
+	flagAPIKey            = "api-key"
+	flagResponseRetention = "response-retention"
+	flagMaxConcurrent     = "max-concurrent"
+	flagImportLocalAuth   = "import-local-auth"
+	flagDesktop           = "desktop"
+)
+
 // flagValues 保存命令行层解析结果，并记录哪些 flag 被显式设置。
 //
 // 只有"用户真的传了"的 flag 才参与覆盖，否则会盖掉 env/file（UC-CFG-03/05）。
@@ -40,6 +62,7 @@ type flagValues struct {
 	set map[string]bool
 }
 
+// isSet 判断用户是否显式传过某个 flag：只有显式传入才允许覆盖文件/环境变量层。
 func (f *flagValues) isSet(name string) bool { return f.set[name] }
 
 // newFlagSet 定义全部命令行参数。
@@ -52,24 +75,24 @@ func newFlagSet(fv *flagValues, out io.Writer) *flag.FlagSet {
 	// Usage 置空：错误呈现由调用方决定，避免 flag 包在解析失败时混入一段风格不一致的说明。
 	fs.Usage = func() {}
 
-	fs.StringVar(&fv.listenAddr, "listen-addr", DefaultListenAddr, "监听地址")
-	fs.StringVar(&fv.authMode, "auth-mode", string(AuthModeAuto), "上游凭据模式：auto|oauth|environment")
-	fs.StringVar(&fv.baseURL, "base-url", DefaultBaseURL, "上游基址（必须 https，回环地址除外）")
-	fs.StringVar(&fv.clientVersion, "client-version", DefaultClientVersion, "上报给上游的客户端版本")
-	fs.StringVar(&fv.config, "config", "", "配置文件路径（默认 <data_dir>/config.yaml）")
-	fs.StringVar(&fv.dataDir, "data-dir", "", "数据目录（默认按平台约定）")
-	fs.StringVar(&fv.authFile, "auth-file", "", "授权文件路径（默认 <data_dir>/codefree-auth.json）")
-	fs.StringVar(&fv.sqlitePath, "sqlite-path", "", "留档数据库路径（默认 <data_dir>/codefree2api.db）")
-	fs.StringVar(&fv.logFile, "log-file", "", "日志路径（默认 <data_dir>/gateway.log）")
-	fs.StringVar(&fv.logLevel, "log-level", DefaultLogLevel, "日志级别：debug|info|warn|error")
-	fs.StringVar(&fv.apiKey, "api-key", "", "网关访问密钥；留空表示不鉴权")
-	fs.StringVar(&fv.responseRetention, "response-retention", DefaultRetention.String(), "响应保留时长（如 168h，也可写纯小时数 168）")
-	fs.IntVar(&fv.maxConcurrent, "max-concurrent", DefaultMaxConcurrent, "上游并发上限")
-	fs.BoolVar(&fv.importLocalAuth, "import-local-auth", DefaultImportLocalAuth, "auto 模式下是否尝试导入本机 codefree-o 登录态")
+	fs.StringVar(&fv.listenAddr, flagListenAddr, DefaultListenAddr, "监听地址")
+	fs.StringVar(&fv.authMode, flagAuthMode, string(AuthModeAuto), "上游凭据模式：auto|oauth|environment")
+	fs.StringVar(&fv.baseURL, flagBaseURL, DefaultBaseURL, "上游基址（必须 https，回环地址除外）")
+	fs.StringVar(&fv.clientVersion, flagClientVersion, DefaultClientVersion, "上报给上游的客户端版本")
+	fs.StringVar(&fv.config, flagConfig, "", "配置文件路径（默认 <data_dir>/"+defaultConfigFileName+"）")
+	fs.StringVar(&fv.dataDir, flagDataDir, "", "数据目录（默认按平台约定）")
+	fs.StringVar(&fv.authFile, flagAuthFile, "", "授权文件路径（默认 <data_dir>/"+defaultAuthFileName+"）")
+	fs.StringVar(&fv.sqlitePath, flagSQLitePath, "", "留档数据库路径（默认 <data_dir>/"+defaultSQLiteFileName+"）")
+	fs.StringVar(&fv.logFile, flagLogFile, "", "日志路径（默认 <data_dir>/"+defaultLogFileName+"）")
+	fs.StringVar(&fv.logLevel, flagLogLevel, DefaultLogLevel, "日志级别：debug|info|warn|error")
+	fs.StringVar(&fv.apiKey, flagAPIKey, "", "网关访问密钥；留空表示不鉴权")
+	fs.StringVar(&fv.responseRetention, flagResponseRetention, DefaultRetention.String(), "响应保留时长（如 168h，也可写纯小时数 168）")
+	fs.IntVar(&fv.maxConcurrent, flagMaxConcurrent, DefaultMaxConcurrent, "上游并发上限")
+	fs.BoolVar(&fv.importLocalAuth, flagImportLocalAuth, DefaultImportLocalAuth, "auto 模式下是否尝试导入本机 codefree-o 登录态")
 	// 之所以"收下但不用"：托盘/菜单栏是否存在由构建标签决定，运行时无法切换。
 	// 但开机自启命令里写着 -desktop（自解释），若这里不认，登录时就是
 	// "flag provided but not defined: -desktop" —— 自启写了却永远起不来。
-	fs.BoolVar(&fv.desktop, "desktop", false, "以桌面（托盘/菜单栏）形态启动；GUI 由构建标签决定，本参数仅作显式声明")
+	fs.BoolVar(&fv.desktop, flagDesktop, false, "以桌面（托盘/菜单栏）形态启动；GUI 由构建标签决定，本参数仅作显式声明")
 	return fs
 }
 
@@ -98,57 +121,64 @@ func WriteUsage(w io.Writer) {
 	fmt.Fprintln(w, "  -version, -v\n    \t显示版本")
 }
 
+// flagStringBinding 描述一个字符串型 flag 与目标配置字段的绑定。
+type flagStringBinding struct {
+	// flag 是命令行参数名。
+	flag string
+	// field 是目标配置字段名，传给 set 以记录来源。
+	field string
+	// value 从解析结果里取出该 flag 的字符串值。
+	value func(*flagValues) string
+}
+
+// stringFlagBindings 覆盖所有"值即字符串"的命令行参数。
+//
+// 把"名字、字段、取值"集中成一张表，applyFlags 只做遍历：新增参数时不必再复制
+// 一段 if isSet + set，也不会漏记来源。config/max-concurrent/import-local-auth/
+// response-retention 有额外副作用或类型转换，仍单独处理。
+var stringFlagBindings = []flagStringBinding{
+	{flagListenAddr, FieldListenAddr, func(fv *flagValues) string { return fv.listenAddr }},
+	{flagAuthMode, FieldAuthMode, func(fv *flagValues) string { return fv.authMode }},
+	{flagBaseURL, FieldBaseURL, func(fv *flagValues) string { return fv.baseURL }},
+	{flagClientVersion, FieldClientVersion, func(fv *flagValues) string { return fv.clientVersion }},
+	{flagDataDir, FieldDataDir, func(fv *flagValues) string { return fv.dataDir }},
+	{flagAuthFile, FieldAuthFile, func(fv *flagValues) string { return fv.authFile }},
+	{flagSQLitePath, FieldSQLitePath, func(fv *flagValues) string { return fv.sqlitePath }},
+	{flagLogFile, FieldLogFile, func(fv *flagValues) string { return fv.logFile }},
+	{flagLogLevel, FieldLogLevel, func(fv *flagValues) string { return fv.logLevel }},
+	{flagAPIKey, FieldAPIKey, func(fv *flagValues) string { return fv.apiKey }},
+}
+
 // applyFlags 逐项覆盖命令行层（优先级最高）；未显式给出的 flag 一律不动。
+//
+// 字符串字段走 stringFlagBindings；其余字段要么有额外解析（时长），要么不是字符串
+// （并发数、布尔），要么有副作用（config 决定配置文件路径），单独处理更清楚。
 func (c *Config) applyFlags(fv *flagValues) error {
-	if fv.isSet("listen-addr") {
-		c.set(FieldListenAddr, SourceFlag, fv.listenAddr)
+	for _, binding := range stringFlagBindings {
+		if fv.isSet(binding.flag) {
+			c.set(binding.field, SourceFlag, binding.value(fv))
+		}
 	}
-	if fv.isSet("auth-mode") {
-		c.set(FieldAuthMode, SourceFlag, fv.authMode)
-	}
-	if fv.isSet("base-url") {
-		c.set(FieldBaseURL, SourceFlag, fv.baseURL)
-	}
-	if fv.isSet("client-version") {
-		c.set(FieldClientVersion, SourceFlag, fv.clientVersion)
-	}
-	if fv.isSet("data-dir") {
-		c.set(FieldDataDir, SourceFlag, fv.dataDir)
-	}
-	if fv.isSet("auth-file") {
-		c.set(FieldAuthFile, SourceFlag, fv.authFile)
-	}
-	if fv.isSet("sqlite-path") {
-		c.set(FieldSQLitePath, SourceFlag, fv.sqlitePath)
-	}
-	if fv.isSet("log-file") {
-		c.set(FieldLogFile, SourceFlag, fv.logFile)
-	}
-	if fv.isSet("log-level") {
-		c.set(FieldLogLevel, SourceFlag, fv.logLevel)
-	}
-	if fv.isSet("api-key") {
-		c.set(FieldAPIKey, SourceFlag, fv.apiKey)
-	}
-	if fv.isSet("config") {
+	if fv.isSet(flagConfig) {
 		c.ConfigFile = fv.config
 		c.mark(FieldConfigFile, SourceFlag)
 	}
-	if fv.isSet("max-concurrent") {
+	if fv.isSet(flagMaxConcurrent) {
 		c.MaxConcurrent = fv.maxConcurrent
 		c.mark(FieldMaxConcurrent, SourceFlag)
 	}
-	if fv.isSet("import-local-auth") {
+	if fv.isSet(flagImportLocalAuth) {
 		c.setBool(FieldImportLocalAuth, SourceFlag, fv.importLocalAuth)
 	}
-	if fv.isSet("response-retention") {
-		d, err := parseRetention(fv.responseRetention)
-		if err != nil {
-			return fmt.Errorf("--response-retention=%q 非法: %w", fv.responseRetention, err)
-		}
-		c.ResponseRetention = d
-		c.mark(FieldResponseRetention, SourceFlag)
+	if !fv.isSet(flagResponseRetention) {
+		return nil
 	}
+	d, err := parseRetention(fv.responseRetention)
+	if err != nil {
+		return fmt.Errorf("--response-retention=%q 非法: %w", fv.responseRetention, err)
+	}
+	c.ResponseRetention = d
+	c.mark(FieldResponseRetention, SourceFlag)
 	return nil
 }
 

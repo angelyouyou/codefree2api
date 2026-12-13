@@ -128,38 +128,47 @@ func waitForHealth(t *testing.T, baseURL string) *http.Response {
 	return nil
 }
 
-// 完整链路：监听 → /healthz（200 ok，留档库已接入）→ /console/ 资源 → 停止信号 → 返回 0。
-func TestRunLifecycle(t *testing.T) {
-	addr := freeAddr(t)
-	useFakeSingleton(t)
+// controllableRun 是一次进程内 run() 的运行句柄：stdout/stderr 便于断言日志，
+// done 用于等待退出码，stop 等价于收到 Ctrl+C/SIGTERM。
+type controllableRun struct {
+	stdout *syncBuffer
+	stderr *syncBuffer
+	done   chan int
+	stop   context.CancelFunc
+}
 
+// startControllableRun 在 addr/dataDir 上起一次 run()，并把真实信号源换成可 cancel 的 context。
+//
+// 返回的 health 是该实例 /healthz 的首次成功响应，由断言函数负责关闭；
+// 退出信号与 notifyContext 还原都登记在 Cleanup 里，用例中途失败也不会污染后续用例。
+func startControllableRun(t *testing.T, addr, dataDir string) (*controllableRun, *http.Response) {
+	t.Helper()
+	r := &controllableRun{
+		stdout: &syncBuffer{},
+		stderr: &syncBuffer{},
+		done:   make(chan int, 1),
+	}
 	// 用可控 context 替换真实信号：cancel 即等价于收到 Ctrl+C/SIGTERM。
 	stopCtx, stopCancel := context.WithCancel(context.Background())
-	defer stopCancel()
+	r.stop = stopCancel
 	origNotify := notifyContext
 	notifyContext = func(context.Context, ...os.Signal) (context.Context, context.CancelFunc) {
 		return context.WithCancel(stopCtx)
 	}
-	t.Cleanup(func() { notifyContext = origNotify })
-
-	stdout := &syncBuffer{}
-	stderr := &syncBuffer{}
-	dataDir := t.TempDir()
-	done := make(chan int, 1)
+	t.Cleanup(func() {
+		stopCancel()
+		notifyContext = origNotify
+	})
 	go func() {
-		done <- run([]string{"-listen-addr", addr, "-data-dir", dataDir}, stdout, stderr)
+		r.done <- run([]string{"-listen-addr", addr, "-data-dir", dataDir}, r.stdout, r.stderr)
 	}()
+	return r, waitForHealth(t, "http://"+addr)
+}
 
-	baseURL := "http://" + addr
-	resp := waitForHealth(t, baseURL)
+// assertHealthReportsReady 校验 /healthz 已反映留档库就绪：200 + 三个字段 + 不再 uninitialized。
+func assertHealthReportsReady(t *testing.T, resp *http.Response) {
+	t.Helper()
 	defer func() { _ = resp.Body.Close() }()
-
-	// 运行中必须已经注入平台层的权限收紧实现：忘了注入时 Windows 上凭据文件
-	// 只会 chmod（等于不收紧），而日志和 /healthz 都看不出来。
-	if !auth.HardenerInjected() {
-		t.Errorf("run 期间应已注入 auth 的 Hardener（否则 Windows 上凭据权限等于没收紧）")
-	}
-
 	// 留档库接入后 /healthz 必须是 200 且 database=ok；若库打不开，run 会直接返回 exitConfig。
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("库已接入，/healthz 应为 200，实际 %d", resp.StatusCode)
@@ -173,15 +182,22 @@ func TestRunLifecycle(t *testing.T) {
 	if strings.Contains(string(body), "uninitialized") {
 		t.Errorf("库已就绪，不应再报告 uninitialized：%s", body)
 	}
-	// 留档库与日志文件都必须真的落在数据目录里。
-	// 库名是 codefree2api.db（与 §4.2 默认派生一致），不是 gateway.db。
+}
+
+// assertDataDirContents 校验留档库与日志文件都真的落在数据目录里。
+// 库名是 codefree2api.db（与 §4.2 默认派生一致），不是 gateway.db。
+func assertDataDirContents(t *testing.T, dataDir string) {
+	t.Helper()
 	for _, name := range []string{"codefree2api.db", "gateway.log"} {
 		if _, err := os.Stat(filepath.Join(dataDir, name)); err != nil {
 			t.Errorf("数据目录缺少 %s: %v", name, err)
 		}
 	}
+}
 
-	// 控制台资源必须能取到（与前端 app.js 的路径契约一致）。
+// assertConsoleResourceServed 校验控制台静态资源可取到（与前端 app.js 的路径契约一致）。
+func assertConsoleResourceServed(t *testing.T, baseURL string) {
+	t.Helper()
 	cssResp, err := http.Get(baseURL + "/console/app.css")
 	if err != nil {
 		t.Fatalf("取 app.css 失败: %v", err)
@@ -190,20 +206,22 @@ func TestRunLifecycle(t *testing.T) {
 	if cssResp.StatusCode != http.StatusOK {
 		t.Errorf("/console/app.css 应为 200，实际 %d", cssResp.StatusCode)
 	}
+}
 
-	// 触发"收到信号"。
-	stopCancel()
-
+// assertGracefulShutdown 触发停止信号，校验退出码、生命周期日志与端口释放。
+func assertGracefulShutdown(t *testing.T, r *controllableRun, addr string) {
+	t.Helper()
+	r.stop()
 	select {
-	case code := <-done:
+	case code := <-r.done:
 		if code != exitOK {
-			t.Fatalf("优雅关闭应返回 %d，实际 %d\nstdout=%s\nstderr=%s", exitOK, code, stdout.String(), stderr.String())
+			t.Fatalf("优雅关闭应返回 %d，实际 %d\nstdout=%s\nstderr=%s", exitOK, code, r.stdout.String(), r.stderr.String())
 		}
 	case <-time.After(15 * time.Second):
-		t.Fatalf("停止后 15s 内未退出\nstdout=%s", stdout.String())
+		t.Fatalf("停止后 15s 内未退出\nstdout=%s", r.stdout.String())
 	}
 
-	out := stdout.String()
+	out := r.stdout.String()
 	for _, want := range []string{"已开始监听", "收到退出信号", "已停止。"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("生命周期输出缺少 %q：\n%s", want, out)
@@ -215,6 +233,26 @@ func TestRunLifecycle(t *testing.T) {
 		t.Fatalf("退出后端口仍被占用（Shutdown 未生效）: %v", err)
 	}
 	_ = ln.Close()
+}
+
+// 完整链路：监听 → /healthz（200 ok，留档库已接入）→ /console/ 资源 → 停止信号 → 返回 0。
+func TestRunLifecycle(t *testing.T) {
+	addr := freeAddr(t)
+	useFakeSingleton(t)
+	dataDir := t.TempDir()
+
+	r, resp := startControllableRun(t, addr, dataDir)
+
+	// 运行中必须已经注入平台层的权限收紧实现：忘了注入时 Windows 上凭据文件
+	// 只会 chmod（等于不收紧），而日志和 /healthz 都看不出来。
+	if !auth.HardenerInjected() {
+		t.Errorf("run 期间应已注入 auth 的 Hardener（否则 Windows 上凭据权限等于没收紧）")
+	}
+	assertHealthReportsReady(t, resp)
+	assertDataDirContents(t, dataDir)
+	// 控制台资源必须能取到（与前端 app.js 的路径契约一致）。
+	assertConsoleResourceServed(t, "http://"+addr)
+	assertGracefulShutdown(t, r, addr)
 }
 
 // 停止后不应再有监听：即便有 keep-alive 客户端，Shutdown 也必须让地址立即不可连。

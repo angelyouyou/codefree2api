@@ -54,6 +54,42 @@ const (
 	HeaderTraceID = "X-Trace-Id"
 )
 
+// 请求头的固定取值与内部限制。
+//
+// 这些值散落在 Do 里时看不出"它们是一组协议口径"：Content-Type/Accept 决定上游
+// 返回 JSON 还是 SSE，quota schema 与 codefreeClient 是 chat 端点校验的字面量。
+// 提取成常量后，改动其中任何一个都必须显式改这里，评审时一眼可见。
+const (
+	// headerContentType 是请求体的媒体类型；上游只接受 JSON。
+	headerContentType = "Content-Type"
+	// headerAccept 决定上游返回普通 JSON 还是 SSE。
+	headerAccept = "Accept"
+	// headerUserAgent 是客户端标识头（上游未因 UA 拒绝过请求）。
+	headerUserAgent = "User-Agent"
+	// contentTypeJSON 是所有请求体的媒体类型（上游只接受 JSON）。
+	contentTypeJSON = "application/json"
+	// acceptJSON 是普通请求的 Accept；流式请求改用 acceptSSE。
+	acceptJSON = "application/json"
+	// acceptSSE 让上游返回 SSE 而不是一整个 JSON（R-19 实测）。
+	acceptSSE = "text/event-stream"
+	// quotaSchemaValue 是 chat 端点 `X-Codefree-Quota-Schema` 的固定值。
+	quotaSchemaValue = "1"
+	// codefreeClientValue 是 chat 端点 `codefreeClient` 的固定值。
+	codefreeClientValue = "codefreeo"
+	// userAgentVersionPrefix 拼成 `codefree-o/<version>` 形式的 UA。
+	userAgentVersionPrefix = "codefree-o/"
+	// headerRetryAfter 是 429 响应里客户端退避所需的秒数/时间点。
+	headerRetryAfter = "Retry-After"
+	// maxErrorBodyBytes 限制错误响应体读取量：够解析错误信息，又不至于被大 body 拖死。
+	maxErrorBodyBytes = 8 << 10
+	// maxResponseBodyBytes 限制 DoJSON 的响应体读取量（防止内存被畸形响应打爆）。
+	maxResponseBodyBytes = 8 << 20
+	// maxErrorSnippetBytes 是解析失败时回显的响应前缀长度（足够定位，又不刷屏）。
+	maxErrorSnippetBytes = 200
+	// maxErrorMessageBytes 是从非 JSON 错误体里截取可读信息的长度上限。
+	maxErrorMessageBytes = 300
+)
+
 // SubServiceChat 是 chat 端点必需的 subService 取值（§5.2 H-09，v1.4 定稿）。
 const SubServiceChat = "codefree_o_chat"
 
@@ -190,7 +226,7 @@ func New(o Options) (*Client, error) {
 	}
 	ua := DefaultUserAgent
 	if v := strings.TrimSpace(o.ClientVersion); v != "" {
-		ua = "codefree-o/" + v
+		ua = userAgentVersionPrefix + v
 	}
 	if o.Logger == nil {
 		o.Logger = nopLogger{}
@@ -300,93 +336,10 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	if !c.sign.Ready() {
 		return nil, ErrSignatureMissing
 	}
-	target, err := Endpoint(c.base, req.Path)
+	httpReq, requestID, err := c.newHTTPRequest(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Query) > 0 {
-		target += "?" + encodeQuery(req.Query)
-	}
-
-	var body io.Reader
-	if req.Body != nil {
-		raw, err := json.Marshal(req.Body)
-		if err != nil {
-			return nil, fmt.Errorf("序列化请求体失败：%w", err)
-		}
-		body = bytes.NewReader(raw)
-	}
-
-	method := strings.ToUpper(strings.TrimSpace(req.Method))
-	httpReq, err := http.NewRequestWithContext(ctx, method, target, body)
-	if err != nil {
-		return nil, fmt.Errorf("构造上游请求失败：%w", err)
-	}
-
-	requestID := strings.TrimSpace(req.TraceID)
-	if requestID == "" {
-		requestID = newRequestID()
-	}
-	h := httpReq.Header
-	h.Set("Content-Type", "application/json")
-	accept := "application/json"
-	if req.Stream {
-		// 流式必须声明 Accept：上游据此决定返回 SSE 而非一整个 JSON。
-		accept = "text/event-stream"
-	}
-	h.Set("Accept", accept)
-	h.Set("User-Agent", c.userAgent)
-	h.Set(HeaderTraceID, requestID)
-	// 客户端身份三元组：实测缺 `Clientversion` 时 chat 端点返回 200 `{"retCode":9}`（
-	// 一个既不是 4xx 也不是 5xx 的"业务失败"，排查成本极高），所以和原版一样恒定发送。
-	h.Set(HeaderClientType, ClientType)
-	if c.clientVersion != "" {
-		h.Set(HeaderClientVersion, c.clientVersion)
-	}
-	// 凭据头：只发 `X-Cf-Token`，**不发** `Authorization`。
-	//
-	// 实测（2026-12-12 抓包，参考程序）：真实客户端的 chat 请求只有 `X-Cf-Token`，
-	// 没有任何 `Authorization`。原实现会把 access_token（JWT）塞进 Authorization，
-	// 虽然上游容忍，但 JWT 24h 就会失效而 x_cf_token 可以续期 7 天——
-	// 一旦 JWT 链断掉，多余的 Authorization 反而会让本来可用的 chat 请求被拒。
-	cfToken := c.cfToken(ctx)
-	if cfToken == "" {
-		cfToken = c.credentialToken(ctx)
-	}
-	if cfToken != "" {
-		h.Set(HeaderCfToken, cfToken)
-	}
-	var userID, projectID string
-	if c.creds != nil {
-		userID, projectID = c.creds.Identity()
-	}
-	if userID != "" {
-		h.Set(HeaderUserID, userID)
-	}
-	// 实测（2026-12-10，真实云端）：`projectId` 缺失时上游返回
-	// 406「认证失败,可能原因:鉴权字段未传或鉴权路由不匹配」，
-	// 即使签名完全正确也一样；原版固定发 `0`，这里跟随同一默认值。
-	h.Set(HeaderProjectID, firstNonEmptyString(projectID, DefaultProjectID))
-	if req.Chat {
-		h.Set(HeaderQuotaSchema, "1")
-		h.Set(HeaderCodefreeClient, "codefreeo")
-		h.Set(HeaderSubService, SubServiceChat)
-		if req.Model != "" {
-			h.Set(HeaderModelName, req.Model)
-		}
-	}
-	if req.SessionID != "" {
-		h.Set(HeaderSessionID, req.SessionID)
-	}
-
-	sig, err := c.sign.Sign(method)
-	if err != nil {
-		return nil, err
-	}
-	h.Set(HeaderCfAppID, c.sign.AppID())
-	h.Set(HeaderCfTimestamp, fmt.Sprintf("%d", sig.Timestamp))
-	h.Set(HeaderCfNonce, sig.Nonce)
-	h.Set(HeaderCfSignature, sig.Value)
 
 	started := time.Now()
 	resp, err := c.http.Do(httpReq)
@@ -395,12 +348,167 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	}
 	elapsed := time.Since(started)
 
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if isSuccessStatus(resp.StatusCode) {
 		return &Response{Status: resp.StatusCode, RequestID: requestID, Body: resp.Body, Header: resp.Header}, nil
 	}
+	return c.failedResponse(resp, req.Path, requestID, elapsed)
+}
 
-	// 错误分支：读完 body 以便复用连接，再交给调用方判断。
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+// newHTTPRequest 装配一次上游调用：目标 URL、请求体、全部请求头与签名。
+//
+// 装配与"发送 + 错误分类"分在两处，Do 才是可读的主流程；这里每个失败点都带着
+// 同一层的上下文返回，调用方不需要再拼一次错误前缀。
+func (c *Client) newHTTPRequest(ctx context.Context, req Request) (*http.Request, string, error) {
+	target, err := c.requestTarget(req)
+	if err != nil {
+		return nil, "", err
+	}
+	body, err := encodeRequestBody(req.Body)
+	if err != nil {
+		return nil, "", err
+	}
+	method := strings.ToUpper(strings.TrimSpace(req.Method))
+	httpReq, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return nil, "", fmt.Errorf("构造上游请求失败：%w", err)
+	}
+	requestID := requestIDFor(req.TraceID)
+	c.setCommonHeaders(httpReq.Header, req, requestID)
+	c.setCredentialHeaders(ctx, httpReq.Header)
+	c.setChatHeaders(httpReq.Header, req)
+	setHeaderIfNotEmpty(httpReq.Header, HeaderSessionID, req.SessionID)
+	if err := c.applySignature(httpReq.Header, method); err != nil {
+		return nil, "", err
+	}
+	return httpReq, requestID, nil
+}
+
+// requestTarget 拼出最终 URL；查询参数用稳定键序，便于日志与断言对比。
+func (c *Client) requestTarget(req Request) (string, error) {
+	target, err := Endpoint(c.base, req.Path)
+	if err != nil {
+		return "", err
+	}
+	if len(req.Query) > 0 {
+		target += "?" + encodeQuery(req.Query)
+	}
+	return target, nil
+}
+
+// encodeRequestBody 把请求体序列化成可重放的 Reader；nil body 表示没有请求体。
+func encodeRequestBody(body any) (io.Reader, error) {
+	if body == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("序列化请求体失败：%w", err)
+	}
+	return bytes.NewReader(raw), nil
+}
+
+// requestIDFor 优先复用调用方传入的追踪 ID，保证网关与上游两侧日志能对账。
+func requestIDFor(traceID string) string {
+	if id := strings.TrimSpace(traceID); id != "" {
+		return id
+	}
+	return newRequestID()
+}
+
+// setCommonHeaders 写入与调用方、端点都无关的基础头。
+func (c *Client) setCommonHeaders(h http.Header, req Request, requestID string) {
+	h.Set(headerContentType, contentTypeJSON)
+	// 流式必须声明 Accept：上游据此决定返回 SSE 而非一整个 JSON。
+	h.Set(headerAccept, acceptForStream(req.Stream))
+	h.Set(headerUserAgent, c.userAgent)
+	h.Set(HeaderTraceID, requestID)
+	// 客户端身份三元组：实测缺 `Clientversion` 时 chat 端点返回 200 `{"retCode":9}`（
+	// 一个既不是 4xx 也不是 5xx 的"业务失败"，排查成本极高），所以和原版一样恒定发送。
+	h.Set(HeaderClientType, ClientType)
+	setHeaderIfNotEmpty(h, HeaderClientVersion, c.clientVersion)
+}
+
+// acceptForStream 按请求形态选择 Accept；流式与非流式是两种完全不同的响应协议。
+func acceptForStream(stream bool) string {
+	if stream {
+		return acceptSSE
+	}
+	return acceptJSON
+}
+
+// setCredentialHeaders 写入凭据与身份头。
+//
+// 只发 `X-Cf-Token`，**不发** `Authorization`。实测（2026-12-12 抓包，参考程序）：
+// 真实客户端的 chat 请求只有 `X-Cf-Token`，没有任何 `Authorization`。原实现会把
+// access_token（JWT）塞进 Authorization，虽然上游容忍，但 JWT 24h 就会失效而
+// x_cf_token 可以续期 7 天——一旦 JWT 链断掉，多余的 Authorization 反而会让
+// 本来可用的 chat 请求被拒。
+func (c *Client) setCredentialHeaders(ctx context.Context, h http.Header) {
+	cfToken := c.cfToken(ctx)
+	if cfToken == "" {
+		cfToken = c.credentialToken(ctx)
+	}
+	setHeaderIfNotEmpty(h, HeaderCfToken, cfToken)
+
+	userID, projectID := c.identity()
+	setHeaderIfNotEmpty(h, HeaderUserID, userID)
+	// 实测（2026-12-10，真实云端）：`projectId` 缺失时上游返回
+	// 406「认证失败,可能原因:鉴权字段未传或鉴权路由不匹配」，
+	// 即使签名完全正确也一样；原版固定发 `0`，这里跟随同一默认值。
+	h.Set(HeaderProjectID, firstNonEmptyString(projectID, DefaultProjectID))
+}
+
+// identity 在未注入凭据时返回空身份（请求仍会发出，只是必然被上游拒绝）。
+func (c *Client) identity() (userID, projectID string) {
+	if c.creds == nil {
+		return "", ""
+	}
+	return c.creds.Identity()
+}
+
+// setChatHeaders 只给 chat 端点补业务头：非 chat 端点带这些头会被上游当成陌生字段。
+func (c *Client) setChatHeaders(h http.Header, req Request) {
+	if !req.Chat {
+		return
+	}
+	h.Set(HeaderQuotaSchema, quotaSchemaValue)
+	h.Set(HeaderCodefreeClient, codefreeClientValue)
+	h.Set(HeaderSubService, SubServiceChat)
+	setHeaderIfNotEmpty(h, HeaderModelName, req.Model)
+}
+
+// applySignature 生成签名并把四个签名头写入请求。
+//
+// 签名消息只包含方法名，所以必须传入**大写后**的方法：upstream 按字节比较。
+func (c *Client) applySignature(h http.Header, method string) error {
+	sig, err := c.sign.Sign(method)
+	if err != nil {
+		return err
+	}
+	h.Set(HeaderCfAppID, c.sign.AppID())
+	h.Set(HeaderCfTimestamp, fmt.Sprintf("%d", sig.Timestamp))
+	h.Set(HeaderCfNonce, sig.Nonce)
+	h.Set(HeaderCfSignature, sig.Value)
+	return nil
+}
+
+// setHeaderIfNotEmpty 只在值非空时写头；空值写进去会变成"存在但为空"，与缺失不等价。
+func setHeaderIfNotEmpty(h http.Header, name, value string) {
+	if value != "" {
+		h.Set(name, value)
+	}
+}
+
+// isSuccessStatus 报告状态码是否属于 2xx。
+func isSuccessStatus(status int) bool {
+	return status >= http.StatusOK && status < http.StatusMultipleChoices
+}
+
+// failedResponse 读完并关闭错误响应体，再按 429/其它分类返回。
+//
+// 读完 body 是为了让连接可复用；限制读取量是为了不让畸形的巨大错误体拖垮网关。
+func (c *Client) failedResponse(resp *http.Response, path, requestID string, elapsed time.Duration) (*Response, error) {
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 	_ = resp.Body.Close()
 	apiErr := &APIError{
 		Status:    resp.StatusCode,
@@ -410,7 +518,7 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	}
 	c.log.Warn("上游请求失败",
 		"status", resp.StatusCode,
-		"path", req.Path,
+		"path", path,
 		"request_id", requestID,
 		"elapsed_ms", elapsed.Milliseconds(),
 		"code", apiErr.Code)
@@ -418,7 +526,7 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 		// 429 带上上游的 Retry-After：客户端需要具体秒数才能正确退避。
 		return nil, &RateLimitError{
 			Message:    apiErr.Message,
-			RetryAfter: strings.TrimSpace(resp.Header.Get("Retry-After")),
+			RetryAfter: strings.TrimSpace(resp.Header.Get(headerRetryAfter)),
 		}
 	}
 	return nil, apiErr
@@ -431,7 +539,7 @@ func (c *Client) DoJSON(ctx context.Context, req Request, out any) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes))
 	if err != nil {
 		return fmt.Errorf("读取上游响应失败：%w", err)
 	}
@@ -439,7 +547,7 @@ func (c *Client) DoJSON(ctx context.Context, req Request, out any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("解析上游响应失败：%w（前 200 字节：%s）", err, truncate(string(raw), 200))
+		return fmt.Errorf("解析上游响应失败：%w（前 %d 字节：%s）", err, maxErrorSnippetBytes, truncate(string(raw), maxErrorSnippetBytes))
 	}
 	return nil
 }
@@ -549,7 +657,7 @@ func extractErrorMessage(raw []byte) string {
 	}
 	var env errorEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return truncate(strings.TrimSpace(string(raw)), 300)
+		return truncate(strings.TrimSpace(string(raw)), maxErrorMessageBytes)
 	}
 	// error 可能是字符串，也可能是 {message, code} 对象。
 	var asString string
@@ -566,7 +674,7 @@ func extractErrorMessage(raw []byte) string {
 	if env.Message != "" {
 		return env.Message
 	}
-	return truncate(strings.TrimSpace(string(raw)), 300)
+	return truncate(strings.TrimSpace(string(raw)), maxErrorMessageBytes)
 }
 
 // extractErrorCode 尽力从错误 body 里取出错误码。

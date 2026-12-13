@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -107,7 +106,7 @@ func NewLoginFlow(o LoginOptions) *LoginFlow {
 	}
 
 	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 30 * time.Second}
+		o.HTTP = &http.Client{Timeout: defaultHTTPTimeout}
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -330,31 +329,20 @@ func (f *LoginFlow) CompleteInput(ctx context.Context, state, input string) (Cre
 	return f.Complete(ctx, state, code)
 }
 
+// exchangeCode 用授权码换令牌：表单构造、状态码映射、凭据装配各自成步，
+// 方便错误路径单独测试；成功返回的凭据尚未落盘（由 Complete 负责）。
 func (f *LoginFlow) exchangeCode(ctx context.Context, s loginSession, code string) (Credential, error) {
-	form := url.Values{}
-	form.Set("grant_type", "authorization_code")
-	form.Set("code", code)
-	form.Set("code_verifier", s.pkce.Verifier)
-	form.Set("client_id", f.opts.ClientID)
-	form.Set("redirect_uri", s.redirectURI)
-	if f.opts.ClientSecret != "" {
-		form.Set("client_secret", f.opts.ClientSecret)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.opts.TokenURL, strings.NewReader(form.Encode()))
+	req, err := newTokenRequest(ctx, f.opts.TokenURL, authorizationCodeForm(f.opts, s, code))
 	if err != nil {
 		return Credential{}, fmt.Errorf("构造换取令牌请求失败：%w", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
 	resp, err := f.opts.HTTP.Do(req)
 	if err != nil {
 		return Credential{}, fmt.Errorf("%w：无法连接上游（%v）", ErrRefreshFailed, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := readTokenBody(resp.Body)
 	if err != nil {
 		return Credential{}, fmt.Errorf("%w：读取响应失败（%v）", ErrRefreshFailed, err)
 	}
@@ -362,39 +350,69 @@ func (f *LoginFlow) exchangeCode(ctx context.Context, s loginSession, code strin
 	decErr := json.Unmarshal(body, &tr)
 
 	if resp.StatusCode != http.StatusOK {
-		detail := firstNonEmpty(strings.TrimSpace(tr.ErrorDescription), strings.TrimSpace(tr.Error), truncate(string(body), 200))
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			// 401/403 常见于"没带 client_secret"或 client_id 不匹配，
-			// 给出可操作的提示比"授权失败"有用得多。
-			return Credential{}, fmt.Errorf("%w（HTTP %d，%s）", ErrMissingClientSecret, resp.StatusCode, detail)
-		}
-		return Credential{}, fmt.Errorf("%w：上游返回 HTTP %d（%s）", ErrRefreshFailed, resp.StatusCode, detail)
+		return Credential{}, exchangeStatusError(resp.StatusCode, tr, body)
 	}
 	if decErr != nil {
 		return Credential{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrRefreshFailed, decErr)
 	}
-	if tok := tr.accessToken(); tok == "" {
-		// 只打印字段名，不打值：值里可能有令牌，字段名足以定位"上游换了响应结构"。
-		return Credential{}, fmt.Errorf("%w：响应缺少 access_token（顶层字段：%s；info 字段：%s）",
-			ErrRefreshFailed, jsonKeys(body), tr.infoKeys())
+	if tr.accessToken() == "" {
+		return Credential{}, missingAccessTokenError(body, tr)
 	}
 	userID, projectID := tr.ids()
 	if userID == "" {
-		// 上游签名头里的 userId 必须来自登录结果（缺了会被 406 拒绝）；
-		// projectId 不是必需项：上游客户端的默认值是 "0"（见 upstream.DefaultProjectID），
-		// 参考实现落盘的凭据里也只有 user_id、没有 project_id（2026-12-11 核对）。
-		return Credential{}, fmt.Errorf("%w：响应里没有用户 ID（顶层字段：%s；info：%s；id_token 声明：%s）",
-			ErrRefreshFailed, jsonKeys(body), tr.infoKeys(), tr.idTokenClaims())
+		return Credential{}, missingUserIDError(body, tr)
 	}
 
 	now := f.opts.Now()
+	cred := credentialFromAuthorization(f.opts, tr, userID, projectID, now)
+	f.attachCfToken(ctx, &cred, now)
+	return cred, nil
+}
+
+// authorizationCodeForm 组装授权码换取的 PKCE 表单（机密客户端才带 client_secret）。
+func authorizationCodeForm(o LoginOptions, s loginSession, code string) url.Values {
+	form := url.Values{}
+	form.Set(paramGrantType, grantAuthorizationCode)
+	form.Set(paramCode, code)
+	form.Set(paramCodeVerifier, s.pkce.Verifier)
+	form.Set(paramClientID, o.ClientID)
+	form.Set(paramRedirectURI, s.redirectURI)
+	if o.ClientSecret != "" {
+		form.Set(paramClientSecret, o.ClientSecret)
+	}
+	return form
+}
+
+// exchangeStatusError 把授权码换取的失败响应翻译成登录错误。
+func exchangeStatusError(status int, tr tokenResponse, body []byte) error {
+	detail := responseDetail(tr.ErrorDescription, tr.Error, body)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		// 401/403 常见于"没带 client_secret"或 client_id 不匹配，
+		// 给出可操作的提示比"授权失败"有用得多。
+		return fmt.Errorf("%w（HTTP %d，%s）", ErrMissingClientSecret, status, detail)
+	}
+	return fmt.Errorf("%w：上游返回 HTTP %d（%s）", ErrRefreshFailed, status, detail)
+}
+
+// missingUserIDError 是"响应里没有用户 ID"的登录错误（只附字段名，不打值）。
+//
+// 上游签名头里的 userId 必须来自登录结果（缺了会被 406 拒绝）；
+// projectId 不是必需项：上游客户端的默认值是 "0"（见 upstream.DefaultProjectID），
+// 参考实现落盘的凭据里也只有 user_id、没有 project_id（2026-12-11 核对）。
+func missingUserIDError(body []byte, tr tokenResponse) error {
+	return fmt.Errorf("%w：响应里没有用户 ID（顶层字段：%s；info：%s；id_token 声明：%s）",
+		ErrRefreshFailed, jsonKeys(body), tr.infoKeys(), tr.idTokenClaims())
+}
+
+// credentialFromAuthorization 把一次授权码换取响应折算成凭据（不含 cf 会话令牌）。
+func credentialFromAuthorization(o LoginOptions, tr tokenResponse, userID, projectID string, now time.Time) Credential {
 	cred := Credential{
 		AccessToken:  tr.accessToken(),
 		CfToken:      tr.cfToken(),
 		RefreshToken: tr.refreshToken(),
 		UserID:       userID,
 		ProjectID:    projectID,
-		ClientID:     f.opts.ClientID,
+		ClientID:     o.ClientID,
 	}
 	if secs := tr.expiresIn(); secs > 0 {
 		cred.AccessTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
@@ -404,21 +422,26 @@ func (f *LoginFlow) exchangeCode(ctx context.Context, s loginSession, code strin
 	if secs := tr.refreshExpiresIn(); secs > 0 {
 		cred.RefreshTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
 	}
+	return cred
+}
 
-	// 第二步：用刚拿到的 access_token 换 CodeFree 会话令牌（chat 的 X-Cf-Token 只认它）。
-	//
-	// 这一步失败**不让登录失败**：授权码已经消费掉了，重试必须重新走一遍浏览器，
-	// 对用户来说"登录成功但暂时取不到会话令牌"要好过"整次登录作废"。
-	// 缺失时 Manager.Refresh 会在下一次请求前用 cf 刷新令牌或同一个 JWT 再补。
-	if f.opts.UserInfoURL != "" {
-		if set, err := fetchCfToken(ctx, f.opts.HTTP, f.opts.UserInfoURL, cred.AccessToken, now); err == nil {
-			cred.CfToken = set.Token
-			cred.CfTokenExpiresAt = set.TokenExpiresAt
-			cred.CfRefreshToken = set.RefreshToken
-			cred.CfRefreshExpiresAt = set.RefreshExpiresAt
-		}
+// attachCfToken 用刚拿到的 access_token 换 CodeFree 会话令牌（chat 的 X-Cf-Token 只认它）。
+//
+// 这一步失败**不让登录失败**：授权码已经消费掉了，重试必须重新走一遍浏览器，
+// 对用户来说"登录成功但暂时取不到会话令牌"要好过"整次登录作废"。
+// 缺失时 Manager.Refresh 会在下一次请求前用 cf 刷新令牌或同一个 JWT 再补。
+func (f *LoginFlow) attachCfToken(ctx context.Context, cred *Credential, now time.Time) {
+	if f.opts.UserInfoURL == "" {
+		return
 	}
-	return cred, nil
+	set, err := fetchCfToken(ctx, f.opts.HTTP, f.opts.UserInfoURL, cred.AccessToken, now)
+	if err != nil {
+		return
+	}
+	cred.CfToken = set.Token
+	cred.CfTokenExpiresAt = set.TokenExpiresAt
+	cred.CfRefreshToken = set.RefreshToken
+	cred.CfRefreshExpiresAt = set.RefreshExpiresAt
 }
 
 // Sessions 返回当前未完成会话数（控制台展示/测试用）。

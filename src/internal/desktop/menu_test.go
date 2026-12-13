@@ -14,6 +14,13 @@ import (
 func TestBuildMenu_UC_WIN_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:8787/console/", "/tmp/data/gateway.log", "authorized", true)
 
+	assertMenuIDs(t, menu)
+	assertMenuFlags(t, menu)
+}
+
+// assertMenuIDs 断言菜单项数量、顺序与分隔线位置。
+func assertMenuIDs(t *testing.T, menu Menu) {
+	t.Helper()
 	wantIDs := []string{
 		ActionOpenConsole,
 		ActionOpenDataDir,
@@ -35,6 +42,11 @@ func TestBuildMenu_UC_WIN_01(t *testing.T) {
 	if !menu.Items[3].Separator || !menu.Items[6].Separator {
 		t.Fatal("第 4、7 项应为分隔线")
 	}
+}
+
+// assertMenuFlags 断言各菜单项的置灰、勾选与文案内容。
+func assertMenuFlags(t *testing.T, menu Menu) {
+	t.Helper()
 	if !menu.Items[4].Disabled {
 		t.Fatal("授权状态行必须置灰（只读展示，点了没用）")
 	}

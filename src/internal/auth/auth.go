@@ -153,6 +153,11 @@ var ErrRefreshTokenExpired = errors.New("刷新令牌已过期，请重新登录
 // DefaultRefreshMargin 是提前刷新的安全余量（§5.5 的 ~60s）。
 const DefaultRefreshMargin = 60 * time.Second
 
+// defaultHTTPTimeout 是未注入 HTTP 客户端时的请求超时。
+//
+// 30s 足以覆盖上游令牌端点的正常慢路径，又不会让健康检查里的同步刷新久挂。
+const defaultHTTPTimeout = 30 * time.Second
+
 // Options 是构造 Manager 所需的依赖。
 type Options struct {
 	// Path 是 auth 文件路径（environment 模式下忽略）。
@@ -209,29 +214,7 @@ type Manager struct {
 // 文件不存在**不是错误**（首次启动的正常状态）；只有文件存在但不可解析时才报错，
 // 因为那通常意味着用户手工改坏了文件，静默忽略会让"登录了却还是未授权"无从排查。
 func NewManager(o Options) (*Manager, error) {
-	if o.Now == nil {
-		o.Now = time.Now
-	}
-	if o.Getenv == nil {
-		o.Getenv = getenv
-	}
-	if o.Mode == "" {
-		o.Mode = ModeAuto
-	}
-	if o.RefreshMargin <= 0 {
-		o.RefreshMargin = DefaultRefreshMargin
-	}
-	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 30 * time.Second}
-	}
-	if o.TokenURL == "" {
-		o.TokenURL = DefaultTokenURL
-	}
-
-	if o.Logger == nil {
-		// 静默日志器：调用点不必到处判空（Options.Logger 的文档承诺"nil 表示静默"）。
-		o.Logger = nopLogger{}
-	}
+	o = o.withDefaults()
 	m := &Manager{opts: o, status: StatusUnauthenticated}
 
 	// environment 模式（以及 auto 模式下的环境变量优先）：
@@ -249,7 +232,39 @@ func NewManager(o Options) (*Manager, error) {
 	if o.Path == "" {
 		return m, nil
 	}
-	cred, present, err := LoadFile(o.Path)
+	return m.loadFile()
+}
+
+// withDefaults 补齐 Options 的零值缺省，保证调用方只填关心的字段也能工作。
+func (o Options) withDefaults() Options {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Getenv == nil {
+		o.Getenv = getenv
+	}
+	if o.Mode == "" {
+		o.Mode = ModeAuto
+	}
+	if o.RefreshMargin <= 0 {
+		o.RefreshMargin = DefaultRefreshMargin
+	}
+	if o.HTTP == nil {
+		o.HTTP = &http.Client{Timeout: defaultHTTPTimeout}
+	}
+	if o.TokenURL == "" {
+		o.TokenURL = DefaultTokenURL
+	}
+	if o.Logger == nil {
+		// 静默日志器：调用点不必到处判空（Options.Logger 的文档承诺"nil 表示静默"）。
+		o.Logger = nopLogger{}
+	}
+	return o
+}
+
+// loadFile 在文件模式下补读落盘凭据；文件不存在保持未授权（首次启动的正常状态）。
+func (m *Manager) loadFile() (*Manager, error) {
+	cred, present, err := LoadFile(m.opts.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +272,7 @@ func NewManager(o Options) (*Manager, error) {
 		return m, nil
 	}
 	m.cred, m.haveCred = cred, true
-	m.status = m.statusForLocked(o.Now())
+	m.status = m.statusForLocked(m.opts.Now())
 	return m, nil
 }
 
@@ -308,120 +323,183 @@ func (m *Manager) Refresh(ctx context.Context, force bool) error {
 	m.refreshMu.Lock()
 	defer m.refreshMu.Unlock()
 
-	m.mu.Lock()
-	if !m.haveCred {
-		m.mu.Unlock()
-		return ErrNoCredential
+	plan, needed, err := m.planRefresh(force)
+	if err != nil || !needed {
+		return err
 	}
-	if m.fromEnv {
-		// 环境变量模式的凭据由外部管理，网关不去刷新（刷了也无处写回）。
-		m.mu.Unlock()
-		return nil
-	}
-	now := m.opts.Now()
-	cred := m.cred
-	epoch := m.epoch
-	needCf := m.cfNeedsRefreshLocked(cred, now)
-	if force && (cred.CfToken != "" || cred.CfRefreshToken != "") {
-		// 手动刷新时只要本地有 cf 令牌就一并续期（用户点"刷新令牌"就是想要全新的两套）。
-		needCf = true
-	}
-	needAccess := force || m.accessNeedsRefreshLocked(cred, now)
-	m.mu.Unlock()
-	if !needCf && !needAccess {
-		return nil
-	}
-
-	next := cred
-	var firstErr error
-
-	if needCf {
-		set, err := m.renewCfToken(ctx, cred)
-		if err != nil {
-			firstErr = err
-		} else {
-			next.CfToken = set.Token
-			next.CfTokenExpiresAt = set.TokenExpiresAt
-			if set.RefreshToken != "" {
-				next.CfRefreshToken = set.RefreshToken
-			}
-			if !set.RefreshExpiresAt.IsZero() {
-				next.CfRefreshExpiresAt = set.RefreshExpiresAt
-			}
+	next, firstErr := m.renewCredentials(ctx, plan)
+	if next != plan.cred {
+		if err := m.commitRefresh(next, firstErr, plan.epoch); err != nil {
+			return err
 		}
-	}
-
-	if needAccess {
-		switch {
-		case cred.RefreshToken == "":
-			firstErr = orFirst(firstErr, fmt.Errorf("%w：没有刷新令牌", ErrRefreshFailed))
-		case !cred.RefreshTokenExpiresAt.IsZero() && !now.Before(cred.RefreshTokenExpiresAt):
-			firstErr = orFirst(firstErr, fmt.Errorf("%w：刷新令牌已于 %s 过期", ErrRefreshTokenExpired,
-				cred.RefreshTokenExpiresAt.Format(time.RFC3339)))
-		default:
-			ref, err := m.doRefresh(ctx, cred)
-			if err != nil {
-				firstErr = orFirst(firstErr, err)
-				break
-			}
-			next.AccessToken = ref.AccessToken
-			next.AccessTokenExpiresAt = ref.AccessTokenExpiresAt
-			next.RefreshToken = firstNonEmpty(ref.RefreshToken, next.RefreshToken)
-			next.RefreshTokenExpiresAt = ref.RefreshTokenExpiresAt
-			next.UserID = firstNonEmpty(ref.UserID, next.UserID)
-			next.ProjectID = firstNonEmpty(ref.ProjectID, next.ProjectID)
-			// cf 链的采纳判据：**只看"标准刷新是否换了新 cf 令牌"，不看本轮是否续过 cf**。
-			//
-			// 实测（2026-12-12，真实账号）：标准刷新（grant=refresh_token）的响应里
-			// **不带** cf 字段（顶层只有 access_token/refresh_token/id_token/info/…），
-			// 所以这条分支在真实上游上不会改变任何东西；保留它是因为"上游将来补回、
-			// 或用户接自建代理"时可能出现 cf 令牌，而那时后发的一组才是服务端认可的那组
-			// ——绝不能因为"本轮 cf 分支已经续过"就丢掉它（那会把作废的令牌当新的用）。
-			if ref.CfToken != "" && ref.CfToken != cred.CfToken {
-				next.CfToken = ref.CfToken
-				next.CfTokenExpiresAt = ref.CfTokenExpiresAt
-				if ref.CfRefreshToken != "" {
-					next.CfRefreshToken = ref.CfRefreshToken
-					next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
-				}
-			} else if !needCf {
-				next.CfToken = firstNonEmpty(ref.CfToken, next.CfToken)
-				next.CfTokenExpiresAt = ref.CfTokenExpiresAt
-				next.CfRefreshToken = firstNonEmpty(ref.CfRefreshToken, next.CfRefreshToken)
-				next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
-			}
-		}
-	}
-
-	if next != cred {
-		m.mu.Lock()
-		loggedOut := m.epoch != epoch
-		m.mu.Unlock()
-		if loggedOut {
-			// 刷新期间用户点了登出：结果必须作废，否则等于把刚擦掉的凭据又写回去。
-			return ErrLoggedOut
-		}
-		// 落盘失败不阻断本次请求：内存里已有新 token，只是重启后需要重新刷新。
-		if saveErr := SaveFile(m.opts.Path, next); saveErr != nil {
-			m.opts.Logger.Warn("授权凭据落盘失败", "path", m.opts.Path, "err", saveErr)
-		}
-		m.mu.Lock()
-		m.cred, m.haveCred = next, true
-		if firstErr == nil {
-			m.lastErr = nil
-		}
-		m.status = m.statusForLocked(m.opts.Now())
-		m.mu.Unlock()
-		m.opts.Logger.Info("授权已刷新",
-			"expires_at", formatTime(next.AccessTokenExpiresAt),
-			"cf_expires_at", formatTime(next.CfTokenExpiresAt),
-			"user_id_present", next.UserID != "")
 	}
 	if firstErr != nil {
 		m.setError(firstErr)
 		return firstErr
 	}
 	return nil
+}
+
+// refreshPlan 是一次刷新在锁内取得的一致快照：以哪份凭据为基准、要续哪条链。
+type refreshPlan struct {
+	cred       Credential
+	now        time.Time
+	epoch      uint64
+	needCf     bool
+	needAccess bool
+}
+
+// planRefresh 在锁内决定这次要续哪条链，并取出一致快照。
+//
+// 返回值 needed=false 表示无需刷新（环境变量模式、或两条链都还新鲜）。
+func (m *Manager) planRefresh(force bool) (refreshPlan, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.haveCred {
+		return refreshPlan{}, false, ErrNoCredential
+	}
+	if m.fromEnv {
+		// 环境变量模式的凭据由外部管理，网关不去刷新（刷了也无处写回）。
+		return refreshPlan{}, false, nil
+	}
+	plan := refreshPlan{cred: m.cred, now: m.opts.Now(), epoch: m.epoch}
+	plan.needCf = m.cfNeedsRefreshLocked(plan.cred, plan.now)
+	if force && (plan.cred.CfToken != "" || plan.cred.CfRefreshToken != "") {
+		// 手动刷新时只要本地有 cf 令牌就一并续期（用户点"刷新令牌"就是想要全新的两套）。
+		plan.needCf = true
+	}
+	plan.needAccess = force || m.accessNeedsRefreshLocked(plan.cred, plan.now)
+	return plan, plan.needCf || plan.needAccess, nil
+}
+
+// renewCredentials 按计划续期两条链。
+//
+// 两条链互不阻塞：cf 链失败不会阻止标准链已经拿到的新令牌落盘，反之亦然；
+// 错误只保留第一个（根因），后续错误不覆盖它。
+func (m *Manager) renewCredentials(ctx context.Context, plan refreshPlan) (Credential, error) {
+	next := plan.cred
+	var firstErr error
+	if plan.needCf {
+		set, err := m.renewCfToken(ctx, plan.cred)
+		if err != nil {
+			firstErr = err
+		} else {
+			next = adoptCfTokenSet(next, set)
+		}
+	}
+	if plan.needAccess {
+		var err error
+		next, err = m.renewAccessToken(ctx, plan, next)
+		firstErr = orFirst(firstErr, err)
+	}
+	return next, firstErr
+}
+
+// adoptCfTokenSet 把一次 cf 续期的结果合并进凭据；上游没给的字段沿用旧值。
+func adoptCfTokenSet(next Credential, set cfTokenSet) Credential {
+	next.CfToken = set.Token
+	next.CfTokenExpiresAt = set.TokenExpiresAt
+	if set.RefreshToken != "" {
+		next.CfRefreshToken = set.RefreshToken
+	}
+	if !set.RefreshExpiresAt.IsZero() {
+		next.CfRefreshExpiresAt = set.RefreshExpiresAt
+	}
+	return next
+}
+
+// renewAccessToken 续期标准 OAuth 链并合并结果；失败时 next 原样返回（cf 链的成果仍可落盘）。
+func (m *Manager) renewAccessToken(ctx context.Context, plan refreshPlan, next Credential) (Credential, error) {
+	cred := plan.cred
+	if cred.RefreshToken == "" {
+		return next, fmt.Errorf("%w：没有刷新令牌", ErrRefreshFailed)
+	}
+	if !cred.RefreshTokenExpiresAt.IsZero() && !plan.now.Before(cred.RefreshTokenExpiresAt) {
+		return next, fmt.Errorf("%w：刷新令牌已于 %s 过期", ErrRefreshTokenExpired,
+			cred.RefreshTokenExpiresAt.Format(time.RFC3339))
+	}
+	ref, err := m.doRefresh(ctx, cred)
+	if err != nil {
+		return next, err
+	}
+	return adoptRefreshResult(next, cred, ref, plan.needCf), nil
+}
+
+// adoptRefreshResult 把标准刷新的新令牌合并进凭据。
+func adoptRefreshResult(next, cred, ref Credential, cfRenewed bool) Credential {
+	next.AccessToken = ref.AccessToken
+	next.AccessTokenExpiresAt = ref.AccessTokenExpiresAt
+	next.RefreshToken = firstNonEmpty(ref.RefreshToken, next.RefreshToken)
+	next.RefreshTokenExpiresAt = ref.RefreshTokenExpiresAt
+	next.UserID = firstNonEmpty(ref.UserID, next.UserID)
+	next.ProjectID = firstNonEmpty(ref.ProjectID, next.ProjectID)
+	return adoptRefreshCfFields(next, cred, ref, cfRenewed)
+}
+
+// adoptRefreshCfFields 决定是否采纳标准刷新响应里的 cf 令牌。
+//
+// cf 链的采纳判据：**只看"标准刷新是否换了新 cf 令牌"，不看本轮是否续过 cf**。
+//
+// 实测（2026-12-12，真实账号）：标准刷新（grant=refresh_token）的响应里
+// **不带** cf 字段（顶层只有 access_token/refresh_token/id_token/info/…），
+// 所以这条分支在真实上游上不会改变任何东西；保留它是因为"上游将来补回、
+// 或用户接自建代理"时可能出现 cf 令牌，而那时后发的一组才是服务端认可的那组
+// ——绝不能因为"本轮 cf 分支已经续过"就丢掉它（那会把作废的令牌当新的用）。
+func adoptRefreshCfFields(next, cred, ref Credential, cfRenewed bool) Credential {
+	if ref.CfToken != "" && ref.CfToken != cred.CfToken {
+		next.CfToken = ref.CfToken
+		next.CfTokenExpiresAt = ref.CfTokenExpiresAt
+		if ref.CfRefreshToken != "" {
+			next.CfRefreshToken = ref.CfRefreshToken
+			next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
+		}
+		return next
+	}
+	if cfRenewed {
+		return next
+	}
+	next.CfToken = firstNonEmpty(ref.CfToken, next.CfToken)
+	next.CfTokenExpiresAt = ref.CfTokenExpiresAt
+	next.CfRefreshToken = firstNonEmpty(ref.CfRefreshToken, next.CfRefreshToken)
+	next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
+	return next
+}
+
+// commitRefresh 先核对登出代际，再把刷新结果落盘并安装到内存。
+//
+// 落盘失败不阻断本次请求：内存里已有新 token，只是重启后需要重新刷新。
+func (m *Manager) commitRefresh(next Credential, firstErr error, epoch uint64) error {
+	if m.epochChanged(epoch) {
+		// 刷新期间用户点了登出：结果必须作废，否则等于把刚擦掉的凭据又写回去。
+		return ErrLoggedOut
+	}
+	if saveErr := SaveFile(m.opts.Path, next); saveErr != nil {
+		m.opts.Logger.Warn("授权凭据落盘失败", "path", m.opts.Path, "err", saveErr)
+	}
+	m.installCredential(next, firstErr)
+	m.opts.Logger.Info("授权已刷新",
+		"expires_at", formatTime(next.AccessTokenExpiresAt),
+		"cf_expires_at", formatTime(next.CfTokenExpiresAt),
+		"user_id_present", next.UserID != "")
+	return nil
+}
+
+// epochChanged 报告登出代际是否已经变化（刷新结果据此丢弃）。
+func (m *Manager) epochChanged(epoch uint64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.epoch != epoch
+}
+
+// installCredential 安装刷新后的凭据并重算状态；成功刷新时清掉上次的错误。
+func (m *Manager) installCredential(next Credential, firstErr error) {
+	m.mu.Lock()
+	m.cred, m.haveCred = next, true
+	if firstErr == nil {
+		m.lastErr = nil
+	}
+	m.status = m.statusForLocked(m.opts.Now())
+	m.mu.Unlock()
 }
 
 // renewCfToken 用 x_cf_refresh_token 续期 x_cf_token。

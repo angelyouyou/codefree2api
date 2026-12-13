@@ -22,26 +22,71 @@ import (
 func (c *Config) Validate() error {
 	c.warnings = append([]string{}, c.notes...)
 
-	if strings.TrimSpace(c.DataDir) == "" {
-		return errors.New("data_dir 不能为空")
-	}
-	switch c.AuthMode {
-	case AuthModeAuto, AuthModeOAuth, AuthModeEnvironment:
-	default:
-		return fmt.Errorf("auth_mode 必须是 auto / oauth / environment，当前 %q", c.AuthMode)
-	}
-	if c.AuthMode == AuthModeEnvironment && strings.TrimSpace(c.AccessToken) == "" {
-		return errors.New("auth_mode=environment 需要凭据：请设置 CODEFREE_ACCESS_TOKEN（以及 CODEFREE_USER_ID）")
+	// 检查顺序是"越基础越靠前"：目录/凭据模式不成立时，后面的 URL、监听地址
+	// 检查没有意义，先报最根本的问题能减少用户来回试错。
+	if err := c.validateCore(); err != nil {
+		return err
 	}
 	if err := c.validateBaseURL(); err != nil {
 		return err
 	}
+	if err := c.validateLimits(); err != nil {
+		return err
+	}
+	if err := c.validatePaths(); err != nil {
+		return err
+	}
+	if err := c.validateLogLevel(); err != nil {
+		return err
+	}
+	if err := c.validateListenAddr(); err != nil {
+		return err
+	}
+	// 告警最后收集：前面任何一项失败都会中止启动，此时告警已无意义。
+	c.appendImportLocalAuthWarning()
+	return nil
+}
+
+// validateCore 校验启动所必需的基础项：数据目录、凭据模式与环境模式凭据。
+func (c *Config) validateCore() error {
+	if strings.TrimSpace(c.DataDir) == "" {
+		return errors.New("data_dir 不能为空")
+	}
+	if err := c.validateAuthMode(); err != nil {
+		return err
+	}
+	if c.AuthMode == AuthModeEnvironment && strings.TrimSpace(c.AccessToken) == "" {
+		return errors.New("auth_mode=environment 需要凭据：请设置 CODEFREE_ACCESS_TOKEN（以及 CODEFREE_USER_ID）")
+	}
+	return nil
+}
+
+// validateAuthMode 只接受三种明确的凭据来源，避免拼写错误被当成新枚举值。
+func (c *Config) validateAuthMode() error {
+	switch c.AuthMode {
+	case AuthModeAuto, AuthModeOAuth, AuthModeEnvironment:
+		return nil
+	default:
+		return fmt.Errorf("auth_mode 必须是 auto / oauth / environment，当前 %q", c.AuthMode)
+	}
+}
+
+// validateLimits 校验并发与留档时长这类数值上限。
+func (c *Config) validateLimits() error {
 	if c.MaxConcurrent <= 0 {
 		return fmt.Errorf("max_concurrent 必须为正整数，当前 %d", c.MaxConcurrent)
 	}
 	if c.ResponseRetention <= 0 {
 		return fmt.Errorf("response_retention 必须为正时长，当前 %s", c.ResponseRetention)
 	}
+	return nil
+}
+
+// validatePaths 校验版本号与两个派生文件路径。
+//
+// 版本号非空是因为上游据此下发能力；路径非空是因为派生逻辑已经兜底，走到这里
+// 还为空只可能是用户显式传了空值。
+func (c *Config) validatePaths() error {
 	if strings.TrimSpace(c.ClientVersion) == "" {
 		return errors.New("client_version 不能为空（上游按版本号下发能力）")
 	}
@@ -51,31 +96,55 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.SQLitePath) == "" {
 		return errors.New("sqlite_path 不能为空")
 	}
+	return nil
+}
+
+// validateLogLevel 校验并规范化日志级别；warning 是 warn 的兼容写法。
+//
+// 规范化在此完成（而不是 load 阶段），因为 Validate 是配置对外生效前的最后一道
+// 关口，调用方手工改过 LogLevel 后再校验也应得到同样的规整结果。
+func (c *Config) validateLogLevel() error {
 	switch strings.ToLower(strings.TrimSpace(c.LogLevel)) {
 	case "debug", "info", "warn", "warning", "error":
 		c.LogLevel = strings.ToLower(strings.TrimSpace(c.LogLevel))
 	default:
 		return fmt.Errorf("log_level 必须是 debug / info / warn / error，当前 %q", c.LogLevel)
 	}
+	return nil
+}
 
+// validateListenAddr 校验监听地址格式，并在"非回环 + 无密钥"时追加暴露告警。
+func (c *Config) validateListenAddr() error {
 	host, _, err := net.SplitHostPort(c.ListenAddr)
 	if err != nil {
 		return fmt.Errorf("listen_addr 需为 host:port 形式（如 127.0.0.1:7864）: %w", err)
 	}
 	// 非回环暴露 + 无密钥 = 把上游额度敞开给局域网，必须显著提示（UC-CFG-02）。
-	if !isLoopbackHost(host) && c.APIKey == "" {
-		c.warnings = append(c.warnings, fmt.Sprintf(
-			"listen_addr=%s 监听非回环地址且未设置 api_key：控制台与 /v1 将无鉴权暴露，请用防火墙或反向代理限制来源",
-			c.ListenAddr))
-	}
-	// import_local_auth 现在是真的会读本机 codefree-o 登录态（R-04）。这个动作有副作用：
-	// 上游每次续期都轮换刷新令牌，导入后 codefree-o 手里那份就作废了。必须提前说，
-	// 否则用户会在下次打开 codefree-o 时莫名被要求重新登录，且完全不知道是谁干的。
-	if c.ImportLocalAuth {
-		c.warnings = append(c.warnings, "import_local_auth=true：启动时会读取本机 codefree-o 登录态，"+
-			"并用它那份刷新令牌换取网关自己的令牌；上游会轮换该令牌，因此 codefree-o 之后需要重新登录")
-	}
+	c.appendExposureWarning(host)
 	return nil
+}
+
+// appendExposureWarning 在监听地址超出回环且未设密钥时追加告警。
+func (c *Config) appendExposureWarning(host string) {
+	if isLoopbackHost(host) || c.APIKey != "" {
+		return
+	}
+	c.warnings = append(c.warnings, fmt.Sprintf(
+		"listen_addr=%s 监听非回环地址且未设置 api_key：控制台与 /v1 将无鉴权暴露，请用防火墙或反向代理限制来源",
+		c.ListenAddr))
+}
+
+// appendImportLocalAuthWarning 说明导入本机登录态的副作用。
+//
+// import_local_auth 现在是真的会读本机 codefree-o 登录态（R-04）。这个动作有副作用：
+// 上游每次续期都轮换刷新令牌，导入后 codefree-o 手里那份就作废了。必须提前说，
+// 否则用户会在下次打开 codefree-o 时莫名被要求重新登录，且完全不知道是谁干的。
+func (c *Config) appendImportLocalAuthWarning() {
+	if !c.ImportLocalAuth {
+		return
+	}
+	c.warnings = append(c.warnings, "import_local_auth=true：启动时会读取本机 codefree-o 登录态，"+
+		"并用它那份刷新令牌换取网关自己的令牌；上游会轮换该令牌，因此 codefree-o 之后需要重新登录")
 }
 
 // validateBaseURL 强制 https，回环主机例外（本地联调/测试桩）。

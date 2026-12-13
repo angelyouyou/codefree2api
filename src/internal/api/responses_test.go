@@ -85,19 +85,90 @@ func postResponses(t *testing.T, s *Server, body string) *httptest.ResponseRecor
 	return rec
 }
 
-// 非流式基本形状 + usage 映射 + 便捷字段 output_text。
-func TestResponsesNonStream(t *testing.T) {
-	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"你好","reasoning_content":"想"},"finish_reason":"stop"}],"usage":{"prompt_tokens":17,"completion_tokens":3,"total_tokens":20,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2}}}`}
-	fs := &fakeResponseStore{}
-	s := newResponsesServer(t, fc, fs)
-	rec := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"hi"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
-	}
+// responsesBodyJSON 把 Responses 响应体解析成通用 JSON 对象。
+func responsesBodyJSON(t *testing.T, body []byte) map[string]any {
+	t.Helper()
 	var out map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
 	}
+	return out
+}
+
+// responsesEvent 是一条 Responses SSE 事件：类型与原始 JSON 对象。
+type responsesEvent struct {
+	// Type 是事件类型（如 response.created）。
+	Type string
+	// Data 是事件的完整 JSON 对象。
+	Data map[string]any
+}
+
+// collectResponsesEvents 读完整个 Responses SSE 文本并返回事件序列。
+// [DONE] 与非 data 行被跳过；事件不是合法 JSON 即让测试失败。
+func collectResponsesEvents(t *testing.T, body string) []responsesEvent {
+	t.Helper()
+	var out []responsesEvent
+	for _, line := range strings.Split(body, "\n\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "data: ") || strings.Contains(line, "[DONE]") {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev); err != nil {
+			t.Fatalf("事件非法 JSON: %v（%s）", err, line)
+		}
+		typ, _ := ev["type"].(string)
+		out = append(out, responsesEvent{Type: typ, Data: ev})
+	}
+	return out
+}
+
+// responsesEventTypes 提取事件类型序列，便于与期望序列对拍。
+func responsesEventTypes(events []responsesEvent) []string {
+	types := make([]string, 0, len(events))
+	for _, ev := range events {
+		types = append(types, ev.Type)
+	}
+	return types
+}
+
+// assertResponsesEventOrder 断言事件类型序列与期望完全一致。
+func assertResponsesEventOrder(t *testing.T, events []responsesEvent, want []string) {
+	t.Helper()
+	got := responsesEventTypes(events)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("事件序不符:\n实际 %v\n期望 %v", got, want)
+	}
+}
+
+// assertSequenceIncreasing 断言 sequence_number 严格递增。
+func assertSequenceIncreasing(t *testing.T, events []responsesEvent) {
+	t.Helper()
+	seqs := make([]int, 0, len(events))
+	for _, ev := range events {
+		seqs = append(seqs, int(ev.Data["sequence_number"].(float64)))
+	}
+	for i := 1; i < len(seqs); i++ {
+		if seqs[i] <= seqs[i-1] {
+			t.Errorf("sequence_number 应递增: %v", seqs)
+			break
+		}
+	}
+}
+
+// findResponsesEvent 返回首个指定类型的事件对象，未找到时返回 nil。
+func findResponsesEvent(events []responsesEvent, typ string) map[string]any {
+	for _, ev := range events {
+		if ev.Type == typ {
+			return ev.Data
+		}
+	}
+	return nil
+}
+
+// assertResponsesNonStreamEnvelope 断言顶层形状、id 前缀与 output_text 便捷字段。
+func assertResponsesNonStreamEnvelope(t *testing.T, out map[string]any) {
+	t.Helper()
 	if out["object"] != "response" || out["status"] != "completed" {
 		t.Fatalf("形状不符: %v", out)
 	}
@@ -108,10 +179,16 @@ func TestResponsesNonStream(t *testing.T) {
 	if out["output_text"] != "你好" {
 		t.Errorf("便捷字段 output_text 不符: %v", out["output_text"])
 	}
-	output := out["output"].([]any)
+	output, _ := out["output"].([]any)
 	if len(output) != 1 {
 		t.Fatalf("output 应有 1 项: %v", output)
 	}
+}
+
+// assertResponsesMessageItem 断言 output[0] 的 message 条目与 output_text 块。
+func assertResponsesMessageItem(t *testing.T, out map[string]any) {
+	t.Helper()
+	output := out["output"].([]any)
 	item := output[0].(map[string]any)
 	if item["type"] != "message" || item["role"] != "assistant" || item["status"] != "completed" {
 		t.Fatalf("message 条目字段不符: %v", item)
@@ -123,6 +200,11 @@ func TestResponsesNonStream(t *testing.T) {
 	if _, ok := content["annotations"]; !ok {
 		t.Error("output_text 应带 annotations 空数组")
 	}
+}
+
+// assertResponsesNonStreamUsage 断言 usage 映射（含 cached/reasoning 细节）。
+func assertResponsesNonStreamUsage(t *testing.T, out map[string]any) {
+	t.Helper()
 	usage := out["usage"].(map[string]any)
 	if usage["input_tokens"].(float64) != 17 || usage["output_tokens"].(float64) != 3 || usage["total_tokens"].(float64) != 20 {
 		t.Errorf("usage 映射不符: %v", usage)
@@ -133,6 +215,21 @@ func TestResponsesNonStream(t *testing.T) {
 	if usage["output_tokens_details"].(map[string]any)["reasoning_tokens"].(float64) != 2 {
 		t.Errorf("reasoning_tokens 丢失: %v", usage)
 	}
+}
+
+// 非流式基本形状 + usage 映射 + 便捷字段 output_text。
+func TestResponsesNonStream(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"你好","reasoning_content":"想"},"finish_reason":"stop"}],"usage":{"prompt_tokens":17,"completion_tokens":3,"total_tokens":20,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2}}}`}
+	fs := &fakeResponseStore{}
+	s := newResponsesServer(t, fc, fs)
+	rec := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"hi"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	out := responsesBodyJSON(t, rec.Body.Bytes())
+	assertResponsesNonStreamEnvelope(t, out)
+	assertResponsesMessageItem(t, out)
+	assertResponsesNonStreamUsage(t, out)
 	// store 默认 false：不该落库。
 	if fs.puts != 0 {
 		t.Errorf("未声明 store 时不该留档，实际 %d 次", fs.puts)
@@ -321,31 +418,11 @@ func TestResponsesStream(t *testing.T) {
 	if !strings.HasSuffix(body, "data: [DONE]\n\n") {
 		t.Fatalf("应以 [DONE] 结束")
 	}
-	var types []string
-	var seqs []int
-	for _, line := range strings.Split(body, "\n\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "data: ") || strings.Contains(line, "[DONE]") {
-			continue
-		}
-		var ev map[string]any
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev); err != nil {
-			t.Fatalf("事件非法 JSON: %v（%s）", err, line)
-		}
-		types = append(types, ev["type"].(string))
-		seqs = append(seqs, int(ev["sequence_number"].(float64)))
-	}
+	events := collectResponsesEvents(t, body)
 	want := []string{"response.created", "response.reasoning_text.delta", "response.output_item.added",
 		"response.output_text.delta", "response.output_text.delta", "response.output_item.done", "response.completed"}
-	if strings.Join(types, ",") != strings.Join(want, ",") {
-		t.Fatalf("事件序不符:\n实际 %v\n期望 %v", types, want)
-	}
-	for i := 1; i < len(seqs); i++ {
-		if seqs[i] <= seqs[i-1] {
-			t.Errorf("sequence_number 应递增: %v", seqs)
-			break
-		}
-	}
+	assertResponsesEventOrder(t, events, want)
+	assertSequenceIncreasing(t, events)
 	if !strings.Contains(body, `"output_text":"你好"`) {
 		t.Errorf("完成事件应带 output_text: %s", body)
 	}
@@ -582,6 +659,41 @@ func TestResponsesContentBlocksAndCorruptStore(t *testing.T) {
 	}
 }
 
+// joinFunctionCallDeltas 把所有 function_call_arguments.delta 的增量拼成完整参数。
+func joinFunctionCallDeltas(events []responsesEvent) string {
+	var deltas []string
+	for _, ev := range events {
+		if ev.Type == "response.function_call_arguments.delta" {
+			deltas = append(deltas, ev.Data["delta"].(string))
+		}
+	}
+	return strings.Join(deltas, "")
+}
+
+// assertFunctionCallAddedDone 断言 added/done 两张卡片共享 id 且字段完整。
+func assertFunctionCallAddedDone(t *testing.T, events []responsesEvent) {
+	t.Helper()
+	added := findResponsesEvent(events, "response.output_item.added")
+	done := findResponsesEvent(events, "response.output_item.done")
+	if added == nil || done == nil {
+		t.Fatalf("缺少 added/done: %v / %v", added, done)
+	}
+	addedItem, _ := added["item"].(map[string]any)
+	doneItem, _ := done["item"].(map[string]any)
+	if addedItem["type"] != "function_call" || addedItem["call_id"] != "call_9" || addedItem["name"] != "get_weather" {
+		t.Errorf("added.item 字段不符: %v", addedItem)
+	}
+	if addedItem["id"] != doneItem["id"] {
+		t.Errorf("added 与 done 的 item id 必须一致")
+	}
+	if doneItem["arguments"] != `{"city":"北京"}` {
+		t.Errorf("done.item.arguments 应是完整参数: %v", done["item"])
+	}
+	if doneItem["status"] != "completed" {
+		t.Errorf("done 状态应为 completed")
+	}
+}
+
 // 流式工具调用：added → arguments.delta ×2 → done，且 sequence_number 连续。
 func TestResponsesStreamFunctionCall(t *testing.T) {
 	fc := &fakeChat{body: "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_9\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"finish_reason\":\"\"}]}\n\n" +
@@ -594,52 +706,13 @@ func TestResponsesStreamFunctionCall(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
 	}
-	var types []string
-	var added, done map[string]any
-	var deltas []string
-	for _, line := range strings.Split(rec.Body.String(), "\n\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "data: ") || strings.Contains(line, "[DONE]") {
-			continue
-		}
-		var ev map[string]any
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev); err != nil {
-			t.Fatalf("事件非 JSON: %v（%s）", err, line)
-		}
-		typ, _ := ev["type"].(string)
-		types = append(types, typ)
-		switch typ {
-		case "response.output_item.added":
-			added = ev
-		case "response.output_item.done":
-			done = ev
-		case "response.function_call_arguments.delta":
-			deltas = append(deltas, ev["delta"].(string))
-		}
-	}
+	events := collectResponsesEvents(t, rec.Body.String())
 	want := []string{"response.created", "response.output_item.added",
 		"response.function_call_arguments.delta", "response.function_call_arguments.delta",
 		"response.output_item.done", "response.completed"}
-	if strings.Join(types, ",") != strings.Join(want, ",") {
-		t.Fatalf("事件序不符:\n实际 %v\n期望 %v", types, want)
+	assertResponsesEventOrder(t, events, want)
+	if got := joinFunctionCallDeltas(events); got != `{"city":"北京"}` {
+		t.Fatalf("参数增量拼接不符: %q", got)
 	}
-	if strings.Join(deltas, "") != `{"city":"北京"}` {
-		t.Fatalf("参数增量拼接不符: %q", strings.Join(deltas, ""))
-	}
-	if added == nil || done == nil {
-		t.Fatalf("缺少 added/done: %v / %v", added, done)
-	}
-	item := added["item"].(map[string]any)
-	if item["type"] != "function_call" || item["call_id"] != "call_9" || item["name"] != "get_weather" {
-		t.Errorf("added.item 字段不符: %v", item)
-	}
-	if added["item"].(map[string]any)["id"] != done["item"].(map[string]any)["id"] {
-		t.Errorf("added 与 done 的 item id 必须一致")
-	}
-	if done["item"].(map[string]any)["arguments"] != `{"city":"北京"}` {
-		t.Errorf("done.item.arguments 应是完整参数: %v", done["item"])
-	}
-	if done["item"].(map[string]any)["status"] != "completed" {
-		t.Errorf("done 状态应为 completed")
-	}
+	assertFunctionCallAddedDone(t, events)
 }

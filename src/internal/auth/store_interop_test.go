@@ -120,23 +120,46 @@ func TestSaveFile_WritesEpochMillisReadableByOriginal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读回失败：%v", err)
 	}
+	originalView := parseOriginalAuthView(t, blob)
+	assertOriginalAuthViewValues(t, originalView)
+	// 再读回，时间必须一致（双向闭环）。
+	assertEpochMillisRoundTrip(t, path, expiry)
+}
+
+// originalAuthView 是"原版视角"的 auth 文件结构：过期时间字段就是 int64 毫秒。
+type originalAuthView struct {
+	Version              int    `json:"version"`
+	UserID               string `json:"user_id"`
+	ClientID             string `json:"client_id"`
+	AccessToken          string `json:"access_token"`
+	AccessTokenExpiresAt int64  `json:"access_token_expires_at"`
+}
+
+// parseOriginalAuthView 按原版的 int64 过期时间结构解析落盘内容。
+func parseOriginalAuthView(t *testing.T, blob []byte) originalAuthView {
+	t.Helper()
 	// 用"原版视角"的结构体解析：字段类型就是 int64。
-	var originalView struct {
-		Version              int    `json:"version"`
-		UserID               string `json:"user_id"`
-		ClientID             string `json:"client_id"`
-		AccessToken          string `json:"access_token"`
-		AccessTokenExpiresAt int64  `json:"access_token_expires_at"`
-	}
+	var originalView originalAuthView
 	if err := json.Unmarshal(blob, &originalView); err != nil {
 		t.Fatalf("原版按 int64 解析必须成功，实际：%v\n文件内容：%s", err, blob)
 	}
+	return originalView
+}
+
+// assertOriginalAuthViewValues 校验写出的是原版读得懂的毫秒整数且其它字段未丢失。
+func assertOriginalAuthViewValues(t *testing.T, originalView originalAuthView) {
+	t.Helper()
 	if originalView.AccessTokenExpiresAt != 1796893570952 {
 		t.Errorf("应写毫秒整数 1796893570952，实际 %d", originalView.AccessTokenExpiresAt)
 	}
 	if originalView.UserID != "u" || originalView.ClientID != "c" || originalView.AccessToken != "at" {
 		t.Errorf("其它字段丢失：%+v", originalView)
 	}
+}
+
+// assertEpochMillisRoundTrip 校验落盘再读回后访问令牌过期时间与写入一致。
+func assertEpochMillisRoundTrip(t *testing.T, path string, expiry time.Time) {
+	t.Helper()
 	// 再读回，时间必须一致（双向闭环）。
 	cred, present, err := LoadFile(path)
 	if err != nil || !present {

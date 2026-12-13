@@ -119,6 +119,14 @@ func TestStartSessionMatchesVendorShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertVendorAuthorizeURL(t, authURL, state)
+	assertVendorCallbackState(t, state)
+	assertVendorExchangeReusesRedirect(t, f, state, ts)
+}
+
+// assertVendorAuthorizeURL 校验授权端点的路径、redirect_uri 与 state 与返回值一致。
+func assertVendorAuthorizeURL(t *testing.T, authURL, state string) {
+	t.Helper()
 	u, err := url.Parse(authURL)
 	if err != nil {
 		t.Fatal(err)
@@ -133,6 +141,11 @@ func TestStartSessionMatchesVendorShape(t *testing.T) {
 	if got := q.Get("state"); got != state {
 		t.Fatalf("URL 里的 state 与返回值不一致：%q vs %q", got, state)
 	}
+}
+
+// assertVendorCallbackState 校验 state 是 base64url 编码的本机回调地址，且带 from 与 randomCode。
+func assertVendorCallbackState(t *testing.T, state string) {
+	t.Helper()
 	// state 必须是 base64url 编码的本机回调地址。
 	raw, err := decodeState(state)
 	if err != nil {
@@ -151,6 +164,11 @@ func TestStartSessionMatchesVendorShape(t *testing.T) {
 	if n := len(cb.Query().Get("randomCode")); n != randomCodeBytes*2 {
 		t.Fatalf("randomCode 应为 %d 个十六进制字符，实际 %d（%q）", randomCodeBytes*2, n, raw)
 	}
+}
+
+// assertVendorExchangeReusesRedirect 校验换 token 时重发同一个 redirect_uri。
+func assertVendorExchangeReusesRedirect(t *testing.T, f *LoginFlow, state string, ts *tokenServer) {
+	t.Helper()
 	// 换 token 时必须重发同一个 redirect_uri。
 	if _, err := f.Complete(context.Background(), state, "the-code"); err != nil {
 		t.Fatal(err)
@@ -241,6 +259,20 @@ func TestCompleteByRandomCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	randomCode := sessionRandomCode(t, f, state)
+
+	usedState, cred, err := f.CompleteByRandomCode(context.Background(), randomCode, "real-code")
+	if err != nil {
+		t.Fatalf("按 randomCode 完成失败：%v", err)
+	}
+	assertRandomCodeCompletion(t, usedState, state, cred, ts.lastForm["code"])
+	assertRandomCodeIsOneShot(t, f, randomCode)
+	assertRandomCodeRejections(t, f)
+}
+
+// sessionRandomCode 取出指定会话回调地址里的 randomCode（不存在即失败）。
+func sessionRandomCode(t *testing.T, f *LoginFlow, state string) string {
+	t.Helper()
 	cb, ok := f.CallbackURL(state)
 	if !ok {
 		t.Fatal("应能查到回调地址")
@@ -249,24 +281,35 @@ func TestCompleteByRandomCode(t *testing.T) {
 	if randomCode == "" {
 		t.Fatal("回调地址里应有 randomCode")
 	}
+	return randomCode
+}
 
-	usedState, cred, err := f.CompleteByRandomCode(context.Background(), randomCode, "real-code")
-	if err != nil {
-		t.Fatalf("按 randomCode 完成失败：%v", err)
-	}
+// assertRandomCodeCompletion 校验按 randomCode 完成时返回被消费的 state、换到令牌并提交回调的 code。
+func assertRandomCodeCompletion(t *testing.T, usedState, state string, cred Credential, submittedCode string) {
+	t.Helper()
 	if usedState != state {
 		t.Fatalf("应返回被消费的 state，want %q got %q", state, usedState)
 	}
 	if cred.AccessToken == "" {
 		t.Fatal("应换到令牌")
 	}
-	if ts.lastForm["code"] != "real-code" {
-		t.Fatalf("应提交回调带来的 code，实际 %q", ts.lastForm["code"])
+	if submittedCode != "real-code" {
+		t.Fatalf("应提交回调带来的 code，实际 %q", submittedCode)
 	}
+}
+
+// assertRandomCodeIsOneShot 校验同一个 randomCode 只能使用一次。
+func assertRandomCodeIsOneShot(t *testing.T, f *LoginFlow, randomCode string) {
+	t.Helper()
 	// 一次性：同一个 randomCode 不能再用。
 	if _, _, err := f.CompleteByRandomCode(context.Background(), randomCode, "again"); !errors.Is(err, ErrStateMismatch) {
 		t.Fatalf("重复使用应报 ErrStateMismatch，实际 %v", err)
 	}
+}
+
+// assertRandomCodeRejections 校验空 randomCode 与缺 code 的调用都被拒绝。
+func assertRandomCodeRejections(t *testing.T, f *LoginFlow) {
+	t.Helper()
 	// 空 randomCode 必须拒绝，不能"匹配到第一个会话"。
 	if _, _, err := f.CompleteByRandomCode(context.Background(), "", "c"); !errors.Is(err, ErrStateMismatch) {
 		t.Fatalf("空 randomCode 应报 ErrStateMismatch，实际 %v", err)
@@ -287,6 +330,14 @@ func TestCompleteByRandomCode(t *testing.T) {
 // 三个坑一次锁死：标准 OAuth 字段（不是 cf_token）、expires_in 是**字符串**、
 // 用户/项目 ID 藏在 info 对象里而不是顶层。
 func TestExchangeAcceptsRealTokenShape(t *testing.T) {
+	clock := newClock()
+	assertRealTokenShapeStringExpiry(t, clock)
+	assertRealTokenShapeNumericExpiry(t, clock)
+}
+
+// assertRealTokenShapeStringExpiry 校验字符串 expires_in 与 info 对象里的用户/项目 ID 能被解析。
+func assertRealTokenShapeStringExpiry(t *testing.T, clock *fakeClock) {
+	t.Helper()
 	body := `{"access_token":"at-1","expires_in":"7200","token_type":"Bearer","scope":"all",` +
 		`"refresh_token":"rt-1","refresh_token_expires_in":"2592000",` +
 		`"uid":"user-9","state":"st","id_token":"a.b.c","ori_token":"ori","ori_session_id":"s1",` +
@@ -295,7 +346,6 @@ func TestExchangeAcceptsRealTokenShape(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(body))
 	})
-	clock := newClock()
 	f := NewLoginFlow(LoginOptions{TokenURL: ts.URL, Now: clock.Now, HTTP: ts.Client()})
 	_, state, err := f.StartSession("http://127.0.0.1:7864")
 	if err != nil {
@@ -317,7 +367,11 @@ func TestExchangeAcceptsRealTokenShape(t *testing.T) {
 	if got, want := cred.RefreshTokenExpiresAt, clock.Now().Add(2592000*time.Second); !got.Equal(want) {
 		t.Fatalf("refresh_token_expires_in 字符串应换算成绝对时间：want %v got %v", want, got)
 	}
+}
 
+// assertRealTokenShapeNumericExpiry 校验数字形式的 expires_in 同样被接受。
+func assertRealTokenShapeNumericExpiry(t *testing.T, clock *fakeClock) {
+	t.Helper()
 	// 数字形式的 expires_in 同样接受（两种写法上游都出现过）。
 	ts2 := newTokenServer(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"access_token":"a","expires_in":60,"info":{"user_id":"u","project_id":"p"}}`))
@@ -347,17 +401,31 @@ func TestLoginFlowComplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := mustQuery(t, authURL, "state")
+	assertLoginSessionPending(t, f, state)
+
+	cred, err := f.Complete(context.Background(), state, "the-code")
+	if err != nil {
+		t.Fatalf("完成登录失败: %v", err)
+	}
+	assertCompletedCredential(t, cred, clock)
+	assertExchangeFormShape(t, ts.lastForm)
+	assertLoginSessionConsumed(t, f, state)
+}
+
+// assertLoginSessionPending 校验 Start 之后恰好有一个待完成会话且 state 处于 pending。
+func assertLoginSessionPending(t *testing.T, f *LoginFlow, state string) {
+	t.Helper()
 	if f.Sessions() != 1 {
 		t.Fatalf("应有 1 个待完成会话，实际 %d", f.Sessions())
 	}
 	if !f.Pending(state) {
 		t.Fatal("state 应处于 pending")
 	}
+}
 
-	cred, err := f.Complete(context.Background(), state, "the-code")
-	if err != nil {
-		t.Fatalf("完成登录失败: %v", err)
-	}
+// assertCompletedCredential 校验换到的凭据内容与 1h 有效期。
+func assertCompletedCredential(t *testing.T, cred Credential, clock *fakeClock) {
+	t.Helper()
 	if cred.AccessToken != "new-token" || cred.RefreshToken != "new-refresh" {
 		t.Fatalf("凭据不符: %+v", cred)
 	}
@@ -367,16 +435,26 @@ func TestLoginFlowComplete(t *testing.T) {
 	if got := cred.AccessTokenExpiresAt.Sub(clock.Now()); got != time.Hour {
 		t.Fatalf("有效期应为 1h，实际 %s", got)
 	}
+}
+
+// assertExchangeFormShape 校验换 token 表单包含 verifier 与授权码，且不再提交 challenge。
+func assertExchangeFormShape(t *testing.T, form map[string]string) {
+	t.Helper()
 	// 请求表单必须包含 verifier 与授权码。
-	if ts.lastForm["grant_type"] != "authorization_code" || ts.lastForm["code"] != "the-code" {
-		t.Fatalf("表单不符: %v", ts.lastForm)
+	if form["grant_type"] != "authorization_code" || form["code"] != "the-code" {
+		t.Fatalf("表单不符: %v", form)
 	}
-	if ts.lastForm["code_verifier"] == "" {
+	if form["code_verifier"] == "" {
 		t.Fatal("必须提交 code_verifier")
 	}
-	if ts.lastForm["code_challenge"] != "" {
+	if form["code_challenge"] != "" {
 		t.Fatal("换 token 时不该再提交 code_challenge")
 	}
+}
+
+// assertLoginSessionConsumed 校验会话被消费，且 state 重放被拒绝。
+func assertLoginSessionConsumed(t *testing.T, f *LoginFlow, state string) {
+	t.Helper()
 	// state 一次性：会话已被消费。
 	if f.Sessions() != 0 {
 		t.Fatalf("完成后会话应清空，实际 %d", f.Sessions())

@@ -1,0 +1,205 @@
+// run_serve.go 承载服务循环：组装 HTTP 层、占用端口、起后台任务、起桌面外壳，
+// 以及"等退出原因 → 优雅关闭 → 等后台任务收尾"的收尾流程。
+//
+// 与 run_startup.go 的分界线是"是否已经开始对外服务"：bootstrap 里任何一步失败都
+// 不会留下监听器；本文件的代码只在服务已可对外响应之后运行（端口占用失败除外）。
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"codefree2api/internal/api"
+	"codefree2api/internal/config"
+	"codefree2api/internal/logging"
+	"codefree2api/internal/model"
+	"codefree2api/internal/store"
+	"codefree2api/internal/upstream"
+)
+
+// serve 启动 HTTP 层与后台任务，然后把主流程交给"等待退出原因"。
+//
+// 启动顺序是行为的一部分：先组装 api、再 Listen、最后才 Serve；
+// 只有先 Listen 才能把端口冲突变成带端口号的可读提示（UC-OPS-04）。
+func (a *application) serve() int {
+	// 6) 组装 HTTP 层。数据库状态由 store.Ping 实时决定，因此 /healthz 能如实返回 200。
+	srv, done, code := buildAPIServer(a)
+	if done {
+		return code
+	}
+
+	// 7) 先占端口，把"端口冲突"变成能读懂的一句话。
+	ln, done, code := listenForService(a.cfg, a.lg, a.stderr)
+	if done {
+		return code
+	}
+
+	a.server = newHTTPServer(srv)
+
+	// 8.1) 过期留档清理：启动先清一次，之后每小时一次，退出时随 ctx 结束。
+	a.cleanupDone = startRetentionCleanup(a.ctx, a.st, a.cfg, a.lg)
+
+	// 8.2) 目录定期刷新：每小时一次。上游目录变化（新增模型/改窗口）不需要重启网关；
+	//      失败只告警——继续用旧目录比让 /v1/models 变空更安全。
+	a.catalogDone = startCatalogRefresh(a.ctx, a.up, a.catalog, a.lg)
+
+	a.serveErr = startServing(a.server, ln)
+
+	logServiceStarted(a, ln)
+	fmt.Fprintf(a.stdout, "已开始监听 %s（Ctrl+C 停止）\n", ln.Addr().String())
+
+	// 8.3) 桌面外壳（形态 B）：只有带 GUI 的构建才会真的起托盘/菜单栏。
+	//      退出走独立 channel 而不是复用 ctx：托盘退出要让日志写明"是用户点的退出"，
+	//      与收到信号的处理路径分开，排障时才能区分。
+	desk, quit, quitFn, consoleAddr := newDesktopShell(a, ln.Addr().String())
+	a.quit = quit
+	return runDesktopOrAwait(desk, a, quitFn, consoleAddr)
+}
+
+// listenForService 监听配置地址；失败时打印冲突提示，能查到 PID 就把话说到底。
+func listenForService(cfg *config.Config, lg *logging.Logger, stderr io.Writer) (ln net.Listener, done bool, code int) {
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		addrInUse := isAddrInUse(err)
+		lg.Error("监听失败", "listen_addr", cfg.ListenAddr, "addr_in_use", addrInUse, "err", err)
+		fmt.Fprintf(stderr, "监听 %s 失败：%v\n", cfg.ListenAddr, err)
+		if addrInUse {
+			fmt.Fprintf(stderr, "提示：端口已被占用，可能已有实例在运行；用 -listen-addr 换端口或先结束旧进程。\n")
+			reportListenerPID(cfg.ListenAddr, stderr)
+		}
+		return nil, true, exitConfig
+	}
+	return ln, false, exitOK
+}
+
+// reportListenerPID 打印占用端口的 PID；查不到（lsof 缺失、权限不足等）就少这一行，不编造。
+//
+// 只说"被占用"等于把定位工作丢回给用户（UC-OPS-04），所以能查到就一直说到 PID。
+func reportListenerPID(listenAddr string, stderr io.Writer) {
+	pid, pidErr := listenerPID(listenAddr)
+	if pidErr != nil {
+		return
+	}
+	fmt.Fprintf(stderr, "      占用者：PID %d（确认是本程序旧实例后再结束它，别误杀别的服务）。\n", pid)
+}
+
+// newHTTPServer 按进程级超时构造 http.Server。
+//
+// http.Server 自身的错误（TLS 握手失败、连接异常）走标准库 log，
+// 由 cmd 统一重定向到同一文件，避免出现"第二份日志没人知道在哪"。
+func newHTTPServer(srv *api.Server) *http.Server {
+	return &http.Server{
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		ErrorLog:          nil,
+	}
+}
+
+// logServiceStarted 记录"已开始服务"的关键字段（含实际监听地址，便于 -listen-addr :0）。
+func logServiceStarted(app *application, ln net.Listener) {
+	app.lg.Info("服务已启动",
+		"listen_addr", ln.Addr().String(),
+		"version", version,
+		"auth_mode", string(app.cfg.AuthMode),
+		"database", "ok",
+	)
+}
+
+// startRetentionCleanup 启动时清一次过期留档，并起一个按 cleanupInterval 触发的清理协程。
+//
+// 用 ticker 而不是"只在启动时清"：长期运行的网关不能只在重启时才回收空间。
+// 反过来，只在 ticker 上清也不对：停机一周后再启动，库里躺着的是早就该删的行，
+// 而用户要等满一小时才看到体积下降（SR-010-02）。两件事都要做。
+// 清理失败只告警：留档清理不该拖垮正在服务的网关。
+func startRetentionCleanup(ctx context.Context, st *store.Store, cfg *config.Config, lg *logging.Logger) <-chan struct{} {
+	if n, err := st.Cleanup(ctx, cfg.ResponseRetention); err != nil {
+		lg.Warn("启动清理过期留档失败", "err", err)
+	} else if n > 0 {
+		lg.Info("启动已清理过期留档", "deleted", n)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(cleanupInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				// 单次清理失败只告警：留档清理不该拖垮正在服务的网关。
+				if _, err := st.Cleanup(ctx, cfg.ResponseRetention); err != nil {
+					lg.Warn("清理过期留档失败", "err", err)
+				}
+			}
+		}
+	}()
+	return done
+}
+
+// startCatalogRefresh 起一个按 catalogRefreshInterval 触发的目录刷新协程。
+//
+// 同步有独立的超时：离线环境下 DNS 可能挂很久，不能让刷新协程被一次同步卡死。
+// 失败只告警——继续用旧目录比让 /v1/models 变空更安全。
+func startCatalogRefresh(ctx context.Context, up *upstream.Client, catalog *model.Catalog, lg *logging.Logger) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(catalogRefreshInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				refreshCtx, cancel := context.WithTimeout(ctx, catalogSyncTimeout)
+				if n, err := syncCatalog(refreshCtx, up, catalog, lg); err != nil {
+					lg.Warn("定期模型目录同步失败，保留现有目录", "err", err, "models", catalog.Len())
+				} else {
+					lg.Info("模型目录已刷新", "models", n)
+				}
+				cancel()
+			}
+		}
+	}()
+	return done
+}
+
+// startServing 在后台调用 Serve，并把返回的错误留给收尾流程判断。
+//
+// Serve 正常关闭时返回 ErrServerClosed，由 awaitAndShutdown 统一处理。
+func startServing(hs *http.Server, ln net.Listener) <-chan error {
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- hs.Serve(ln)
+	}()
+	return serveErr
+}
+
+// newDesktopShell 按运行时状态创建桌面外壳，并返回退出通道与"请求退出"函数。
+//
+// 外壳创建失败不影响服务：newDesktop 的实现负责内部降级并打印警告，这里不做 nil 判断。
+// 显式要桌面形态却落到 stub 时必须说出来，不能让用户以为托盘在后台。
+func newDesktopShell(app *application, listenAddr string) (desk desktopShell, quit <-chan struct{}, quitFn func(), consoleAddr string) {
+	consoleAddr = consoleURL(listenAddr, "")
+	desk = newDesktop(desktopConfig{
+		ConsoleURL: consoleAddr,
+		DataDir:    app.cfg.DataDir,
+		LogPath:    app.cfg.LogFile,
+		AuthStatus: string(app.aud.status.Status),
+		Autostart:  autostartEnabled(app.cfg.DataDir),
+		Version:    version,
+	})
+	if !desk.Enabled() && desktopModeRequested(app.args) {
+		fmt.Fprintf(app.stderr, "提示：本构建不含桌面外壳（需要 -tags desktop 且 Windows），已按无界面方式运行；控制台：%s\n", consoleAddr)
+	}
+	quitCh := make(chan struct{})
+	var quitOnce sync.Once
+	return desk, quitCh, func() { quitOnce.Do(func() { close(quitCh) }) }, consoleAddr
+}

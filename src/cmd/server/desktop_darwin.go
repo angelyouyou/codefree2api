@@ -54,12 +54,15 @@ var (
 	macBarInstance *macMenuBar
 )
 
+// setMacBar 登记当前外壳实例。Objective-C 回调拿不到 Go 接收者，只能靠全局变量反查，
+// 因此读写都要经过 macBarMu。
 func setMacBar(b *macMenuBar) {
 	macBarMu.Lock()
 	macBarInstance = b
 	macBarMu.Unlock()
 }
 
+// currentMacBar 返回当前外壳实例（可能为 nil，回调里需要判空）。
 func currentMacBar() *macMenuBar {
 	macBarMu.Lock()
 	b := macBarInstance

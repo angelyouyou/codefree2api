@@ -141,35 +141,12 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var req anthropicRequest
-	if err := decodeJSONBody(r, chatRequestLimit, &req); err != nil {
-		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+	req, ok := s.decodeAnthropicRequest(w, r)
+	if !ok {
 		return
 	}
-	if strings.TrimSpace(req.Model) == "" {
-		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "缺少 model 字段")
-		return
-	}
-	// Anthropic 协议里 max_tokens 必填；缺失时不能猜一个值（猜大可能被上游计费/截断）。
-	if req.MaxTokens <= 0 {
-		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "max_tokens 必填且必须为正整数")
-		return
-	}
-	if len(req.Messages) == 0 {
-		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "messages 不能为空")
-		return
-	}
-
-	resolved, err := s.resolveModel(req.Model)
-	if err != nil {
-		status := http.StatusInternalServerError
-		code := "api_error"
-		if errors.Is(err, errModelNotFound) {
-			// 原版 Anthropic 面对未知模型回 400 invalid_request_error（不是 404 not_found_error）：
-			// 客户端据此提示"换模型"，与 chat 面的 400 语义一致。
-			status, code = http.StatusBadRequest, "invalid_request_error"
-		}
-		s.writeAnthropicError(w, status, code, err.Error())
+	resolved, ok := s.resolveAnthropicModel(w, req.Model)
+	if !ok {
 		return
 	}
 
@@ -181,7 +158,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	payload, err := anthropicToChat(&req, resolved)
+	payload, err := anthropicToChat(req, resolved)
 	if err != nil {
 		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
@@ -211,6 +188,49 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.writeAnthropicOnce(w, body, resolved, trace)
+}
+
+// decodeAnthropicRequest 读取并校验 `/v1/messages` 入参；返回 false 表示已写错误响应。
+//
+// 校验顺序与错误文案固定（§6.3）：model → max_tokens → messages。
+// max_tokens 不能猜默认值——猜大可能被上游计费/截断，猜小会静默缩短回答。
+func (s *Server) decodeAnthropicRequest(w http.ResponseWriter, r *http.Request) (*anthropicRequest, bool) {
+	var req anthropicRequest
+	if err := decodeJSONBody(r, chatRequestLimit, &req); err != nil {
+		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, false
+	}
+	if strings.TrimSpace(req.Model) == "" {
+		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "缺少 model 字段")
+		return nil, false
+	}
+	// Anthropic 协议里 max_tokens 必填；缺失时不能猜一个值（猜大可能被上游计费/截断）。
+	if req.MaxTokens <= 0 {
+		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "max_tokens 必填且必须为正整数")
+		return nil, false
+	}
+	if len(req.Messages) == 0 {
+		s.writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "messages 不能为空")
+		return nil, false
+	}
+	return &req, true
+}
+
+// resolveAnthropicModel 解析模型名；未知模型按 Anthropic 面语义回 400。
+func (s *Server) resolveAnthropicModel(w http.ResponseWriter, name string) (string, bool) {
+	resolved, err := s.resolveModel(name)
+	if err == nil {
+		return resolved, true
+	}
+	status := http.StatusInternalServerError
+	code := "api_error"
+	if errors.Is(err, errModelNotFound) {
+		// 原版 Anthropic 面对未知模型回 400 invalid_request_error（不是 404 not_found_error）：
+		// 客户端据此提示"换模型"，与 chat 面的 400 语义一致。
+		status, code = http.StatusBadRequest, "invalid_request_error"
+	}
+	s.writeAnthropicError(w, status, code, err.Error())
+	return "", false
 }
 
 // handleAnthropicCountTokens 处理 `/v1/messages/count_tokens`。
@@ -313,7 +333,7 @@ func anthropicToChat(req *anthropicRequest, model string) (map[string]any, error
 	msgs := make([]any, 0, len(req.Messages)+1)
 	// system 合并成单条：上游对多条 system 的行为未验证，合并是唯一稳妥做法。
 	if txt := systemText(req.System); txt != "" {
-		msgs = append(msgs, map[string]any{"role": "system", "content": txt})
+		msgs = append(msgs, map[string]any{fieldRole: roleSystem, fieldContent: txt})
 	}
 	for i := range req.Messages {
 		converted, err := anthropicMessageToChat(&req.Messages[i])
@@ -324,10 +344,10 @@ func anthropicToChat(req *anthropicRequest, model string) (map[string]any, error
 	}
 
 	payload := map[string]any{
-		"model":      model,
-		"messages":   msgs,
-		"max_tokens": req.MaxTokens,
-		"stream":     req.Stream,
+		fieldModel:     model,
+		fieldMessages:  msgs,
+		fieldMaxTokens: req.MaxTokens,
+		fieldStream:    req.Stream,
 	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
@@ -364,7 +384,7 @@ func anthropicMessageToChat(m *anthropicMessage) ([]any, error) {
 	// content 是纯字符串：直接返回，最常见路径。
 	var text string
 	if err := json.Unmarshal(m.Content, &text); err == nil {
-		return []any{map[string]any{"role": role, "content": text}}, nil
+		return []any{map[string]any{fieldRole: role, fieldContent: text}}, nil
 	}
 
 	var blocks []anthropicBlock
@@ -372,104 +392,150 @@ func anthropicMessageToChat(m *anthropicMessage) ([]any, error) {
 		return nil, errors.New("content 必须是字符串或内容块数组")
 	}
 
-	var out []any
-	var parts []any     // 多模态（文本+图片）内容块
-	var toolCalls []any // assistant 的 tool_use
-	var texts []string
+	parts, err := anthropicBlocksToChat(blocks)
+	if err != nil {
+		return nil, err
+	}
+	return assembleAnthropicMessage(role, parts), nil
+}
 
+// anthropicChatParts 按"输出消息 / 文本 / 多模态块 / 工具调用"分组保存转换中间结果。
+//
+// 分组而不是边转边拼：tool_result 必须先作为独立 role:"tool" 消息输出，
+// 而同一条的 tool_use/text 要合并成一条 assistant 消息，两者顺序不能混。
+type anthropicChatParts struct {
+	// toolResults 是已可直接输出的 role:"tool" 消息（来自 tool_result 块）。
+	toolResults []any
+	// texts 汇总文本块，用于压缩成单条字符串内容。
+	texts []string
+	// contentParts 是多模态数组（文本 + 图片），仅在有图片时才最终采用。
+	contentParts []any
+	// toolCalls 是 assistant 的 tool_use 列表。
+	toolCalls []any
+}
+
+// anthropicBlocksToChat 把内容块数组按类型转成 chat 消息素材。
+func anthropicBlocksToChat(blocks []anthropicBlock) (anthropicChatParts, error) {
+	var parts anthropicChatParts
 	for _, blk := range blocks {
 		switch blk.Type {
-		case "", "text":
-			texts = append(texts, blk.Text)
+		case "", fieldText:
+			parts.texts = append(parts.texts, blk.Text)
 			if blk.Text != "" {
-				parts = append(parts, map[string]any{"type": "text", "text": blk.Text})
+				parts.contentParts = append(parts.contentParts, map[string]any{fieldType: "text", fieldText: blk.Text})
 			}
 		case "image":
-			if blk.Source == nil {
-				return nil, errors.New("image 块缺少 source")
+			url, err := anthropicImageURL(blk.Source)
+			if err != nil {
+				return anthropicChatParts{}, err
 			}
-			url := blk.Source.URL
-			if url == "" && blk.Source.Data != "" {
-				mt := blk.Source.MediaType
-				if mt == "" {
-					mt = "image/png"
-				}
-				url = "data:" + mt + ";base64," + blk.Source.Data
-			}
-			if url == "" {
-				return nil, errors.New("image 块既无 url 也无 data")
-			}
-			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": url}})
+			parts.contentParts = append(parts.contentParts,
+				map[string]any{fieldType: "image_url", fieldImageURL: map[string]any{fieldURL: url}})
 		case "tool_use":
-			input := "{}"
-			if len(blk.Input) > 0 {
-				input = string(blk.Input)
-			}
-			toolCalls = append(toolCalls, map[string]any{
-				"id":       blk.ID,
-				"type":     "function",
-				"function": map[string]any{"name": blk.Name, "arguments": input},
-			})
+			parts.toolCalls = append(parts.toolCalls, anthropicToolUseCall(blk))
 		case "tool_result":
 			// tool_result 必须单独成一条 role:"tool" 消息，且必须在 user 消息之前排好序。
-			content := blocksText(blk.Content)
-			if blk.IsError {
-				content = "错误：" + content
-			}
-			out = append(out, map[string]any{
-				"role":         "tool",
-				"tool_call_id": blk.ToolUseID,
-				"content":      content,
-			})
-		case "thinking":
+			parts.toolResults = append(parts.toolResults, anthropicToolResultMessage(blk))
+		case fieldThinking:
 			// 历史 thinking 块不回传上游：上游的 reasoning 是输出而非输入，
 			// 回传会让模型把自己的思考当成用户输入。
 			continue
 		default:
-			return nil, fmt.Errorf("不支持的内容块类型 %q", blk.Type)
+			return anthropicChatParts{}, fmt.Errorf("不支持的内容块类型 %q", blk.Type)
 		}
 	}
+	return parts, nil
+}
 
-	if len(toolCalls) > 0 {
-		msg := map[string]any{"role": "assistant", "tool_calls": toolCalls}
-		if joined := strings.Join(texts, ""); joined != "" {
+// assembleAnthropicMessage 把分组素材拼成最终 chat 消息，保持原转换优先级。
+//
+// 优先级：assistant tool_calls > 多模态数组（>1 块）> 纯文本 > 只有 tool_result > 空消息。
+func assembleAnthropicMessage(role string, parts anthropicChatParts) []any {
+	out := parts.toolResults
+	if len(parts.toolCalls) > 0 {
+		msg := map[string]any{fieldRole: "assistant", fieldToolCalls: parts.toolCalls}
+		if joined := strings.Join(parts.texts, ""); joined != "" {
 			msg["content"] = joined
 		} else {
 			msg["content"] = ""
 		}
 		out = append(out, msg)
-		return out, nil
+		return out
 	}
-	if len(parts) > 1 {
+	if len(parts.contentParts) > 1 {
 		// 多块且有图片：走 OpenAI 多模态数组。
-		out = append(out, map[string]any{"role": role, "content": parts})
-		return out, nil
+		out = append(out, map[string]any{fieldRole: role, fieldContent: parts.contentParts})
+		return out
 	}
-	if len(texts) > 0 {
-		out = append(out, map[string]any{"role": role, "content": strings.Join(texts, "")})
-		return out, nil
+	if len(parts.texts) > 0 {
+		out = append(out, map[string]any{fieldRole: role, fieldContent: strings.Join(parts.texts, "")})
+		return out
 	}
 	if len(out) > 0 {
 		// 只有 tool_result：已经作为 role:"tool" 发出，无需再补空消息。
-		return out, nil
+		return out
 	}
-	return []any{map[string]any{"role": role, "content": ""}}, nil
+	return []any{map[string]any{fieldRole: role, fieldContent: ""}}
+}
+
+// anthropicImageURL 把 image 块压成 OpenAI 可接受的 URL（远程地址或 data URL）。
+func anthropicImageURL(src *anthropicImageSource) (string, error) {
+	if src == nil {
+		return "", errors.New("image 块缺少 source")
+	}
+	if src.URL != "" {
+		return src.URL, nil
+	}
+	if src.Data == "" {
+		return "", errors.New("image 块既无 url 也无 data")
+	}
+	mediaType := src.MediaType
+	if mediaType == "" {
+		mediaType = "image/png"
+	}
+	return "data:" + mediaType + ";base64," + src.Data, nil
+}
+
+// anthropicToolUseCall 把 tool_use 块转成 chat 的 tool_calls 项。
+func anthropicToolUseCall(blk anthropicBlock) map[string]any {
+	input := "{}"
+	if len(blk.Input) > 0 {
+		input = string(blk.Input)
+	}
+	return map[string]any{
+		fieldID:       blk.ID,
+		fieldType:     "function",
+		fieldFunction: map[string]any{fieldName: blk.Name, fieldArguments: input},
+	}
+}
+
+// anthropicToolResultMessage 把 tool_result 块转成独立的 role:"tool" 消息。
+func anthropicToolResultMessage(blk anthropicBlock) map[string]any {
+	content := blocksText(blk.Content)
+	if blk.IsError {
+		content = "错误：" + content
+	}
+	return map[string]any{
+		fieldRole:       "tool",
+		fieldToolCallID: blk.ToolUseID,
+		fieldContent:    content,
+	}
 }
 
 // anthropicToolsToChat 把 Anthropic 工具定义转成 OpenAI function 定义。
 func anthropicToolsToChat(tools []anthropicTool) []any {
 	out := make([]any, 0, len(tools))
 	for _, t := range tools {
-		fn := map[string]any{"name": t.Name}
+		fn := map[string]any{fieldName: t.Name}
 		if t.Description != "" {
 			fn["description"] = t.Description
 		}
 		if len(t.InputSchema) > 0 {
 			fn["parameters"] = t.InputSchema
 		} else {
-			fn["parameters"] = map[string]any{"type": "object", "properties": map[string]any{}}
+			fn["parameters"] = map[string]any{fieldType: "object", "properties": map[string]any{}}
 		}
-		out = append(out, map[string]any{"type": "function", "function": fn})
+		out = append(out, map[string]any{fieldType: "function", fieldFunction: fn})
 	}
 	return out
 }
@@ -491,7 +557,7 @@ func anthropicToolChoiceToChat(tc *anthropicToolChoice) any {
 		if tc.Name == "" {
 			return "required"
 		}
-		return map[string]any{"type": "function", "function": map[string]any{"name": tc.Name}}
+		return map[string]any{fieldType: "function", fieldFunction: map[string]any{fieldName: tc.Name}}
 	default:
 		return nil
 	}
@@ -499,69 +565,63 @@ func anthropicToolChoiceToChat(tc *anthropicToolChoice) any {
 
 // writeAnthropicOnce 把上游非流式响应转成 Anthropic message。
 func (s *Server) writeAnthropicOnce(w http.ResponseWriter, body io.Reader, model string, trace *requestTrace) {
-	raw, err := io.ReadAll(io.LimitReader(body, 8<<20))
+	raw, err := io.ReadAll(io.LimitReader(body, maxUpstreamResponseBytes))
 	if err != nil {
-		trace.fail(http.StatusBadGateway, "读取上游响应失败："+err.Error())
-		s.writeAnthropicError(w, http.StatusBadGateway, "api_error", "读取上游响应失败："+err.Error())
+		trace.fail(http.StatusBadGateway, upstreamReadFailedPrefix+err.Error())
+		s.writeAnthropicError(w, http.StatusBadGateway, "api_error", upstreamReadFailedPrefix+err.Error())
 		return
 	}
-	var up struct {
-		Choices []struct {
-			Message struct {
-				Content          *string         `json:"content"`
-				ReasoningContent *string         `json:"reasoning_content"`
-				Reasoning        *string         `json:"reasoning"`
-				ReasonContent    *string         `json:"reason_content"`
-				ToolCalls        json.RawMessage `json:"tool_calls"`
-			} `json:"message"`
-			FinishReason *string `json:"finish_reason"`
-		} `json:"choices"`
-		Usage json.RawMessage `json:"usage"`
-	}
+	var up upstreamCompletion
 	if err := json.Unmarshal(raw, &up); err != nil {
-		trace.fail(http.StatusBadGateway, "上游响应不是合法 JSON")
-		s.writeAnthropicError(w, http.StatusBadGateway, "api_error", "上游响应不是合法 JSON")
+		trace.fail(http.StatusBadGateway, upstreamInvalidJSONMessage)
+		s.writeAnthropicError(w, http.StatusBadGateway, "api_error", upstreamInvalidJSONMessage)
 		return
 	}
 
-	content := []map[string]any{}
-	stopReason := "end_turn"
-	usage := anthropicUsage{}
-	if len(up.Choices) > 0 {
-		m := up.Choices[0].Message
-		if r := firstNonNil(m.ReasoningContent, m.Reasoning, m.ReasonContent); r != "" {
-			// signature 在 Claude 的 schema 里是必填字段（SDK 会把它原样回传）。
-			// 我们的"思维链"是上游 reasoning_content，Upstream 没有可验签的签名，
-			// 所以给一个**确定性**占位串：同一段 thinking 永远得到同一个 signature，
-			// 既满足 schema，又不会让客户端因为"签名变了"而判缓存失效。
-			content = append(content, map[string]any{
-				"type": "thinking", "thinking": r, "signature": thinkingSignature(r),
-			})
-		}
-		if m.Content != nil && *m.Content != "" {
-			content = append(content, map[string]any{"type": "text", "text": *m.Content})
-		}
-		stopReason = anthropicStopReason(deref(up.Choices[0].FinishReason))
-		if calls := anthropicToolUseBlocks(m.ToolCalls); len(calls) > 0 {
-			content = append(content, calls...)
-			// 有 tool_use 时 stop_reason 必须是 tool_use，否则 SDK 不会执行工具。
-			stopReason = "tool_use"
-		}
-	}
-	usage = anthropicUsageFromRaw(up.Usage)
+	content, stopReason := anthropicContentBlocks(&up)
+	usage := anthropicUsageFromRaw(up.Usage)
 	trace.addAnthropicUsage(usage.InputTokens, usage.OutputTokens)
 
 	out := map[string]any{
-		"id":            "msg_" + newShortID(),
-		"type":          "message",
-		"role":          "assistant",
-		"model":         model,
-		"content":       content,
-		"stop_reason":   stopReason,
-		"stop_sequence": nil,
-		"usage":         usage,
+		fieldID:           messageIDPrefix + newShortID(),
+		fieldType:         "message",
+		fieldRole:         "assistant",
+		fieldModel:        model,
+		fieldContent:      content,
+		fieldStopReason:   stopReason,
+		fieldStopSequence: nil,
+		fieldUsage:        usage,
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// anthropicContentBlocks 把上游首个候选转成 Anthropic content 数组与 stop_reason。
+func anthropicContentBlocks(up *upstreamCompletion) ([]map[string]any, string) {
+	content := []map[string]any{}
+	if len(up.Choices) == 0 {
+		return content, "end_turn"
+	}
+	choice := up.Choices[0]
+	msg := choice.Message
+	if reasoning := firstNonNil(msg.ReasoningContent, msg.Reasoning, msg.ReasonContent); reasoning != "" {
+		// signature 在 Claude 的 schema 里是必填字段（SDK 会把它原样回传）。
+		// 我们的"思维链"是上游 reasoning_content，Upstream 没有可验签的签名，
+		// 所以给一个**确定性**占位串：同一段 thinking 永远得到同一个 signature，
+		// 既满足 schema，又不会让客户端因为"签名变了"而判缓存失效。
+		content = append(content, map[string]any{
+			fieldType: "thinking", fieldThinking: reasoning, fieldSignature: thinkingSignature(reasoning),
+		})
+	}
+	if msg.Content != nil && *msg.Content != "" {
+		content = append(content, map[string]any{fieldType: "text", fieldText: *msg.Content})
+	}
+	stopReason := anthropicStopReason(deref(choice.FinishReason))
+	if calls := anthropicToolUseBlocks(msg.ToolCalls); len(calls) > 0 {
+		content = append(content, calls...)
+		// 有 tool_use 时 stop_reason 必须是 tool_use，否则 SDK 不会执行工具。
+		stopReason = "tool_use"
+	}
+	return content, stopReason
 }
 
 // anthropicToolUseBlocks 把 OpenAI tool_calls 转成 Anthropic tool_use 块。
@@ -589,7 +649,7 @@ func anthropicToolUseBlocks(raw json.RawMessage) []map[string]any {
 			}
 		}
 		out = append(out, map[string]any{
-			"type": "tool_use", "id": c.ID, "name": c.Function.Name, "input": input,
+			fieldType: "tool_use", fieldID: c.ID, fieldName: c.Function.Name, fieldInput: input,
 		})
 	}
 	return out
@@ -625,28 +685,15 @@ func anthropicStopReason(finish string) string {
 
 // streamAnthropic 把上游流转换为 Anthropic SSE 事件。
 func (s *Server) streamAnthropic(w http.ResponseWriter, body io.Reader, model string, trace *requestTrace) {
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := beginSSEStream(w)
 	if !ok {
 		s.writeAnthropicError(w, http.StatusInternalServerError, "api_error", "当前连接不支持流式输出")
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
 
-	id := "msg_" + newShortID()
+	id := messageIDPrefix + newShortID()
 	// message_start 必须第一个发出：SDK 靠它建会话，缺了会一直阻塞。
-	_ = writeAnthropicEvent(w, flusher, "message_start", map[string]any{
-		"type": "message_start",
-		"message": map[string]any{
-			"id": id, "type": "message", "role": "assistant", "model": model,
-			"content": []any{}, "stop_reason": nil, "stop_sequence": nil,
-			// 输入用量要等上游终片才有；先给 0，最终在 message_delta 里补。
-			"usage": anthropicUsage{},
-		},
-	})
+	writeAnthropicMessageStart(w, flusher, id, model)
 
 	state := &anthropicStreamState{w: w, f: flusher}
 	reader := newChunkReader(body)
@@ -659,38 +706,69 @@ func (s *Server) streamAnthropic(w http.ResponseWriter, body io.Reader, model st
 			break
 		}
 		if err != nil {
-			trace.errText = err.Error()
-			// Anthropic 的 error 事件是唯一能在流中报告失败的机制。
-			state.closeBlock()
-			_ = writeAnthropicEvent(w, flusher, "error", map[string]any{
-				"type":  "error",
-				"error": map[string]any{"type": "api_error", "message": "上游流中断：" + err.Error()},
-			})
+			abortAnthropicStream(w, flusher, trace, state, err)
 			return
 		}
-		if len(chunk.Usage) > 0 {
-			usage = anthropicUsageFromRaw(chunk.Usage)
-			trace.addAnthropicUsage(usage.InputTokens, usage.OutputTokens)
-		}
-		if chunk.Delta.FinishReason != "" {
-			finish = chunk.Delta.FinishReason
-		}
+		finish, usage = trackAnthropicChunk(chunk, finish, usage, trace)
 		if err := state.delta(chunk); err != nil {
 			return
 		}
 	}
 
 	state.closeBlock()
+	writeAnthropicStop(w, flusher, state.sawTool, finish, usage)
+}
+
+// writeAnthropicMessageStart 写 message_start 事件（必须是流的第一条）。
+func writeAnthropicMessageStart(w io.Writer, flusher http.Flusher, id, model string) {
+	_ = writeAnthropicEvent(w, flusher, "message_start", map[string]any{
+		fieldType: "message_start",
+		fieldMessage: map[string]any{
+			fieldID: id, fieldType: "message", fieldRole: "assistant", fieldModel: model,
+			fieldContent: []any{}, fieldStopReason: nil, fieldStopSequence: nil,
+			// 输入用量要等上游终片才有；先给 0，最终在 message_delta 里补。
+			fieldUsage: anthropicUsage{},
+		},
+	})
+}
+
+// trackAnthropicChunk 从上游分片累积 finish_reason 与 usage。
+func trackAnthropicChunk(chunk *chatChunk, finish string, usage anthropicUsage, trace *requestTrace) (string, anthropicUsage) {
+	if len(chunk.Usage) > 0 {
+		usage = anthropicUsageFromRaw(chunk.Usage)
+		trace.addAnthropicUsage(usage.InputTokens, usage.OutputTokens)
+	}
+	if chunk.Delta.FinishReason != "" {
+		finish = chunk.Delta.FinishReason
+	}
+	return finish, usage
+}
+
+// abortAnthropicStream 在流中途失败时关闭当前块并发 error 事件（流内唯一的报错机制）。
+func abortAnthropicStream(w io.Writer, flusher http.Flusher, trace *requestTrace, state *anthropicStreamState, err error) {
+	trace.errText = err.Error()
+	state.closeBlock()
+	_ = writeAnthropicEvent(w, flusher, "error", map[string]any{
+		fieldType:  "error",
+		fieldError: map[string]any{fieldType: "api_error", fieldMessage: "上游流中断：" + err.Error()},
+	})
+}
+
+// writeAnthropicStop 写 message_delta 与 message_stop 两条收尾事件。
+//
+// 上游没给 finish_reason 但出现过工具调用时，兜底 stop_reason=tool_use：
+// SDK 只有看到它才会去执行工具。
+func writeAnthropicStop(w io.Writer, flusher http.Flusher, sawTool bool, finish string, usage anthropicUsage) {
 	stop := anthropicStopReason(finish)
-	if finish == "" && state.sawTool {
+	if finish == "" && sawTool {
 		stop = "tool_use"
 	}
 	_ = writeAnthropicEvent(w, flusher, "message_delta", map[string]any{
-		"type":  "message_delta",
-		"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil},
-		"usage": usage,
+		fieldType:  "message_delta",
+		fieldDelta: map[string]any{fieldStopReason: stop, fieldStopSequence: nil},
+		fieldUsage: usage,
 	})
-	_ = writeAnthropicEvent(w, flusher, "message_stop", map[string]any{"type": "message_stop"})
+	_ = writeAnthropicEvent(w, flusher, "message_stop", map[string]any{fieldType: "message_stop"})
 }
 
 // anthropicStreamState 维护当前打开的 content block。
@@ -718,26 +796,26 @@ func (st *anthropicStreamState) delta(chunk *chatChunk) error {
 	if chunk.Delta.Reasoning != "" {
 		if st.kind != "thinking" {
 			st.closeBlock()
-			if err := st.start("thinking", map[string]any{"type": "thinking", "thinking": ""}); err != nil {
+			if err := st.start("thinking", map[string]any{fieldType: "thinking", fieldThinking: ""}); err != nil {
 				return err
 			}
 		}
 		st.think.WriteString(chunk.Delta.Reasoning)
 		return writeAnthropicEvent(st.w, st.f, "content_block_delta", map[string]any{
-			"type": "content_block_delta", "index": st.index,
-			"delta": map[string]any{"type": "thinking_delta", "thinking": chunk.Delta.Reasoning},
+			fieldType: "content_block_delta", fieldIndex: st.index,
+			fieldDelta: map[string]any{fieldType: "thinking_delta", fieldThinking: chunk.Delta.Reasoning},
 		})
 	}
 	if chunk.Delta.Content != "" {
 		if st.kind != "text" {
 			st.closeBlock()
-			if err := st.start("text", map[string]any{"type": "text", "text": ""}); err != nil {
+			if err := st.start("text", map[string]any{fieldType: "text", fieldText: ""}); err != nil {
 				return err
 			}
 		}
 		return writeAnthropicEvent(st.w, st.f, "content_block_delta", map[string]any{
-			"type": "content_block_delta", "index": st.index,
-			"delta": map[string]any{"type": "text_delta", "text": chunk.Delta.Content},
+			fieldType: "content_block_delta", fieldIndex: st.index,
+			fieldDelta: map[string]any{fieldType: "text_delta", fieldText: chunk.Delta.Content},
 		})
 	}
 	if len(chunk.Delta.ToolCalls) > 0 {
@@ -765,7 +843,7 @@ func (st *anthropicStreamState) toolDelta(raw json.RawMessage) error {
 			st.closeBlock()
 			st.sawTool = true
 			if err := st.start("tool_use", map[string]any{
-				"type": "tool_use", "id": c.ID, "name": c.Function.Name, "input": map[string]any{},
+				fieldType: "tool_use", fieldID: c.ID, fieldName: c.Function.Name, fieldInput: map[string]any{},
 			}); err != nil {
 				return err
 			}
@@ -774,8 +852,8 @@ func (st *anthropicStreamState) toolDelta(raw json.RawMessage) error {
 		}
 		if c.Function.Arguments != "" {
 			if err := writeAnthropicEvent(st.w, st.f, "content_block_delta", map[string]any{
-				"type": "content_block_delta", "index": st.index,
-				"delta": map[string]any{"type": "input_json_delta", "partial_json": c.Function.Arguments},
+				fieldType: "content_block_delta", fieldIndex: st.index,
+				fieldDelta: map[string]any{fieldType: "input_json_delta", "partial_json": c.Function.Arguments},
 			}); err != nil {
 				return err
 			}
@@ -789,7 +867,7 @@ func (st *anthropicStreamState) start(kind string, block map[string]any) error {
 	st.kind = kind
 	st.open = true
 	return writeAnthropicEvent(st.w, st.f, "content_block_start", map[string]any{
-		"type": "content_block_start", "index": st.index, "content_block": block,
+		fieldType: "content_block_start", fieldIndex: st.index, "content_block": block,
 	})
 }
 
@@ -802,12 +880,12 @@ func (st *anthropicStreamState) closeBlock() {
 	// 这个思考块不完整（schema 要求 thinking 块带 signature）。
 	if st.kind == "thinking" {
 		_ = writeAnthropicEvent(st.w, st.f, "content_block_delta", map[string]any{
-			"type": "content_block_delta", "index": st.index,
-			"delta": map[string]any{"type": "signature_delta", "signature": thinkingSignature(st.think.String())},
+			fieldType: "content_block_delta", fieldIndex: st.index,
+			fieldDelta: map[string]any{fieldType: "signature_delta", fieldSignature: thinkingSignature(st.think.String())},
 		})
 	}
 	_ = writeAnthropicEvent(st.w, st.f, "content_block_stop", map[string]any{
-		"type": "content_block_stop", "index": st.index,
+		fieldType: "content_block_stop", fieldIndex: st.index,
 	})
 	st.open = false
 	st.kind = ""
@@ -833,7 +911,7 @@ func writeAnthropicEvent(w io.Writer, flusher http.Flusher, event string, payloa
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte("event: " + event + "\ndata: " + string(raw) + "\n\n")); err != nil {
+	if _, err := w.Write([]byte(sseEventPrefix + event + "\ndata: " + string(raw) + sseFrameSuffix)); err != nil {
 		return err
 	}
 	flusher.Flush()
@@ -843,8 +921,8 @@ func writeAnthropicEvent(w io.Writer, flusher http.Flusher, event string, payloa
 // writeAnthropicError 按 Anthropic 形状写错误体。
 func (s *Server) writeAnthropicError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, map[string]any{
-		"type":  "error",
-		"error": map[string]any{"type": code, "message": message},
+		fieldType:  "error",
+		fieldError: map[string]any{fieldType: code, fieldMessage: message},
 	})
 }
 

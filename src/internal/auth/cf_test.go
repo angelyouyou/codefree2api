@@ -116,12 +116,36 @@ func TestLoginSkipsCfTokenWhenNotConfigured(t *testing.T) {
 // cf 续期：带 client_secret + x_cf_refresh_token，成功后轮换两个 token 并落盘。
 func TestManagerRefreshesCfToken(t *testing.T) {
 	clock := newClock()
-	var gotForm map[string]string
+	srv, capture := newCfRefreshServer(t)
+	path := authPath(t)
+	writeCfExpiredAuthFile(t, path, clock)
+	m, err := NewManager(Options{Path: path, TokenURL: srv.URL, ClientSecret: "sec-1", Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Refresh(context.Background(), false); err != nil {
+		t.Fatalf("cf 续期应成功：%v", err)
+	}
+	assertCfRefreshForm(t, capture.form)
+	assertCfCredentialRotated(t, m, clock)
+	// 落盘后重新加载，cf 字段必须还在（否则重启即失去 chat 能力）。
+	assertCfCredentialPersisted(t, path)
+}
+
+// cfRefreshCapture 记录假 cf 续期端点收到的表单，供断言复用。
+type cfRefreshCapture struct {
+	form map[string]string
+}
+
+// newCfRefreshServer 启动只回 cf 续期成功响应的假端点，并返回表单捕获器。
+func newCfRefreshServer(t *testing.T) (*httptest.Server, *cfRefreshCapture) {
+	t.Helper()
+	capture := &cfRefreshCapture{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		gotForm = map[string]string{}
+		capture.form = map[string]string{}
 		for k := range r.PostForm {
-			gotForm[k] = r.PostForm.Get(k)
+			capture.form[k] = r.PostForm.Get(k)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"xc-2","token_type":"bearer","expires_in":"1800",` +
@@ -130,8 +154,12 @@ func TestManagerRefreshesCfToken(t *testing.T) {
 			`"x_cf_refresh_token":"xr-2","x_cf_refresh_token_expires_in":"604800"}`))
 	}))
 	t.Cleanup(srv.Close)
+	return srv, capture
+}
 
-	path := authPath(t)
+// writeCfExpiredAuthFile 写入标准链新鲜、cf 链已过期的凭据，触发 cf 续期分支。
+func writeCfExpiredAuthFile(t *testing.T, path string, clock *fakeClock) {
+	t.Helper()
 	writeAuthFile(t, path, Credential{
 		AccessToken:          "at-1",
 		RefreshToken:         "rt-1",
@@ -141,20 +169,22 @@ func TestManagerRefreshesCfToken(t *testing.T) {
 		CfRefreshToken:       "xr-1",
 		CfRefreshExpiresAt:   clock.Now().Add(24 * time.Hour),
 	})
-	m, err := NewManager(Options{Path: path, TokenURL: srv.URL, ClientSecret: "sec-1", Now: clock.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Refresh(context.Background(), false); err != nil {
-		t.Fatalf("cf 续期应成功：%v", err)
-	}
-	if gotForm["grant_type"] != "refresh_x_cf_token" || gotForm["x_cf_refresh_token"] != "xr-1" {
-		t.Fatalf("续期表单不符: %v", gotForm)
-	}
-	if gotForm["client_secret"] != "sec-1" || gotForm["client_id"] != DefaultClientID {
-		t.Fatalf("应带客户端凭据: %v", gotForm)
-	}
+}
 
+// assertCfRefreshForm 校验 cf 续期表单的 grant、刷新令牌与客户端凭据。
+func assertCfRefreshForm(t *testing.T, form map[string]string) {
+	t.Helper()
+	if form["grant_type"] != "refresh_x_cf_token" || form["x_cf_refresh_token"] != "xr-1" {
+		t.Fatalf("续期表单不符: %v", form)
+	}
+	if form["client_secret"] != "sec-1" || form["client_id"] != DefaultClientID {
+		t.Fatalf("应带客户端凭据: %v", form)
+	}
+}
+
+// assertCfCredentialRotated 校验 cf 令牌已轮换、过期时间按 1800s 换算，且标准链未被顺带刷新。
+func assertCfCredentialRotated(t *testing.T, m *Manager, clock *fakeClock) {
+	t.Helper()
 	cred, _ := m.Credential()
 	if cred.CfToken != "xc-2" || cred.CfRefreshToken != "xr-2" {
 		t.Fatalf("cf 令牌应轮换: %+v", cred)
@@ -166,7 +196,11 @@ func TestManagerRefreshesCfToken(t *testing.T) {
 	if cred.AccessToken != "at-1" || cred.RefreshToken != "rt-1" {
 		t.Fatalf("标准链不应变化: %+v", cred)
 	}
+}
 
+// assertCfCredentialPersisted 校验落盘后重新加载仍保留 cf 字段。
+func assertCfCredentialPersisted(t *testing.T, path string) {
+	t.Helper()
 	// 落盘后重新加载，cf 字段必须还在（否则重启即失去 chat 能力）。
 	reloaded, present, err := LoadFile(path)
 	if err != nil || !present {
@@ -242,7 +276,13 @@ func TestUserInfoResponseAliases(t *testing.T) {
 func TestStandardRefreshAdoptsCfFieldsWhenRotated(t *testing.T) {
 	clock := newClock()
 	oldCfExpiry := clock.Now().Add(10 * time.Minute)
+	assertStandardRefreshAdoptsRotatedCf(t, clock, oldCfExpiry)
+	assertStandardRefreshKeepsCfWhenNotRotated(t, clock, oldCfExpiry)
+}
 
+// assertStandardRefreshAdoptsRotatedCf 情形一：标准刷新响应换了新 cf 令牌，必须一并采纳并按自己的有效期计时。
+func assertStandardRefreshAdoptsRotatedCf(t *testing.T, clock *fakeClock, oldCfExpiry time.Time) {
+	t.Helper()
 	// 情形一：换了新的 cf 令牌。
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"access_token":"at-2","expires_in":"86400","refresh_token":"rt-2",` +
@@ -272,7 +312,11 @@ func TestStandardRefreshAdoptsCfFieldsWhenRotated(t *testing.T) {
 	if got, want := cred.CfTokenExpiresAt, clock.Now().Add(1800*time.Second); !got.Equal(want) {
 		t.Fatalf("新 cf 令牌按自己的有效期计时：want %v got %v", want, got)
 	}
+}
 
+// assertStandardRefreshKeepsCfWhenNotRotated 情形二：响应里没有 cf 字段时沿用旧值，过期时间不变。
+func assertStandardRefreshKeepsCfWhenNotRotated(t *testing.T, clock *fakeClock, oldCfExpiry time.Time) {
+	t.Helper()
 	// 情形二：响应里没有 cf 字段（真实上游的常见形态）→ 沿用旧值、过期时间不变。
 	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"access_token":"at-3","expires_in":"86400","refresh_token":"rt-3",` +

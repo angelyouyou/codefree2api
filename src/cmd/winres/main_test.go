@@ -39,29 +39,37 @@ func TestParseICOAppIcon(t *testing.T) {
 		t.Fatalf("图像数应为 %d，实际 %d", len(want), len(images))
 	}
 	for i, im := range images {
-		// ICO 目录项用 1 字节存边长，256 存 0——这里按"0 即 256"比较。
-		w, h := im.width, im.height
-		if w == 0 {
-			w = 256
-		}
-		if h == 0 {
-			h = 256
-		}
-		if w != want[i] || h != want[i] {
-			t.Errorf("第 %d 张应为 %d×%d，实际 %d×%d", i+1, want[i], want[i], w, h)
-		}
-		if len(im.data) == 0 {
-			t.Errorf("第 %d 张图像数据为空", i+1)
-		}
-		// 32 位 PNG 是目前唯一的写入口径：位深不对说明图标生成链路被改过。
-		if im.bitCount != 32 {
-			t.Errorf("第 %d 张位深应为 32，实际 %d", i+1, im.bitCount)
-		}
+		assertAppIconImage(t, i, im, want[i])
 	}
 	// 256 那张必须是 PNG（ICO 里 256 只能用 PNG，BMP 形式放不下）。
 	if !bytes.HasPrefix(images[len(images)-1].data, []byte("\x89PNG\r\n\x1a\n")) {
 		t.Error("256 那张应当是 PNG 编码")
 	}
+}
+
+// assertAppIconImage 核对单张图标的尺寸、数据与位深。
+func assertAppIconImage(t *testing.T, index int, im iconImage, wantDim int) {
+	t.Helper()
+	// ICO 目录项用 1 字节存边长，256 存 0——这里按"0 即 256"比较。
+	w, h := icoDimension(im.width), icoDimension(im.height)
+	if w != wantDim || h != wantDim {
+		t.Errorf("第 %d 张应为 %d×%d，实际 %d×%d", index+1, wantDim, wantDim, w, h)
+	}
+	if len(im.data) == 0 {
+		t.Errorf("第 %d 张图像数据为空", index+1)
+	}
+	// 32 位 PNG 是目前唯一的写入口径：位深不对说明图标生成链路被改过。
+	if im.bitCount != 32 {
+		t.Errorf("第 %d 张位深应为 32，实际 %d", index+1, im.bitCount)
+	}
+}
+
+// icoDimension 把 ICO 目录项里表示 256 的 0 还原成实际边长。
+func icoDimension(v int) int {
+	if v == 0 {
+		return icoMaxDimension
+	}
+	return v
 }
 
 // TestParseICORejectsBadInput 覆盖坏输入：误传 .png 或截断文件时要报错而不是产出空资源。
@@ -103,9 +111,23 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildResourceSection：%v", err)
 	}
-	le := binary.LittleEndian
+	iconTypeOff, groupTypeOff := assertResourceRoot(t, section)
+	dataEntryOffs := assertResourceLeafEntries(t, section, iconTypeOff, groupTypeOff, len(images))
+	assertResourceDataEntries(t, section, dataEntryOffs, images)
+	assertResourceRelocations(t, relocs, dataEntryOffs, len(images))
+	assertGroupIconDirectory(t, section, dataEntryOffs, images)
 
-	// 根目录：2 个 ID 项，分别指向 RT_ICON(3) 与 RT_GROUP_ICON(14)。
+	// 段长度按 4 字节对齐（PE 资源数据要求 DWORD 对齐）。
+	if len(section)%4 != 0 {
+		t.Errorf("段长度 %d 未按 4 字节对齐", len(section))
+	}
+}
+
+// assertResourceRoot 核对资源根目录，并返回两个类型目录在段内的偏移。
+// 根目录：2 个 ID 项，分别指向 RT_ICON(3) 与 RT_GROUP_ICON(14)。
+func assertResourceRoot(t *testing.T, section []byte) (iconTypeOff, groupTypeOff int) {
+	t.Helper()
+	le := binary.LittleEndian
 	if got := le.Uint16(section[12:]); got != 0 {
 		t.Errorf("根目录命名项应为 0，实际 %d", got)
 	}
@@ -118,12 +140,16 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	if got := le.Uint32(section[24:]); got != rtGroupIcon {
 		t.Errorf("第二项类型应为 %d，实际 %d", rtGroupIcon, got)
 	}
-	iconTypeOff := int(le.Uint32(section[20:]) & 0x7FFFFFFF)
-	groupTypeOff := int(le.Uint32(section[28:]) & 0x7FFFFFFF)
+	return int(le.Uint32(section[20:]) & 0x7FFFFFFF), int(le.Uint32(section[28:]) & 0x7FFFFFFF)
+}
 
+// assertResourceLeafEntries 核对类型目录项数、每个名字目录的语言项，并返回全部数据项偏移。
+func assertResourceLeafEntries(t *testing.T, section []byte, iconTypeOff, groupTypeOff, imageCount int) []int {
+	t.Helper()
+	le := binary.LittleEndian
 	// RT_ICON 目录：每张图一项。
-	if got := le.Uint16(section[iconTypeOff+14:]); got != uint16(len(images)) {
-		t.Errorf("RT_ICON 目录项应为 %d，实际 %d", len(images), got)
+	if got := le.Uint16(section[iconTypeOff+14:]); got != uint16(imageCount) {
+		t.Errorf("RT_ICON 目录项应为 %d，实际 %d", imageCount, got)
 	}
 	// RT_GROUP_ICON 目录：只有一项。
 	if got := le.Uint16(section[groupTypeOff+14:]); got != 1 {
@@ -131,11 +157,11 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	}
 
 	// 每个名字目录只有 1 个语言项，并且指向数据项。
-	dataEntryOffs := make([]int, 0, len(images)+1)
-	for i := 0; i <= len(images); i++ {
+	dataEntryOffs := make([]int, 0, imageCount+1)
+	for i := 0; i <= imageCount; i++ {
 		typOff := iconTypeOff
 		idx := i
-		if i == len(images) {
+		if i == imageCount {
 			typOff = groupTypeOff
 			idx = 0
 		}
@@ -145,14 +171,18 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 		}
 		dataEntryOffs = append(dataEntryOffs, int(le.Uint32(section[leafOff+20:])))
 	}
+	return dataEntryOffs
+}
 
-	// 数据项：长度字段与源数据一致；OffsetToData 指向段内偏移且落在段内。
+// assertResourceDataEntries 核对每个数据项的长度字段与 OffsetToData 是否落在段内。
+// 数据项：长度字段与源数据一致；OffsetToData 指向段内偏移且落在段内。
+func assertResourceDataEntries(t *testing.T, section []byte, dataEntryOffs []int, images []iconImage) {
+	t.Helper()
+	le := binary.LittleEndian
 	for i, off := range dataEntryOffs {
-		wantLen := 0
+		wantLen := 6 + 14*len(images) // GRPICONDIR
 		if i < len(images) {
 			wantLen = len(images[i].data)
-		} else {
-			wantLen = 6 + 14*len(images) // GRPICONDIR
 		}
 		if got := int(le.Uint32(section[off+4:])); got != wantLen {
 			t.Errorf("第 %d 个数据项长度应为 %d，实际 %d", i+1, wantLen, got)
@@ -161,10 +191,14 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 			t.Errorf("第 %d 个数据项偏移 %d 越界（段长 %d）", i+1, rva, len(section))
 		}
 	}
+}
 
-	// 重定位：每个数据项一处，升序、4 字节对齐。
-	if len(relocs) != len(images)+1 {
-		t.Fatalf("重定位应有 %d 处，实际 %d", len(images)+1, len(relocs))
+// assertResourceRelocations 核对重定位数量、4 字节对齐、严格递增且逐项落在数据项上。
+// 重定位：每个数据项一处，升序、4 字节对齐。
+func assertResourceRelocations(t *testing.T, relocs, dataEntryOffs []int, imageCount int) {
+	t.Helper()
+	if len(relocs) != imageCount+1 {
+		t.Fatalf("重定位应有 %d 处，实际 %d", imageCount+1, len(relocs))
 	}
 	for i, r := range relocs {
 		if r%4 != 0 {
@@ -177,8 +211,12 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 			t.Errorf("第 %d 处重定位应落在数据项 %d 上，实际 %d", i+1, dataEntryOffs[i], r)
 		}
 	}
+}
 
-	// 组图标目录内容：reserved=0、type=1、count、nID 从 1 递增。
+// assertGroupIconDirectory 核对组图标目录内容：reserved=0、type=1、count、nID 从 1 递增。
+func assertGroupIconDirectory(t *testing.T, section []byte, dataEntryOffs []int, images []iconImage) {
+	t.Helper()
+	le := binary.LittleEndian
 	groupOff := int(le.Uint32(section[dataEntryOffs[len(images)]:]))
 	groupLen := int(le.Uint32(section[dataEntryOffs[len(images)]+4:]))
 	group := section[groupOff : groupOff+groupLen]
@@ -197,11 +235,6 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 			t.Errorf("第 %d 项的字节数应为 %d，实际 %d", i+1, len(images[i].data), got)
 		}
 	}
-
-	// 段长度按 4 字节对齐（PE 资源数据要求 DWORD 对齐）。
-	if len(section)%4 != 0 {
-		t.Errorf("段长度 %d 未按 4 字节对齐", len(section))
-	}
 }
 
 // TestCoffObjectHeader 核对 COFF 头/段头/符号表/重定位类型这些"链接器要读"的字段。
@@ -213,67 +246,93 @@ func TestCoffObjectHeader(t *testing.T) {
 	}
 	for _, a := range archs {
 		obj := coffObject(a.machine, a.relocType, section, relocs)
-		le := binary.LittleEndian
-
-		if got := le.Uint16(obj[0:]); got != a.machine {
-			t.Errorf("%s：Machine 应为 %#04x，实际 %#04x", a.gosuffix, a.machine, got)
-		}
-		if got := le.Uint16(obj[2:]); got != 1 {
-			t.Errorf("%s：段数应为 1，实际 %d", a.gosuffix, got)
-		}
-		if got := le.Uint32(obj[4:]); got != 0 {
-			t.Errorf("%s：TimeDateStamp 应为 0（可复现），实际 %d", a.gosuffix, got)
-		}
-		if got := le.Uint32(obj[12:]); got != 2 {
-			t.Errorf("%s：符号数应为 2（段符号 + aux），实际 %d", a.gosuffix, got)
-		}
-		// 段头
-		if got := string(bytes.TrimRight(obj[20:28], "\x00")); got != ".rsrc" {
-			t.Errorf("%s：段名应为 .rsrc，实际 %q", a.gosuffix, got)
-		}
-		if got := int(le.Uint32(obj[36:])); got != len(section) {
-			t.Errorf("%s：SizeOfRawData 应为 %d，实际 %d", a.gosuffix, len(section), got)
-		}
-		if got := le.Uint32(obj[56:]); got != sectionCharacteristics {
-			t.Errorf("%s：段特性应为 %#x，实际 %#x", a.gosuffix, sectionCharacteristics, got)
-		}
-		nrel := int(le.Uint16(obj[52:]))
-		if nrel != len(relocs) {
-			t.Fatalf("%s：重定位数应为 %d，实际 %d", a.gosuffix, len(relocs), nrel)
-		}
-		relocOff := int(le.Uint32(obj[44:]))
-		for i := 0; i < nrel; i++ {
-			p := relocOff + i*10
-			if got := int(le.Uint32(obj[p:])); got != relocs[i] {
-				t.Errorf("%s：第 %d 处重定位偏移应为 %d，实际 %d", a.gosuffix, i+1, relocs[i], got)
-			}
-			if got := le.Uint32(obj[p+4:]); got != 0 {
-				t.Errorf("%s：第 %d 处重定位应指向段符号（索引 0），实际 %d", a.gosuffix, i+1, got)
-			}
-			if got := le.Uint16(obj[p+8:]); got != a.relocType {
-				t.Errorf("%s：第 %d 处重定位类型应为 %#x，实际 %#x", a.gosuffix, i+1, a.relocType, got)
-			}
-		}
-		// 段符号
-		symOff := int(le.Uint32(obj[8:]))
-		if got := string(bytes.TrimRight(obj[symOff:symOff+8], "\x00")); got != ".rsrc" {
-			t.Errorf("%s：符号名应为 .rsrc，实际 %q", a.gosuffix, got)
-		}
-		if got := le.Uint16(obj[symOff+12:]); got != 1 {
-			t.Errorf("%s：符号所在段号应为 1，实际 %d", a.gosuffix, got)
-		}
-		if obj[symOff+16] != 3 || obj[symOff+17] != 1 {
-			t.Errorf("%s：符号应为 STATIC 且带 1 个 aux（实际 class=%d aux=%d）", a.gosuffix, obj[symOff+16], obj[symOff+17])
-		}
-		// aux 段定义里的 Length 必须等于段长度。
-		aux := symOff + 18
-		if got := int(le.Uint32(obj[aux:])); got != len(section) {
-			t.Errorf("%s：aux.Length 应为 %d，实际 %d", a.gosuffix, len(section), got)
-		}
+		assertCoffFileHeader(t, a, obj)
+		nrel, relocOff := assertCoffSectionHeader(t, a, obj, section, relocs)
+		assertCoffRelocations(t, a, obj, relocs, relocOff, nrel)
+		assertCoffSymbol(t, a, obj, section)
 		// 可复现：同一输入必须逐字节相同。
 		if again := coffObject(a.machine, a.relocType, section, relocs); !bytes.Equal(obj, again) {
 			t.Errorf("%s：两次生成结果不一致", a.gosuffix)
 		}
+	}
+}
+
+// assertCoffFileHeader 核对 COFF 文件头的机器类型、段数、时间戳与符号数。
+func assertCoffFileHeader(t *testing.T, a arch, obj []byte) {
+	t.Helper()
+	le := binary.LittleEndian
+	if got := le.Uint16(obj[0:]); got != a.machine {
+		t.Errorf("%s：Machine 应为 %#04x，实际 %#04x", a.gosuffix, a.machine, got)
+	}
+	if got := le.Uint16(obj[2:]); got != 1 {
+		t.Errorf("%s：段数应为 1，实际 %d", a.gosuffix, got)
+	}
+	if got := le.Uint32(obj[4:]); got != 0 {
+		t.Errorf("%s：TimeDateStamp 应为 0（可复现），实际 %d", a.gosuffix, got)
+	}
+	if got := le.Uint32(obj[12:]); got != 2 {
+		t.Errorf("%s：符号数应为 2（段符号 + aux），实际 %d", a.gosuffix, got)
+	}
+}
+
+// assertCoffSectionHeader 核对 .rsrc 段头字段，返回重定位数与重定位表偏移。
+func assertCoffSectionHeader(t *testing.T, a arch, obj, section []byte, relocs []int) (nrel, relocOff int) {
+	t.Helper()
+	le := binary.LittleEndian
+	// 段头
+	if got := string(bytes.TrimRight(obj[20:28], "\x00")); got != ".rsrc" {
+		t.Errorf("%s：段名应为 .rsrc，实际 %q", a.gosuffix, got)
+	}
+	if got := int(le.Uint32(obj[36:])); got != len(section) {
+		t.Errorf("%s：SizeOfRawData 应为 %d，实际 %d", a.gosuffix, len(section), got)
+	}
+	if got := le.Uint32(obj[56:]); got != sectionCharacteristics {
+		t.Errorf("%s：段特性应为 %#x，实际 %#x", a.gosuffix, sectionCharacteristics, got)
+	}
+	nrel = int(le.Uint16(obj[52:]))
+	if nrel != len(relocs) {
+		t.Fatalf("%s：重定位数应为 %d，实际 %d", a.gosuffix, len(relocs), nrel)
+	}
+	return nrel, int(le.Uint32(obj[44:]))
+}
+
+// assertCoffRelocations 逐条核对重定位的偏移、符号索引与架构相关类型。
+func assertCoffRelocations(t *testing.T, a arch, obj []byte, relocs []int, relocOff, nrel int) {
+	t.Helper()
+	le := binary.LittleEndian
+	for i := 0; i < nrel; i++ {
+		p := relocOff + i*10
+		if got := int(le.Uint32(obj[p:])); got != relocs[i] {
+			t.Errorf("%s：第 %d 处重定位偏移应为 %d，实际 %d", a.gosuffix, i+1, relocs[i], got)
+		}
+		if got := le.Uint32(obj[p+4:]); got != 0 {
+			t.Errorf("%s：第 %d 处重定位应指向段符号（索引 0），实际 %d", a.gosuffix, i+1, got)
+		}
+		if got := le.Uint16(obj[p+8:]); got != a.relocType {
+			t.Errorf("%s：第 %d 处重定位类型应为 %#x，实际 %#x", a.gosuffix, i+1, a.relocType, got)
+		}
+	}
+}
+
+// assertCoffSymbol 核对段符号（名字、段号、STATIC + aux）以及 aux 里的段长度。
+func assertCoffSymbol(t *testing.T, a arch, obj, section []byte) {
+	t.Helper()
+	le := binary.LittleEndian
+	// 段符号
+	symOff := int(le.Uint32(obj[8:]))
+	if got := string(bytes.TrimRight(obj[symOff:symOff+8], "\x00")); got != ".rsrc" {
+		t.Errorf("%s：符号名应为 .rsrc，实际 %q", a.gosuffix, got)
+	}
+	if got := le.Uint16(obj[symOff+12:]); got != 1 {
+		t.Errorf("%s：符号所在段号应为 1，实际 %d", a.gosuffix, got)
+	}
+	if obj[symOff+16] != 3 || obj[symOff+17] != 1 {
+		t.Errorf("%s：符号应为 STATIC 且带 1 个 aux（实际 class=%d aux=%d）", a.gosuffix, obj[symOff+16], obj[symOff+17])
+	}
+	// aux 段定义里的 Length 必须等于段长度。
+	aux := symOff + 18
+	if got := int(le.Uint32(obj[aux:])); got != len(section) {
+		t.Errorf("%s：aux.Length 应为 %d，实际 %d", a.gosuffix, len(section), got)
 	}
 }
 

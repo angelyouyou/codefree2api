@@ -140,9 +140,9 @@ func authorizeURL(base string, p PKCE, clientID, redirectURI string) (string, er
 		return "", fmt.Errorf("授权端点地址非法（%s）：%w", base, err)
 	}
 	q := u.Query()
-	q.Set("client_id", clientID)
+	q.Set(paramClientID, clientID)
 	q.Set("response_type", "code")
-	q.Set("redirect_uri", redirectURI)
+	q.Set(paramRedirectURI, redirectURI)
 	q.Set("state", p.State)
 	q.Set("code_challenge", p.Challenge)
 	q.Set("code_challenge_method", "S256")

@@ -50,6 +50,43 @@ type UpstreamError struct {
 	RetryAfter string
 }
 
+// upstreamMessageView 是上游非流式 chat 响应里的 message 视图。
+//
+// 三个兼容面（chat/responses/anthropic）读的是同一份上游 JSON，
+// 集中定义避免三处匿名结构体字段名漂移——漏读一个 reasoning 别名就会让
+// 某个面的思维链静默消失。
+type upstreamMessageView struct {
+	// Role 是上游回报的角色（通常 assistant）。
+	Role string `json:"role"`
+	// Content 是正文；上游可能给 null。
+	Content *string `json:"content"`
+	// ReasoningContent/Reasoning/ReasonContent 是思维链的三个别名（N-02）。
+	ReasoningContent *string `json:"reasoning_content"`
+	Reasoning        *string `json:"reasoning"`
+	ReasonContent    *string `json:"reason_content"`
+	// ToolCalls 是工具调用原始 JSON。
+	ToolCalls json.RawMessage `json:"tool_calls"`
+}
+
+// upstreamCompletion 是上游非流式 chat 响应的归一化视图。
+//
+// 只声明网关实际消费的字段：未知字段原样忽略，避免把上游协议当成稳定契约。
+type upstreamCompletion struct {
+	// ID 是上游给的 completion id。
+	ID string `json:"id"`
+	// Created 是上游给的 Unix 秒；0 表示缺失，由调用方回填。
+	Created int64 `json:"created"`
+	// Choices 是候选列表；网关只消费第一个（n=1）。
+	Choices []struct {
+		// Message 是本候选的回复。
+		Message upstreamMessageView `json:"message"`
+		// FinishReason 是结束原因，中间态可能为 null。
+		FinishReason *string `json:"finish_reason"`
+	} `json:"choices"`
+	// Usage 是上游用量原始 JSON，按各面自己的形状转换。
+	Usage json.RawMessage `json:"usage"`
+}
+
 // Error 实现 error。
 func (e *UpstreamError) Error() string {
 	if e.Message != "" {
@@ -80,22 +117,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	requested, _ := payload["model"].(string)
-	if strings.TrimSpace(requested) == "" {
-		// 与原版同码：model_required + param=model（§18.3）。
-		s.writeErrorParam(w, http.StatusBadRequest, "model_required", "model", "缺少 model 字段")
-		return
-	}
-
-	// 别名/大小写解析：上游只认 canonical ID，这里必须换成 canonical 再发。
-	resolved, err := s.resolveModel(requested)
-	if err != nil {
-		if errors.Is(err, errModelNotFound) {
-			// 原版对"目录里没有这个模型"回 400 而不是 404：语义是"请求参数不合法"，
-			// 客户端据此提示用户换模型，而不是去修 URL。
-			s.writeErrorParam(w, http.StatusBadRequest, "model_not_found", "model", err.Error())
-			return
-		}
-		s.writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+	resolved, ok := s.resolveOpenAIModel(w, requested)
+	if !ok {
 		return
 	}
 	// 先判"有没有凭据"再打上游：没有凭据时上游只会回一个含糊的签名/鉴权错误，
@@ -133,11 +156,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = body.Close() }()
 
+	s.serveChatResponse(w, r, body, resolved, stream, trace)
+}
+
+// serveChatResponse 按 stream 选择流式或非流式写出。
+func (s *Server) serveChatResponse(w http.ResponseWriter, r *http.Request, body io.Reader, model string, stream bool, trace *requestTrace) {
 	if stream {
-		s.streamChat(w, r, body, resolved, trace)
+		s.streamChat(w, r, body, model, trace)
 		return
 	}
-	s.writeChatOnce(w, body, resolved, trace)
+	s.writeChatOnce(w, body, model, trace)
 }
 
 // decodeChatPayload 读取并解析入站 JSON；保留全部未知字段。
@@ -180,19 +208,10 @@ func validateChatPayload(payload map[string]any) error {
 // 事件序列：首片（含 role）→ 若干内容/思维链增量 → finish_reason → usage 终片 → [DONE]。
 // 上游没发 [DONE] 时**不补** [DONE]：截断必须让客户端看得见（ErrStreamTruncated）。
 func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Reader, model string, trace *requestTrace) {
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := s.beginChatSSE(w)
 	if !ok {
-		s.writeError(w, http.StatusInternalServerError, "stream_unsupported", "当前连接不支持流式输出")
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
-	// 关掉 nginx 之类反代的缓冲，否则流式会被攒成一次性输出。
-	h.Set("X-Accel-Buffering", "no")
-	h.Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
 
 	id := newChatID()
 	created := s.now().Unix()
@@ -207,35 +226,14 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Read
 			break
 		}
 		if err != nil {
-			// 已经写出 200 与部分内容，无法再改状态码；发一个 error 事件让客户端知道。
-			trace.errText = err.Error()
-			if s.opts.Logger != nil {
-				s.opts.Logger.Warn("上游流读取失败", "err", err)
-			}
-			_ = writeSSEEvent(w, flusher, map[string]any{
-				"error": map[string]any{"type": "upstream_stream_error", "message": err.Error()},
-			})
+			s.failChatStream(w, flusher, trace, err)
 			return
 		}
 		if len(chunk.Usage) > 0 {
 			usage = chunk.Usage
 			trace.addUsage(chunk.Usage)
 		}
-		delta := map[string]any{}
-		if !roleSent {
-			// N-03：上游每片都带 role，只对外发一次。
-			delta["role"] = "assistant"
-			roleSent = true
-		}
-		if chunk.Delta.Content != "" {
-			delta["content"] = chunk.Delta.Content
-		}
-		if chunk.Delta.Reasoning != "" {
-			delta["reasoning_content"] = chunk.Delta.Reasoning
-		}
-		if len(chunk.Delta.ToolCalls) > 0 {
-			delta["tool_calls"] = chunk.Delta.ToolCalls
-		}
+		delta := chatDeltaForChunk(chunk, &roleSent)
 		if chunk.Delta.FinishReason != "" {
 			finish = chunk.Delta.FinishReason
 		}
@@ -243,101 +241,45 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Read
 		if !chunk.HasChoices && len(chunk.Usage) == 0 {
 			continue
 		}
-		choices := []any{}
-		if chunk.HasChoices {
-			choices = append(choices, map[string]any{
-				"index":         0,
-				"delta":         delta,
-				"finish_reason": nullableFinish(chunk.Delta.FinishReason),
-			})
-		}
-		event := map[string]any{
-			"id":      id,
-			"object":  "chat.completion.chunk",
-			"created": created,
-			"model":   model,
-			"choices": choices,
-		}
-		if len(chunk.Usage) > 0 {
-			event["usage"] = chunk.Usage
-		}
-		if err := writeSSEEvent(w, flusher, event); err != nil {
+		if err := writeSSEEvent(w, flusher, chatStreamEvent(id, model, created, chunk, delta)); err != nil {
 			// 客户端断开：不必再写，直接结束（记录在请求日志里）。
 			return
 		}
 	}
 
 	// 上游若只给了 usage 而没给 finish_reason（正常情况两者都有），补一个收尾片。
-	if finish == "" && len(usage) > 0 {
-		_ = writeSSEEvent(w, flusher, map[string]any{
-			"id": id, "object": "chat.completion.chunk", "created": created, "model": model,
-			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
-		})
-	}
-	_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	flusher.Flush()
+	s.finishChatStream(w, flusher, id, model, created, usage, finish)
 }
 
 // writeChatOnce 处理非流式：把上游 JSON 归一化成标准 completion 形状。
 func (s *Server) writeChatOnce(w http.ResponseWriter, body io.Reader, model string, trace *requestTrace) {
-	raw, err := io.ReadAll(io.LimitReader(body, 8<<20))
+	raw, err := io.ReadAll(io.LimitReader(body, maxUpstreamResponseBytes))
 	if err != nil {
-		trace.fail(http.StatusBadGateway, "读取上游响应失败："+err.Error())
-		s.writeError(w, http.StatusBadGateway, "upstream_read_failed", "读取上游响应失败："+err.Error())
+		trace.fail(http.StatusBadGateway, upstreamReadFailedPrefix+err.Error())
+		s.writeError(w, http.StatusBadGateway, "upstream_read_failed", upstreamReadFailedPrefix+err.Error())
 		return
 	}
-	var up struct {
-		ID      string `json:"id"`
-		Created int64  `json:"created"`
-		Choices []struct {
-			Message struct {
-				Role             string          `json:"role"`
-				Content          *string         `json:"content"`
-				ReasoningContent *string         `json:"reasoning_content"`
-				Reasoning        *string         `json:"reasoning"`
-				ReasonContent    *string         `json:"reason_content"`
-				ToolCalls        json.RawMessage `json:"tool_calls"`
-			} `json:"message"`
-			FinishReason *string `json:"finish_reason"`
-		} `json:"choices"`
-		Usage json.RawMessage `json:"usage"`
-	}
+	var up upstreamCompletion
 	if err := json.Unmarshal(raw, &up); err != nil {
-		trace.fail(http.StatusBadGateway, "上游响应不是合法 JSON")
-		s.writeError(w, http.StatusBadGateway, "upstream_invalid_json", "上游响应不是合法 JSON")
+		trace.fail(http.StatusBadGateway, upstreamInvalidJSONMessage)
+		s.writeError(w, http.StatusBadGateway, "upstream_invalid_json", upstreamInvalidJSONMessage)
 		return
 	}
 	trace.addUsage(up.Usage)
 
-	message := map[string]any{"role": "assistant", "content": ""}
-	finish := "stop"
-	if len(up.Choices) > 0 {
-		c := up.Choices[0]
-		if c.Message.Content != nil {
-			message["content"] = *c.Message.Content
-		}
-		if r := firstNonNil(c.Message.ReasoningContent, c.Message.Reasoning, c.Message.ReasonContent); r != "" {
-			message["reasoning_content"] = r
-		}
-		if len(c.Message.ToolCalls) > 0 {
-			message["tool_calls"] = c.Message.ToolCalls
-		}
-		if c.FinishReason != nil && *c.FinishReason != "" {
-			finish = *c.FinishReason
-		}
-	}
+	message, finish := chatCompletionMessage(&up)
 
 	created := up.Created
 	if created == 0 {
 		created = s.now().Unix()
 	}
 	out := map[string]any{
-		"id":      newChatID(),
-		"object":  "chat.completion",
-		"created": created,
-		"model":   model,
-		"choices": []any{map[string]any{
-			"index": 0, "message": message, "finish_reason": finish,
+		fieldID:      newChatID(),
+		fieldObject:  "chat.completion",
+		fieldCreated: created,
+		fieldModel:   model,
+		fieldChoices: []any{map[string]any{
+			fieldIndex: 0, fieldMessage: message, fieldFinishReason: finish,
 		}},
 	}
 	if len(up.Usage) > 0 {
@@ -346,8 +288,147 @@ func (s *Server) writeChatOnce(w http.ResponseWriter, body io.Reader, model stri
 	writeJSON(w, http.StatusOK, out)
 }
 
+// chatCompletionMessage 把上游首个候选压成 OpenAI completion 的 message 与 finish_reason。
+//
+// 缺 choices 时给空 assistant 消息 + "stop"：客户端拿到"模型没说话"比拿到 500 更好排障。
+func chatCompletionMessage(up *upstreamCompletion) (map[string]any, string) {
+	message := map[string]any{fieldRole: "assistant", fieldContent: ""}
+	finish := "stop"
+	if len(up.Choices) == 0 {
+		return message, finish
+	}
+	choice := up.Choices[0]
+	if choice.Message.Content != nil {
+		message["content"] = *choice.Message.Content
+	}
+	if reasoning := firstNonNil(choice.Message.ReasoningContent, choice.Message.Reasoning, choice.Message.ReasonContent); reasoning != "" {
+		message["reasoning_content"] = reasoning
+	}
+	if len(choice.Message.ToolCalls) > 0 {
+		message["tool_calls"] = choice.Message.ToolCalls
+	}
+	if choice.FinishReason != nil && *choice.FinishReason != "" {
+		finish = *choice.FinishReason
+	}
+	return message, finish
+}
+
+// beginChatSSE 设置 chat 流式响应的头并写出 200；返回 false 表示连接不支持流式。
+//
+// 头在 WriteHeader 之前设置，之后 flush 一次让客户端立刻进入"接收中"状态。
+func (s *Server) beginChatSSE(w http.ResponseWriter) (http.Flusher, bool) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		s.writeError(w, http.StatusInternalServerError, "stream_unsupported", "当前连接不支持流式输出")
+		return nil, false
+	}
+	h := w.Header()
+	h.Set(headerContentType, contentTypeSSE)
+	h.Set(headerCacheControl, cacheControlNoCache)
+	// 关掉 nginx 之类反代的缓冲，否则流式会被攒成一次性输出。
+	h.Set(headerAccelBuffering, accelBufferingDisabled)
+	h.Set(headerConnection, connectionKeepAlive)
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+	return flusher, true
+}
+
+// chatDeltaForChunk 组装本片的 delta；first 为真时补上 role（N-03：只发一次）。
+func chatDeltaForChunk(chunk *chatChunk, roleSent *bool) map[string]any {
+	delta := map[string]any{}
+	if !*roleSent {
+		delta["role"] = "assistant"
+		*roleSent = true
+	}
+	if chunk.Delta.Content != "" {
+		delta["content"] = chunk.Delta.Content
+	}
+	if chunk.Delta.Reasoning != "" {
+		delta["reasoning_content"] = chunk.Delta.Reasoning
+	}
+	if len(chunk.Delta.ToolCalls) > 0 {
+		delta["tool_calls"] = chunk.Delta.ToolCalls
+	}
+	return delta
+}
+
+// chatStreamEvent 组装一条 chat.completion.chunk 事件。
+//
+// 终片（choices 为空）只带 usage：N-05 的上游形状要原样转给客户端。
+func chatStreamEvent(id, model string, created int64, chunk *chatChunk, delta map[string]any) map[string]any {
+	choices := []any{}
+	if chunk.HasChoices {
+		choices = append(choices, map[string]any{
+			fieldIndex:        0,
+			fieldDelta:        delta,
+			fieldFinishReason: nullableFinish(chunk.Delta.FinishReason),
+		})
+	}
+	event := map[string]any{
+		fieldID:      id,
+		fieldObject:  "chat.completion.chunk",
+		fieldCreated: created,
+		fieldModel:   model,
+		fieldChoices: choices,
+	}
+	if len(chunk.Usage) > 0 {
+		event["usage"] = chunk.Usage
+	}
+	return event
+}
+
+// failChatStream 在流已经写出 200 后报告读取失败：只能发 error 事件，不能再改状态码。
+func (s *Server) failChatStream(w http.ResponseWriter, flusher http.Flusher, trace *requestTrace, err error) {
+	trace.errText = err.Error()
+	if s.opts.Logger != nil {
+		s.opts.Logger.Warn("上游流读取失败", "err", err)
+	}
+	_ = writeSSEEvent(w, flusher, map[string]any{
+		fieldError: map[string]any{fieldType: "upstream_stream_error", fieldMessage: err.Error()},
+	})
+}
+
+// finishChatStream 补发收尾片并写下 [DONE]。
+//
+// 上游只给 usage 没给 finish_reason 时补一个 "stop" 收尾：客户端靠 finish_reason
+// 判断"这一轮结束了"，缺失会让它继续等。
+func (s *Server) finishChatStream(w http.ResponseWriter, flusher http.Flusher, id, model string, created int64, usage json.RawMessage, finish string) {
+	if finish == "" && len(usage) > 0 {
+		_ = writeSSEEvent(w, flusher, map[string]any{
+			fieldID: id, fieldObject: "chat.completion.chunk", fieldCreated: created, fieldModel: model,
+			fieldChoices: []any{map[string]any{fieldIndex: 0, fieldDelta: map[string]any{}, fieldFinishReason: "stop"}},
+		})
+	}
+	_, _ = w.Write([]byte(sseDoneFrame))
+	flusher.Flush()
+}
+
 // errModelNotFound 表示请求的模型不在目录里（对应 HTTP 404）。
 var errModelNotFound = errors.New("模型不存在")
+
+// resolveOpenAIModel 解析 OpenAI 兼容面的模型名并写错误响应；返回 false 表示已写响应。
+//
+// 空 model 回 model_required，目录里没有回 model_not_found（都是 400 + param=model）；
+// 其它解析错误才是 500。chat 与 responses 两面共用这套映射，避免错误码漂移。
+func (s *Server) resolveOpenAIModel(w http.ResponseWriter, name string) (string, bool) {
+	if strings.TrimSpace(name) == "" {
+		// 与原版同码：model_required + param=model（§18.3）。
+		s.writeErrorParam(w, http.StatusBadRequest, "model_required", "model", "缺少 model 字段")
+		return "", false
+	}
+	resolved, err := s.resolveModel(name)
+	if err == nil {
+		return resolved, true
+	}
+	if errors.Is(err, errModelNotFound) {
+		// 原版对"目录里没有这个模型"回 400 而不是 404：语义是"请求参数不合法"，
+		// 客户端据此提示用户换模型，而不是去修 URL。
+		s.writeErrorParam(w, http.StatusBadRequest, "model_not_found", "model", err.Error())
+		return "", false
+	}
+	s.writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+	return "", false
+}
 
 // resolveModel 把入参模型名（可能是别名/大小写不同）解析成 canonical ID。
 //
@@ -456,13 +537,13 @@ func writeSSEEvent(w io.Writer, flusher http.Flusher, event any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte("data: ")); err != nil {
+	if _, err := w.Write([]byte(sseDataPrefix)); err != nil {
 		return err
 	}
 	if _, err := w.Write(raw); err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte("\n\n")); err != nil {
+	if _, err := w.Write([]byte(sseFrameSuffix)); err != nil {
 		return err
 	}
 	flusher.Flush()
@@ -470,7 +551,7 @@ func writeSSEEvent(w io.Writer, flusher http.Flusher, event any) error {
 }
 
 // newChatID 生成对外 id（N-07：本网关自行生成前缀，不冒充上游 id）。
-func newChatID() string { return "chatcmpl-" + newShortID() }
+func newChatID() string { return chatCompletionIDPrefix + newShortID() }
 
 // newShortID 生成 16 位十六进制随机串。
 func newShortID() string {

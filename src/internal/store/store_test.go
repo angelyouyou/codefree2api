@@ -30,10 +30,9 @@ func newStore(t *testing.T, now func() time.Time) *Store {
 	return s
 }
 
-// 建库后四张表都在，结构版本为最新，且 PRAGMA 符合设计（WAL + 外键）。
-func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
-	s := newStore(t, nil)
-
+// assertSchemaTables 断言建库后四张业务表 + schema_migrations 都在。
+func assertSchemaTables(t *testing.T, s *Store) {
+	t.Helper()
 	var tables int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN
 		('schema_migrations','responses','supported_models','model_aliases','requests')`).Scan(&tables); err != nil {
@@ -42,7 +41,11 @@ func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
 	if tables != 5 {
 		t.Fatalf("应有 5 张表，实际 %d", tables)
 	}
+}
 
+// assertSchemaVersion 断言库内记录的版本等于 currentSchemaVersion。
+func assertSchemaVersion(t *testing.T, s *Store) {
+	t.Helper()
 	var version int
 	if err := s.db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatalf("读取版本失败: %v", err)
@@ -50,7 +53,11 @@ func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
 	if version != currentSchemaVersion {
 		t.Fatalf("结构版本应为 %d，实际 %d", currentSchemaVersion, version)
 	}
+}
 
+// assertWALJournal 断言 journal_mode 为 WAL。
+func assertWALJournal(t *testing.T, s *Store) {
+	t.Helper()
 	var journal string
 	if err := s.db.QueryRow(`PRAGMA journal_mode`).Scan(&journal); err != nil {
 		t.Fatalf("读取 journal_mode 失败: %v", err)
@@ -58,7 +65,11 @@ func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
 	if !strings.EqualFold(journal, "wal") {
 		t.Fatalf("应为 WAL 模式，实际 %q", journal)
 	}
+}
 
+// assertForeignKeysOn 断言外键开启（级联删除的前提）。
+func assertForeignKeysOn(t *testing.T, s *Store) {
+	t.Helper()
 	var fk int
 	if err := s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&fk); err != nil {
 		t.Fatalf("读取 foreign_keys 失败: %v", err)
@@ -66,7 +77,11 @@ func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
 	if fk != 1 {
 		t.Fatal("外键必须开启，否则级联删除失效（UC-STO-02）")
 	}
+}
 
+// assertDatabaseFileUsable 断言库文件存在且可 Ping 通。
+func assertDatabaseFileUsable(t *testing.T, s *Store) {
+	t.Helper()
 	if _, err := os.Stat(s.Path()); err != nil {
 		t.Fatalf("库文件应存在: %v", err)
 	}
@@ -74,6 +89,16 @@ func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
 	if err := s.Ping(context.Background()); err != nil {
 		t.Fatalf("Ping 失败: %v", err)
 	}
+}
+
+// 建库后四张表都在，结构版本为最新，且 PRAGMA 符合设计（WAL + 外键）。
+func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
+	s := newStore(t, nil)
+	assertSchemaTables(t, s)
+	assertSchemaVersion(t, s)
+	assertWALJournal(t, s)
+	assertForeignKeysOn(t, s)
+	assertDatabaseFileUsable(t, s)
 }
 
 // 损坏的库必须给出可操作的中文错误，而不是 panic 或含糊的驱动报错（UC-OPS-02）。
@@ -113,14 +138,15 @@ func TestOpenReportsUnwritablePath(t *testing.T) {
 	}
 }
 
-// 链式留档：Put/Get 往返、Chain 由老到新、删父级联删子孙（UC-STO-02）。
-func TestChainAndCascadeDelete(t *testing.T) {
-	s := newStore(t, nil)
+// seedChain 写入 r1→r2→r3 的链式留档（时间递增），返回基准时间。
+func seedChain(t *testing.T, s *Store) time.Time {
+	t.Helper()
 	base := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	for i, id := range []string{"r1", "r2", "r3"} {
+	ids := []string{"r1", "r2", "r3"}
+	for i, id := range ids {
 		prev := ""
 		if i > 0 {
-			prev = []string{"r1", "r2"}[i-1]
+			prev = ids[i-1]
 		}
 		err := s.Put(StoredResponse{
 			ID:                 id,
@@ -134,7 +160,12 @@ func TestChainAndCascadeDelete(t *testing.T) {
 			t.Fatalf("写入 %s 失败: %v", id, err)
 		}
 	}
+	return base
+}
 
+// assertGetRoundTrip 断言 Get 返回的字段与写入一致。
+func assertGetRoundTrip(t *testing.T, s *Store, base time.Time) {
+	t.Helper()
 	got, ok, err := s.Get("r2")
 	if err != nil || !ok {
 		t.Fatalf("Get r2 失败: ok=%v err=%v", ok, err)
@@ -142,7 +173,11 @@ func TestChainAndCascadeDelete(t *testing.T) {
 	if got.Model != "srdcloud-chat" || got.PreviousResponseID != "r1" || !got.CreatedAt.Equal(base.Add(time.Second)) {
 		t.Fatalf("Get 往返字段不符: %+v", got)
 	}
+}
 
+// assertChainOldestToNewest 断言 Chain 由老到新，且缺失 id 返回空切片而非错误。
+func assertChainOldestToNewest(t *testing.T, s *Store) {
+	t.Helper()
 	chain, err := s.Chain("r3")
 	if err != nil {
 		t.Fatalf("Chain 失败: %v", err)
@@ -155,7 +190,11 @@ func TestChainAndCascadeDelete(t *testing.T) {
 	if c, err := s.Chain("nope"); err != nil || len(c) != 0 {
 		t.Fatalf("不存在的链应返回空: %v %v", c, err)
 	}
+}
 
+// assertCascadeDeleted 断言删除链首后子孙全部消失。
+func assertCascadeDeleted(t *testing.T, s *Store) {
+	t.Helper()
 	// 删除链首 → 子孙全部消失（由外键级联保证）。
 	if err := s.Delete("r1"); err != nil {
 		t.Fatalf("删除失败: %v", err)
@@ -167,6 +206,15 @@ func TestChainAndCascadeDelete(t *testing.T) {
 			t.Fatalf("删父后 %s 仍存在，级联失效", id)
 		}
 	}
+}
+
+// 链式留档：Put/Get 往返、Chain 由老到新、删父级联删子孙（UC-STO-02）。
+func TestChainAndCascadeDelete(t *testing.T) {
+	s := newStore(t, nil)
+	base := seedChain(t, s)
+	assertGetRoundTrip(t, s, base)
+	assertChainOldestToNewest(t, s)
+	assertCascadeDeleted(t, s)
 }
 
 // Put 同 id 幂等覆盖，不留重复行。
@@ -193,11 +241,10 @@ func TestPutIsIdempotent(t *testing.T) {
 	}
 }
 
-// keyset 分页：120 条 → 50/50/20 三页，无重复无漏项（UC-STO-01）。
-func TestListResponsesPagination(t *testing.T) {
-	s := newStore(t, nil)
+// seedPagedResponses 写入 total 条留档，每 4 条共享同一毫秒（压测复合游标）。
+func seedPagedResponses(t *testing.T, s *Store, total int) {
+	t.Helper()
 	base := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
-	const total = 120
 	for i := 0; i < total; i++ {
 		// 故意让 4 条共享同一毫秒，验证 (created_at, id) 复合游标不会漏/重。
 		created := base.Add(time.Duration(i/4) * time.Millisecond)
@@ -205,12 +252,15 @@ func TestListResponsesPagination(t *testing.T) {
 			t.Fatalf("写入失败: %v", err)
 		}
 	}
+}
 
-	seen := map[string]int{}
-	var sizes []int
+// collectAllPages 逐页取完并记录每页大小与各 id 的出现次数。
+func collectAllPages(t *testing.T, s *Store, pageSize int) (sizes []int, seen map[string]int) {
+	t.Helper()
+	seen = map[string]int{}
 	cursor := ""
 	for page := 0; page < 10; page++ {
-		items, next, err := s.ListResponses(50, cursor)
+		items, next, err := s.ListResponses(pageSize, cursor)
 		if err != nil {
 			t.Fatalf("第 %d 页失败: %v", page+1, err)
 		}
@@ -223,6 +273,12 @@ func TestListResponsesPagination(t *testing.T) {
 		}
 		cursor = next
 	}
+	return sizes, seen
+}
+
+// assertPageSizesAndCoverage 断言分页为 50/50/20，且每条恰好出现一次。
+func assertPageSizesAndCoverage(t *testing.T, sizes []int, seen map[string]int, total int) {
+	t.Helper()
 	if len(sizes) != 3 || sizes[0] != 50 || sizes[1] != 50 || sizes[2] != 20 {
 		t.Fatalf("分页应为 50/50/20，实际 %v", sizes)
 	}
@@ -234,7 +290,11 @@ func TestListResponsesPagination(t *testing.T) {
 			t.Fatalf("%s 出现 %d 次（游标重复）", id, n)
 		}
 	}
+}
 
+// assertNewestFirstAndCursorValidation 断言时间倒序与游标校验。
+func assertNewestFirstAndCursorValidation(t *testing.T, s *Store) {
+	t.Helper()
 	// 顺序必须是时间倒序。
 	first, _, err := s.ListResponses(1, "")
 	if err != nil || len(first) != 1 {
@@ -251,6 +311,16 @@ func TestListResponsesPagination(t *testing.T) {
 	if _, _, err := s.ListResponses(10, encodeCursor(0, "x")); err != nil {
 		t.Fatalf("合法游标不应报错: %v", err)
 	}
+}
+
+// keyset 分页：120 条 → 50/50/20 三页，无重复无漏项（UC-STO-01）。
+func TestListResponsesPagination(t *testing.T) {
+	s := newStore(t, nil)
+	const total = 120
+	seedPagedResponses(t, s, total)
+	sizes, seen := collectAllPages(t, s, 50)
+	assertPageSizesAndCoverage(t, sizes, seen, total)
+	assertNewestFirstAndCursorValidation(t, s)
 }
 
 // 过期清理只删老数据，且返回删除条数。
@@ -285,9 +355,9 @@ func TestCleanupRemovesOnlyExpired(t *testing.T) {
 	}
 }
 
-// 请求摘要、历史与用量聚合。
-func TestRequestHistoryAndUsage(t *testing.T) {
-	s := newStore(t, nil)
+// seedRequestRecords 写入三条请求摘要，并用同 id 覆盖 q3（模拟重试）。
+func seedRequestRecords(t *testing.T, s *Store) {
+	t.Helper()
 	base := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
 	recs := []RequestRecord{
 		{ID: "q1", TS: base, API: "chat", Model: "m-a", Status: 200, LatencyMS: 120, PromptTokens: 10, CompletionTokens: 20},
@@ -303,7 +373,11 @@ func TestRequestHistoryAndUsage(t *testing.T) {
 	if err := s.RecordRequest(RequestRecord{ID: "q3", TS: base.Add(3 * time.Second), API: "anthropic", Model: "m-b", Status: 200}); err != nil {
 		t.Fatal(err)
 	}
+}
 
+// assertRequestHistoryNewestFirst 断言历史按时间倒序取 2 条，且覆盖写入生效。
+func assertRequestHistoryNewestFirst(t *testing.T, s *Store) {
+	t.Helper()
 	hist, err := s.RequestHistory(2)
 	if err != nil {
 		t.Fatalf("历史查询失败: %v", err)
@@ -314,7 +388,27 @@ func TestRequestHistoryAndUsage(t *testing.T) {
 	if hist[0].Status != 200 {
 		t.Fatalf("覆盖写入未生效: %+v", hist[0])
 	}
+}
 
+// assertUsageMA 断言 m-a 的请求数与 token 聚合。
+func assertUsageMA(t *testing.T, got ModelUsage) {
+	t.Helper()
+	if got.Model != "m-a" || got.Requests != 2 || got.PromptTokens != 15 || got.CompletionTokens != 27 {
+		t.Fatalf("m-a 聚合不符: %+v", got)
+	}
+}
+
+// assertUsageMB 断言 m-b 的请求数聚合。
+func assertUsageMB(t *testing.T, got ModelUsage) {
+	t.Helper()
+	if got.Model != "m-b" || got.Requests != 1 {
+		t.Fatalf("m-b 聚合不符: %+v", got)
+	}
+}
+
+// assertModelUsageAggregates 断言按模型聚合的条数与各模型用量。
+func assertModelUsageAggregates(t *testing.T, s *Store) {
+	t.Helper()
 	usage, err := s.ModelUsage()
 	if err != nil {
 		t.Fatalf("用量聚合失败: %v", err)
@@ -322,13 +416,16 @@ func TestRequestHistoryAndUsage(t *testing.T) {
 	if len(usage) != 2 {
 		t.Fatalf("应有 2 个模型，实际 %+v", usage)
 	}
-	if usage[0].Model != "m-a" || usage[0].Requests != 2 || usage[0].PromptTokens != 15 || usage[0].CompletionTokens != 27 {
-		t.Fatalf("m-a 聚合不符: %+v", usage[0])
-	}
-	if usage[1].Model != "m-b" || usage[1].Requests != 1 {
-		t.Fatalf("m-b 聚合不符: %+v", usage[1])
-	}
+	assertUsageMA(t, usage[0])
+	assertUsageMB(t, usage[1])
+}
 
+// 请求摘要、历史与用量聚合。
+func TestRequestHistoryAndUsage(t *testing.T) {
+	s := newStore(t, nil)
+	seedRequestRecords(t, s)
+	assertRequestHistoryNewestFirst(t, s)
+	assertModelUsageAggregates(t, s)
 	if err := s.RecordRequest(RequestRecord{}); err == nil {
 		t.Fatal("空 id 应被拒绝")
 	}
@@ -447,9 +544,9 @@ func withExtraMigration(t *testing.T, sql string) func() {
 	return restore
 }
 
-// 前向迁移：老库打开时自动补到最新结构，旧数据不丢，且第二次打开不重复执行。
-func TestMigrateForwardAppliesNewVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
+// seedResponsesDB 建库并写入一条留档后关闭，留给后续"升级打开"。
+func seedResponsesDB(t *testing.T, path string) {
+	t.Helper()
 	first, err := Open(path, nil)
 	if err != nil {
 		t.Fatalf("建库失败: %v", err)
@@ -462,48 +559,68 @@ func TestMigrateForwardAppliesNewVersion(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatalf("关闭老库失败: %v", err)
 	}
+}
 
-	restore := withExtraMigration(t, `ALTER TABLE requests ADD COLUMN trace_id TEXT NOT NULL DEFAULT '';`)
-
-	upgraded, err := Open(path, nil)
+// openStoreExpectSuccess 打开库，失败时用 failMsg 说明是哪一步。
+func openStoreExpectSuccess(t *testing.T, path, failMsg string) *Store {
+	t.Helper()
+	s, err := Open(path, nil)
 	if err != nil {
-		t.Fatalf("升级打开失败: %v", err)
+		t.Fatalf("%s: %v", failMsg, err)
 	}
-	var version int
-	if err := upgraded.db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
-		t.Fatalf("读取版本失败: %v", err)
+	return s
+}
+
+// closeStore 关闭库，失败时用 failMsg 说明是哪一步。
+func closeStore(t *testing.T, s *Store, failMsg string) {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Fatalf("%s: %v", failMsg, err)
 	}
-	if version != currentSchemaVersion {
-		t.Fatalf("结构版本应升到 %d，实际 %d", currentSchemaVersion, version)
-	}
+}
+
+// assertHasColumn 断言 requests 表存在名为 name 的列。
+func assertHasColumn(t *testing.T, s *Store, name string) {
+	t.Helper()
 	var columns int
-	if err := upgraded.db.QueryRow(
-		`SELECT count(*) FROM pragma_table_info('requests') WHERE name='trace_id'`).Scan(&columns); err != nil {
+	if err := s.db.QueryRow(
+		`SELECT count(*) FROM pragma_table_info('requests') WHERE name=?`, name).Scan(&columns); err != nil {
 		t.Fatalf("检查新列失败: %v", err)
 	}
 	if columns != 1 {
-		t.Fatal("迁移应添加 trace_id 列")
+		t.Fatalf("迁移应添加 %s 列", name)
 	}
-	stored, ok, err := upgraded.Get("r1")
+}
+
+// assertLegacyRowPreserved 断言迁移后旧数据仍保留且字段未被改动。
+func assertLegacyRowPreserved(t *testing.T, s *Store) {
+	t.Helper()
+	stored, ok, err := s.Get("r1")
 	if err != nil || !ok {
 		t.Fatalf("迁移后旧数据应保留：ok=%v err=%v", ok, err)
 	}
 	if stored.Model != "m" {
 		t.Fatalf("迁移后旧数据被改动：model=%q", stored.Model)
 	}
-	if err := upgraded.Close(); err != nil {
-		t.Fatalf("关闭升级后的库失败: %v", err)
-	}
+}
+
+// 前向迁移：老库打开时自动补到最新结构，旧数据不丢，且第二次打开不重复执行。
+func TestMigrateForwardAppliesNewVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	seedResponsesDB(t, path)
+
+	restore := withExtraMigration(t, `ALTER TABLE requests ADD COLUMN trace_id TEXT NOT NULL DEFAULT '';`)
+
+	upgraded := openStoreExpectSuccess(t, path, "升级打开失败")
+	assertSchemaVersion(t, upgraded)
+	assertHasColumn(t, upgraded, "trace_id")
+	assertLegacyRowPreserved(t, upgraded)
+	closeStore(t, upgraded, "关闭升级后的库失败")
 
 	// 已是最新版本：再打开不得重复执行迁移（重复 ALTER 会因列已存在而失败）。
 	// 注意此时结构版本仍是注入后的 "+1"，还原要放在最后——否则会先触发"库比程序新"的拒绝。
-	again, err := Open(path, nil)
-	if err != nil {
-		t.Fatalf("版本已最新时不应重复迁移: %v", err)
-	}
-	if err := again.Close(); err != nil {
-		t.Fatalf("关闭失败: %v", err)
-	}
+	again := openStoreExpectSuccess(t, path, "版本已最新时不应重复迁移")
+	closeStore(t, again, "关闭失败")
 	restore()
 }
 
@@ -548,17 +665,9 @@ func TestMigrateFailureRollsBack(t *testing.T) {
 	}
 }
 
-// TestOpen_LegacyOriginalDBIsPreserved 覆盖"把原版 exe 换成本程序"时的库兼容。
-//
-// 原版的 responses 表用 response_id 主键、没有 requests 摘要表；如果直接跑我们的 v1 迁移，
-// 会在这里炸掉：`CREATE INDEX ... ON responses(created_at DESC, id DESC)` →
-// "no such column: id"，于是整个网关起不来。正确做法是识别出"这不是我们的库"、
-// 原样保留，另开一个 -v2.db 继续用。
-func TestOpen_LegacyOriginalDBIsPreserved(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "codefree2api.db")
-
-	// 用原版的真实建表语句造一个"原版库"。
+// seedLegacyOriginalDB 用原版 exe 的真实建表语句造一个"原版库"。
+func seedLegacyOriginalDB(t *testing.T, path string) {
+	t.Helper()
 	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
 		t.Fatalf("打开原版库失败：%v", err)
@@ -591,7 +700,11 @@ func TestOpen_LegacyOriginalDBIsPreserved(t *testing.T) {
 	if err := raw.Close(); err != nil {
 		t.Fatalf("关闭原版库失败：%v", err)
 	}
+}
 
+// assertLegacySideBySideDB 断言识别出原版库后另开 -v2 新库，原库路径被记录。
+func assertLegacySideBySideDB(t *testing.T, path string) {
+	t.Helper()
 	s, err := Open(path, nil)
 	if err != nil {
 		t.Fatalf("遇到原版库必须能启动（另开新库），实际失败：%v", err)
@@ -608,7 +721,11 @@ func TestOpen_LegacyOriginalDBIsPreserved(t *testing.T) {
 	if _, err := os.Stat(alt); err != nil {
 		t.Fatalf("新库文件未创建：%v", err)
 	}
+}
 
+// assertOriginalDBIntact 断言原库结构、数据都没被改动，也没被加上我们的表。
+func assertOriginalDBIntact(t *testing.T, path string) {
+	t.Helper()
 	// 原库必须**原样**保留：结构没变、原版那行还在、也没有被加上我们的表。
 	check, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
 	if err != nil {
@@ -625,6 +742,19 @@ func TestOpen_LegacyOriginalDBIsPreserved(t *testing.T) {
 	if n != 0 {
 		t.Fatal("原库里不应出现本程序的 requests 表（说明我们改动了原库）")
 	}
+}
+
+// TestOpen_LegacyOriginalDBIsPreserved 覆盖"把原版 exe 换成本程序"时的库兼容。
+//
+// 原版的 responses 表用 response_id 主键、没有 requests 摘要表；如果直接跑我们的 v1 迁移，
+// 会在这里炸掉：`CREATE INDEX ... ON responses(created_at DESC, id DESC)` →
+// "no such column: id"，于是整个网关起不来。正确做法是识别出"这不是我们的库"、
+// 原样保留，另开一个 -v2.db 继续用。
+func TestOpen_LegacyOriginalDBIsPreserved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codefree2api.db")
+	seedLegacyOriginalDB(t, path)
+	assertLegacySideBySideDB(t, path)
+	assertOriginalDBIntact(t, path)
 }
 
 // TestOpen_OurOwnDBIsNotMistakenForLegacy 防止误判：自己的库不能触发旁路。

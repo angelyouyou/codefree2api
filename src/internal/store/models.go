@@ -8,10 +8,28 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+)
+
+// 模型目录与别名的 SQL 集中声明：表名/列名在读写两侧重复，抽成常量后
+// 改列只需改一处；每条语句保持完整，便于排障时直接搜索。
+const (
+	tableSupportedModels = "supported_models"
+	tableModelAliases    = "model_aliases"
+
+	sqlDeleteSupportedModels = `DELETE FROM ` + tableSupportedModels
+	sqlInsertSupportedModel  = `INSERT INTO ` + tableSupportedModels + `(model_id, model_json, updated_at) VALUES(?, ?, ?)`
+	sqlSelectSupportedModels = `SELECT model_id, model_json, updated_at FROM ` + tableSupportedModels + `
+		WHERE model_id <> ? ORDER BY updated_at DESC, model_id ASC`
+
+	sqlUpsertModelAlias = `INSERT INTO ` + tableModelAliases + `(alias, target) VALUES(?, ?)
+		ON CONFLICT(alias) DO UPDATE SET target=excluded.target`
+	sqlSelectModelAliases = `SELECT alias, target FROM ` + tableModelAliases + ` ORDER BY alias ASC`
+	sqlDeleteModelAlias   = `DELETE FROM ` + tableModelAliases + ` WHERE alias = ?`
 )
 
 // ModelSpec 是目录条目在库中的形态：ID 作键，JSON 为上游原始条目。
@@ -38,16 +56,45 @@ func (s *Store) SetSupportedModels(specs []ModelSpec) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.Exec(`DELETE FROM supported_models`); err != nil {
+	if err := replaceSupportedModels(tx, specs, s.now()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交模型目录失败：%w", err)
+	}
+	return nil
+}
+
+// replaceSupportedModels 在同一事务里清空并重写目录，最后补一行 __all__ 汇总。
+//
+// 全量替换的顺序不能反：先清空再写，任何一步失败都由外层事务回滚回旧目录；
+// 若先写后删，失败时会出现"新旧混在一起"的中间态。
+func replaceSupportedModels(tx *sql.Tx, specs []ModelSpec, now time.Time) error {
+	if _, err := tx.Exec(sqlDeleteSupportedModels); err != nil {
 		return fmt.Errorf("清空模型目录失败：%w", err)
 	}
-	now := s.now()
-	stmt, err := tx.Prepare(`INSERT INTO supported_models(model_id, model_json, updated_at) VALUES(?, ?, ?)`)
+	stmt, err := tx.Prepare(sqlInsertSupportedModel)
 	if err != nil {
 		return fmt.Errorf("准备写入模型目录失败：%w", err)
 	}
 	defer func() { _ = stmt.Close() }()
 
+	ids, err := insertModelSpecs(stmt, specs, now)
+	if err != nil {
+		return err
+	}
+	// 汇总行：值为 ID 数组，便于控制台一次拿到目录规模（对齐原版 "__all__" 行）。
+	if _, err := stmt.Exec(SummaryModelID, jsonArray(ids), now.UnixMilli()); err != nil {
+		return fmt.Errorf("写入目录汇总行失败：%w", err)
+	}
+	return nil
+}
+
+// insertModelSpecs 逐条写入目录条目，返回实际写入的 ID（供 __all__ 汇总行使用）。
+//
+// 空 ID 与 __all__ 行在这里跳过：汇总行由调用方最后单独写，避免同一条记录
+// 既出现在遍历里又被覆盖，导致汇总内容与目录不一致。
+func insertModelSpecs(stmt *sql.Stmt, specs []ModelSpec, now time.Time) ([]string, error) {
 	ids := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		id := strings.TrimSpace(spec.ID)
@@ -59,18 +106,11 @@ func (s *Store) SetSupportedModels(specs []ModelSpec) error {
 			at = now
 		}
 		if _, err := stmt.Exec(id, spec.JSON, at.UnixMilli()); err != nil {
-			return fmt.Errorf("写入模型 %s 失败：%w", id, err)
+			return nil, fmt.Errorf("写入模型 %s 失败：%w", id, err)
 		}
 		ids = append(ids, id)
 	}
-	// 汇总行：值为 ID 数组，便于控制台一次拿到目录规模（对齐原版 "__all__" 行）。
-	if _, err := stmt.Exec(SummaryModelID, jsonArray(ids), now.UnixMilli()); err != nil {
-		return fmt.Errorf("写入目录汇总行失败：%w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交模型目录失败：%w", err)
-	}
-	return nil
+	return ids, nil
 }
 
 // jsonArray 把 ID 列表编成 JSON 数组；手工拼接即可（ID 已由调用方保证非空，
@@ -100,8 +140,7 @@ func jsonArray(ids []string) string {
 
 // SupportedModels 读取目录（不含 `__all__` 汇总行），按写入时间倒序。
 func (s *Store) SupportedModels() ([]ModelSpec, error) {
-	rows, err := s.db.Query(`SELECT model_id, model_json, updated_at FROM supported_models
-		WHERE model_id <> ? ORDER BY updated_at DESC, model_id ASC`, SummaryModelID)
+	rows, err := s.db.Query(sqlSelectSupportedModels, SummaryModelID)
 	if err != nil {
 		return nil, fmt.Errorf("读取模型目录失败：%w", err)
 	}
@@ -143,8 +182,7 @@ func (s *Store) SetAlias(alias, target string) error {
 	if t == "" {
 		return errors.New("别名目标模型不能为空")
 	}
-	_, err := s.db.Exec(`INSERT INTO model_aliases(alias, target) VALUES(?, ?)
-		ON CONFLICT(alias) DO UPDATE SET target=excluded.target`, a, t)
+	_, err := s.db.Exec(sqlUpsertModelAlias, a, t)
 	if err != nil {
 		return fmt.Errorf("写入别名 %s 失败：%w", a, err)
 	}
@@ -153,7 +191,7 @@ func (s *Store) SetAlias(alias, target string) error {
 
 // Aliases 读取全部别名。
 func (s *Store) Aliases() ([]Alias, error) {
-	rows, err := s.db.Query(`SELECT alias, target FROM model_aliases ORDER BY alias ASC`)
+	rows, err := s.db.Query(sqlSelectModelAliases)
 	if err != nil {
 		return nil, fmt.Errorf("读取别名失败：%w", err)
 	}
@@ -179,7 +217,7 @@ func (s *Store) DeleteAlias(alias string) (bool, error) {
 	if a == "" {
 		return false, errors.New("别名不能为空")
 	}
-	res, err := s.db.Exec(`DELETE FROM model_aliases WHERE alias = ?`, a)
+	res, err := s.db.Exec(sqlDeleteModelAlias, a)
 	if err != nil {
 		return false, fmt.Errorf("删除别名 %s 失败：%w", a, err)
 	}

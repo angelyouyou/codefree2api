@@ -25,16 +25,18 @@ func postAnthropic(t *testing.T, s *Server, body string) *httptest.ResponseRecor
 	return rec
 }
 
-// anthropicEvents 解析 Anthropic SSE 事件（event: + data: 成对）。
-func anthropicEvents(t *testing.T, body string) []struct {
+// anthropicEvent 是一条 Anthropic SSE 事件：event 名 + data 对象。
+type anthropicEvent struct {
+	// Event 是 SSE 的 event: 字段。
 	Event string
-	Data  map[string]any
-} {
+	// Data 是 data: 字段解析出的 JSON 对象。
+	Data map[string]any
+}
+
+// anthropicEvents 解析 Anthropic SSE 事件（event: + data: 成对）。
+func anthropicEvents(t *testing.T, body string) []anthropicEvent {
 	t.Helper()
-	var out []struct {
-		Event string
-		Data  map[string]any
-	}
+	var out []anthropicEvent
 	for _, block := range strings.Split(body, "\n\n") {
 		block = strings.TrimSpace(block)
 		if block == "" {
@@ -56,26 +58,49 @@ func anthropicEvents(t *testing.T, body string) []struct {
 		if err := json.Unmarshal([]byte(data), &m); err != nil {
 			t.Fatalf("事件 %s 的数据不是合法 JSON: %v（%s）", ev, err, data)
 		}
-		out = append(out, struct {
-			Event string
-			Data  map[string]any
-		}{ev, m})
+		out = append(out, anthropicEvent{Event: ev, Data: m})
 	}
 	return out
 }
 
-// 非流式：文本 + 思维链 + tool_use + usage 全部转对。
-func TestAnthropicNonStream(t *testing.T) {
-	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":null,"reasoning_content":"想了想","tool_calls":[{"id":"call_9","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"北京\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`}
-	s := newChatServer(t, fc)
-	rec := postAnthropic(t, s, `{"model":"`+modelsFirstID(t)+`","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+// anthropicEventNames 提取事件名序列，便于整体对拍顺序。
+func anthropicEventNames(events []anthropicEvent) []string {
+	names := make([]string, 0, len(events))
+	for _, e := range events {
+		names = append(names, e.Event)
 	}
-	var out map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
+	return names
+}
+
+// assertAnthropicEventOrder 断言事件名序列与期望完全一致。
+func assertAnthropicEventOrder(t *testing.T, events []anthropicEvent, want []string) {
+	t.Helper()
+	got := anthropicEventNames(events)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("事件顺序不符:\n实际 %v\n期望 %v", got, want)
 	}
+}
+
+// assertAnthropicUsageValues 断言 input/output token 数。
+func assertAnthropicUsageValues(t *testing.T, usage map[string]any, wantIn, wantOut float64) {
+	t.Helper()
+	if usage["input_tokens"].(float64) != wantIn || usage["output_tokens"].(float64) != wantOut {
+		t.Errorf("usage 不符: %v", usage)
+	}
+}
+
+// assertAnthropicFinalStopReason 断言倒数第二个事件（message_delta）的 stop_reason。
+func assertAnthropicFinalStopReason(t *testing.T, events []anthropicEvent, want string) {
+	t.Helper()
+	md := events[len(events)-2].Data
+	if md["delta"].(map[string]any)["stop_reason"] != want {
+		t.Errorf("stop_reason 应为 %s: %v", want, md)
+	}
+}
+
+// assertAnthropicMessageEnvelope 断言非流式响应的顶层形状与 id 前缀。
+func assertAnthropicMessageEnvelope(t *testing.T, out map[string]any) {
+	t.Helper()
 	if out["type"] != "message" || out["role"] != "assistant" {
 		t.Fatalf("形状不符: %v", out)
 	}
@@ -83,9 +108,11 @@ func TestAnthropicNonStream(t *testing.T) {
 	if !strings.HasPrefix(id, "msg_") {
 		t.Fatalf("id 应以 msg_ 开头: %q", id)
 	}
-	if out["stop_reason"] != "tool_use" {
-		t.Errorf("有 tool_use 时 stop_reason 必须是 tool_use，实际 %v", out["stop_reason"])
-	}
+}
+
+// assertAnthropicNonStreamContent 断言内容块类型、thinking signature 与工具参数。
+func assertAnthropicNonStreamContent(t *testing.T, out map[string]any) {
+	t.Helper()
 	content := out["content"].([]any)
 	var kinds []string
 	for _, b := range content {
@@ -108,28 +135,54 @@ func TestAnthropicNonStream(t *testing.T) {
 	if input["city"] != "北京" {
 		t.Errorf("工具参数应解析成对象: %v", block["input"])
 	}
-	usage := out["usage"].(map[string]any)
-	if usage["input_tokens"].(float64) != 11 || usage["output_tokens"].(float64) != 7 {
-		t.Errorf("usage 不符: %v", usage)
+}
+
+// assertAnthropicThinkingSignature 校验 signature_delta 非空且确定性可复现。
+func assertAnthropicThinkingSignature(t *testing.T, events []anthropicEvent) {
+	t.Helper()
+	for _, e := range events {
+		if e.Event != "content_block_delta" {
+			continue
+		}
+		d, _ := e.Data["delta"].(map[string]any)
+		if d["type"] != "signature_delta" {
+			continue
+		}
+		sig, _ := d["signature"].(string)
+		if sig == "" {
+			t.Fatal("signature_delta 的 signature 不能为空")
+		}
+		if again := thinkingSignature("想"); sig != again {
+			t.Fatalf("signature 应确定性可复现: %q vs %q", sig, again)
+		}
 	}
 }
 
-// system（字符串/数组）+ 多轮 + top_k/stop 参数都转到上游。
-func TestAnthropicRequestConversion(t *testing.T) {
-	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`}
-	s := newChatServer(t, fc)
-	body := `{"model":"` + modelsFirstID(t) + `","max_tokens":64,"temperature":0.5,"top_p":0.9,"top_k":20,
-		"stop_sequences":["\n\n"],
-		"system":[{"type":"text","text":"你是助手"},{"type":"text","text":"简洁。"}],
-		"messages":[
-			{"role":"user","content":"你好"},
-			{"role":"assistant","content":[{"type":"text","text":"在"}]},
-			{"role":"user","content":[{"type":"text","text":"再说一次"}]}
-		]}`
-	rec := postAnthropic(t, s, body)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+// assertAnthropicBlockPairs 断言 content_block_start/stop 成对且 index 递增。
+func assertAnthropicBlockPairs(t *testing.T, events []anthropicEvent) {
+	t.Helper()
+	starts, stops := 0, 0
+	lastIndex := -1
+	for _, e := range events {
+		switch e.Event {
+		case "content_block_start":
+			starts++
+			if int(e.Data["index"].(float64)) != lastIndex+1 {
+				t.Errorf("block index 应从 0 递增: %v", e.Data["index"])
+			}
+			lastIndex = int(e.Data["index"].(float64))
+		case "content_block_stop":
+			stops++
+		}
 	}
+	if starts != 2 || stops != 2 {
+		t.Fatalf("start/stop 应各 2 次，实际 %d/%d", starts, stops)
+	}
+}
+
+// assertAnthropicConvertedMessages 断言 system 合并为单条、总消息数正确。
+func assertAnthropicConvertedMessages(t *testing.T, fc *fakeChat) {
+	t.Helper()
 	msgs := fc.gotPayload["messages"].([]any)
 	if len(msgs) != 4 {
 		t.Fatalf("应为 1 system + 3 轮，实际 %d", len(msgs))
@@ -138,6 +191,11 @@ func TestAnthropicRequestConversion(t *testing.T) {
 	if sys["role"] != "system" || sys["content"] != "你是助手简洁。" {
 		t.Fatalf("system 应合并为单条: %v", sys)
 	}
+}
+
+// assertAnthropicSamplingParams 断言采样参数、stop、max_tokens 的透传。
+func assertAnthropicSamplingParams(t *testing.T, fc *fakeChat) {
+	t.Helper()
 	if fc.gotPayload["temperature"] != 0.5 || fc.gotPayload["top_p"] != 0.9 {
 		t.Errorf("采样参数未透传: %v", fc.gotPayload)
 	}
@@ -152,24 +210,9 @@ func TestAnthropicRequestConversion(t *testing.T) {
 	}
 }
 
-// tool_use / tool_result / 图片块 / tools / tool_choice 的转换。
-func TestAnthropicToolAndImageConversion(t *testing.T) {
-	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
-	s := newChatServer(t, fc)
-	body := `{"model":"` + modelsFirstID(t) + `","max_tokens":64,
-		"tools":[{"name":"f","description":"d","input_schema":{"type":"object","properties":{"a":{"type":"string"}}}}],
-		"tool_choice":{"type":"tool","name":"f"},
-		"messages":[
-			{"role":"user","content":[{"type":"text","text":"看图"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"QUJD"}}]},
-			{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{"a":"1"}}]},
-			{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"结果"}]}]}
-		]}`
-	rec := postAnthropic(t, s, body)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
-	}
-	msgs := fc.gotPayload["messages"].([]any)
-	// 第一条是多模态数组（文本 + 图片）。
+// assertAnthropicImageContent 断言首条消息保留文本 + 图片的多模态数组。
+func assertAnthropicImageContent(t *testing.T, msgs []any) {
+	t.Helper()
 	first := msgs[0].(map[string]any)
 	parts, ok := first["content"].([]any)
 	if !ok || len(parts) != 2 {
@@ -179,7 +222,11 @@ func TestAnthropicToolAndImageConversion(t *testing.T) {
 	if !strings.HasPrefix(img, "data:image/jpeg;base64,") {
 		t.Fatalf("图片应转成 data URL: %q", img)
 	}
-	// 第二条是 assistant + tool_calls。
+}
+
+// assertAnthropicToolMessages 断言 tool_use → tool_calls 与 tool_result → role:tool。
+func assertAnthropicToolMessages(t *testing.T, msgs []any) {
+	t.Helper()
 	asst := msgs[1].(map[string]any)
 	calls, ok := asst["tool_calls"].([]any)
 	if !ok || len(calls) != 1 {
@@ -189,11 +236,15 @@ func TestAnthropicToolAndImageConversion(t *testing.T) {
 	if fn["name"] != "f" || fn["arguments"] != `{"a":"1"}` {
 		t.Errorf("tool_calls 内容不符: %v", fn)
 	}
-	// 第三条是 role:"tool"。
 	toolMsg := msgs[2].(map[string]any)
 	if toolMsg["role"] != "tool" || toolMsg["tool_call_id"] != "t1" || toolMsg["content"] != "结果" {
 		t.Fatalf("tool_result 转换不符: %v", toolMsg)
 	}
+}
+
+// assertAnthropicToolsWire 断言 tools/tool_choice 转成 chat 嵌套形状。
+func assertAnthropicToolsWire(t *testing.T, fc *fakeChat) {
+	t.Helper()
 	// tools / tool_choice：转一圈 JSON 再断言（payload 里的 schema 是 RawMessage）。
 	raw, err := json.Marshal(fc.gotPayload)
 	if err != nil {
@@ -220,6 +271,95 @@ func TestAnthropicToolAndImageConversion(t *testing.T) {
 	if wire.ToolChoice.Function.Name != "f" {
 		t.Errorf("tool_choice 映射不符: %+v", wire.ToolChoice)
 	}
+}
+
+// scanAnthropicToolUse 扫描事件流，返回是否见到 tool_use 块与 input_json_delta。
+func scanAnthropicToolUse(t *testing.T, events []anthropicEvent) (sawToolStart, sawJSONDelta bool) {
+	t.Helper()
+	for _, e := range events {
+		if e.Event == "content_block_start" {
+			cb := e.Data["content_block"].(map[string]any)
+			if cb["type"] == "tool_use" {
+				sawToolStart = true
+				if cb["name"] != "f" || cb["id"] != "call_1" {
+					t.Errorf("tool_use 块字段不符: %v", cb)
+				}
+			}
+		}
+		if e.Event == "content_block_delta" {
+			if d := e.Data["delta"].(map[string]any); d["type"] == "input_json_delta" {
+				sawJSONDelta = true
+				if d["partial_json"] != `{"a":1}` {
+					t.Errorf("参数增量不符: %v", d)
+				}
+			}
+		}
+	}
+	return sawToolStart, sawJSONDelta
+}
+
+// 非流式：文本 + 思维链 + tool_use + usage 全部转对。
+func TestAnthropicNonStream(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":null,"reasoning_content":"想了想","tool_calls":[{"id":"call_9","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"北京\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`}
+	s := newChatServer(t, fc)
+	rec := postAnthropic(t, s, `{"model":"`+modelsFirstID(t)+`","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	assertAnthropicMessageEnvelope(t, out)
+	if out["stop_reason"] != "tool_use" {
+		t.Errorf("有 tool_use 时 stop_reason 必须是 tool_use，实际 %v", out["stop_reason"])
+	}
+	assertAnthropicNonStreamContent(t, out)
+	assertAnthropicUsageValues(t, out["usage"].(map[string]any), 11, 7)
+}
+
+// system（字符串/数组）+ 多轮 + top_k/stop 参数都转到上游。
+func TestAnthropicRequestConversion(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`}
+	s := newChatServer(t, fc)
+	body := `{"model":"` + modelsFirstID(t) + `","max_tokens":64,"temperature":0.5,"top_p":0.9,"top_k":20,
+		"stop_sequences":["\n\n"],
+		"system":[{"type":"text","text":"你是助手"},{"type":"text","text":"简洁。"}],
+		"messages":[
+			{"role":"user","content":"你好"},
+			{"role":"assistant","content":[{"type":"text","text":"在"}]},
+			{"role":"user","content":[{"type":"text","text":"再说一次"}]}
+		]}`
+	rec := postAnthropic(t, s, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	assertAnthropicConvertedMessages(t, fc)
+	assertAnthropicSamplingParams(t, fc)
+}
+
+// tool_use / tool_result / 图片块 / tools / tool_choice 的转换。
+func TestAnthropicToolAndImageConversion(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
+	s := newChatServer(t, fc)
+	body := `{"model":"` + modelsFirstID(t) + `","max_tokens":64,
+		"tools":[{"name":"f","description":"d","input_schema":{"type":"object","properties":{"a":{"type":"string"}}}}],
+		"tool_choice":{"type":"tool","name":"f"},
+		"messages":[
+			{"role":"user","content":[{"type":"text","text":"看图"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"QUJD"}}]},
+			{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{"a":"1"}}]},
+			{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"结果"}]}]}
+		]}`
+	rec := postAnthropic(t, s, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	msgs := fc.gotPayload["messages"].([]any)
+	// 第一条是多模态数组（文本 + 图片）。
+	assertAnthropicImageContent(t, msgs)
+	// 第二条是 assistant + tool_calls；第三条是 role:"tool"。
+	assertAnthropicToolMessages(t, msgs)
+	assertAnthropicToolsWire(t, fc)
 }
 
 // tool_choice 的 auto/any/none 映射。
@@ -252,10 +392,6 @@ func TestAnthropicStream(t *testing.T) {
 		t.Fatalf("Content-Type 不符: %q", ct)
 	}
 	events := anthropicEvents(t, rec.Body.String())
-	var order []string
-	for _, e := range events {
-		order = append(order, e.Event)
-	}
 	want := []string{
 		"message_start",
 		// thinking 块：delta 之后必须补 signature_delta（Claude schema 要求 thinking 带 signature）
@@ -263,57 +399,19 @@ func TestAnthropicStream(t *testing.T) {
 		"content_block_start", "content_block_delta", "content_block_delta", "content_block_stop", // text
 		"message_delta", "message_stop",
 	}
-	if strings.Join(order, ",") != strings.Join(want, ",") {
-		t.Fatalf("事件顺序不符:\n实际 %v\n期望 %v", order, want)
-	}
+	assertAnthropicEventOrder(t, events, want)
 	// thinking 块的 signature 不能为空，且必须与文本一致地可复现。
-	for _, e := range events {
-		if e.Event != "content_block_delta" {
-			continue
-		}
-		d, _ := e.Data["delta"].(map[string]any)
-		if d["type"] != "signature_delta" {
-			continue
-		}
-		sig, _ := d["signature"].(string)
-		if sig == "" {
-			t.Fatal("signature_delta 的 signature 不能为空")
-		}
-		if again := thinkingSignature("想"); sig != again {
-			t.Fatalf("signature 应确定性可复现: %q vs %q", sig, again)
-		}
-	}
+	assertAnthropicThinkingSignature(t, events)
 	// start/stop 必须成对且 index 递增。
-	starts, stops := 0, 0
-	lastIndex := -1
-	for _, e := range events {
-		switch e.Event {
-		case "content_block_start":
-			starts++
-			if int(e.Data["index"].(float64)) != lastIndex+1 {
-				t.Errorf("block index 应从 0 递增: %v", e.Data["index"])
-			}
-			lastIndex = int(e.Data["index"].(float64))
-		case "content_block_stop":
-			stops++
-		}
-	}
-	if starts != 2 || stops != 2 {
-		t.Fatalf("start/stop 应各 2 次，实际 %d/%d", starts, stops)
-	}
+	assertAnthropicBlockPairs(t, events)
 	// 思维链块类型。
 	if events[1].Data["content_block"].(map[string]any)["type"] != "thinking" {
 		t.Errorf("首块应为 thinking: %v", events[1].Data)
 	}
 	// message_delta 的 stop_reason 与 usage。
+	assertAnthropicFinalStopReason(t, events, "end_turn")
 	md := events[len(events)-2].Data
-	if md["delta"].(map[string]any)["stop_reason"] != "end_turn" {
-		t.Errorf("stop_reason 应为 end_turn: %v", md)
-	}
-	usage := md["usage"].(map[string]any)
-	if usage["input_tokens"].(float64) != 9 || usage["output_tokens"].(float64) != 5 {
-		t.Errorf("终态 usage 不符: %v", usage)
-	}
+	assertAnthropicUsageValues(t, md["usage"].(map[string]any), 9, 5)
 }
 
 // 流式工具调用：tool_use 块 + input_json_delta + stop_reason=tool_use。
@@ -324,33 +422,11 @@ func TestAnthropicStreamToolUse(t *testing.T) {
 	s := newChatServer(t, fc)
 	rec := postAnthropic(t, s, `{"model":"`+modelsFirstID(t)+`","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
 	events := anthropicEvents(t, rec.Body.String())
-	var sawToolStart, sawJSONDelta bool
-	for _, e := range events {
-		if e.Event == "content_block_start" {
-			cb := e.Data["content_block"].(map[string]any)
-			if cb["type"] == "tool_use" {
-				sawToolStart = true
-				if cb["name"] != "f" || cb["id"] != "call_1" {
-					t.Errorf("tool_use 块字段不符: %v", cb)
-				}
-			}
-		}
-		if e.Event == "content_block_delta" {
-			if d := e.Data["delta"].(map[string]any); d["type"] == "input_json_delta" {
-				sawJSONDelta = true
-				if d["partial_json"] != `{"a":1}` {
-					t.Errorf("参数增量不符: %v", d)
-				}
-			}
-		}
-	}
+	sawToolStart, sawJSONDelta := scanAnthropicToolUse(t, events)
 	if !sawToolStart || !sawJSONDelta {
 		t.Fatalf("工具调用事件缺失（start=%v delta=%v）", sawToolStart, sawJSONDelta)
 	}
-	md := events[len(events)-2].Data
-	if md["delta"].(map[string]any)["stop_reason"] != "tool_use" {
-		t.Errorf("stop_reason 应为 tool_use: %v", md)
-	}
+	assertAnthropicFinalStopReason(t, events, "tool_use")
 }
 
 // 上游中断：发 error 事件（Anthropic 唯一能在流中报错的机制）。

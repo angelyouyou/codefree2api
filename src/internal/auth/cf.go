@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -132,21 +131,21 @@ func fetchCfToken(ctx context.Context, hc *http.Client, url, accessToken string,
 	if err != nil {
 		return cfTokenSet{}, fmt.Errorf("构造用户信息请求失败：%w", err)
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set(headerAccept, acceptJSON)
+	req.Header.Set(headerAuthorization, bearerPrefix+accessToken)
 
 	resp, err := hc.Do(req)
 	if err != nil {
 		return cfTokenSet{}, fmt.Errorf("%w：无法连接上游（%v）", ErrCfTokenUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := readTokenBody(resp.Body)
 	if err != nil {
 		return cfTokenSet{}, fmt.Errorf("%w：读取响应失败（%v）", ErrCfTokenUnavailable, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return cfTokenSet{}, fmt.Errorf("%w：上游返回 HTTP %d（%s）",
-			ErrCfTokenUnavailable, resp.StatusCode, truncate(string(body), 200))
+			ErrCfTokenUnavailable, resp.StatusCode, truncate(string(body), maxErrorDetailBytes))
 	}
 	var info userInfoResponse
 	if err := json.Unmarshal(body, &info); err != nil {
@@ -169,30 +168,30 @@ func refreshCfToken(ctx context.Context, hc *http.Client, tokenURL, clientID, cl
 		return cfTokenSet{}, fmt.Errorf("%w：缺少 x_cf_refresh_token", ErrCfTokenUnavailable)
 	}
 	form := url.Values{}
-	form.Set("grant_type", "refresh_x_cf_token")
-	form.Set("x_cf_refresh_token", refreshToken)
-	form.Set("client_id", clientID)
-	form.Set("client_secret", clientSecret)
+	form.Set(paramGrantType, grantRefreshCfToken)
+	form.Set(paramCfRefreshToken, refreshToken)
+	form.Set(paramClientID, clientID)
+	form.Set(paramClientSecret, clientSecret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return cfTokenSet{}, fmt.Errorf("构造 x_cf_token 续期请求失败：%w", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(headerContentType, contentTypeForm)
+	req.Header.Set(headerAccept, acceptJSON)
 
 	resp, err := hc.Do(req)
 	if err != nil {
 		return cfTokenSet{}, fmt.Errorf("%w：无法连接上游（%v）", ErrCfTokenUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := readTokenBody(resp.Body)
 	if err != nil {
 		return cfTokenSet{}, fmt.Errorf("%w：读取响应失败（%v）", ErrCfTokenUnavailable, err)
 	}
 	var tr legacyTokenResponse
 	decErr := json.Unmarshal(body, &tr)
 	if resp.StatusCode != http.StatusOK {
-		detail := firstNonEmpty(strings.TrimSpace(tr.ErrorDescription), strings.TrimSpace(tr.Error), truncate(string(body), 200))
+		detail := responseDetail(tr.ErrorDescription, tr.Error, body)
 		if resp.StatusCode == http.StatusBadRequest {
 			// 400 = x_cf_refresh_token 失效（或客户端凭据不对）：只能重新登录。
 			return cfTokenSet{}, fmt.Errorf("%w：上游拒绝续期（HTTP %d，%s）", ErrCfTokenUnavailable, resp.StatusCode, detail)

@@ -19,8 +19,10 @@ import (
 	"codefree2api/internal/config"
 )
 
-// 帮助与版本必须在配置加载之前生效：配置文件损坏时仍要能看帮助（preflight 的全部意义）。
-func TestPreflightHelpAndVersion(t *testing.T) {
+// assertHelpFlagsHandled 验证三种帮助开关都在配置加载之前被 preflight 接管，
+// 且输出里同时有用法标题与 -listen-addr（配置文件损坏时仍能看到完整帮助）。
+func assertHelpFlagsHandled(t *testing.T) {
+	t.Helper()
 	for _, arg := range []string{"-h", "--help", "-help"} {
 		var out bytes.Buffer
 		handled, code := preflight([]string{"-config", "不存在.yaml", arg}, &out)
@@ -31,6 +33,12 @@ func TestPreflightHelpAndVersion(t *testing.T) {
 			t.Fatalf("%s 的帮助内容不完整：%s", arg, out.String())
 		}
 	}
+}
+
+// assertVersionFlagsHandled 验证三种版本开关同样在配置加载之前生效，
+// 且输出带版本号与服务名（打包脚本靠这两项识别二进制）。
+func assertVersionFlagsHandled(t *testing.T) {
+	t.Helper()
 	for _, arg := range []string{"-version", "--version", "-v"} {
 		var out bytes.Buffer
 		handled, code := preflight([]string{arg}, &out)
@@ -41,6 +49,12 @@ func TestPreflightHelpAndVersion(t *testing.T) {
 			t.Fatalf("%s 的版本输出不符：%s", arg, out.String())
 		}
 	}
+}
+
+// 帮助与版本必须在配置加载之前生效：配置文件损坏时仍要能看帮助（preflight 的全部意义）。
+func TestPreflightHelpAndVersion(t *testing.T) {
+	assertHelpFlagsHandled(t)
+	assertVersionFlagsHandled(t)
 	var out bytes.Buffer
 	if handled, _ := preflight([]string{"-listen-addr", "127.0.0.1:1"}, &out); handled {
 		t.Fatal("普通参数不应被 preflight 拦截")

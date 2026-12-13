@@ -44,6 +44,10 @@ const (
 	wmLButtonDbl    = 0x0203
 	wmApp           = 0x8000
 	trayCallbackID  = wmApp + 1
+	// trayEventMask 取 lParam 的低 16 位托盘事件码（WM_* 消息的高 16 位是图标 ID）。
+	trayEventMask = 0xffff
+	// commandIDMask 取 wParam 的低 16 位命令 ID（高 16 位是通知码，菜单命令恒为 0）。
+	commandIDMask = 0xffff
 
 	// taskbarCreatedName 是 Explorer 在任务栏重建后广播的注册消息名。
 	// 图标是 Shell 侧的登记项，任务栏一重建（explorer.exe 重启、会话解锁）就全没了；
@@ -539,50 +543,74 @@ func (t *windowsTray) autostartOn() bool {
 	return t.auto
 }
 
+// currentTray 返回当前托盘实例；Win32 回调无法携带上下文，只能读全局。
+func currentTray() *windowsTray {
+	trayInstanceMu.Lock()
+	defer trayInstanceMu.Unlock()
+	return trayInstance
+}
+
+// isTaskbarCreated 判断消息是否为"任务栏已重建"。
+//
+// 编号是 RegisterWindowMessageW 在运行期分配的，不能用 case 常量匹配，只能先比对。
+func isTaskbarCreated(message uintptr) bool {
+	return taskbarCreatedMsg != 0 && uint32(message) == taskbarCreatedMsg
+}
+
 // trayWndProc 是隐藏窗口的窗口过程：托盘事件与菜单命令都在这里分发。
 func trayWndProc(hwnd, message, wParam, lParam uintptr) uintptr {
-	trayInstanceMu.Lock()
-	t := trayInstance
-	trayInstanceMu.Unlock()
+	t := currentTray()
 
-	// 任务栏重建的广播消息编号是运行期分配的，不能用 case 常量匹配，只能先比对。
 	// 这一条必须在 switch 之前：否则它会落到 DefWindowProc，图标就再也不回来了。
-	if msg := uint32(message); taskbarCreatedMsg != 0 && msg == taskbarCreatedMsg {
+	if isTaskbarCreated(message) {
 		if t != nil {
 			t.reAddIcon()
 		}
 		return 0
 	}
 
+	if handled, ret := handleTrayMessage(t, hwnd, message, wParam, lParam); handled {
+		return ret
+	}
+	ret, _, _ := procDefWindowProc.Call(hwnd, message, wParam, lParam)
+	return ret
+}
+
+// handleTrayMessage 分发托盘回调、菜单命令与窗口销毁；未识别的消息交给调用方兜底。
+func handleTrayMessage(t *windowsTray, hwnd, message, wParam, lParam uintptr) (handled bool, ret uintptr) {
 	switch uint32(message) {
 	case trayCallbackID:
 		if t == nil {
-			return 0
+			return true, 0
 		}
-		switch uint32(lParam) & 0xffff {
-		case wmRButtonUp:
-			t.showMenu()
-		case wmLButtonDbl:
-			openTarget(t.cfg.ConsoleURL)
-		}
-		return 0
+		handleTrayCallback(t, lParam)
+		return true, 0
 	case wmCommand:
 		if t != nil {
-			t.dispatch(wParam & 0xffff)
+			t.dispatch(wParam & commandIDMask)
 		}
-		return 0
+		return true, 0
 	case wmClose:
 		_, _, _ = procDestroyWindow.Call(hwnd)
-		return 0
+		return true, 0
 	case wmDestroy:
 		if t != nil {
 			t.removeIcon()
 		}
 		_, _, _ = procPostQuitMessage.Call(0)
-		return 0
+		return true, 0
 	}
-	ret, _, _ := procDefWindowProc.Call(hwnd, message, wParam, lParam)
-	return ret
+	return false, 0
+}
+
+// handleTrayCallback 处理托盘图标的鼠标事件（低 16 位是事件码，高 16 位是图标 ID）。
+func handleTrayCallback(t *windowsTray, lParam uintptr) {
+	switch uint32(lParam) & trayEventMask {
+	case wmRButtonUp:
+		t.showMenu()
+	case wmLButtonDbl:
+		openTarget(t.cfg.ConsoleURL)
+	}
 }
 
 // openTarget 用系统默认程序打开 URL 或目录（"打开控制台"与"打开数据目录"的唯一出口）。

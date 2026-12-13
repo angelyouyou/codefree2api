@@ -113,15 +113,9 @@ func doJSON(t *testing.T, srv *Server, method, target, body string) (int, map[st
 	return rec.Code, out
 }
 
-// TestConsoleAliasesRoundTrip 验证"写入即生效、读取即所见"，并覆盖大小写归一化（UC-MDL-06）。
-func TestConsoleAliasesRoundTrip(t *testing.T) {
-	srv, cat := newConsoleServer(t, nil)
-	target := modelsFirstID(t)
-
-	code, out := doJSON(t, srv, http.MethodGet, "/console/api/aliases", "")
-	if code != http.StatusOK {
-		t.Fatalf("GET 别名应为 200，实际 %d", code)
-	}
+// assertAliasesInitialListing 断言初始别名空对象与 supported 白名单非空。
+func assertAliasesInitialListing(t *testing.T, out map[string]any) {
+	t.Helper()
 	data, ok := out["aliases"].(map[string]any)
 	if !ok || len(data) != 0 {
 		t.Fatalf("初始别名应为空对象，实际 %v", out["aliases"])
@@ -130,14 +124,18 @@ func TestConsoleAliasesRoundTrip(t *testing.T) {
 	if supported, ok := out["supported"].([]any); !ok || len(supported) == 0 {
 		t.Fatalf("supported 应为非空数组，实际 %v", out["supported"])
 	}
+}
 
+// assertAliasesNormalizedWrite 断言写入后键归一化为小写并可被目录解析。
+func assertAliasesNormalizedWrite(t *testing.T, srv *Server, cat *model.Catalog, target string) {
+	t.Helper()
 	// 键给大写，落库应统一为小写：两条不同大小写的键必须收敛成一条。
 	body := fmt.Sprintf(`{"aliases":{"GLM":%q,"glm2":%q}}`, target, target)
-	code, out = doJSON(t, srv, http.MethodPut, "/console/api/aliases", body)
+	code, out := doJSON(t, srv, http.MethodPut, "/console/api/aliases", body)
 	if code != http.StatusOK {
 		t.Fatalf("PUT 别名应为 200，实际 %d：%v", code, out)
 	}
-	data = out["aliases"].(map[string]any)
+	data := out["aliases"].(map[string]any)
 	if data["glm"] != target {
 		t.Fatalf("别名未写入或未归一化为小写：%v", data)
 	}
@@ -150,19 +148,115 @@ func TestConsoleAliasesRoundTrip(t *testing.T) {
 	if err != nil || m.ID != target {
 		t.Fatalf("别名解析失败：%v / %v", m.ID, err)
 	}
+}
 
+// assertAliasesReplacedWrite 断言再次 PUT 是整体替换而非合并。
+func assertAliasesReplacedWrite(t *testing.T, srv *Server, cat *model.Catalog, target string) {
+	t.Helper()
 	// 整体替换：只留一条，另一条必须被删除。
-	code, out = doJSON(t, srv, http.MethodPut, "/console/api/aliases", fmt.Sprintf(`{"aliases":{"glm":%q}}`, target))
+	code, out := doJSON(t, srv, http.MethodPut, "/console/api/aliases", fmt.Sprintf(`{"aliases":{"glm":%q}}`, target))
 	if code != http.StatusOK {
 		t.Fatalf("第二次 PUT 应为 200，实际 %d", code)
 	}
-	data = out["aliases"].(map[string]any)
+	data := out["aliases"].(map[string]any)
 	if len(data) != 1 || data["glm"] != target {
 		t.Fatalf("整体替换应只留一条，实际 %v", data)
 	}
 	if _, err := cat.Resolve("glm2"); err == nil {
 		t.Fatal("被移除的别名不应还能解析")
 	}
+}
+
+// assertResponsesFirstPage 断言第一页的条数、字段、expires_at 与 next_cursor。
+func assertResponsesFirstPage(t *testing.T, srv *Server) string {
+	t.Helper()
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=2", "")
+	if code != http.StatusOK {
+		t.Fatalf("列表应为 200，实际 %d", code)
+	}
+	items := out["data"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("第一页应 2 条，实际 %d", len(items))
+	}
+	first := items[0].(map[string]any)
+	if first["id"] != "resp_0" || first["status"] != "completed" {
+		t.Fatalf("首条字段不符：%v", first)
+	}
+	// 默认保留 168h：expires_at 必须比 created_at 晚 7 天。
+	created, _ := time.Parse(time.RFC3339, first["created_at"].(string))
+	expires, _ := time.Parse(time.RFC3339, first["expires_at"].(string))
+	if expires.Sub(created) != 168*time.Hour {
+		t.Fatalf("expires_at 应为 created_at + 168h，实际差 %s", expires.Sub(created))
+	}
+	next, _ := out["next_cursor"].(string)
+	if next == "" {
+		t.Fatal("还有第二页，next_cursor 不应为空")
+	}
+	return next
+}
+
+// assertResponsesSecondPage 断言第二页条数且 next_cursor 键存在但为空。
+func assertResponsesSecondPage(t *testing.T, srv *Server, next string) {
+	t.Helper()
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=2&cursor="+next, "")
+	if code != http.StatusOK {
+		t.Fatalf("第二页应为 200，实际 %d", code)
+	}
+	if got := len(out["data"].([]any)); got != 1 {
+		t.Fatalf("第二页应 1 条，实际 %d", got)
+	}
+	// 键始终存在（空串表示没有更多），与原版一致：客户端先看键在不在再决定是否翻页。
+	if cur, has := out["next_cursor"]; !has || cur != "" {
+		t.Fatalf("最后一页应返回空 next_cursor，实际 %v（存在=%v）", cur, has)
+	}
+}
+
+// assertResponsesPaginationRejects 断言非法 limit 与非法游标都回 400。
+func assertResponsesPaginationRejects(t *testing.T, srv *Server) {
+	t.Helper()
+	if code, _ := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=abc", ""); code != http.StatusBadRequest {
+		t.Fatalf("非法 limit 应为 400，实际 %d", code)
+	}
+	if code, _ := doJSON(t, srv, http.MethodGet, "/console/api/responses?cursor=garbage", ""); code != http.StatusBadRequest {
+		t.Fatalf("非法游标应为 400，实际 %d", code)
+	}
+}
+
+// assertHistoryBuckets 断言桶升序、首末边界，并返回窗口内计数总和。
+func assertHistoryBuckets(t *testing.T, items []any) float64 {
+	t.Helper()
+	var total float64
+	prev := ""
+	for i, raw := range items {
+		item := raw.(map[string]any)
+		bucket := item["bucket"].(string)
+		if prev != "" && !(bucket > prev) {
+			t.Fatalf("桶应按时间升序：%s 之后出现 %s", prev, bucket)
+		}
+		prev = bucket
+		total += item["count"].(float64)
+		if i == 11 && bucket != "2026-12-09T10:05:00Z" {
+			t.Fatalf("末桶应为 10:05，实际 %s", bucket)
+		}
+		if i == 0 && bucket != "2026-12-09T09:10:00Z" {
+			t.Fatalf("首桶应为 09:10，实际 %s", bucket)
+		}
+	}
+	return total
+}
+
+// TestConsoleAliasesRoundTrip 验证"写入即生效、读取即所见"，并覆盖大小写归一化（UC-MDL-06）。
+func TestConsoleAliasesRoundTrip(t *testing.T) {
+	srv, cat := newConsoleServer(t, nil)
+	target := modelsFirstID(t)
+
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/aliases", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET 别名应为 200，实际 %d", code)
+	}
+	assertAliasesInitialListing(t, out)
+	assertAliasesNormalizedWrite(t, srv, cat, target)
+	assertAliasesReplacedWrite(t, srv, cat, target)
 }
 
 // TestConsoleAliasesValidation 覆盖四种必须拒绝的写入。
@@ -224,47 +318,9 @@ func TestConsoleResponsesPagination(t *testing.T) {
 	}
 	srv, _ := newConsoleServer(t, &fakeConsoleData{responses: rows})
 
-	code, out := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=2", "")
-	if code != http.StatusOK {
-		t.Fatalf("列表应为 200，实际 %d", code)
-	}
-	items := out["data"].([]any)
-	if len(items) != 2 {
-		t.Fatalf("第一页应 2 条，实际 %d", len(items))
-	}
-	first := items[0].(map[string]any)
-	if first["id"] != "resp_0" || first["status"] != "completed" {
-		t.Fatalf("首条字段不符：%v", first)
-	}
-	// 默认保留 168h：expires_at 必须比 created_at 晚 7 天。
-	created, _ := time.Parse(time.RFC3339, first["created_at"].(string))
-	expires, _ := time.Parse(time.RFC3339, first["expires_at"].(string))
-	if expires.Sub(created) != 168*time.Hour {
-		t.Fatalf("expires_at 应为 created_at + 168h，实际差 %s", expires.Sub(created))
-	}
-	next, _ := out["next_cursor"].(string)
-	if next == "" {
-		t.Fatal("还有第二页，next_cursor 不应为空")
-	}
-
-	code, out = doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=2&cursor="+next, "")
-	if code != http.StatusOK {
-		t.Fatalf("第二页应为 200，实际 %d", code)
-	}
-	if got := len(out["data"].([]any)); got != 1 {
-		t.Fatalf("第二页应 1 条，实际 %d", got)
-	}
-	// 键始终存在（空串表示没有更多），与原版一致：客户端先看键在不在再决定是否翻页。
-	if cur, has := out["next_cursor"]; !has || cur != "" {
-		t.Fatalf("最后一页应返回空 next_cursor，实际 %v（存在=%v）", cur, has)
-	}
-
-	if code, _ := doJSON(t, srv, http.MethodGet, "/console/api/responses?limit=abc", ""); code != http.StatusBadRequest {
-		t.Fatalf("非法 limit 应为 400，实际 %d", code)
-	}
-	if code, _ := doJSON(t, srv, http.MethodGet, "/console/api/responses?cursor=garbage", ""); code != http.StatusBadRequest {
-		t.Fatalf("非法游标应为 400，实际 %d", code)
-	}
+	next := assertResponsesFirstPage(t, srv)
+	assertResponsesSecondPage(t, srv, next)
+	assertResponsesPaginationRejects(t, srv)
 }
 
 // TestConsoleDataUnavailable 验证留档库未启用时三个端点统一 503（不假装"没有数据"）。
@@ -329,25 +385,7 @@ func TestConsoleRequestHistoryBuckets(t *testing.T) {
 	if len(items) != 12 {
 		t.Fatalf("应固定 12 个桶，实际 %d", len(items))
 	}
-
-	var total float64
-	prev := ""
-	for i, raw := range items {
-		item := raw.(map[string]any)
-		bucket := item["bucket"].(string)
-		if prev != "" && !(bucket > prev) {
-			t.Fatalf("桶应按时间升序：%s 之后出现 %s", prev, bucket)
-		}
-		prev = bucket
-		total += item["count"].(float64)
-		if i == 11 && bucket != "2026-12-09T10:05:00Z" {
-			t.Fatalf("末桶应为 10:05，实际 %s", bucket)
-		}
-		if i == 0 && bucket != "2026-12-09T09:10:00Z" {
-			t.Fatalf("首桶应为 09:10，实际 %s", bucket)
-		}
-	}
-	if total != 4 {
+	if total := assertHistoryBuckets(t, items); total != 4 {
 		t.Fatalf("窗口内应统计 4 条（窗口外 1 条被过滤），实际 %v", total)
 	}
 

@@ -137,7 +137,6 @@ func needsDocForFunc(d *ast.FuncDecl) bool {
 
 // auditGenDecl 检查导出类型、导出结构体字段、以及导出常量/变量块的组注释。
 func auditGenDecl(fset *token.FileSet, d *ast.GenDecl) []string {
-	var out []string
 	at := func(pos token.Pos) string {
 		p := fset.Position(pos)
 		return p.Filename + ":" + itoa(p.Line)
@@ -145,41 +144,62 @@ func auditGenDecl(fset *token.FileSet, d *ast.GenDecl) []string {
 
 	switch d.Tok {
 	case token.TYPE:
-		for _, spec := range d.Specs {
-			ts, ok := spec.(*ast.TypeSpec)
-			if !ok || !ast.IsExported(ts.Name.Name) {
-				continue
-			}
-			if ts.Doc == nil && d.Doc == nil {
-				out = append(out, at(ts.Pos())+" R2 导出类型 "+ts.Name.Name+" 缺少文档注释")
-			}
-			st, ok := ts.Type.(*ast.StructType)
-			if !ok {
-				continue
-			}
-			for _, field := range st.Fields.List {
-				for _, name := range field.Names {
-					if ast.IsExported(name.Name) && field.Doc == nil && field.Comment == nil {
-						out = append(out, at(field.Pos())+" R2 导出字段 "+ts.Name.Name+"."+name.Name+" 缺少文档注释")
-					}
-				}
+		return auditTypeSpecs(at, d)
+	case token.CONST, token.VAR:
+		return auditValueSpecs(at, d)
+	}
+	return nil
+}
+
+// auditTypeSpecs 实现 R2 的类型部分：导出类型注释与导出结构体字段注释。
+func auditTypeSpecs(at func(token.Pos) string, d *ast.GenDecl) []string {
+	var out []string
+	for _, spec := range d.Specs {
+		ts, ok := spec.(*ast.TypeSpec)
+		if !ok || !ast.IsExported(ts.Name.Name) {
+			continue
+		}
+		if ts.Doc == nil && d.Doc == nil {
+			out = append(out, at(ts.Pos())+" R2 导出类型 "+ts.Name.Name+" 缺少文档注释")
+		}
+		out = append(out, auditStructFields(at, ts)...)
+	}
+	return out
+}
+
+// auditStructFields 检查导出结构体的导出字段是否都有文档注释。
+func auditStructFields(at func(token.Pos) string, ts *ast.TypeSpec) []string {
+	st, ok := ts.Type.(*ast.StructType)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, field := range st.Fields.List {
+		for _, name := range field.Names {
+			if ast.IsExported(name.Name) && field.Doc == nil && field.Comment == nil {
+				out = append(out, at(field.Pos())+" R2 导出字段 "+ts.Name.Name+"."+name.Name+" 缺少文档注释")
 			}
 		}
-	case token.CONST, token.VAR:
-		for _, spec := range d.Specs {
-			vs, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			// 逐项注释也算达标（AuthMode 这类语义各异的常量逐个说明比组注释更清楚）。
-			if d.Doc != nil || vs.Doc != nil || vs.Comment != nil {
-				continue
-			}
-			for _, name := range vs.Names {
-				if ast.IsExported(name.Name) {
-					out = append(out, at(vs.Pos())+" R3 导出常量/变量 "+name.Name+" 缺少注释（组注释或逐项注释均可）")
-					break
-				}
+	}
+	return out
+}
+
+// auditValueSpecs 实现 R3：导出常量/变量所在块必须有组注释或逐项注释。
+func auditValueSpecs(at func(token.Pos) string, d *ast.GenDecl) []string {
+	var out []string
+	for _, spec := range d.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		// 逐个注释也算达标（AuthMode 这类语义各异的常量逐个说明比组注释更清楚）。
+		if d.Doc != nil || vs.Doc != nil || vs.Comment != nil {
+			continue
+		}
+		for _, name := range vs.Names {
+			if ast.IsExported(name.Name) {
+				out = append(out, at(vs.Pos())+" R3 导出常量/变量 "+name.Name+" 缺少注释（组注释或逐项注释均可）")
+				break
 			}
 		}
 	}

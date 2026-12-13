@@ -98,29 +98,12 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req responsesRequest
-	if err := decodeJSONBody(r, chatRequestLimit, &req); err != nil {
-		s.writeError(w, http.StatusBadRequest, "invalid_json", err.Error())
+	req, ok := s.decodeResponsesRequest(w, r)
+	if !ok {
 		return
 	}
-	if strings.TrimSpace(req.Model) == "" {
-		// 与原版同码：model_required + param=model（§18.3）。
-		s.writeErrorParam(w, http.StatusBadRequest, "model_required", "model", "缺少 model 字段")
-		return
-	}
-	if len(req.Input) == 0 {
-		s.writeErrorParam(w, http.StatusBadRequest, "invalid_request_error", "input", "缺少 input 字段")
-		return
-	}
-
-	resolved, err := s.resolveModel(req.Model)
-	if err != nil {
-		if errors.Is(err, errModelNotFound) {
-			// 与 chat 面同约定：未知模型是"参数不合法"（400 + param=model），不是"端点不存在"。
-			s.writeErrorParam(w, http.StatusBadRequest, "model_not_found", "model", err.Error())
-			return
-		}
-		s.writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+	resolved, ok := s.resolveOpenAIModel(w, req.Model)
+	if !ok {
 		return
 	}
 
@@ -131,7 +114,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := s.responsesToChat(&req, resolved)
+	payload, err := s.responsesToChat(req, resolved)
 	if err != nil {
 		s.writeError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
@@ -156,40 +139,46 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = body.Close() }()
 
-	respID := "resp_" + newShortID()
+	respID := responseIDPrefix + newShortID()
 	if req.Stream {
-		s.streamResponses(w, body, &req, resolved, respID, payload, trace)
+		s.streamResponses(w, body, req, resolved, respID, payload, trace)
 		return
 	}
-	s.writeResponsesOnce(w, body, &req, resolved, respID, payload, trace)
+	s.writeResponsesOnce(w, body, req, resolved, respID, payload, trace)
+}
+
+// decodeResponsesRequest 读取并校验 `/v1/responses` 入参；返回 false 表示已写错误响应。
+//
+// 校验顺序固定为 JSON → model → input：与 chat 面一致，先让客户端改对最外层字段，
+// 再谈内容转换；input 缺失用 invalid_request_error + param=input（§6.4）。
+func (s *Server) decodeResponsesRequest(w http.ResponseWriter, r *http.Request) (*responsesRequest, bool) {
+	var req responsesRequest
+	if err := decodeJSONBody(r, chatRequestLimit, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return nil, false
+	}
+	if strings.TrimSpace(req.Model) == "" {
+		// 与原版同码：model_required + param=model（§18.3）。
+		s.writeErrorParam(w, http.StatusBadRequest, "model_required", "model", "缺少 model 字段")
+		return nil, false
+	}
+	if len(req.Input) == 0 {
+		s.writeErrorParam(w, http.StatusBadRequest, "invalid_request_error", "input", "缺少 input 字段")
+		return nil, false
+	}
+	return &req, true
 }
 
 // responsesToChat 把 Responses 请求转成 chat completions 请求体。
 func (s *Server) responsesToChat(req *responsesRequest, model string) (map[string]any, error) {
-	msgs := make([]any, 0, 8)
-
-	// 链式上下文：父请求体已是全量历史，直接复用；缺它时请求会"失忆"。
-	if strings.TrimSpace(req.PreviousResponseID) != "" {
-		if s.opts.ResponseStore == nil {
-			return nil, errors.New("previous_response_id 需要启用留档存储（当前未装配）")
-		}
-		chain, err := s.opts.ResponseStore.Chain(req.PreviousResponseID)
-		if err != nil {
-			return nil, fmt.Errorf("读取 previous_response_id 失败：%w", err)
-		}
-		if len(chain) == 0 {
-			return nil, fmt.Errorf("previous_response_id %q 不存在", req.PreviousResponseID)
-		}
-		prev := chain[len(chain)-1]
-		msgs = append(msgs, decodeStoredMessages(prev.RequestJSON)...)
-		if reply := storedAssistantMessage(prev.ResponseJSON); reply != nil {
-			msgs = append(msgs, reply)
-		}
+	msgs, err := s.responsesHistoryMessages(req)
+	if err != nil {
+		return nil, err
 	}
 
 	if strings.TrimSpace(req.Instructions) != "" {
 		// instructions 放在最前面：它等价于系统提示，顺序错会被当成后置修正。
-		msgs = append([]any{map[string]any{"role": "system", "content": req.Instructions}}, msgs...)
+		msgs = append([]any{map[string]any{fieldRole: roleSystem, fieldContent: req.Instructions}}, msgs...)
 	}
 
 	input, err := responseInputToChat(req.Input)
@@ -199,10 +188,46 @@ func (s *Server) responsesToChat(req *responsesRequest, model string) (map[strin
 	msgs = append(msgs, input...)
 
 	payload := map[string]any{
-		"model":    model,
-		"messages": msgs,
-		"stream":   req.Stream,
+		fieldModel:    model,
+		fieldMessages: msgs,
+		fieldStream:   req.Stream,
 	}
+	if err := applyResponsesOptions(payload, req); err != nil {
+		return nil, err
+	}
+	return payload, nil
+}
+
+// responsesHistoryMessages 还原 previous_response_id 指向的完整历史。
+//
+// 父请求体本身已是全量对话，只取链尾一条再拼父答复即可；拼祖先会重复上下文。
+// 未启用留档存储时明确报错，而不是静默丢掉历史让模型"失忆"。
+func (s *Server) responsesHistoryMessages(req *responsesRequest) ([]any, error) {
+	if strings.TrimSpace(req.PreviousResponseID) == "" {
+		return nil, nil
+	}
+	if s.opts.ResponseStore == nil {
+		return nil, errors.New("previous_response_id 需要启用留档存储（当前未装配）")
+	}
+	chain, err := s.opts.ResponseStore.Chain(req.PreviousResponseID)
+	if err != nil {
+		return nil, fmt.Errorf("读取 previous_response_id 失败：%w", err)
+	}
+	if len(chain) == 0 {
+		return nil, fmt.Errorf("previous_response_id %q 不存在", req.PreviousResponseID)
+	}
+	prev := chain[len(chain)-1]
+	msgs := decodeStoredMessages(prev.RequestJSON)
+	if reply := storedAssistantMessage(prev.ResponseJSON); reply != nil {
+		msgs = append(msgs, reply)
+	}
+	return msgs, nil
+}
+
+// applyResponsesOptions 把 Responses 的采样/工具参数追加到 chat 请求体。
+//
+// 逐项只在客户端显式给出时写入：缺省值交给上游，避免网关替客户端做决定。
+func applyResponsesOptions(payload map[string]any, req *responsesRequest) error {
 	if req.MaxOutputTokens > 0 {
 		payload["max_tokens"] = req.MaxOutputTokens
 	}
@@ -212,26 +237,34 @@ func (s *Server) responsesToChat(req *responsesRequest, model string) (map[strin
 	if req.TopP != nil {
 		payload["top_p"] = *req.TopP
 	}
+	if req.ParallelToolCalls != nil {
+		payload["parallel_tool_calls"] = *req.ParallelToolCalls
+	}
+	return applyResponsesTools(payload, req)
+}
+
+// applyResponsesTools 转换并写入 tools 与 tool_choice。
+//
+// tools 转换失败必须整体失败：静默丢弃会让模型"看起来能用工具但永远不调用"。
+func applyResponsesTools(payload map[string]any, req *responsesRequest) error {
 	if len(req.Tools) > 0 {
 		converted, err := convertResponseTools(req.Tools)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if len(converted) > 0 {
 			payload["tools"] = converted
 		}
 	}
-	if len(req.ToolChoice) > 0 {
-		var tc any
-		if err := json.Unmarshal(req.ToolChoice, &tc); err != nil {
-			return nil, fmt.Errorf("tool_choice 不是合法 JSON：%w", err)
-		}
-		payload["tool_choice"] = tc
+	if len(req.ToolChoice) == 0 {
+		return nil
 	}
-	if req.ParallelToolCalls != nil {
-		payload["parallel_tool_calls"] = *req.ParallelToolCalls
+	var choice any
+	if err := json.Unmarshal(req.ToolChoice, &choice); err != nil {
+		return fmt.Errorf("tool_choice 不是合法 JSON：%w", err)
 	}
-	return payload, nil
+	payload["tool_choice"] = choice
+	return nil
 }
 
 // responseInputToChat 把 input（字符串或 items 数组）转成 chat 消息。
@@ -241,7 +274,7 @@ func responseInputToChat(raw json.RawMessage) ([]any, error) {
 		if strings.TrimSpace(text) == "" {
 			return nil, errors.New("input 不能为空字符串")
 		}
-		return []any{map[string]any{"role": "user", "content": text}}, nil
+		return []any{map[string]any{fieldRole: "user", fieldContent: text}}, nil
 	}
 
 	var items []responseItem
@@ -254,42 +287,58 @@ func responseInputToChat(raw json.RawMessage) ([]any, error) {
 
 	out := make([]any, 0, len(items))
 	for i, item := range items {
-		switch item.Type {
-		case "", "message":
-			role := item.Role
-			if role == "" {
-				role = "user"
-			}
-			content, err := responseContentToChat(item.Content)
-			if err != nil {
-				return nil, fmt.Errorf("input 第 %d 项：%w", i+1, err)
-			}
-			out = append(out, map[string]any{"role": role, "content": content})
-		case "function_call":
-			// 客户端把历史工具调用回传时，要还原成 assistant.tool_calls。
-			out = append(out, map[string]any{
-				"role": "assistant",
-				"tool_calls": []any{map[string]any{
-					"id": item.CallID, "type": "function",
-					"function": map[string]any{"name": item.Name, "arguments": item.Arguments},
-				}},
-			})
-		case "function_call_output":
-			text, err := rawToText(item.Output)
-			if err != nil {
-				return nil, fmt.Errorf("input 第 %d 项：%w", i+1, err)
-			}
-			out = append(out, map[string]any{
-				"role": "tool", "tool_call_id": item.CallID, "content": text,
-			})
-		case "reasoning":
-			// 历史 reasoning 条目不回传（同 Anthropic 面：上游的 reasoning 是输出）。
-			continue
-		default:
-			return nil, fmt.Errorf("input 第 %d 项类型 %q 不支持", i+1, item.Type)
+		msg, ok, err := responseItemToChat(item, i)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, msg)
 		}
 	}
 	return out, nil
+}
+
+// responseItemToChat 转换 input 数组里的一项；ok 为 false 表示该类型不产出消息
+// （历史 reasoning 是输出而非输入，回传会让模型把自己的思考当成用户输入）。
+func responseItemToChat(item responseItem, index int) (map[string]any, bool, error) {
+	switch item.Type {
+	case "", fieldMessage:
+		return responseMessageItem(item, index)
+	case "function_call":
+		// 客户端把历史工具调用回传时，要还原成 assistant.tool_calls。
+		return map[string]any{
+			fieldRole: "assistant",
+			fieldToolCalls: []any{map[string]any{
+				fieldID: item.CallID, fieldType: "function",
+				fieldFunction: map[string]any{fieldName: item.Name, fieldArguments: item.Arguments},
+			}},
+		}, true, nil
+	case "function_call_output":
+		text, err := rawToText(item.Output)
+		if err != nil {
+			return nil, false, fmt.Errorf("input 第 %d 项：%w", index+1, err)
+		}
+		return map[string]any{
+			fieldRole: "tool", fieldToolCallID: item.CallID, fieldContent: text,
+		}, true, nil
+	case "reasoning":
+		return nil, false, nil
+	default:
+		return nil, false, fmt.Errorf("input 第 %d 项类型 %q 不支持", index+1, item.Type)
+	}
+}
+
+// responseMessageItem 把 message 条目转成 chat 消息（role 缺省按 user 处理）。
+func responseMessageItem(item responseItem, index int) (map[string]any, bool, error) {
+	role := item.Role
+	if role == "" {
+		role = "user"
+	}
+	content, err := responseContentToChat(item.Content)
+	if err != nil {
+		return nil, false, fmt.Errorf("input 第 %d 项：%w", index+1, err)
+	}
+	return map[string]any{fieldRole: role, fieldContent: content}, true, nil
 }
 
 // responseContentToChat 把 message.content（字符串或块数组）压成 chat content。
@@ -317,13 +366,13 @@ func responseContentToChat(raw json.RawMessage) (any, error) {
 		switch b.Type {
 		case "input_text", "output_text", "text", "":
 			texts = append(texts, b.Text)
-			parts = append(parts, map[string]any{"type": "text", "text": b.Text})
+			parts = append(parts, map[string]any{fieldType: "text", fieldText: b.Text})
 		case "input_image":
 			url := b.ImageURL
 			if url == "" {
 				return nil, errors.New("input_image 缺少 image_url")
 			}
-			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": url}})
+			parts = append(parts, map[string]any{fieldType: "image_url", fieldImageURL: map[string]any{fieldURL: url}})
 		default:
 			return nil, fmt.Errorf("内容块类型 %q 不支持", b.Type)
 		}
@@ -356,88 +405,39 @@ func convertResponseTools(raw json.RawMessage) ([]any, error) {
 			// 静默丢弃会让模型"看起来能用但永远不调用"，因此明确报错。
 			return nil, fmt.Errorf("内置工具 %q 不受支持，仅支持 type=function", t.Type)
 		}
-		fn := map[string]any{"name": t.Name}
+		fn := map[string]any{fieldName: t.Name}
 		if t.Description != "" {
 			fn["description"] = t.Description
 		}
 		if len(t.Parameters) > 0 {
 			fn["parameters"] = t.Parameters
 		} else {
-			fn["parameters"] = map[string]any{"type": "object", "properties": map[string]any{}}
+			fn["parameters"] = map[string]any{fieldType: "object", "properties": map[string]any{}}
 		}
-		out = append(out, map[string]any{"type": "function", "function": fn})
+		out = append(out, map[string]any{fieldType: "function", fieldFunction: fn})
 	}
 	return out, nil
 }
 
 // writeResponsesOnce 处理非流式响应，并按需留档。
 func (s *Server) writeResponsesOnce(w http.ResponseWriter, body io.Reader, req *responsesRequest, model, respID string, payload map[string]any, trace *requestTrace) {
-	raw, err := io.ReadAll(io.LimitReader(body, 8<<20))
+	raw, err := io.ReadAll(io.LimitReader(body, maxUpstreamResponseBytes))
 	if err != nil {
-		trace.fail(http.StatusBadGateway, "读取上游响应失败："+err.Error())
-		s.writeError(w, http.StatusBadGateway, "upstream_read_failed", "读取上游响应失败："+err.Error())
+		trace.fail(http.StatusBadGateway, upstreamReadFailedPrefix+err.Error())
+		s.writeError(w, http.StatusBadGateway, "upstream_read_failed", upstreamReadFailedPrefix+err.Error())
 		return
 	}
-	var up struct {
-		Choices []struct {
-			Message struct {
-				Content          *string         `json:"content"`
-				ReasoningContent *string         `json:"reasoning_content"`
-				Reasoning        *string         `json:"reasoning"`
-				ReasonContent    *string         `json:"reason_content"`
-				ToolCalls        json.RawMessage `json:"tool_calls"`
-			} `json:"message"`
-			FinishReason *string `json:"finish_reason"`
-		} `json:"choices"`
-		Usage json.RawMessage `json:"usage"`
-	}
+	var up upstreamCompletion
 	if err := json.Unmarshal(raw, &up); err != nil {
-		s.writeError(w, http.StatusBadGateway, "upstream_invalid_json", "上游响应不是合法 JSON")
+		s.writeError(w, http.StatusBadGateway, "upstream_invalid_json", upstreamInvalidJSONMessage)
 		return
 	}
 
-	out := map[string]any{
-		"id":                   respID,
-		"object":               "response",
-		"created_at":           s.now().Unix(),
-		"status":               "completed",
-		"error":                nil,
-		"incomplete_details":   nil,
-		"model":                model,
-		"parallel_tool_calls":  true,
-		"previous_response_id": nullableString(req.PreviousResponseID),
-		"store":                req.Store,
-	}
-	if req.ParallelToolCalls != nil {
-		out["parallel_tool_calls"] = *req.ParallelToolCalls
-	}
-	if len(req.Metadata) > 0 {
-		out["metadata"] = req.Metadata
-	}
-
-	var items []any
-	var outputText strings.Builder
-	reasoningText := ""
-	status := "completed"
-	if len(up.Choices) > 0 {
-		m := up.Choices[0].Message
-		reasoningText = firstNonNil(m.ReasoningContent, m.Reasoning, m.ReasonContent)
-		if m.Content != nil {
-			outputText.WriteString(*m.Content)
-		}
-		if fr := deref(up.Choices[0].FinishReason); fr == "length" {
-			status = "incomplete"
-			out["status"] = status
-			out["incomplete_details"] = map[string]any{"reason": "max_output_tokens"}
-		}
-		if msg := responsesMessageItem(outputText.String(), reasoningText); msg != nil {
-			items = append(items, msg)
-		}
-		items = append(items, responsesFunctionItems(m.ToolCalls)...)
-	}
+	items, outputText, status := responsesNonStreamOutput(&up)
+	out := responsesBaseResponse(s.now().Unix(), req, model, respID, status)
 	out["output"] = items
 	// 非标准便捷字段：§6.4 的控制台"Responses 测试视图"依赖它。
-	out["output_text"] = outputText.String()
+	out["output_text"] = outputText
 	out["usage"] = responsesUsage(up.Usage)
 	trace.addUsage(up.Usage)
 
@@ -448,6 +448,59 @@ func (s *Server) writeResponsesOnce(w http.ResponseWriter, body io.Reader, req *
 	}
 }
 
+// responsesBaseResponse 组装非流式 Responses 响应的公共字段。
+//
+// status 只影响 status 与 incomplete_details 两处；流式终帧手写同一份形状，
+// 两处必须保持字段集一致，避免客户端在流式/非流式入口看到不同字段。
+func responsesBaseResponse(createdAt int64, req *responsesRequest, model, respID, status string) map[string]any {
+	out := map[string]any{
+		fieldID:                 respID,
+		fieldObject:             "response",
+		fieldCreatedAt:          createdAt,
+		fieldStatus:             status,
+		fieldError:              nil,
+		"incomplete_details":    nil,
+		fieldModel:              model,
+		fieldParallelToolCalls:  true,
+		fieldPreviousResponseID: nullableString(req.PreviousResponseID),
+		fieldStore:              req.Store,
+	}
+	if status == "incomplete" {
+		out["incomplete_details"] = map[string]any{fieldReason: "max_output_tokens"}
+	}
+	if req.ParallelToolCalls != nil {
+		out["parallel_tool_calls"] = *req.ParallelToolCalls
+	}
+	if len(req.Metadata) > 0 {
+		out["metadata"] = req.Metadata
+	}
+	return out
+}
+
+// responsesNonStreamOutput 把上游首个候选转成 Responses 的 output 条目、正文与状态。
+func responsesNonStreamOutput(up *upstreamCompletion) ([]any, string, string) {
+	if len(up.Choices) == 0 {
+		return nil, "", "completed"
+	}
+	choice := up.Choices[0]
+	msg := choice.Message
+	reasoning := firstNonNil(msg.ReasoningContent, msg.Reasoning, msg.ReasonContent)
+	outputText := ""
+	if msg.Content != nil {
+		outputText = *msg.Content
+	}
+	status := "completed"
+	if deref(choice.FinishReason) == "length" {
+		status = "incomplete"
+	}
+	var items []any
+	if item := responsesMessageItem(outputText, reasoning); item != nil {
+		items = append(items, item)
+	}
+	items = append(items, responsesFunctionItems(msg.ToolCalls)...)
+	return items, outputText, status
+}
+
 // responsesMessageItem 组装 output 里的 message 条目；无内容时返回 nil。
 func responsesMessageItem(text, reasoning string) map[string]any {
 	if text == "" && reasoning == "" {
@@ -456,12 +509,12 @@ func responsesMessageItem(text, reasoning string) map[string]any {
 	content := []any{}
 	if text != "" {
 		content = append(content, map[string]any{
-			"type": "output_text", "text": text, "annotations": []any{},
+			fieldType: "output_text", fieldText: text, "annotations": []any{},
 		})
 	}
 	item := map[string]any{
-		"id": "msg_" + newShortID(), "type": "message", "role": "assistant",
-		"status": "completed", "content": content,
+		fieldID: messageIDPrefix + newShortID(), fieldType: "message", fieldRole: "assistant",
+		fieldStatus: "completed", fieldContent: content,
 	}
 	return item
 }
@@ -484,8 +537,8 @@ func responsesFunctionItems(raw json.RawMessage) []any {
 	out := make([]any, 0, len(calls))
 	for _, c := range calls {
 		out = append(out, map[string]any{
-			"id": "fc_" + newShortID(), "type": "function_call", "status": "completed",
-			"call_id": c.ID, "name": c.Function.Name, "arguments": c.Function.Arguments,
+			fieldID: functionCallIDPrefix + newShortID(), fieldType: "function_call", fieldStatus: "completed",
+			fieldCallID: c.ID, fieldName: c.Function.Name, fieldArguments: c.Function.Arguments,
 		})
 	}
 	return out
@@ -522,186 +575,264 @@ func responsesUsage(raw json.RawMessage) map[string]any {
 
 // streamResponses 把上游流转换成 Responses 事件流（§6.4）。
 func (s *Server) streamResponses(w http.ResponseWriter, body io.Reader, req *responsesRequest, model, respID string, payload map[string]any, trace *requestTrace) {
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := beginSSEStream(w)
 	if !ok {
 		s.writeError(w, http.StatusInternalServerError, "stream_unsupported", "当前连接不支持流式输出")
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
+	state := newResponsesStreamState(s, w, flusher, req, model, respID, trace)
+	state.writeCreated()
+	state.run(newChunkReader(body))
+	state.finish(payload)
+}
 
-	created := s.now().Unix()
-	itemID := "msg_" + newShortID()
-	created_at := map[string]any{
-		"id": respID, "object": "response", "created_at": created, "status": "in_progress",
-		"model": model, "output": []any{}, "error": nil, "incomplete_details": nil,
-		"parallel_tool_calls": true, "previous_response_id": nullableString(req.PreviousResponseID),
-		"store": req.Store,
-	}
-	_ = writeSSEEvent(w, flusher, map[string]any{
-		"type": "response.created", "response": created_at, "sequence_number": 0,
-	})
-
-	var text strings.Builder
-	var reasoning strings.Builder
-	itemOpen := false
-	seq := 1
+// responsesStreamState 维护一次 Responses 流式输出的全部可变状态。
+//
+// 拆成状态对象而不是在函数里堆局部变量：事件序号、已打开条目、工具调用状态
+// 要被"读片"与"收尾"两个阶段共享；写成一个超大函数最容易出现 seq 重复或漏发 done。
+type responsesStreamState struct {
+	// srv 用于收尾留档与时钟。
+	srv *Server
+	// w/flusher 是下游输出端。
+	w       http.ResponseWriter
+	flusher http.Flusher
+	// req 是原始入参（收尾留档要复用 previous_response_id/store）。
+	req *responsesRequest
+	// model/respID 是本条响应的对外标识。
+	model  string
+	respID string
+	// trace 记录流中读到的用量与错误。
+	trace *requestTrace
+	// created 是响应创建时间（Unix 秒）。
+	created int64
+	// itemID 固定给消息条目的 id（与 output_index 0 对应）。
+	itemID string
+	// seq 是下一条事件的 sequence_number。
+	seq int
+	// text/reasoning 累积正文与思维链。
+	text      strings.Builder
+	reasoning strings.Builder
+	// itemOpen 标记 message 条目是否已发过 output_item.added。
+	itemOpen bool
 	// toolStates 跟踪每个工具调用已发出的信息：index → 状态。
 	// Responses 要求每个 function_call 先 added、再 arguments.delta、最后 done。
-	toolStates := map[int]*responsesToolState{}
+	toolStates map[int]*responsesToolState
+	// usage 是上游终片的用量原始 JSON。
+	usage json.RawMessage
+	// finishReason 是上游给的结束原因（中间片为空）。
+	finishReason string
+}
 
-	reader := newChunkReader(body)
-	var usage json.RawMessage
-	finish := ""
-	status := "completed"
+// newResponsesStreamState 初始化流式状态；消息 id 在这里一次定好，保证 added/done 一致。
+func newResponsesStreamState(s *Server, w http.ResponseWriter, flusher http.Flusher, req *responsesRequest, model, respID string, trace *requestTrace) *responsesStreamState {
+	return &responsesStreamState{
+		srv: s, w: w, flusher: flusher, req: req, model: model, respID: respID, trace: trace,
+		created: s.now().Unix(), itemID: messageIDPrefix + newShortID(),
+		toolStates: map[int]*responsesToolState{},
+	}
+}
 
+// emit 写一条事件并递增序号。
+//
+// 所有事件都从这里走：sequence_number 只在一个地方生成，调用点不再手写，
+// 否则新增一条事件时极容易忘记 seq++ 而让 SDK 判序号断裂。
+func (st *responsesStreamState) emit(event map[string]any) {
+	event["sequence_number"] = st.seq
+	_ = writeSSEEvent(st.w, st.flusher, event)
+	st.seq++
+}
+
+// writeCreated 写 response.created（流的第一条事件）。
+func (st *responsesStreamState) writeCreated() {
+	st.emit(map[string]any{
+		fieldType: "response.created",
+		fieldResponse: map[string]any{
+			fieldID: st.respID, fieldObject: "response", fieldCreatedAt: st.created, fieldStatus: "in_progress",
+			fieldModel: st.model, fieldOutput: []any{}, fieldError: nil, "incomplete_details": nil,
+			fieldParallelToolCalls: true, fieldPreviousResponseID: nullableString(st.req.PreviousResponseID),
+			fieldStore: st.req.Store,
+		},
+	})
+}
+
+// run 读上游流直到结束；读失败时发 error 事件（流已开，无法再改状态码）。
+func (st *responsesStreamState) run(reader *chunkReader) {
 	for {
 		chunk, err := reader.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return
 		}
 		if err != nil {
-			// 流已开，只能发 error 事件让客户端知道回答不完整。
-			_ = writeSSEEvent(w, flusher, map[string]any{
-				"type": "error", "code": "upstream_stream_error", "message": err.Error(),
-				"sequence_number": seq,
+			st.emit(map[string]any{
+				fieldType: "error", "code": "upstream_stream_error", fieldMessage: err.Error(),
 			})
 			return
 		}
-		if len(chunk.Usage) > 0 {
-			usage = chunk.Usage
-			trace.addUsage(chunk.Usage)
-		}
-		if chunk.Delta.FinishReason != "" {
-			finish = chunk.Delta.FinishReason
-		}
-
-		// 思维链走独立事件名：Responses 的 reasoning 文本与 output_text 是两类增量。
-		if chunk.Delta.Reasoning != "" {
-			reasoning.WriteString(chunk.Delta.Reasoning)
-			_ = writeSSEEvent(w, flusher, map[string]any{
-				"type": "response.reasoning_text.delta", "delta": chunk.Delta.Reasoning,
-				"item_id": itemID, "output_index": 0, "content_index": 0, "sequence_number": seq,
-			})
-			seq++
-		}
-		// 工具调用增量：这是之前缺的一块，SDK 靠它才能边读边执行。
-		if len(chunk.Delta.ToolCalls) > 0 {
-			for _, tc := range parseResponseToolDeltas(chunk.Delta.ToolCalls) {
-				st, seen := toolStates[tc.Index]
-				if !seen {
-					st = &responsesToolState{
-						itemID: "fc_" + newShortID(), outputIndex: len(toolStates) + 1,
-						callID: tc.ID, name: tc.Function.Name,
-					}
-					toolStates[tc.Index] = st
-					_ = writeSSEEvent(w, flusher, map[string]any{
-						"type": "response.output_item.added", "output_index": st.outputIndex,
-						"sequence_number": seq,
-						"item": map[string]any{
-							"id": st.itemID, "type": "function_call", "status": "in_progress",
-							"call_id": st.callID, "name": st.name, "arguments": "",
-						},
-					})
-					seq++
-				}
-				// 后续增量可能只带 arguments，不带 id/name；补上更全的值。
-				if tc.ID != "" {
-					st.callID = tc.ID
-				}
-				if tc.Function.Name != "" {
-					st.name = tc.Function.Name
-				}
-				if tc.Function.Arguments != "" {
-					st.args.WriteString(tc.Function.Arguments)
-					_ = writeSSEEvent(w, flusher, map[string]any{
-						"type": "response.function_call_arguments.delta", "item_id": st.itemID,
-						"output_index": st.outputIndex, "delta": tc.Function.Arguments, "sequence_number": seq,
-					})
-					seq++
-				}
-			}
-		}
-		if chunk.Delta.Content != "" {
-			if !itemOpen {
-				// output_item.added 必须先于任何 delta：SDK 靠它建条目。
-				_ = writeSSEEvent(w, flusher, map[string]any{
-					"type": "response.output_item.added", "output_index": 0, "sequence_number": seq,
-					"item": map[string]any{
-						"id": itemID, "type": "message", "role": "assistant",
-						"status": "in_progress", "content": []any{},
-					},
-				})
-				seq++
-				itemOpen = true
-			}
-			text.WriteString(chunk.Delta.Content)
-			_ = writeSSEEvent(w, flusher, map[string]any{
-				"type": "response.output_text.delta", "delta": chunk.Delta.Content,
-				"item_id": itemID, "output_index": 0, "content_index": 0, "sequence_number": seq,
-			})
-			seq++
-		}
+		st.absorb(chunk)
+		st.emitChunk(chunk)
 	}
+}
 
-	if finish == "length" {
+// absorb 累积分片里的终态信息（用量、finish_reason），与事件写出解耦。
+func (st *responsesStreamState) absorb(chunk *chatChunk) {
+	if len(chunk.Usage) > 0 {
+		st.usage = chunk.Usage
+		st.trace.addUsage(chunk.Usage)
+	}
+	if chunk.Delta.FinishReason != "" {
+		st.finishReason = chunk.Delta.FinishReason
+	}
+}
+
+// emitChunk 按"思维链 → 工具调用 → 正文"的顺序写出一片的增量事件。
+//
+// 顺序与原实现一致：同一片里同时带工具与正文时，客户端先看到工具事件。
+func (st *responsesStreamState) emitChunk(chunk *chatChunk) {
+	// 思维链走独立事件名：Responses 的 reasoning 文本与 output_text 是两类增量。
+	if chunk.Delta.Reasoning != "" {
+		st.emitReasoning(chunk.Delta.Reasoning)
+	}
+	// 工具调用增量：这是之前缺的一块，SDK 靠它才能边读边执行。
+	if len(chunk.Delta.ToolCalls) > 0 {
+		st.emitToolDeltas(chunk.Delta.ToolCalls)
+	}
+	if chunk.Delta.Content != "" {
+		st.emitContent(chunk.Delta.Content)
+	}
+}
+
+// emitReasoning 累积并写出一条 reasoning_text.delta。
+func (st *responsesStreamState) emitReasoning(delta string) {
+	st.reasoning.WriteString(delta)
+	st.emit(map[string]any{
+		fieldType: "response.reasoning_text.delta", fieldDelta: delta,
+		fieldItemID: st.itemID, fieldOutputIndex: 0, fieldContentIndex: 0,
+	})
+}
+
+// emitContent 按需先补 output_item.added，再写 output_text.delta。
+func (st *responsesStreamState) emitContent(delta string) {
+	if !st.itemOpen {
+		// output_item.added 必须先于任何 delta：SDK 靠它建条目。
+		st.emit(map[string]any{
+			fieldType: "response.output_item.added", fieldOutputIndex: 0,
+			fieldItem: map[string]any{
+				fieldID: st.itemID, fieldType: "message", fieldRole: "assistant",
+				fieldStatus: "in_progress", fieldContent: []any{},
+			},
+		})
+		st.itemOpen = true
+	}
+	st.text.WriteString(delta)
+	st.emit(map[string]any{
+		fieldType: "response.output_text.delta", fieldDelta: delta,
+		fieldItemID: st.itemID, fieldOutputIndex: 0, fieldContentIndex: 0,
+	})
+}
+
+// emitToolDeltas 逐项处理上游 tool_calls 增量。
+func (st *responsesStreamState) emitToolDeltas(raw json.RawMessage) {
+	for _, tc := range parseResponseToolDeltas(raw) {
+		st.applyToolDelta(tc)
+	}
+}
+
+// applyToolDelta 处理单个工具增量的"首片建条目 / 后续补参数"。
+func (st *responsesStreamState) applyToolDelta(tc responseToolDelta) {
+	state, exists := st.toolStates[tc.Index]
+	if !exists {
+		state = &responsesToolState{
+			itemID: functionCallIDPrefix + newShortID(), outputIndex: len(st.toolStates) + 1,
+			callID: tc.ID, name: tc.Function.Name,
+		}
+		st.toolStates[tc.Index] = state
+		st.writeToolAdded(state)
+	}
+	// 后续增量可能只带 arguments，不带 id/name；补上更全的值。
+	if tc.ID != "" {
+		state.callID = tc.ID
+	}
+	if tc.Function.Name != "" {
+		state.name = tc.Function.Name
+	}
+	if tc.Function.Arguments != "" {
+		state.args.WriteString(tc.Function.Arguments)
+		st.emit(map[string]any{
+			fieldType: "response.function_call_arguments.delta", fieldItemID: state.itemID,
+			fieldOutputIndex: state.outputIndex, fieldDelta: tc.Function.Arguments,
+		})
+	}
+}
+
+// writeToolAdded 写第一个工具调用增量对应的 output_item.added。
+func (st *responsesStreamState) writeToolAdded(state *responsesToolState) {
+	st.emit(map[string]any{
+		fieldType: "response.output_item.added", fieldOutputIndex: state.outputIndex,
+		fieldItem: map[string]any{
+			fieldID: state.itemID, fieldType: "function_call", fieldStatus: "in_progress",
+			fieldCallID: state.callID, fieldName: state.name, fieldArguments: "",
+		},
+	})
+}
+
+// finish 写出各条目的 done、response.completed 与 [DONE]，最后按需留档。
+func (st *responsesStreamState) finish(payload map[string]any) {
+	status := "completed"
+	if st.finishReason == "length" {
 		status = "incomplete"
 	}
-	var items []any
-	if itemOpen || text.Len() > 0 {
-		item := responsesMessageItem(text.String(), reasoning.String())
-		item["id"] = itemID
-		_ = writeSSEEvent(w, flusher, map[string]any{
-			"type": "response.output_item.done", "output_index": 0, "sequence_number": seq, "item": item,
-		})
-		seq++
-		items = append(items, item)
-	}
-	if reasoning.Len() > 0 {
-		items = append(items, map[string]any{
-			"id": "rs_" + newShortID(), "type": "reasoning", "status": "completed",
-			"summary": []any{map[string]any{"type": "summary_text", "text": reasoning.String()}},
-		})
-	}
-	// 工具调用收尾：按 output_index 排序保证与 added 一致，每个都要 done。
-	for _, idx := range sortedToolIndexes(toolStates) {
-		st := toolStates[idx]
-		item := map[string]any{
-			"id": st.itemID, "type": "function_call", "status": "completed",
-			"call_id": st.callID, "name": st.name, "arguments": st.args.String(),
-		}
-		_ = writeSSEEvent(w, flusher, map[string]any{
-			"type": "response.output_item.done", "output_index": st.outputIndex,
-			"sequence_number": seq, "item": item,
-		})
-		seq++
-		items = append(items, item)
-	}
-
+	items := st.completeItems()
 	final := map[string]any{
-		"id": respID, "object": "response", "created_at": created, "status": status,
-		"model": model, "output": items, "output_text": text.String(),
-		"error": nil, "parallel_tool_calls": true,
-		"previous_response_id": nullableString(req.PreviousResponseID), "store": req.Store,
-		"usage": responsesUsage(usage),
+		fieldID: st.respID, fieldObject: "response", fieldCreatedAt: st.created, fieldStatus: status,
+		fieldModel: st.model, fieldOutput: items, fieldOutputText: st.text.String(),
+		fieldError: nil, fieldParallelToolCalls: true,
+		fieldPreviousResponseID: nullableString(st.req.PreviousResponseID), fieldStore: st.req.Store,
+		fieldUsage: responsesUsage(st.usage),
 	}
 	if status == "incomplete" {
-		final["incomplete_details"] = map[string]any{"reason": "max_output_tokens"}
+		final["incomplete_details"] = map[string]any{fieldReason: "max_output_tokens"}
 	} else {
 		final["incomplete_details"] = nil
 	}
-	_ = writeSSEEvent(w, flusher, map[string]any{
-		"type": "response.completed", "response": final, "sequence_number": seq,
-	})
-	_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	flusher.Flush()
+	st.emit(map[string]any{fieldType: "response.completed", fieldResponse: final})
+	_, _ = st.w.Write([]byte(sseDoneFrame))
+	st.flusher.Flush()
 
-	if req.Store {
-		s.persistResponse(respID, model, req.PreviousResponseID, payload, final)
+	if st.req.Store {
+		st.srv.persistResponse(st.respID, st.model, st.req.PreviousResponseID, payload, final)
 	}
+}
+
+// completeItems 收尾已打开的消息/思维链/工具条目，写各自的 output_item.done 并返回 output 数组。
+func (st *responsesStreamState) completeItems() []any {
+	var items []any
+	if st.itemOpen || st.text.Len() > 0 {
+		item := responsesMessageItem(st.text.String(), st.reasoning.String())
+		item["id"] = st.itemID
+		st.emit(map[string]any{
+			fieldType: "response.output_item.done", fieldOutputIndex: 0, fieldItem: item,
+		})
+		items = append(items, item)
+	}
+	if st.reasoning.Len() > 0 {
+		items = append(items, map[string]any{
+			fieldID: reasoningIDPrefix + newShortID(), fieldType: "reasoning", fieldStatus: "completed",
+			"summary": []any{map[string]any{fieldType: "summary_text", fieldText: st.reasoning.String()}},
+		})
+	}
+	// 工具调用收尾：按 output_index 排序保证与 added 一致，每个都要 done。
+	for _, idx := range sortedToolIndexes(st.toolStates) {
+		state := st.toolStates[idx]
+		item := map[string]any{
+			fieldID: state.itemID, fieldType: "function_call", fieldStatus: "completed",
+			fieldCallID: state.callID, fieldName: state.name, fieldArguments: state.args.String(),
+		}
+		st.emit(map[string]any{
+			fieldType: "response.output_item.done", fieldOutputIndex: state.outputIndex, fieldItem: item,
+		})
+		items = append(items, item)
+	}
+	return items
 }
 
 // handleResponseByID 处理 `GET /v1/responses/{id}`。
@@ -753,7 +884,7 @@ func (s *Server) handleDeleteResponse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id": id, "object": "response.deleted", "deleted": true,
+		fieldID: id, fieldObject: "response.deleted", "deleted": true,
 	})
 }
 
@@ -798,51 +929,79 @@ func decodeStoredMessages(requestJSON string) []any {
 
 // storedAssistantMessage 从留档的响应体里还原一条 assistant 消息。
 func storedAssistantMessage(responseJSON string) map[string]any {
-	var resp struct {
-		OutputText string `json:"output_text"`
-		Output     []struct {
-			Type    string `json:"type"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			CallID    string `json:"call_id"`
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		} `json:"output"`
-	}
+	var resp storedResponse
 	if err := json.Unmarshal([]byte(responseJSON), &resp); err != nil {
 		return nil
 	}
-	text := resp.OutputText
-	if text == "" {
-		var b strings.Builder
-		for _, item := range resp.Output {
-			for _, c := range item.Content {
-				if c.Type == "output_text" {
-					b.WriteString(c.Text)
-				}
-			}
-		}
-		text = b.String()
-	}
-	var calls []any
-	for _, item := range resp.Output {
-		if item.Type == "function_call" {
-			calls = append(calls, map[string]any{
-				"id": item.CallID, "type": "function",
-				"function": map[string]any{"name": item.Name, "arguments": item.Arguments},
-			})
-		}
-	}
+	text := storedResponseText(&resp)
+	calls := storedResponseToolCalls(&resp)
 	if text == "" && len(calls) == 0 {
 		return nil
 	}
-	msg := map[string]any{"role": "assistant", "content": text}
+	msg := map[string]any{fieldRole: "assistant", fieldContent: text}
 	if len(calls) > 0 {
 		msg["tool_calls"] = calls
 	}
 	return msg
+}
+
+// storedResponse 是留档响应体的最小视图（只取还原对话需要的字段）。
+type storedResponse struct {
+	// OutputText 是非标准便捷字段，优先用它，缺省再从 output 块里拼。
+	OutputText string `json:"output_text"`
+	// Output 是响应条目数组。
+	Output []storedResponseItem `json:"output"`
+}
+
+// storedResponseItem 是留档 output 数组里的一项。
+type storedResponseItem struct {
+	// Type 是 message/function_call/reasoning。
+	Type string `json:"type"`
+	// Content 是 message 的内容块。
+	Content []storedContentBlock `json:"content"`
+	// CallID/Name/Arguments 是 function_call 的调用信息。
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// storedContentBlock 是 message 内容块的文本视图。
+type storedContentBlock struct {
+	// Type 是 output_text 等块类型。
+	Type string `json:"type"`
+	// Text 是块文本。
+	Text string `json:"text"`
+}
+
+// storedResponseText 取留档响应的正文：优先 output_text，缺失时拼 output_text 块。
+func storedResponseText(resp *storedResponse) string {
+	if resp.OutputText != "" {
+		return resp.OutputText
+	}
+	var b strings.Builder
+	for _, item := range resp.Output {
+		for _, block := range item.Content {
+			if block.Type == "output_text" {
+				b.WriteString(block.Text)
+			}
+		}
+	}
+	return b.String()
+}
+
+// storedResponseToolCalls 从留档响应的 output 里还原 assistant.tool_calls。
+func storedResponseToolCalls(resp *storedResponse) []any {
+	var calls []any
+	for _, item := range resp.Output {
+		if item.Type != "function_call" {
+			continue
+		}
+		calls = append(calls, map[string]any{
+			fieldID: item.CallID, fieldType: "function",
+			fieldFunction: map[string]any{fieldName: item.Name, fieldArguments: item.Arguments},
+		})
+	}
+	return calls
 }
 
 // rawToText 把 JSON 字符串/数字/对象压成文本（function_call_output.output 可能是任意值）。

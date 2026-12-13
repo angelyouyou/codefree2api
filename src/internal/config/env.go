@@ -12,6 +12,44 @@ import (
 	"strings"
 )
 
+// 环境变量名常量。
+//
+// 变量名在 envSpecs、LoadWith（决定配置文件/数据目录位置）与 EnvSummary 的提示文案里
+// 多处出现；集中定义可避免改名时漏改一处，导致"帮助写了一个名字、代码只读另一个"。
+const (
+	// envPrefixCodefree 是兼容原版（codefree-o 登录态）变量的前缀。
+	envPrefixCodefree = "CODEFREE_"
+	// envPrefixCodefree2API 是本项目自有变量的前缀，避免污染用户环境。
+	envPrefixCodefree2API = "CODEFREE2API_"
+
+	// envListenAddr 沿用原版无前缀写法，保证既有部署脚本不改也能用。
+	envListenAddr = "LISTEN_ADDR"
+	// envAuthMode 选择上游凭据来源。
+	envAuthMode = envPrefixCodefree + "AUTH_MODE"
+	// envDataDir 覆盖数据目录；LoadWith 在定位配置文件前也要读它。
+	envDataDir = envPrefixCodefree2API + "DATA_DIR"
+	// envSQLitePath 沿用原版无前缀写法。
+	envSQLitePath = "SQLITE_PATH"
+	// envBaseURL 是上游基址变量（沿用 SRDCLOUD_ 前缀）。
+	envBaseURL = "SRDCLOUD_BASE_URL"
+	// envAccessToken 是上游访问令牌，只允许走环境变量或授权文件。
+	envAccessToken = envPrefixCodefree + "ACCESS_TOKEN"
+	// envUserID 是上游用户 ID。
+	envUserID = envPrefixCodefree + "USER_ID"
+	// envProjectID 是可选的上游项目 ID。
+	envProjectID = envPrefixCodefree + "PROJECT_ID"
+	// envAPIKey 是网关自身访问密钥。
+	envAPIKey = envPrefixCodefree2API + "API_KEY"
+	// envLogFile 沿用原版无前缀写法。
+	envLogFile = "LOG_FILE"
+	// envLogLevel 是最低日志级别。
+	envLogLevel = "LOG_LEVEL"
+	// envMaxConcurrent 沿用原版无前缀写法。
+	envMaxConcurrent = "MAX_CONCURRENT"
+	// envConfigFile 决定配置文件位置；在 LoadWith 中先行读取，故不进入 envSpecs。
+	envConfigFile = envPrefixCodefree + "CONFIG_FILE"
+)
+
 // envSpecs 是环境变量到字段的映射（§4.2）。
 //
 // CODEFREE_CONFIG_FILE 在 LoadWith 中先行处理（它决定文件位置），此处不再重复。
@@ -21,18 +59,18 @@ var envSpecs = []struct {
 	// field 是对应的配置字段名，最终传给 set 以记录来源。
 	field string
 }{
-	{"LISTEN_ADDR", FieldListenAddr},
-	{"CODEFREE_AUTH_MODE", FieldAuthMode},
-	{"CODEFREE2API_DATA_DIR", FieldDataDir},
-	{"SQLITE_PATH", FieldSQLitePath},
-	{"SRDCLOUD_BASE_URL", FieldBaseURL},
-	{"CODEFREE_ACCESS_TOKEN", FieldAccessToken},
-	{"CODEFREE_USER_ID", FieldUserID},
-	{"CODEFREE_PROJECT_ID", FieldProjectID},
-	{"CODEFREE2API_API_KEY", FieldAPIKey},
-	{"LOG_FILE", FieldLogFile},
-	{"LOG_LEVEL", FieldLogLevel},
-	{"MAX_CONCURRENT", FieldMaxConcurrent},
+	{envListenAddr, FieldListenAddr},
+	{envAuthMode, FieldAuthMode},
+	{envDataDir, FieldDataDir},
+	{envSQLitePath, FieldSQLitePath},
+	{envBaseURL, FieldBaseURL},
+	{envAccessToken, FieldAccessToken},
+	{envUserID, FieldUserID},
+	{envProjectID, FieldProjectID},
+	{envAPIKey, FieldAPIKey},
+	{envLogFile, FieldLogFile},
+	{envLogLevel, FieldLogLevel},
+	{envMaxConcurrent, FieldMaxConcurrent},
 }
 
 // EnvSummary 返回"环境变量 → 配置字段"的对照文本，供 -h 使用。
@@ -44,7 +82,7 @@ func EnvSummary() string {
 	for _, spec := range envSpecs {
 		fmt.Fprintf(&b, "  %-24s → %s\n", spec.key, spec.field)
 	}
-	b.WriteString("  CODEFREE_CONFIG_FILE     → 配置文件路径（在加载配置前先行处理）\n")
+	fmt.Fprintf(&b, "  %-24s → 配置文件路径（在加载配置前先行处理）\n", envConfigFile)
 	return b.String()
 }
 

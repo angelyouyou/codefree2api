@@ -33,46 +33,39 @@ func printFirewallCommandIfRequested(args []string, stdout, stderr io.Writer) (b
 	portText := ""
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		value := func() string {
-			if i+1 < len(args) {
-				i++
-				return args[i]
-			}
-			return ""
-		}
-		switch {
-		case arg == "-print-firewall-command" || arg == "--print-firewall-command":
+
+		// 开关本身没有值：只认 `-print-firewall-command` / `--print-firewall-command`，
+		// `-print-firewall-command=x` 仍按旧行为视为未请求。
+		if _, hasValue, ok := matchFlag(arg, "print-firewall-command"); ok && !hasValue {
 			requested = true
-		case arg == "-listen-addr" || arg == "--listen-addr":
-			listenAddr = value()
-		case strings.HasPrefix(arg, "-listen-addr=") || strings.HasPrefix(arg, "--listen-addr="):
-			_, after, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			listenAddr = after
-		case arg == "-port" || arg == "--port":
-			portText = value()
-		case strings.HasPrefix(arg, "-port=") || strings.HasPrefix(arg, "--port="):
-			_, after, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			portText = after
+			continue
+		}
+		if value, ok := takeFlagValue(args, &i, "listen-addr"); ok {
+			listenAddr = value
+			continue
+		}
+		if value, ok := takeFlagValue(args, &i, "port"); ok {
+			portText = value
 		}
 	}
 	if !requested {
-		return false, 0
+		return false, exitOK
 	}
 
 	port, err := firewallPort(listenAddr, portText)
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
-		return true, 2
+		return true, exitConfig
 	}
 	advice, err := desktop.FirewallAdvice(port)
 	if err != nil {
 		fmt.Fprintf(stderr, "无法生成防火墙命令：%v\n", err)
-		return true, 2
+		return true, exitConfig
 	}
 	fmt.Fprintf(stdout, "# %s\n", advice.DisplayName)
 	fmt.Fprintf(stdout, "%s\n", advice.Command)
 	fmt.Fprintf(stdout, "# %s\n", advice.Note)
-	return true, 0
+	return true, exitOK
 }
 
 // firewallPort 决定命令里该出现哪个端口。

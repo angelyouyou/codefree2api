@@ -111,9 +111,28 @@ func TestSetAliasRejectsUnknownTarget(t *testing.T) {
 
 // 别名与目录都要真的落库，重建 Catalog 后仍在（重启可用）。
 func TestCatalogPersistsAcrossReopen(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "gateway.db")
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	seedPersistedCatalog(t, path)
+	c := reopenCatalog(t, path)
 
+	if c.UsingBuiltin() {
+		t.Fatal("重开后不应回落到内置目录")
+	}
+	if c.Len() != 2 {
+		t.Fatalf("重开后应有 2 条，实际 %d", c.Len())
+	}
+	m, err := c.Resolve("GLM")
+	if err != nil {
+		t.Fatalf("重开后别名应仍生效: %v", err)
+	}
+	if m.ContextWindow != 200000 || m.MaxOutputTokens != 8192 || !m.Capabilities.Reasoning {
+		t.Fatalf("重开后字段丢失: %+v", m)
+	}
+}
+
+// seedPersistedCatalog 在一个库文件中同步两条模型、写入别名后关闭，模拟一次完整运行。
+func seedPersistedCatalog(t *testing.T, path string) {
+	t.Helper()
 	st, err := store.Open(path, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -131,31 +150,38 @@ func TestCatalogPersistsAcrossReopen(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	st2, err := store.Open(path, nil)
+// reopenCatalog 重新打开落库文件并构造 Catalog，用例结束时关闭库。
+func reopenCatalog(t *testing.T, path string) *Catalog {
+	t.Helper()
+	st, err := store.Open(path, nil)
 	if err != nil {
 		t.Fatalf("重开库失败: %v", err)
 	}
-	defer func() { _ = st2.Close() }()
-	c2 := NewCatalog(nil, st2)
-	if c2.UsingBuiltin() {
-		t.Fatal("重开后不应回落到内置目录")
-	}
-	if c2.Len() != 2 {
-		t.Fatalf("重开后应有 2 条，实际 %d", c2.Len())
-	}
-	m, err := c2.Resolve("GLM")
-	if err != nil {
-		t.Fatalf("重开后别名应仍生效: %v", err)
-	}
-	if m.ContextWindow != 200000 || m.MaxOutputTokens != 8192 || !m.Capabilities.Reasoning {
-		t.Fatalf("重开后字段丢失: %+v", m)
-	}
+	t.Cleanup(func() { _ = st.Close() })
+	return NewCatalog(nil, st)
 }
 
-// Sync 返回新增数量，且全量替换（下架的模型消失）。
+// Sync 返回新增数量，且全量替换（下架的模型消失）；空目录与已取消的 context
+// 都不能破坏现有目录。
 func TestSyncCountsAndReplaces(t *testing.T) {
 	c, st := newCatalog(t)
+	t.Run("返回新增数并全量替换", func(t *testing.T) {
+		testSyncFirstPassReplaces(t, c, st)
+	})
+	t.Run("空目录不清空现有目录", func(t *testing.T) {
+		testSyncEmptyCatalogKeepsExisting(t, c)
+	})
+	t.Run("已取消的 context 报错", func(t *testing.T) {
+		testSyncCancelledContext(t, c)
+	})
+}
+
+// testSyncFirstPassReplaces 验证首次同步新增 2、二次同步只新增 1（C），
+// 下架的 B 从目录与库中消失，且同步成功后不再标记为内置目录。
+func testSyncFirstPassReplaces(t *testing.T, c *Catalog, st *store.Store) {
+	t.Helper()
 	added, err := c.Sync(context.Background(), []Model{{ID: "A"}, {ID: "B"}})
 	if err != nil {
 		t.Fatalf("同步失败: %v", err)
@@ -179,7 +205,12 @@ func TestSyncCountsAndReplaces(t *testing.T) {
 	if got, err := st.SupportedModels(); err != nil || len(got) != 2 {
 		t.Fatalf("库内应只剩 2 条: %v %v", got, err)
 	}
+}
 
+// testSyncEmptyCatalogKeepsExisting 验证空目录同步报错且不清空现有条目
+// （避免上游抖动把客户端打成无模型）。
+func testSyncEmptyCatalogKeepsExisting(t *testing.T, c *Catalog) {
+	t.Helper()
 	// 空目录不替换（避免上游抖动把客户端打成无模型）。
 	before := c.Len()
 	if _, err := c.Sync(context.Background(), nil); err == nil {
@@ -188,6 +219,11 @@ func TestSyncCountsAndReplaces(t *testing.T) {
 	if c.Len() != before {
 		t.Fatal("空目录不得清空现有目录")
 	}
+}
+
+// testSyncCancelledContext 验证已取消的 context 让 Sync 直接返回错误。
+func testSyncCancelledContext(t *testing.T, c *Catalog) {
+	t.Helper()
 	// 取消的 context 直接返回。
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -222,6 +258,16 @@ func TestDeleteAlias(t *testing.T) {
 
 // 上游目录解析：snake_case / camelCase / {"data":[…]} / 裸数组都要能吃。
 func TestParseCatalogShapes(t *testing.T) {
+	t.Run("data 信封与字段兼容", testParseCatalogEnvelope)
+	t.Run("裸数组", testParseCatalogRawArray)
+	t.Run("坏输入报错", testParseCatalogBadInputs)
+	t.Run("部分坏条目跳过", testParseCatalogPartialEntries)
+}
+
+// testParseCatalogEnvelope 验证 {"data":[…]} 信封内 snake_case 字段、能力位、
+// 原始 JSON 保留，以及 model_id/name 这两个 camelCase 别名字段。
+func testParseCatalogEnvelope(t *testing.T) {
+	t.Helper()
 	envelope := `{"data":[
 		{"id":"GLM-5.3-TokenPlan","display_name":"GLM 5.3","context_window":200000,
 		 "max_input_tokens":180000,"max_output_tokens":8192,"owned_by":"codefree",
@@ -236,27 +282,39 @@ func TestParseCatalogShapes(t *testing.T) {
 		t.Fatalf("应有 2 条，实际 %d", len(models))
 	}
 	first := models[0]
-	if first.ID != "GLM-5.3-TokenPlan" || first.DisplayName != "GLM 5.3" || first.ContextWindow != 200000 ||
-		first.MaxInputTokens != 180000 || first.MaxOutputTokens != 8192 || !first.Capabilities.Image {
-		t.Fatalf("字段解析不符: %+v", first)
-	}
-	if len(first.Raw) == 0 || !json.Valid(first.Raw) {
-		t.Fatal("必须保留原始 JSON 以便透传扩展字段")
-	}
-	if models[1].ID != "TeleXing4.0-29B-A4B" || models[1].DisplayName != "TeleXing" {
-		t.Fatalf("model_id/name 兼容失败: %+v", models[1])
-	}
+	assertEqual(t, "id", first.ID, "GLM-5.3-TokenPlan")
+	assertEqual(t, "display_name", first.DisplayName, "GLM 5.3")
+	assertEqual(t, "context_window", first.ContextWindow, 200000)
+	assertEqual(t, "max_input_tokens", first.MaxInputTokens, 180000)
+	assertEqual(t, "max_output_tokens", first.MaxOutputTokens, 8192)
+	assertEqual(t, "capabilities.image", first.Capabilities.Image, true)
+	assertValidRawJSON(t, first.Raw)
+	assertEqual(t, "model_id 兼容", models[1].ID, "TeleXing4.0-29B-A4B")
+	assertEqual(t, "name 兼容", models[1].DisplayName, "TeleXing")
+}
 
-	// 裸数组
-	if list, err := ParseCatalog([]byte(`[{"id":"X"}]`)); err != nil || len(list) != 1 || list[0].ID != "X" {
+// testParseCatalogRawArray 验证裸数组（没有 data 信封）同样可解析。
+func testParseCatalogRawArray(t *testing.T) {
+	t.Helper()
+	list, err := ParseCatalog([]byte(`[{"id":"X"}]`))
+	if err != nil || len(list) != 1 || list[0].ID != "X" {
 		t.Fatalf("裸数组解析失败: %v %v", list, err)
 	}
-	// 坏输入
+}
+
+// testParseCatalogBadInputs 验证截断 JSON、空数组、空 data 与无 id 条目都必须报错。
+func testParseCatalogBadInputs(t *testing.T) {
+	t.Helper()
 	for _, bad := range []string{`{`, `[]`, `{"data":[]}`, `{"data":[{"display_name":"无 id"}]}`} {
 		if _, err := ParseCatalog([]byte(bad)); err == nil {
 			t.Fatalf("坏输入 %q 应报错", bad)
 		}
 	}
+}
+
+// testParseCatalogPartialEntries 验证部分坏条目时跳过坏的、保留好的。
+func testParseCatalogPartialEntries(t *testing.T) {
+	t.Helper()
 	// 部分坏条目：跳过坏的，保留好的
 	partial, err := ParseCatalog([]byte(`{"data":[{"id":"ok"},{"display_name":"no id"}]}`))
 	if err != nil || len(partial) != 1 || partial[0].ID != "ok" {
@@ -311,5 +369,22 @@ func TestCatalogConcurrentAccess(t *testing.T) {
 	wg.Wait()
 	if c.Len() != len(builtin) {
 		t.Fatalf("并发后目录不应变化: %d", c.Len())
+	}
+}
+
+// assertEqual 断言 got 与 want 相等；what 说明被检查的字段或场景。
+// 抽出来是为了让表驱动用例的循环体只保留"取值 → 断言"，不重复拼错误信息。
+func assertEqual[T comparable](t *testing.T, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s: 期望 %v 实际 %v", what, want, got)
+	}
+}
+
+// assertValidRawJSON 断言条目保留了可解析的原始 JSON（透传上游扩展字段依赖它）。
+func assertValidRawJSON(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	if len(raw) == 0 || !json.Valid(raw) {
+		t.Fatal("必须保留原始 JSON 以便透传扩展字段")
 	}
 }

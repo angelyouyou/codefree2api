@@ -112,43 +112,43 @@ func seedChain(t *testing.T, dataDir string, parentID, childID string) {
 	}
 }
 
-// TestRestartKeepsChain 验证：重启之后，链尾仍能被 HTTP 读到，且指回链首。
-func TestRestartKeepsChain(t *testing.T) {
-	useFakeSingleton(t)
-	dataDir := t.TempDir()
+// bootstrapDataDir 走一次正常启动路径创建/迁移留档库，然后干净退出。
+//
+// 三个重启用例都以"第一次运行留下的库"为前提；抽出来既避免重复，也保证每次都
+// 经过真实的启动路径（打开库 → 迁移 → 挂路由 → 启清理协程），而不是直接建表。
+func bootstrapDataDir(t *testing.T, dataDir string) {
+	t.Helper()
+	_, stop := startRun(t, dataDir)
+	stop()
+}
 
-	// 第一次运行：只是为了让库按正常启动路径创建/迁移，然后干净退出。
-	{
-		_, stop := startRun(t, dataDir)
-		stop()
-	}
-
-	seedChain(t, dataDir, "resp_parent_001", "resp_child_002")
-
-	// 第二次运行：同一个数据目录，新进程（新连接池、新迁移、新清理协程）。
-	baseURL, stop := startRun(t, dataDir)
-	defer stop()
-
-	resp, err := http.Get(baseURL + "/v1/responses/resp_child_002")
+// fetchResponse 读一个按 id 查询的响应，返回状态码与响应体。
+// 传输层失败直接终止用例；HTTP 状态由调用方决定用 Fatalf 还是 Errorf。
+func fetchResponse(t *testing.T, url, what string) (status int, body []byte) {
+	t.Helper()
+	resp, err := http.Get(url)
 	if err != nil {
-		t.Fatalf("重启后读链尾失败: %v", err)
+		t.Fatalf("%s失败: %v", what, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("重启后 GET /v1/responses/resp_child_002 应为 200，实际 %d：%s", resp.StatusCode, body)
-	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	return resp.StatusCode, body
+}
 
-	// `/v1/responses/{id}` 按 OpenAI 协议返回的是**上游那份响应体**，链关系不在里面，
-	// 所以链要靠控制台列表端点看（字段就是 parent_response_id）。
-	list, err := http.Get(baseURL + "/console/api/responses?limit=10")
+// fetchResponseParent 从控制台列表里找到指定链尾，返回它的 parent_response_id。
+//
+// 列表端点是链关系的唯一出口：/v1/responses/{id} 按 OpenAI 协议只返回上游原响应体，
+// 字段是 parent_response_id。
+func fetchResponseParent(t *testing.T, baseURL, childID string) string {
+	t.Helper()
+	resp, err := http.Get(baseURL + "/console/api/responses?limit=10")
 	if err != nil {
 		t.Fatalf("重启后读列表失败: %v", err)
 	}
-	listBody, _ := io.ReadAll(list.Body)
-	_ = list.Body.Close()
-	if list.StatusCode != http.StatusOK {
-		t.Fatalf("列表端点应为 200，实际 %d：%s", list.StatusCode, listBody)
+	listBody, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("列表端点应为 200，实际 %d：%s", resp.StatusCode, listBody)
 	}
 	var page struct {
 		Data []struct {
@@ -159,30 +159,112 @@ func TestRestartKeepsChain(t *testing.T) {
 	if err := json.Unmarshal(listBody, &page); err != nil {
 		t.Fatalf("列表响应不是 JSON：%v\n%s", err, listBody)
 	}
-	var childParent string
-	found := false
 	for _, item := range page.Data {
-		if item.ID == "resp_child_002" {
-			found = true
-			childParent = item.ParentResponseID
+		if item.ID == childID {
+			return item.ParentResponseID
 		}
 	}
-	if !found {
-		t.Fatalf("重启后列表里找不到链尾；这说明链没有跨进程存活：%s", listBody)
+	t.Fatalf("重启后列表里找不到链尾；这说明链没有跨进程存活：%s", listBody)
+	return ""
+}
+
+// TestRestartKeepsChain 验证：重启之后，链尾仍能被 HTTP 读到，且指回链首。
+func TestRestartKeepsChain(t *testing.T) {
+	useFakeSingleton(t)
+	dataDir := t.TempDir()
+
+	// 第一次运行：只是为了让库按正常启动路径创建/迁移，然后干净退出。
+	bootstrapDataDir(t, dataDir)
+
+	seedChain(t, dataDir, "resp_parent_001", "resp_child_002")
+
+	// 第二次运行：同一个数据目录，新进程（新连接池、新迁移、新清理协程）。
+	baseURL, stop := startRun(t, dataDir)
+	defer stop()
+
+	status, body := fetchResponse(t, baseURL+"/v1/responses/resp_child_002", "重启后读链尾")
+	if status != http.StatusOK {
+		t.Fatalf("重启后 GET /v1/responses/resp_child_002 应为 200，实际 %d：%s", status, body)
 	}
+
+	// `/v1/responses/{id}` 按 OpenAI 协议返回的是**上游那份响应体**，链关系不在里面，
+	// 所以链要靠控制台列表端点看（字段就是 parent_response_id）。
+	childParent := fetchResponseParent(t, baseURL, "resp_child_002")
 	if childParent != "resp_parent_001" {
 		t.Errorf("链尾的 parent_response_id 应为 resp_parent_001，实际 %q", childParent)
 	}
 
 	// 反向对照：没写过的 id 必须是 404，而不是"随便返回点什么"。
-	missing, err := http.Get(baseURL + "/v1/responses/resp_不存在")
+	missingStatus, _ := fetchResponse(t, baseURL+"/v1/responses/resp_不存在", "读不存在的 id ")
+	if missingStatus != http.StatusNotFound {
+		t.Errorf("不存在的 id 应 404，实际 %d", missingStatus)
+	}
+}
+
+// seedBulkResponses 旁路往留档库写入 total 条按秒递增的记录，模拟上一次运行的存量。
+func seedBulkResponses(t *testing.T, dataDir string, total int) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(dataDir, "codefree2api.db"), nopLogger{})
 	if err != nil {
-		t.Fatalf("读不存在的 id 失败: %v", err)
+		t.Fatalf("打开留档库失败: %v", err)
 	}
-	_ = missing.Body.Close()
-	if missing.StatusCode != http.StatusNotFound {
-		t.Errorf("不存在的 id 应 404，实际 %d", missing.StatusCode)
+	defer func() { _ = st.Close() }()
+	base := time.Now().Add(-time.Hour)
+	for i := 0; i < total; i++ {
+		rec := store.StoredResponse{
+			ID:           fmt.Sprintf("resp_bulk_%03d", i),
+			CreatedAt:    base.Add(time.Duration(i) * time.Second),
+			Model:        "codefree-chat",
+			RequestJSON:  "{}",
+			ResponseJSON: "{}",
+		}
+		if err := st.Put(rec); err != nil {
+			t.Fatalf("写入第 %d 条失败: %v", i, err)
+		}
 	}
+}
+
+// responsePage 是控制台列表端点的一页：ids 是本页条目，next 是下一页游标。
+type responsePage struct {
+	ids  []string
+	next string
+}
+
+// fetchResponsePage 请求一页列表，并校验状态码、JSON 结构与单页条数上限。
+func fetchResponsePage(t *testing.T, baseURL, cursor string, pageNo, maxPerPage int) responsePage {
+	t.Helper()
+	// 列表端点走控制台那条（/console/api/responses），因为 /v1/responses 只有
+	// POST 与按 id 读，没有"列出来"这种协议能力。
+	url := baseURL + "/console/api/responses?limit=2"
+	if cursor != "" {
+		url += "&cursor=" + cursor
+	}
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("第 %d 页请求失败: %v", pageNo, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("第 %d 页应 200，实际 %d：%s", pageNo, resp.StatusCode, body)
+	}
+	var page struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+		NextCursor string `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil {
+		t.Fatalf("第 %d 页响应不是 JSON：%v\n%s", pageNo, err, body)
+	}
+	if len(page.Data) > maxPerPage {
+		t.Errorf("每页最多 %d 条，第 %d 页返回 %d 条", maxPerPage, pageNo, len(page.Data))
+	}
+	out := responsePage{next: page.NextCursor, ids: make([]string, 0, len(page.Data))}
+	for _, item := range page.Data {
+		out.ids = append(out.ids, item.ID)
+	}
+	return out
 }
 
 // TestRestartCursorWalksAllPages 验证：跨重启后分页游标仍能从第一条走到最后一条，
@@ -190,33 +272,10 @@ func TestRestartKeepsChain(t *testing.T) {
 func TestRestartCursorWalksAllPages(t *testing.T) {
 	useFakeSingleton(t)
 	dataDir := t.TempDir()
-
-	{
-		_, stop := startRun(t, dataDir)
-		stop()
-	}
+	bootstrapDataDir(t, dataDir)
 
 	const total = 120
-	func() {
-		st, err := store.Open(filepath.Join(dataDir, "codefree2api.db"), nopLogger{})
-		if err != nil {
-			t.Fatalf("打开留档库失败: %v", err)
-		}
-		defer func() { _ = st.Close() }()
-		base := time.Now().Add(-time.Hour)
-		for i := 0; i < total; i++ {
-			rec := store.StoredResponse{
-				ID:           fmt.Sprintf("resp_bulk_%03d", i),
-				CreatedAt:    base.Add(time.Duration(i) * time.Second),
-				Model:        "codefree-chat",
-				RequestJSON:  "{}",
-				ResponseJSON: "{}",
-			}
-			if err := st.Put(rec); err != nil {
-				t.Fatalf("写入第 %d 条失败: %v", i, err)
-			}
-		}
-	}()
+	seedBulkResponses(t, dataDir, total)
 
 	baseURL, stop := startRun(t, dataDir)
 	defer stop()
@@ -225,44 +284,18 @@ func TestRestartCursorWalksAllPages(t *testing.T) {
 	cursor := ""
 	pages := 0
 	for {
-		// 列表端点走控制台那条（/console/api/responses），因为 /v1/responses 只有
-		// POST 与按 id 读，没有"列出来"这种协议能力。
-		url := baseURL + "/console/api/responses?limit=2"
-		if cursor != "" {
-			url += "&cursor=" + cursor
-		}
-		resp, err := http.Get(url)
-		if err != nil {
-			t.Fatalf("第 %d 页请求失败: %v", pages, err)
-		}
-		body, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("第 %d 页应 200，实际 %d：%s", pages, resp.StatusCode, body)
-		}
-		var page struct {
-			Data []struct {
-				ID string `json:"id"`
-			} `json:"data"`
-			NextCursor string `json:"next_cursor"`
-		}
-		if err := json.Unmarshal(body, &page); err != nil {
-			t.Fatalf("第 %d 页响应不是 JSON：%v\n%s", pages, err, body)
-		}
-		if len(page.Data) > 2 {
-			t.Errorf("每页最多 2 条，第 %d 页返回 %d 条", pages, len(page.Data))
-		}
-		for _, item := range page.Data {
-			if seen[item.ID] {
-				t.Errorf("游标翻页出现重复项 %s（会漏数据）", item.ID)
+		page := fetchResponsePage(t, baseURL, cursor, pages, 2)
+		for _, id := range page.ids {
+			if seen[id] {
+				t.Errorf("游标翻页出现重复项 %s（会漏数据）", id)
 			}
-			seen[item.ID] = true
+			seen[id] = true
 		}
 		pages++
-		if page.NextCursor == "" {
+		if page.next == "" {
 			break
 		}
-		cursor = page.NextCursor
+		cursor = page.next
 		if pages > total {
 			t.Fatalf("翻页次数 %d 超过总数 %d，游标可能没前进", pages, total)
 		}
@@ -275,49 +308,58 @@ func TestRestartCursorWalksAllPages(t *testing.T) {
 	}
 }
 
+// seedExpiredAndFresh 写入一条过期记录（两小时前，超过 1h 保留期）与一条刚写的，
+// 并在同一份库上执行清理——等价于重启后后台清理已经跑到。
+func seedExpiredAndFresh(t *testing.T, dataDir string) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(dataDir, "codefree2api.db"), nopLogger{})
+	if err != nil {
+		t.Fatalf("打开留档库失败: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	old := store.StoredResponse{
+		ID:           "resp_old_001",
+		CreatedAt:    time.Now().Add(-2 * time.Hour),
+		Model:        "codefree-chat",
+		RequestJSON:  "{}",
+		ResponseJSON: "{}",
+	}
+	fresh := store.StoredResponse{
+		ID:           "resp_fresh_001",
+		CreatedAt:    time.Now(),
+		Model:        "codefree-chat",
+		RequestJSON:  "{}",
+		ResponseJSON: "{}",
+	}
+	if err := st.Put(old); err != nil {
+		t.Fatalf("写入过期记录失败: %v", err)
+	}
+	if err := st.Put(fresh); err != nil {
+		t.Fatalf("写入新记录失败: %v", err)
+	}
+	// 跨进程的那一步：在同一份库上执行清理，等价于重启后后台清理跑到。
+	if _, err := st.Cleanup(context.Background(), time.Hour); err != nil {
+		t.Fatalf("清理失败: %v", err)
+	}
+}
+
+// assertLogOmitsDataDir 确认 gateway.log 没把数据目录绝对路径写进去：
+// 日志会跟着数据目录搬机器，旧路径会泄漏旧机器的绑定（见 store 的 log_no_path_test.go 同源约束）。
+func assertLogOmitsDataDir(t *testing.T, dataDir string) {
+	t.Helper()
+	logBytes, err := os.ReadFile(filepath.Join(dataDir, "gateway.log"))
+	if err == nil && bytes.Contains(logBytes, []byte(dataDir)) {
+		t.Errorf("gateway.log 里出现了数据目录绝对路径，搬家后日志会泄漏旧路径")
+	}
+}
+
 // TestRestartCleanupDropsExpired 验证：重启后清理任务仍会删掉超过保留期的记录，
 // 而且删的是"旧的那条"，不是"顺手清空"。
 func TestRestartCleanupDropsExpired(t *testing.T) {
 	useFakeSingleton(t)
 	dataDir := t.TempDir()
-
-	{
-		_, stop := startRun(t, dataDir)
-		stop()
-	}
-
-	// 一条两小时前的（超过 1h 保留期），一条刚写的。
-	func() {
-		st, err := store.Open(filepath.Join(dataDir, "codefree2api.db"), nopLogger{})
-		if err != nil {
-			t.Fatalf("打开留档库失败: %v", err)
-		}
-		defer func() { _ = st.Close() }()
-		old := store.StoredResponse{
-			ID:           "resp_old_001",
-			CreatedAt:    time.Now().Add(-2 * time.Hour),
-			Model:        "codefree-chat",
-			RequestJSON:  "{}",
-			ResponseJSON: "{}",
-		}
-		fresh := store.StoredResponse{
-			ID:           "resp_fresh_001",
-			CreatedAt:    time.Now(),
-			Model:        "codefree-chat",
-			RequestJSON:  "{}",
-			ResponseJSON: "{}",
-		}
-		if err := st.Put(old); err != nil {
-			t.Fatalf("写入过期记录失败: %v", err)
-		}
-		if err := st.Put(fresh); err != nil {
-			t.Fatalf("写入新记录失败: %v", err)
-		}
-		// 跨进程的那一步：在同一份库上执行清理，等价于重启后后台清理跑到。
-		if _, err := st.Cleanup(context.Background(), time.Hour); err != nil {
-			t.Fatalf("清理失败: %v", err)
-		}
-	}()
+	bootstrapDataDir(t, dataDir)
+	seedExpiredAndFresh(t, dataDir)
 
 	baseURL, stop := startRun(t, dataDir)
 	defer stop()
@@ -327,14 +369,9 @@ func TestRestartCleanupDropsExpired(t *testing.T) {
 		"resp_old_001":   http.StatusNotFound,
 		"resp_fresh_001": http.StatusOK,
 	} {
-		resp, err := http.Get(baseURL + "/v1/responses/" + id)
-		if err != nil {
-			t.Fatalf("读 %s 失败: %v", id, err)
-		}
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Errorf("%s 应返回 %d，实际 %d", id, want, resp.StatusCode)
+		status, _ := fetchResponse(t, baseURL+"/v1/responses/"+id, "读 "+id+" ")
+		if status != want {
+			t.Errorf("%s 应返回 %d，实际 %d", id, want, status)
 		}
 	}
 
@@ -342,9 +379,5 @@ func TestRestartCleanupDropsExpired(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dataDir, "codefree2api.db")); err != nil {
 		t.Errorf("清理后库文件不见了: %v", err)
 	}
-	// 顺带确认没有把绝对路径写进日志（见 store 的 log_no_path_test.go 同源约束）。
-	logBytes, err := os.ReadFile(filepath.Join(dataDir, "gateway.log"))
-	if err == nil && bytes.Contains(logBytes, []byte(dataDir)) {
-		t.Errorf("gateway.log 里出现了数据目录绝对路径，搬家后日志会泄漏旧路径")
-	}
+	assertLogOmitsDataDir(t, dataDir)
 }

@@ -75,16 +75,37 @@ func TestImportLocalAuthorizationSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("导入应成功：%v", err)
 	}
+	assertImportResult(t, res, store)
+	assertImportExchangeForm(t, ts.lastForm)
+	assertImportedCredential(t, m, clock)
+	// 落盘也要有（否则重启就白导入了）。
+	assertImportedCredentialOnDisk(t, path)
+	// 状态机：只有 cf 链的凭据必须报 authorized，且刷新判断不成立（0 次网络调用）。
+	assertImportSettlesAuthorized(t, m, ts)
+}
+
+// assertImportResult 校验导入结果标记、用户与登录态路径。
+func assertImportResult(t *testing.T, res ImportResult, store string) {
+	t.Helper()
 	if !res.Imported || res.LocalUserID != "373814" || res.StorePath != store {
 		t.Fatalf("导入结果不对：%+v", res)
 	}
-	if ts.lastForm["grant_type"] != "refresh_x_cf_token" || ts.lastForm["x_cf_refresh_token"] != "local-refresh-1" {
-		t.Fatalf("换令牌的表单不对：%v", ts.lastForm)
+}
+
+// assertImportExchangeForm 校验导入换令牌的表单与 client_secret。
+func assertImportExchangeForm(t *testing.T, form map[string]string) {
+	t.Helper()
+	if form["grant_type"] != "refresh_x_cf_token" || form["x_cf_refresh_token"] != "local-refresh-1" {
+		t.Fatalf("换令牌的表单不对：%v", form)
 	}
-	if ts.lastForm["client_secret"] == "" {
+	if form["client_secret"] == "" {
 		t.Fatal("机密客户端授权必须带 client_secret")
 	}
+}
 
+// assertImportedCredential 校验导入到内存的凭据：cf 字段、无 access_token、用户与过期时间。
+func assertImportedCredential(t *testing.T, m *Manager, clock *fakeClock) {
+	t.Helper()
 	cred, ok := m.Credential()
 	if !ok {
 		t.Fatal("导入后应有凭据")
@@ -101,7 +122,11 @@ func TestImportLocalAuthorizationSucceeds(t *testing.T) {
 	if want := clock.Now().Add(1800 * time.Second); !cred.CfTokenExpiresAt.Equal(want) {
 		t.Fatalf("cf 令牌过期时间换算错误：want %s got %s", want, cred.CfTokenExpiresAt)
 	}
+}
 
+// assertImportedCredentialOnDisk 校验落盘内容保留 cf 刷新令牌且没有凭空造出 access_token。
+func assertImportedCredentialOnDisk(t *testing.T, path string) {
+	t.Helper()
 	// 落盘也要有（否则重启就白导入了）。
 	onDisk, present, err := LoadFile(path)
 	if err != nil || !present {
@@ -110,7 +135,11 @@ func TestImportLocalAuthorizationSucceeds(t *testing.T) {
 	if onDisk.CfRefreshToken != "cf-refresh-2" || onDisk.AccessToken != "" {
 		t.Fatalf("落盘内容不对：%+v", onDisk)
 	}
+}
 
+// assertImportSettlesAuthorized 校验导入后状态为 authorized，且健康检查不会再打上游刷新 JWT。
+func assertImportSettlesAuthorized(t *testing.T, m *Manager, ts *tokenServer) {
+	t.Helper()
 	// 状态机：只有 cf 链的凭据必须报 authorized，且刷新判断不成立（0 次网络调用）。
 	snap := m.Snapshot(context.Background())
 	if snap.Status != StatusAuthorized {

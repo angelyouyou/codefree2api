@@ -53,6 +53,32 @@ var archs = []arch{
 // 段特性：已初始化数据 + 可读（资源段不需要可写/可执行）。
 const sectionCharacteristics = 0x40000040
 
+// PE/ICO 二进制结构的固定尺寸与标志位。
+//
+// 这些数字全部来自格式规范，散在函数里时无法判断"16 是头长度还是某个偏移"：
+//   - IMAGE_RESOURCE_DIRECTORY：4 个 DWORD + 2 个 WORD = 16 字节；
+//   - IMAGE_RESOURCE_DIRECTORY_ENTRY：ID + 偏移各 4 字节 = 8 字节；
+//   - IMAGE_RESOURCE_DATA_ENTRY：4 个 DWORD = 16 字节；
+//   - GRPICONDIR = 6 字节，GRPICONDIRENTRY = 14 字节；
+//   - ICO 容器头 6 字节，每个目录项 16 字节。
+const (
+	resourceDirHeaderSize  = 16
+	resourceDirEntrySize   = 8
+	resourceDataEntrySize  = 16
+	groupIconDirHeaderSize = 6
+	groupIconDirEntrySize  = 14
+	icoHeaderSize          = 6
+	icoDirEntrySize        = 16
+
+	// resourceSubdirFlag 是目录项偏移的最高位：置 1 表示指向子目录而不是数据项。
+	resourceSubdirFlag = 0x80000000
+	// resourceDirMajorVersion 是资源目录版本号。windres 产物用 4；资源管理器不校验它，
+	// 但保持与原版一致能让"重新生成的 .syso"与已提交产物逐字节可比。
+	resourceDirMajorVersion = 4
+	// icoMaxDimension 是 ICO 目录项能表达的边长上限；目录项只留 1 字节，256 写 0。
+	icoMaxDimension = 256
+)
+
 // iconImage 是 .ico 里的一张图：宽高为 0 表示 256（ICO 目录项用 1 字节存尺寸，256 存 0）。
 type iconImage struct {
 	width, height int
@@ -157,7 +183,7 @@ func describeSizes(images []iconImage) string {
 		}
 		w := im.width
 		if w == 0 {
-			w = 256
+			w = icoMaxDimension
 		}
 		out += fmt.Sprintf("%d", w)
 	}
@@ -169,7 +195,7 @@ func describeSizes(images []iconImage) string {
 // 不做转码：ICO 里的图可以是 BMP 形式的 DIB，也可以是 PNG（Vista 起支持），
 // 两者都能原样放进 RT_ICON 资源，转码只会引入无谓的损失与不确定性。
 func parseICO(b []byte) ([]iconImage, error) {
-	if len(b) < 6 {
+	if len(b) < icoHeaderSize {
 		return nil, errors.New("文件太短，不是 ICO")
 	}
 	if binary.LittleEndian.Uint16(b[0:2]) != 0 || binary.LittleEndian.Uint16(b[2:4]) != 1 {
@@ -179,12 +205,12 @@ func parseICO(b []byte) ([]iconImage, error) {
 	if count == 0 {
 		return nil, errors.New("ICO 里没有任何图像")
 	}
-	if len(b) < 6+16*count {
+	if len(b) < icoHeaderSize+icoDirEntrySize*count {
 		return nil, errors.New("ICO 目录被截断")
 	}
 	images := make([]iconImage, 0, count)
 	for i := 0; i < count; i++ {
-		e := b[6+16*i : 6+16*(i+1)]
+		e := b[icoHeaderSize+icoDirEntrySize*i : icoHeaderSize+icoDirEntrySize*(i+1)]
 		img := iconImage{
 			width:      int(e[0]),
 			height:     int(e[1]),
@@ -215,105 +241,162 @@ func buildResourceSection(images []iconImage) ([]byte, []int, error) {
 	if len(images) == 0 {
 		return nil, nil, errors.New("没有图像可写入资源")
 	}
-	n := len(images)
-	groupBlob := buildGroupIconDir(images)
+	blobs := resourceBlobs(images)
+	layout := planResourceLayout(len(images), blobs)
+	buf := make([]byte, layout.size)
+	writeResourceTree(buf, layout, len(images))
+	relocs := writeResourceData(buf, layout, blobs)
+	return buf, relocs, nil
+}
 
-	// 数据本体：先每张图一份，最后是组图标目录（顺序定了偏移才好算）。
-	blobs := make([][]byte, 0, n+1)
-	for _, im := range images {
-		blobs = append(blobs, im.data)
+// resourceLayout 记录 .rsrc 段内每个结构/数据的起始偏移。
+//
+// 资源树里每个指针都依赖前一段的长度，偏移只能在一处算：这里算一次，写入阶段全部
+// 引用它。若写入时再按公式重算一遍，任何一次改动都会让两边悄悄错位。
+type resourceLayout struct {
+	// size 是段总长度（最后一个数据块对齐之后）。
+	size int
+	// rootDir 是根目录（资源类型目录）起点。
+	rootDir int
+	// iconTypeDir 是 RT_ICON 类型目录起点。
+	iconTypeDir int
+	// groupTypeDir 是 RT_GROUP_ICON 类型目录起点。
+	groupTypeDir int
+	// leafDirs 是每个名字目录（语言表）的起点，最后一项属于组图标。
+	leafDirs []int
+	// dataEntries 是每个 IMAGE_RESOURCE_DATA_ENTRY 的起点，顺序与 leafDirs 一致。
+	dataEntries []int
+	// blobOffsets 是每个数据本体的起点，最后一个是组图标目录。
+	blobOffsets []int
+}
+
+// planResourceLayout 按 PE 资源树的固定顺序排布整段：
+// 根目录 → 类型目录 → 名字目录 → 数据项 → 数据本体。
+//
+// blobs 长度必须是 imageCount+1（最后一项是 GRPICONDIR）；每个数据块之后都按
+// DWORD 对齐，因为 PE 资源数据要求 4 字节对齐。
+func planResourceLayout(imageCount int, blobs [][]byte) resourceLayout {
+	layout := resourceLayout{
+		leafDirs:    make([]int, imageCount+1),
+		dataEntries: make([]int, imageCount+1),
+		blobOffsets: make([]int, imageCount+1),
 	}
-	blobs = append(blobs, groupBlob)
-
-	// 目录/数据项的地址先空着，第二遍再回填——布局只有一处真源，避免两边算错。
-	rootDir := 16 + 8*2
-	iconTypeDir := 16 + 8*n
-	groupTypeDir := 16 + 8*1
-	leafDirSize := 16 + 8
-	dataEntrySize := 16
-
 	off := 0
-	rootOff := off
-	off += rootDir
-	iconTypeOff := off
-	off += iconTypeDir
-	groupTypeOff := off
-	off += groupTypeDir
-	leafOffs := make([]int, n+1)
-	for i := range leafOffs {
-		leafOffs[i] = off
-		off += leafDirSize
+	layout.rootDir = off
+	// 根目录固定两项：RT_ICON(3) 与 RT_GROUP_ICON(14)，按 ID 升序排列。
+	off += resourceDirHeaderSize + 2*resourceDirEntrySize
+	layout.iconTypeDir = off
+	off += resourceDirHeaderSize + imageCount*resourceDirEntrySize
+	layout.groupTypeDir = off
+	// RT_GROUP_ICON 类型目录只有一项。
+	off += resourceDirHeaderSize + resourceDirEntrySize
+	for i := range layout.leafDirs {
+		layout.leafDirs[i] = off
+		// 每个名字目录只有一项：这些资源与语言无关，只挂中性语言。
+		off += resourceDirHeaderSize + resourceDirEntrySize
 	}
-	dataOffs := make([]int, n+1)
-	for i := range dataOffs {
-		dataOffs[i] = off
-		off += dataEntrySize
+	for i := range layout.dataEntries {
+		layout.dataEntries[i] = off
+		off += resourceDataEntrySize
 	}
-	blobOffs := make([]int, n+1)
 	for i, blob := range blobs {
-		blobOffs[i] = off
+		layout.blobOffsets[i] = off
 		off += len(blob)
 		off = align4(off)
 	}
+	layout.size = off
+	return layout
+}
 
-	buf := make([]byte, off)
-	le := binary.LittleEndian
-
-	writeDirHeader := func(at, idEntries int) {
-		// Characteristics/TimeDateStamp/Major/Minor 再往后是"命名项个数""ID 项个数"。
-		le.PutUint32(buf[at+4:], 0)                  // TimeDateStamp：0 让产物可复现
-		le.PutUint16(buf[at+8:], 4)                  // MajorVersion
-		le.PutUint16(buf[at+10:], 0)                 // MinorVersion
-		le.PutUint16(buf[at+12:], 0)                 // NumberOfNamedEntries
-		le.PutUint16(buf[at+14:], uint16(idEntries)) // NumberOfIDEntries
+// resourceBlobs 按资源树里的顺序排列数据本体：每张图标一份，最后是组图标目录。
+func resourceBlobs(images []iconImage) [][]byte {
+	blobs := make([][]byte, 0, len(images)+1)
+	for _, im := range images {
+		blobs = append(blobs, im.data)
 	}
-	writeEntry := func(at int, id uint32, target int, isDir bool) {
-		le.PutUint32(buf[at:], id)
-		val := uint32(target)
-		if isDir {
-			val |= 0x80000000
-		}
-		le.PutUint32(buf[at+4:], val)
-	}
+	return append(blobs, buildGroupIconDir(images))
+}
 
+// writeResourceTree 写根目录、两个类型目录与每个名字目录。
+//
+// 目录项里的 target 是"另一个目录的段内偏移"（最高位置 1）或"数据项的段内偏移"；
+// 两种目标共用同一个字段，所以 writeDirEntry 必须知道它写的是哪一种。
+func writeResourceTree(buf []byte, layout resourceLayout, imageCount int) {
 	// 根目录：两个类型项，按 ID 升序（3 < 14）。
-	writeDirHeader(rootOff, 2)
-	writeEntry(rootOff+16, rtIcon, iconTypeOff, true)
-	writeEntry(rootOff+24, rtGroupIcon, groupTypeOff, true)
+	writeDirHeader(buf, layout.rootDir, 2)
+	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize, rtIcon, layout.iconTypeDir, true)
+	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+resourceDirEntrySize, rtGroupIcon, layout.groupTypeDir, true)
 
-	// RT_ICON：图像 ID 从 1 开始，与组图标目录里的 nID 对应。
-	writeDirHeader(iconTypeOff, n)
-	for i := 0; i < n; i++ {
-		writeEntry(iconTypeOff+16+8*i, uint32(i+1), leafOffs[i], true)
+	// RT_ICON：图像 ID 从 1 开始，与组图标目录里的 nID 一一对应。
+	writeDirHeader(buf, layout.iconTypeDir, imageCount)
+	for i := 0; i < imageCount; i++ {
+		at := layout.iconTypeDir + resourceDirHeaderSize + i*resourceDirEntrySize
+		writeDirEntry(buf, at, uint32(i+1), layout.leafDirs[i], true)
 	}
-	// RT_GROUP_ICON：只有一项，ID 1。
-	writeDirHeader(groupTypeOff, 1)
-	writeEntry(groupTypeOff+16, 1, leafOffs[n], true)
+	// RT_GROUP_ICON：只有一项，ID 固定 1。
+	writeDirHeader(buf, layout.groupTypeDir, 1)
+	writeDirEntry(buf, layout.groupTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount], true)
 
-	// 名字目录：每个资源一项，指向自己的数据项。
-	leafIDs := make([]uint32, n+1)
-	for i := 0; i < n; i++ {
-		leafIDs[i] = uint32(i + 1)
+	// 名字目录：每个资源一项，指向自己的数据项（这里 target 不带最高位）。
+	for i, leafOff := range layout.leafDirs {
+		writeDirHeader(buf, leafOff, 1)
+		writeDirEntry(buf, leafOff+resourceDirHeaderSize, leafResourceID(i, imageCount), layout.dataEntries[i], false)
 	}
-	leafIDs[n] = 1
-	for i, leafOff := range leafOffs {
-		writeDirHeader(leafOff, 1)
-		writeEntry(leafOff+16, leafIDs[i], dataOffs[i], false)
-	}
+}
 
-	// 数据项：OffsetToData 要的是最终 RVA，这里先填段内偏移，等链接期重定位修正。
-	relocs := make([]int, 0, n+1)
-	for i, dataOff := range dataOffs {
-		le.PutUint32(buf[dataOff:], uint32(blobOffs[i]))
+// leafResourceID 返回名字目录项的 ID：图标依次是 1..n，组图标固定 1。
+//
+// 组图标的 ID 与第 1 张图标可以重名，因为两者位于不同的类型目录下。
+func leafResourceID(index, imageCount int) uint32 {
+	if index == imageCount {
+		return 1
+	}
+	return uint32(index + 1)
+}
+
+// writeResourceData 填每个 IMAGE_RESOURCE_DATA_ENTRY 并复制数据本体，返回重定位点。
+//
+// OffsetToData 要的是**最终映像的 RVA**，而 .rsrc 落在哪个 RVA 要等链接才知道：
+// 这里先填段内偏移，由 ADDR32NB 重定位在链接期修正，所以每个该字段都要记一笔 relocs。
+func writeResourceData(buf []byte, layout resourceLayout, blobs [][]byte) []int {
+	le := binary.LittleEndian
+	relocs := make([]int, 0, len(blobs))
+	for i, dataOff := range layout.dataEntries {
+		le.PutUint32(buf[dataOff:], uint32(layout.blobOffsets[i]))
 		le.PutUint32(buf[dataOff+4:], uint32(len(blobs[i])))
-		le.PutUint32(buf[dataOff+8:], 0) // CodePage：图标与语言无关
-		le.PutUint32(buf[dataOff+12:], 0)
+		le.PutUint32(buf[dataOff+8:], 0)  // CodePage：图标与语言无关
+		le.PutUint32(buf[dataOff+12:], 0) // Reserved：规范要求置 0
 		relocs = append(relocs, dataOff)
 	}
 	for i, blob := range blobs {
-		copy(buf[blobOffs[i]:], blob)
+		copy(buf[layout.blobOffsets[i]:], blob)
 	}
-	return buf, relocs, nil
+	return relocs
+}
+
+// writeDirHeader 写 IMAGE_RESOURCE_DIRECTORY 头。
+//
+// 字段顺序（偏移）：Characteristics 0、TimeDateStamp 4、MajorVersion 8、
+// MinorVersion 10、NumberOfNamedEntries 12、NumberOfIDEntries 14。Characteristics
+// 在 buf 里本来就是 0，不必写；TimeDateStamp 固定 0 让同样输入产出同样字节。
+func writeDirHeader(buf []byte, at, idEntries int) {
+	le := binary.LittleEndian
+	le.PutUint32(buf[at+4:], 0)
+	le.PutUint16(buf[at+8:], resourceDirMajorVersion)
+	le.PutUint16(buf[at+10:], 0)
+	le.PutUint16(buf[at+12:], 0)
+	le.PutUint16(buf[at+14:], uint16(idEntries))
+}
+
+// writeDirEntry 写 IMAGE_RESOURCE_DIRECTORY_ENTRY：4 字节 ID + 4 字节偏移/子目录指针。
+func writeDirEntry(buf []byte, at int, id uint32, target int, isDir bool) {
+	le := binary.LittleEndian
+	le.PutUint32(buf[at:], id)
+	val := uint32(target)
+	if isDir {
+		val |= resourceSubdirFlag
+	}
+	le.PutUint32(buf[at+4:], val)
 }
 
 // buildGroupIconDir 生成 RT_GROUP_ICON 的内容（GRPICONDIR + 每张图一行 GRPICONDIRENTRY）。
@@ -321,13 +404,13 @@ func buildResourceSection(images []iconImage) ([]byte, []int, error) {
 // 这张表是"资源管理器该拿哪几张图、各自多大"的说明书：少了它，exe 只会有一堆无主的
 // RT_ICON，图标位置显示空白。
 func buildGroupIconDir(images []iconImage) []byte {
-	buf := make([]byte, 6+14*len(images))
+	buf := make([]byte, groupIconDirHeaderSize+groupIconDirEntrySize*len(images))
 	le := binary.LittleEndian
 	le.PutUint16(buf[0:], 0) // idReserved
 	le.PutUint16(buf[2:], 1) // idType = 1（图标）
 	le.PutUint16(buf[4:], uint16(len(images)))
 	for i, im := range images {
-		p := 6 + 14*i
+		p := groupIconDirHeaderSize + groupIconDirEntrySize*i
 		buf[p] = byte(im.width) // 256 在 ICO 里就写 0，这里保持一致
 		buf[p+1] = byte(im.height)
 		buf[p+2] = byte(im.colorCount)

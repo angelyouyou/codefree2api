@@ -65,42 +65,42 @@ func TestAsset(t *testing.T) {
 
 // 内容级冒烟：验证资产确实是"这一版"的前端，而非空占位或被截断。
 func TestAssetContentSanity(t *testing.T) {
-	index, err := Asset("index.html")
-	if err != nil {
-		t.Fatalf("缺少 index.html: %v", err)
-	}
-	for _, marker := range []string{
+	index := mustAsset(t, "index.html")
+	assertAssetMarkers(t, "index.html", index, []string{
 		`id="toast"`, `id="historyRows"`, `id="chatSend"`, `id="responseSend"`,
 		"/console/app.css", "/console/app.js",
-	} {
-		if !bytes.Contains(index, []byte(marker)) {
-			t.Fatalf("index.html 缺少关键标记 %q", marker)
-		}
-	}
+	})
 
-	js, err := Asset("app.js")
-	if err != nil {
-		t.Fatalf("缺少 app.js: %v", err)
-	}
-	for _, marker := range []string{"use strict", "console-theme", "/console/api/aliases"} {
-		if !bytes.Contains(js, []byte(marker)) {
-			t.Fatalf("app.js 缺少关键标记 %q", marker)
-		}
-	}
+	js := mustAsset(t, "app.js")
+	assertAssetMarkers(t, "app.js", js, []string{"use strict", "console-theme", "/console/api/aliases"})
 
-	css, err := Asset("app.css")
-	if err != nil {
-		t.Fatalf("缺少 app.css: %v", err)
-	}
+	css := mustAsset(t, "app.css")
 	if !bytes.Contains(css, []byte("theme-dark")) {
 		t.Fatal("app.css 缺少 theme-dark 变量组")
 	}
 
-	icon, err := Asset("favicon.svg")
-	if err != nil {
-		t.Fatalf("缺少 favicon.svg: %v", err)
-	}
+	icon := mustAsset(t, "favicon.svg")
 	if !strings.HasPrefix(strings.TrimSpace(string(icon)), "<svg") {
 		t.Fatal("favicon.svg 内容不是 SVG")
+	}
+}
+
+// mustAsset 取出内嵌资产，缺失时终止当前用例。
+func mustAsset(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := Asset(name)
+	if err != nil {
+		t.Fatalf("缺少 %s: %v", name, err)
+	}
+	return data
+}
+
+// assertAssetMarkers 断言资产内容包含全部关键标记。
+func assertAssetMarkers(t *testing.T, name string, data []byte, markers []string) {
+	t.Helper()
+	for _, marker := range markers {
+		if !bytes.Contains(data, []byte(marker)) {
+			t.Fatalf("%s 缺少关键标记 %q", name, marker)
+		}
 	}
 }

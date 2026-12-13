@@ -17,6 +17,64 @@ import (
 	"time"
 )
 
+// waitForSignal 在 timeout 内等待 ch 关闭；超时即按 msg 失败。
+func waitForSignal(t *testing.T, ch <-chan struct{}, timeout time.Duration, msg string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(timeout):
+		t.Fatal(msg)
+	}
+}
+
+// assertSignalAbsent 断言 ch 在 timeout 内没有关闭；提前关闭即按 msg 失败。
+func assertSignalAbsent(t *testing.T, ch <-chan struct{}, timeout time.Duration, msg string) {
+	t.Helper()
+	select {
+	case <-ch:
+		t.Fatal(msg)
+	case <-time.After(timeout):
+	}
+}
+
+// acquireReleaseAsync 在后台排队取名额，取到后立即释放；取名额失败时把错误
+// 交给主 goroutine 断言（goroutine 里只做阻塞与清理）。
+func acquireReleaseAsync(l *Limiter, done chan struct{}, errs chan<- error) {
+	defer close(done)
+	r3, err := l.Acquire(context.Background())
+	if err != nil {
+		errs <- err
+	}
+	if r3 != nil {
+		r3()
+	}
+}
+
+// waitForLimiterIdle 轮询等待在途数归零；超过 3s 仍非零即失败。
+func waitForLimiterIdle(t *testing.T, l *Limiter) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for l.Active() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := l.Active(); got != 0 {
+		t.Fatalf("断开后名额未释放，在途 %d", got)
+	}
+}
+
+// streamUntilClosed 发起一次流式请求并读到第一块数据；ctx 取消后返回并关闭 done。
+func streamUntilClosed(ctx context.Context, url, body string, done chan<- struct{}) {
+	defer close(done)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	buf := make([]byte, 64)
+	_, _ = resp.Body.Read(buf)
+}
+
 // 上限为 0/负数 → 不限流（返回 nil，方法在 nil 上也安全）。
 func TestLimiterDisabled(t *testing.T) {
 	for _, n := range []int{0, -1} {
@@ -55,26 +113,15 @@ func TestLimiterQueues(t *testing.T) {
 
 	// 第三个：必须阻塞，直到有人释放。
 	done := make(chan struct{})
-	go func() {
-		r3, err := l.Acquire(context.Background())
-		if err != nil {
-			t.Errorf("排队后被 ctx 取消: %v", err)
-		}
-		if r3 != nil {
-			r3()
-		}
-		close(done)
-	}()
-	select {
-	case <-done:
-		t.Fatal("名额已满时第三个请求不该立即通过")
-	case <-time.After(80 * time.Millisecond):
-	}
+	errs := make(chan error, 1)
+	go acquireReleaseAsync(l, done, errs)
+	assertSignalAbsent(t, done, 80*time.Millisecond, "名额已满时第三个请求不该立即通过")
 	r1()
+	waitForSignal(t, done, 2*time.Second, "释放后排队请求未被唤醒")
 	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("释放后排队请求未被唤醒")
+	case err := <-errs:
+		t.Errorf("排队后被 ctx 取消: %v", err)
+	default:
 	}
 	r2()
 	if l.Active() != 0 {
@@ -224,11 +271,7 @@ func TestChatRespectsLimiter(t *testing.T) {
 	}
 	// 第一个进入上游；第二个应被闸门挡住（不进入上游）。
 	<-entered
-	select {
-	case <-entered:
-		t.Fatal("上限为 1 时不该有第二个请求同时进入上游")
-	case <-time.After(100 * time.Millisecond):
-	}
+	assertSignalAbsent(t, entered, 100*time.Millisecond, "上限为 1 时不该有第二个请求同时进入上游")
 	close(gate)
 	wg.Wait()
 	for i, c := range codes {
@@ -247,52 +290,24 @@ func TestStreamClientDisconnectReleasesSlot(t *testing.T) {
 		o.Limiter = NewLimiter(1)
 	})
 
+	body := `{"model":"` + modelsFirstID(t) + `","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
-		strings.NewReader(`{"model":"`+modelsFirstID(t)+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`)).WithContext(ctx)
+		strings.NewReader(body)).WithContext(ctx)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 
 	// 用真实 HTTP 客户端，确保断开发生在"读到一半"。
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		req2, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v1/chat/completions",
-			strings.NewReader(`{"model":"`+modelsFirstID(t)+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
-		resp, err := http.DefaultClient.Do(req2)
-		if err != nil {
-			return
-		}
-		defer func() { _ = resp.Body.Close() }()
-		buf := make([]byte, 64)
-		_, _ = resp.Body.Read(buf)
-	}()
+	go streamUntilClosed(ctx, srv.URL+"/v1/chat/completions", body, done)
 
 	// 等上游读取开始，再断开。
-	select {
-	case <-fc.started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("上游读取未开始")
-	}
+	waitForSignal(t, fc.started, 3*time.Second, "上游读取未开始")
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(4 * time.Second):
-		t.Fatal("客户端断开后 handler 未返回（疑似 goroutine 泄漏）")
-	}
-	select {
-	case <-fc.closed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("上游响应体未关闭（连接会泄漏）")
-	}
+	waitForSignal(t, done, 4*time.Second, "客户端断开后 handler 未返回（疑似 goroutine 泄漏）")
+	waitForSignal(t, fc.closed, 3*time.Second, "上游响应体未关闭（连接会泄漏）")
 	// 名额必须归还，否则后续请求会被永久堵死。
-	deadline := time.Now().Add(3 * time.Second)
-	for s.opts.Limiter.Active() != 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := s.opts.Limiter.Active(); got != 0 {
-		t.Fatalf("断开后名额未释放，在途 %d", got)
-	}
+	waitForLimiterIdle(t, s.opts.Limiter)
 	if _, ok := req.Context().Value(traceIDKey{}).(string); ok {
 		t.Fatal("直接构造的请求不应带 trace 上下文")
 	}

@@ -87,18 +87,9 @@ func postChat(t *testing.T, s *Server, body string, headers map[string]string) *
 	return rec
 }
 
-// 非流式：上游 content=null + reasoning_content → 归一化为 content:"" + 思维链保留。
-func TestChatNonStreamNormalizes(t *testing.T) {
-	fc := &fakeChat{body: `{"id":"chatcmpl-up","created":1796821109,"choices":[{"message":{"role":"assistant","content":null,"reasoning_content":"推理过程"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7,"prompt_tokens_details":{"audio_tokens":0,"cached_tokens":0}}}`}
-	s := newChatServer(t, fc)
-	rec := postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}],"temperature":0.3}`, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
-	}
-	var out map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
+// assertChatCompletionNormalized 断言非流式响应的形状与 content/reasoning 归一化。
+func assertChatCompletionNormalized(t *testing.T, out map[string]any) {
+	t.Helper()
 	if out["object"] != "chat.completion" {
 		t.Errorf("object 不符: %v", out["object"])
 	}
@@ -114,6 +105,11 @@ func TestChatNonStreamNormalizes(t *testing.T) {
 	if msg["reasoning_content"] != "推理过程" {
 		t.Errorf("思维链丢失: %v", msg)
 	}
+}
+
+// assertChatNonStreamPassthrough 断言 usage 细节与请求参数透传，且不输出 fingerprint。
+func assertChatNonStreamPassthrough(t *testing.T, out map[string]any, fc *fakeChat) {
+	t.Helper()
 	usage := out["usage"].(map[string]any)
 	if _, ok := usage["prompt_tokens_details"]; !ok {
 		t.Error("usage 细节应透传")
@@ -128,6 +124,22 @@ func TestChatNonStreamNormalizes(t *testing.T) {
 	if _, ok := fc.gotPayload["messages"]; !ok {
 		t.Error("messages 未透传")
 	}
+}
+
+// 非流式：上游 content=null + reasoning_content → 归一化为 content:"" + 思维链保留。
+func TestChatNonStreamNormalizes(t *testing.T) {
+	fc := &fakeChat{body: `{"id":"chatcmpl-up","created":1796821109,"choices":[{"message":{"role":"assistant","content":null,"reasoning_content":"推理过程"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7,"prompt_tokens_details":{"audio_tokens":0,"cached_tokens":0}}}`}
+	s := newChatServer(t, fc)
+	rec := postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}],"temperature":0.3}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	assertChatCompletionNormalized(t, out)
+	assertChatNonStreamPassthrough(t, out, fc)
 }
 
 // 模型别名/大小写 → canonical ID 才算真正发上游。
@@ -227,26 +239,9 @@ func TestChatUnavailable(t *testing.T) {
 	}
 }
 
-// 流式：事件序列正确、role 只发一次、[DONE] 收尾、usage 出现在终片。
-func TestChatStreamSequence(t *testing.T) {
-	fc := &fakeChat{body: "data: {\"id\":\"u1\",\"model\":\"upname\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"想\"},\"finish_reason\":\"\"}]}\n\n" +
-		"data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"你\"},\"finish_reason\":\"\"}]}\n\n" +
-		"data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"好\"},\"finish_reason\":\"stop\"}]}\n\n" +
-		"data: {\"id\":\"u1\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":2,\"total_tokens\":4}}\n\n" +
-		"data: [DONE]\n\n"}
-	s := newChatServer(t, fc)
-	rec := postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}],"stream":true}`, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Fatalf("Content-Type 不符: %q", ct)
-	}
-	body := rec.Body.String()
-	if !strings.HasSuffix(body, "data: [DONE]\n\n") {
-		t.Fatalf("应以 [DONE] 结束: %q", body[len(body)-40:])
-	}
-
+// chatStreamEvents 解析 chat 出站 SSE 文本为事件对象序列（跳过 [DONE]）。
+func chatStreamEvents(t *testing.T, body string) []map[string]any {
+	t.Helper()
 	var events []map[string]any
 	for _, line := range strings.Split(body, "\n\n") {
 		line = strings.TrimSpace(line)
@@ -259,24 +254,29 @@ func TestChatStreamSequence(t *testing.T) {
 		}
 		events = append(events, ev)
 	}
-	if len(events) != 4 {
-		t.Fatalf("应有 4 个事件（3 内容 + 1 usage），实际 %d: %s", len(events), body)
-	}
+	return events
+}
 
-	roles := 0
-	content := ""
-	reasoning := ""
+// assertChatStreamEnvelope 断言每个分片的 object/model，并确认不含 fingerprint。
+func assertChatStreamEnvelope(t *testing.T, events []map[string]any, wantModel string) {
+	t.Helper()
 	for _, ev := range events {
 		if ev["object"] != "chat.completion.chunk" {
 			t.Errorf("object 不符: %v", ev["object"])
 		}
-		if ev["model"] != modelsFirstID(t) {
+		if ev["model"] != wantModel {
 			t.Errorf("model 应回填 canonical，实际 %v", ev["model"])
 		}
 		// N-06：不输出 system_fingerprint。
 		if _, ok := ev["system_fingerprint"]; ok {
 			t.Error("不得输出 system_fingerprint")
 		}
+	}
+}
+
+// aggregateChatDeltas 汇总 role 出现次数与 content/reasoning 增量。
+func aggregateChatDeltas(events []map[string]any) (roles int, content, reasoning string) {
+	for _, ev := range events {
 		choices, _ := ev["choices"].([]any)
 		for _, c := range choices {
 			cm := c.(map[string]any)
@@ -292,6 +292,47 @@ func TestChatStreamSequence(t *testing.T) {
 			}
 		}
 	}
+	return roles, content, reasoning
+}
+
+// assertChatStreamTerminalUsage 断言最后一个分片带 usage 且 choices 为空数组。
+func assertChatStreamTerminalUsage(t *testing.T, events []map[string]any) {
+	t.Helper()
+	last := events[len(events)-1]
+	if _, ok := last["usage"]; !ok {
+		t.Error("N-05：终片应带 usage")
+	}
+	if ch, _ := last["choices"].([]any); len(ch) != 0 {
+		t.Errorf("终片 choices 应为空数组，实际 %v", ch)
+	}
+}
+
+// 流式：事件序列正确、role 只发一次、[DONE] 收尾、usage 出现在终片。
+func TestChatStreamSequence(t *testing.T) {
+	fc := &fakeChat{body: "data: {\"id\":\"u1\",\"model\":\"upname\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"想\"},\"finish_reason\":\"\"}]}\n\n" +
+		"data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"你\"},\"finish_reason\":\"\"}]}\n\n" +
+		"data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"好\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"id\":\"u1\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":2,\"total_tokens\":4}}\n\n" +
+		"data: [DONE]\n\n"}
+	s := newChatServer(t, fc)
+	wantModel := modelsFirstID(t)
+	rec := postChat(t, s, `{"model":"`+wantModel+`","messages":[{"role":"user","content":"hi"}],"stream":true}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("Content-Type 不符: %q", ct)
+	}
+	body := rec.Body.String()
+	if !strings.HasSuffix(body, "data: [DONE]\n\n") {
+		t.Fatalf("应以 [DONE] 结束: %q", body[len(body)-40:])
+	}
+	events := chatStreamEvents(t, body)
+	if len(events) != 4 {
+		t.Fatalf("应有 4 个事件（3 内容 + 1 usage），实际 %d: %s", len(events), body)
+	}
+	assertChatStreamEnvelope(t, events, wantModel)
+	roles, content, reasoning := aggregateChatDeltas(events)
 	if roles != 1 {
 		t.Errorf("N-03：role 只应出现一次，实际 %d", roles)
 	}
@@ -301,12 +342,7 @@ func TestChatStreamSequence(t *testing.T) {
 	if reasoning != "想" {
 		t.Errorf("思维链不符: %q", reasoning)
 	}
-	if _, ok := events[3]["usage"]; !ok {
-		t.Error("N-05：终片应带 usage")
-	}
-	if ch, _ := events[3]["choices"].([]any); len(ch) != 0 {
-		t.Errorf("终片 choices 应为空数组，实际 %v", ch)
-	}
+	assertChatStreamTerminalUsage(t, events)
 }
 
 // 上游没发 [DONE] → 发一个 error 事件（不伪造 [DONE]）。

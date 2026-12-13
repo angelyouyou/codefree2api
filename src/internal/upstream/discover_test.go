@@ -26,13 +26,39 @@ func TestParseProvidersNestedData(t *testing.T) {
 	if len(models) != 2 {
 		t.Fatalf("应得 2 个模型，实际 %d: %+v", len(models), models)
 	}
-	if models[0].ID != "deepseek-v4" || models[0].Name != "DeepSeek V4" ||
-		models[0].ContextWindow != 128000 || models[0].MaxOutputTokens != 8192 ||
-		!models[0].Reasoning || !models[0].Tools || models[0].Provider != "p1" {
-		t.Fatalf("模型字段不符: %+v", models[0])
+	assertNestedDataModel(t, models[0])
+	if models[1].ID != "glm-5" {
+		t.Errorf("第二项 ID 应为 glm-5，实际 %q", models[1].ID)
 	}
-	if models[1].ID != "glm-5" || models[1].ContextWindow != 200000 {
-		t.Fatalf("第二项不符: %+v", models[1])
+	if models[1].ContextWindow != 200000 {
+		t.Errorf("第二项窗口应为 200000，实际 %d", models[1].ContextWindow)
+	}
+}
+
+// assertNestedDataModel 逐字段核对形状 A 首个模型的标识、窗口与能力位。
+// 每个字段单独断言，既保留原有期望值，也避免一个长 || 表达式把复杂度顶高。
+func assertNestedDataModel(t *testing.T, got DiscoveredModel) {
+	t.Helper()
+	if got.ID != "deepseek-v4" {
+		t.Errorf("模型 ID 应为 deepseek-v4，实际 %q", got.ID)
+	}
+	if got.Name != "DeepSeek V4" {
+		t.Errorf("模型展示名应为 DeepSeek V4，实际 %q", got.Name)
+	}
+	if got.ContextWindow != 128000 {
+		t.Errorf("上下文窗口应为 128000，实际 %d", got.ContextWindow)
+	}
+	if got.MaxOutputTokens != 8192 {
+		t.Errorf("最大输出应为 8192，实际 %d", got.MaxOutputTokens)
+	}
+	if !got.Reasoning {
+		t.Errorf("capabilities.reasoning 应被识别: %+v", got)
+	}
+	if !got.Tools {
+		t.Errorf("capabilities.tools 应被识别: %+v", got)
+	}
+	if got.Provider != "p1" {
+		t.Errorf("供应商应为 p1，实际 %q", got.Provider)
 	}
 }
 

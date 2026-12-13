@@ -148,6 +148,26 @@ func TestManagerRefreshesExpiringCredential(t *testing.T) {
 	clock := newClock()
 	ts := newTokenServer(t, nil)
 	path := authPath(t)
+	writeExpiringAuthFile(t, path, clock)
+
+	m, err := NewManager(Options{Path: path, TokenURL: ts.URL, Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := m.Snapshot(context.Background())
+	assertExpiringSnapshotRefreshed(t, snap, ts)
+	// 内存与磁盘都要更新。
+	assertRefreshedMemoryCredential(t, m)
+	onDisk, present, err := LoadFile(path)
+	if err != nil || !present {
+		t.Fatalf("读取落盘凭据失败: %v present=%v", err, present)
+	}
+	assertRefreshedDiskCredential(t, onDisk, clock)
+}
+
+// writeExpiringAuthFile 写入一份访问令牌即将过期（<60s 余量）的凭据文件。
+func writeExpiringAuthFile(t *testing.T, path string, clock *fakeClock) {
+	t.Helper()
 	writeAuthFile(t, path, Credential{
 		AccessToken:           "old-token",
 		RefreshToken:          "old-refresh",
@@ -155,12 +175,11 @@ func TestManagerRefreshesExpiringCredential(t *testing.T) {
 		AccessTokenExpiresAt:  clock.Now().Add(30 * time.Second), // < 60s 余量
 		RefreshTokenExpiresAt: clock.Now().Add(24 * time.Hour),
 	})
+}
 
-	m, err := NewManager(Options{Path: path, TokenURL: ts.URL, Now: clock.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	snap := m.Snapshot(context.Background())
+// assertExpiringSnapshotRefreshed 校验 Snapshot 触发一次刷新且表单使用旧 refresh token。
+func assertExpiringSnapshotRefreshed(t *testing.T, snap Snapshot, ts *tokenServer) {
+	t.Helper()
 	if snap.Status != StatusAuthorized {
 		t.Fatalf("刷新后应为 authorized，实际 %q（%s）", snap.Status, snap.LastError)
 	}
@@ -170,15 +189,21 @@ func TestManagerRefreshesExpiringCredential(t *testing.T) {
 	if ts.lastForm["grant_type"] != "refresh_token" || ts.lastForm["refresh_token"] != "old-refresh" {
 		t.Fatalf("刷新表单不符: %v", ts.lastForm)
 	}
+}
+
+// assertRefreshedMemoryCredential 校验内存里的凭据已换成新令牌。
+func assertRefreshedMemoryCredential(t *testing.T, m *Manager) {
+	t.Helper()
 	// 内存与磁盘都要更新。
 	cred, ok := m.Credential()
 	if !ok || cred.AccessToken != "new-token" || cred.RefreshToken != "new-refresh" {
 		t.Fatalf("内存凭据未更新: %+v", cred)
 	}
-	onDisk, present, err := LoadFile(path)
-	if err != nil || !present {
-		t.Fatalf("读取落盘凭据失败: %v present=%v", err, present)
-	}
+}
+
+// assertRefreshedDiskCredential 校验落盘凭据已更新，且过期时间按 3600s 换算。
+func assertRefreshedDiskCredential(t *testing.T, onDisk Credential, clock *fakeClock) {
+	t.Helper()
 	if onDisk.AccessToken != "new-token" {
 		t.Fatalf("落盘未更新: %+v", onDisk)
 	}

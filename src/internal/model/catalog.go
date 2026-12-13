@@ -28,6 +28,12 @@ import (
 // ErrUnknownModel 表示请求了目录中不存在的模型（API 层按协议族映射 400/404）。
 var ErrUnknownModel = errors.New("unknown model")
 
+// defaultOwnedBy 是目录条目的默认归属方。
+//
+// 上游条目可能省略 owned_by；展示层与持久化回读都依赖这个值保持稳定，
+// 因此不允许在 Sync 与 ParseModel 里各写一份字面量。
+const defaultOwnedBy = "codefree"
+
 // Logger 是 model 需要的最小日志能力（与 api/store 同形，避免跨包耦合）。
 type Logger interface {
 	// Debug 输出调试记录。
@@ -114,37 +120,63 @@ func NewCatalog(log Logger, p Persistence) *Catalog {
 
 // load 从持久化恢复；任何错误都只告警（目录必须有可用内容才能对外服务）。
 func (c *Catalog) load() {
-	if c.store != nil {
-		if recs, err := c.store.SupportedModels(); err != nil {
-			c.warn("读取模型目录失败，使用内置列表", "err", err)
-		} else if len(recs) > 0 {
-			for _, rec := range recs {
-				m, err := ParseModel([]byte(rec.JSON))
-				if err != nil {
-					// 单条坏数据不应拖垮整个目录：跳过并告警。
-					c.warn("跳过无法解析的目录条目", "id", rec.ID, "err", err)
-					continue
-				}
-				if m.ID == "" {
-					m.ID = rec.ID
-				}
-				c.models[normalizeKey(m.ID)] = m
-			}
-		}
-		if aliases, err := c.store.Aliases(); err != nil {
-			c.warn("读取模型别名失败", "err", err)
-		} else {
-			for _, a := range aliases {
-				c.aliases[normalizeKey(a.Alias)] = a.Target
-			}
-		}
+	if c.store == nil {
+		c.loadBuiltin()
+		return
 	}
+	c.loadStoredModels()
+	c.loadStoredAliases()
 	if len(c.models) == 0 {
-		for _, m := range builtinModels() {
-			c.models[normalizeKey(m.ID)] = m
-		}
-		c.usingBuiltin = true
+		c.loadBuiltin()
 	}
+}
+
+// loadStoredModels 把持久化的目录条目读进内存；单条坏数据只跳过并告警。
+func (c *Catalog) loadStoredModels() {
+	recs, err := c.store.SupportedModels()
+	if err != nil {
+		c.warn("读取模型目录失败，使用内置列表", "err", err)
+		return
+	}
+	for _, rec := range recs {
+		c.loadModelRecord(rec)
+	}
+}
+
+// loadModelRecord 解析并登记一条持久化条目。
+//
+// 记录里的 ID 是兜底：老数据 JSON 可能缺 id，但数据库列里有；缺了就让条目
+// 无法被 Resolve，等于白存。单条解析失败只跳过，不拖垮整个目录。
+func (c *Catalog) loadModelRecord(rec store.ModelSpec) {
+	m, err := ParseModel([]byte(rec.JSON))
+	if err != nil {
+		c.warn("跳过无法解析的目录条目", "id", rec.ID, "err", err)
+		return
+	}
+	if m.ID == "" {
+		m.ID = rec.ID
+	}
+	c.models[normalizeKey(m.ID)] = m
+}
+
+// loadStoredAliases 把持久化别名读进内存；读取失败只告警，别名可稍后重建。
+func (c *Catalog) loadStoredAliases() {
+	aliases, err := c.store.Aliases()
+	if err != nil {
+		c.warn("读取模型别名失败", "err", err)
+		return
+	}
+	for _, a := range aliases {
+		c.aliases[normalizeKey(a.Alias)] = a.Target
+	}
+}
+
+// loadBuiltin 用编译期内置列表填充空目录，并标记"当前是兜底目录"。
+func (c *Catalog) loadBuiltin() {
+	for _, m := range builtinModels() {
+		c.models[normalizeKey(m.ID)] = m
+	}
+	c.usingBuiltin = true
 }
 
 // List 返回按 ID 升序排列的目录副本。
@@ -267,18 +299,31 @@ func (c *Catalog) Sync(ctx context.Context, models []Model) (int, error) {
 		return 0, errors.New("上游目录为空，已保留现有目录")
 	}
 
+	next, records := buildCatalog(models)
+	if len(next) == 0 {
+		return 0, errors.New("上游目录没有有效模型，已保留现有目录")
+	}
+
+	added := c.countAdded(next)
+	c.persistCatalog(records)
+	c.mu.Lock()
+	c.models = next
+	c.usingBuiltin = false
+	c.mu.Unlock()
+	return added, nil
+}
+
+// buildCatalog 归一化上游条目，生成内存目录与待持久化的记录。
+//
+// 记录里的 Raw 优先用上游原始 JSON；调用方只给结构化字段时才按上游字段名重新
+// 序列化。两条路径都必须让 ParseModel 能原样读回，否则重开库就丢上下文窗口。
+func buildCatalog(models []Model) (map[string]Model, []store.ModelSpec) {
 	next := make(map[string]Model, len(models))
 	records := make([]store.ModelSpec, 0, len(models))
 	for _, m := range models {
-		m.ID = strings.TrimSpace(m.ID)
+		m = normalizeModel(m)
 		if m.ID == "" {
 			continue
-		}
-		if m.DisplayName == "" {
-			m.DisplayName = m.ID
-		}
-		if m.OwnedBy == "" {
-			m.OwnedBy = "codefree"
 		}
 		next[normalizeKey(m.ID)] = m
 		raw := m.Raw
@@ -290,30 +335,47 @@ func (c *Catalog) Sync(ctx context.Context, models []Model) (int, error) {
 		}
 		records = append(records, store.ModelSpec{ID: m.ID, JSON: string(raw)})
 	}
-	if len(next) == 0 {
-		return 0, errors.New("上游目录没有有效模型，已保留现有目录")
-	}
+	return next, records
+}
 
+// normalizeModel 补齐条目的展示名与归属方，并去掉 ID 两侧空白。
+//
+// 空 ID 的条目由调用方过滤；这里只负责"有 ID 时其余字段可用"。
+func normalizeModel(m Model) Model {
+	m.ID = strings.TrimSpace(m.ID)
+	if m.DisplayName == "" {
+		m.DisplayName = m.ID
+	}
+	if m.OwnedBy == "" {
+		m.OwnedBy = defaultOwnedBy
+	}
+	return m
+}
+
+// countAdded 统计本次同步相对旧目录新增的模型数（下架的不计入）。
+func (c *Catalog) countAdded(next map[string]Model) int {
 	added := 0
 	c.mu.RLock()
+	defer c.mu.RUnlock()
 	for k := range next {
 		if _, ok := c.models[k]; !ok {
 			added++
 		}
 	}
-	c.mu.RUnlock()
+	return added
+}
 
-	if c.store != nil {
-		if err := c.store.SetSupportedModels(records); err != nil {
-			// 落库失败不回滚内存：本次会话可用，只是重启后回到旧目录。
-			c.warn("模型目录落库失败", "err", err)
-		}
+// persistCatalog 落库；失败只告警，不回滚内存。
+//
+// 写库失败不该让正在服务的请求失败：本次会话用新目录，重启后回到旧目录，
+// 最多丢一次同步结果（§7）。
+func (c *Catalog) persistCatalog(records []store.ModelSpec) {
+	if c.store == nil {
+		return
 	}
-	c.mu.Lock()
-	c.models = next
-	c.usingBuiltin = false
-	c.mu.Unlock()
-	return added, nil
+	if err := c.store.SetSupportedModels(records); err != nil {
+		c.warn("模型目录落库失败", "err", err)
+	}
 }
 
 // wireModel 是目录条目的序列化形态，字段名与上游一致（供 ParseModel 回读）。
@@ -383,7 +445,7 @@ func ParseModel(raw []byte) (Model, error) {
 		ContextWindow:   payload.ContextWindow,
 		MaxInputTokens:  payload.MaxInputTokens,
 		MaxOutputTokens: payload.MaxOutput,
-		OwnedBy:         firstNonEmpty(payload.OwnedBy, "codefree"),
+		OwnedBy:         firstNonEmpty(payload.OwnedBy, defaultOwnedBy),
 		Capabilities: Capabilities{
 			Image:     payload.Capabilities.Image,
 			Reasoning: payload.Capabilities.Reasoning,

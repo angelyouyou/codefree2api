@@ -44,6 +44,16 @@ type DiscoveredModel struct {
 // ErrNoModels 表示上游连通但没解析出任何模型。
 var ErrNoModels = errors.New("上游未返回可识别的模型列表")
 
+// 模型协议名（小写后比较）。
+//
+// 上游从不把 tools 写进 protocols（见 toDiscovered 的说明），所以这三个值就是
+// "该模型可当 chat 用"的全部判据；散在 switch 里容易漏改其中一个。
+const (
+	protocolChat         = "chat"
+	protocolTools        = "tools"
+	protocolFunctionCall = "function_call"
+)
+
 // clientModelEntry 是 E-03 `data[]` 的真实字段形状（2026-12-10 实测）。
 //
 // 全字段都在真实响应里出现过，但解析时仍然允许缺失：
@@ -91,8 +101,7 @@ func (c *Client) FetchClientModels(ctx context.Context) ([]DiscoveredModel, erro
 
 // ParseClientModels 解析 E-03 的响应体。导出以便用真实抓包样例测试。
 func ParseClientModels(raw []byte) ([]DiscoveredModel, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
+	if isEmptyModelPayload(raw) {
 		return nil, ErrNoModels
 	}
 	var payload clientVersionsPayload
@@ -152,7 +161,7 @@ func (e clientModelEntry) toDiscovered() (DiscoveredModel, bool) {
 	//（上游从不写，照旧规则会让所有模型都报 tools=false，客户端据此把工具面板关掉）。
 	for _, p := range e.Protocols {
 		switch strings.ToLower(strings.TrimSpace(p)) {
-		case "chat", "tools", "function_call":
+		case protocolChat, protocolTools, protocolFunctionCall:
 			out.Tools = true
 		}
 	}
@@ -212,66 +221,99 @@ func (c *Client) FetchProviders(ctx context.Context) ([]DiscoveredModel, error) 
 
 // ParseProviders 解析 E-02 的响应体。导出以便用固定样例测试（不必起 HTTP 服务）。
 func ParseProviders(raw []byte) ([]DiscoveredModel, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
+	if isEmptyModelPayload(raw) {
 		return nil, ErrNoModels
 	}
 
-	var payload providersPayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		// 也可能是顶层裸数组（供应商数组或模型数组），下面继续尝试。
-		payload = providersPayload{}
-	}
-
-	models := make([]DiscoveredModel, 0, 8)
-
-	// ① 供应商条目里挂模型。
-	for _, p := range payload.entries() {
-		providerID := firstNonEmpty(p.ID, p.Code, p.ProviderID, p.Name)
-		for _, m := range append(append([]any{}, p.Models...), p.ModelList...) {
-			if dm, ok := decodeModelEntry(m, providerID); ok {
-				models = append(models, dm)
-			}
-		}
-	}
-	// ② 顶层/结果里直接给模型数组。
-	for _, m := range append(append([]any{}, payload.Models...), payload.Result.Models...) {
-		if dm, ok := decodeModelEntry(m, ""); ok {
-			models = append(models, dm)
-		}
-	}
-	if len(models) > 0 {
+	// ① + ② 标准包装：供应商条目挂模型，或顶层/result 里直接给模型数组。
+	// 先试包装形态；解析失败时 payload 退化为零值，下面继续按裸数组尝试。
+	if models := modelsFromPayload(parseProvidersPayload(raw)); len(models) > 0 {
 		return dedupeModels(models), nil
 	}
 
-	// ③ 顶层裸数组：先按供应商数组试，再按模型数组试。
-	var providers []providerEntry
-	if err := json.Unmarshal(raw, &providers); err == nil && len(providers) > 0 {
-		for _, p := range providers {
-			providerID := firstNonEmpty(p.ID, p.Code, p.ProviderID, p.Name)
-			for _, m := range append(append([]any{}, p.Models...), p.ModelList...) {
-				if dm, ok := decodeModelEntry(m, providerID); ok {
-					models = append(models, dm)
-				}
-			}
-		}
-		if len(models) > 0 {
-			return dedupeModels(models), nil
-		}
+	// ③ 顶层裸数组：先按供应商数组试。
+	if models := modelsFromProviders(decodeProviderArray(raw)); len(models) > 0 {
+		return dedupeModels(models), nil
 	}
 
-	var entries []any
-	if err := json.Unmarshal(raw, &entries); err == nil {
-		for _, m := range entries {
-			if dm, ok := decodeModelEntry(m, ""); ok {
-				models = append(models, dm)
-			}
-		}
-	}
+	// ④ 再按模型数组试（纯字符串或对象都可以）。
+	models := modelsFromAny(decodeAnyArray(raw), "")
 	if len(models) == 0 {
 		return nil, ErrNoModels
 	}
 	return dedupeModels(models), nil
+}
+
+// isEmptyModelPayload 报告响应体是否为空/JSON null；这两种都算"没有目录"。
+func isEmptyModelPayload(raw []byte) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed == "" || trimmed == "null"
+}
+
+// parseProvidersPayload 解析标准包装；解析失败时返回零值，让调用方继续尝试裸数组。
+//
+// 不把错误往上抛是 E-02 的容错约定：上游换个包装不应该让网关起不来。
+func parseProvidersPayload(raw []byte) providersPayload {
+	var payload providersPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return providersPayload{}
+	}
+	return payload
+}
+
+// modelsFromPayload 汇总标准包装里所有可能的模型来源，保持"供应商在前、散装在后"的原顺序。
+func modelsFromPayload(p providersPayload) []DiscoveredModel {
+	models := modelsFromProviders(p.entries())
+	models = append(models, modelsFromAny(p.Models, "")...)
+	models = append(models, modelsFromAny(p.Result.Models, "")...)
+	return models
+}
+
+// modelsFromProviders 把供应商数组摊平成模型列表。
+func modelsFromProviders(providers []providerEntry) []DiscoveredModel {
+	var models []DiscoveredModel
+	for _, p := range providers {
+		models = append(models, modelsFromProvider(p)...)
+	}
+	return models
+}
+
+// modelsFromProvider 解析一个供应商；模型可能挂在 `models` 或 `modelList` 下，两个都收。
+func modelsFromProvider(p providerEntry) []DiscoveredModel {
+	providerID := firstNonEmpty(p.ID, p.Code, p.ProviderID, p.Name)
+	entries := make([]any, 0, len(p.Models)+len(p.ModelList))
+	entries = append(entries, p.Models...)
+	entries = append(entries, p.ModelList...)
+	return modelsFromAny(entries, providerID)
+}
+
+// modelsFromAny 逐条解析宽松模型条目；解析不出的条目直接跳过而不是让整批失败。
+func modelsFromAny(entries []any, providerID string) []DiscoveredModel {
+	models := make([]DiscoveredModel, 0, len(entries))
+	for _, m := range entries {
+		if dm, ok := decodeModelEntry(m, providerID); ok {
+			models = append(models, dm)
+		}
+	}
+	return models
+}
+
+// decodeProviderArray 尝试把顶层裸数组解析成供应商数组；失败返回 nil。
+func decodeProviderArray(raw []byte) []providerEntry {
+	var providers []providerEntry
+	if err := json.Unmarshal(raw, &providers); err != nil {
+		return nil
+	}
+	return providers
+}
+
+// decodeAnyArray 尝试把顶层裸数组解析成任意模型条目数组；失败返回 nil。
+func decodeAnyArray(raw []byte) []any {
+	var entries []any
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return nil
+	}
+	return entries
 }
 
 // entries 汇总所有可能的供应商容器字段。
@@ -293,45 +335,63 @@ func (p providersPayload) entries() []providerEntry {
 func decodeModelEntry(v any, providerID string) (DiscoveredModel, bool) {
 	switch t := v.(type) {
 	case string:
-		id := strings.TrimSpace(t)
-		if id == "" {
-			return DiscoveredModel{}, false
-		}
-		return DiscoveredModel{ID: id, Name: id, Provider: providerID}, true
+		return decodeStringModel(t, providerID)
 	case map[string]any:
-		raw, err := json.Marshal(t)
-		if err != nil {
-			return DiscoveredModel{}, false
-		}
-		var entry modelEntry
-		if err := json.Unmarshal(raw, &entry); err != nil {
-			return DiscoveredModel{}, false
-		}
-		id := firstNonEmpty(entry.Model, entry.ID, entry.Name)
-		if id == "" {
-			return DiscoveredModel{}, false
-		}
-		out := DiscoveredModel{
-			ID:              id,
-			Name:            firstNonEmpty(entry.DisplayName, entry.Name, id),
-			Provider:        providerID,
-			ContextWindow:   firstPositive(entry.ContextLength, entry.ContextWindow),
-			MaxOutputTokens: firstPositive(entry.MaxTokens, entry.MaxOutputTokens),
-		}
-		if entry.Capabilities.Reasoning != nil {
-			out.Reasoning = *entry.Capabilities.Reasoning
-		} else if entry.SupportsReasoning != nil {
-			out.Reasoning = *entry.SupportsReasoning
-		}
-		if entry.Capabilities.Tools != nil {
-			out.Tools = *entry.Capabilities.Tools
-		} else if entry.SupportsTools != nil {
-			out.Tools = *entry.SupportsTools
-		}
-		return out, true
+		return decodeObjectModel(t, providerID)
 	default:
 		return DiscoveredModel{}, false
 	}
+}
+
+// decodeStringModel 处理"目录只给 ID 列表"的形态：ID 同时充当展示名。
+func decodeStringModel(s, providerID string) (DiscoveredModel, bool) {
+	id := strings.TrimSpace(s)
+	if id == "" {
+		return DiscoveredModel{}, false
+	}
+	return DiscoveredModel{ID: id, Name: id, Provider: providerID}, true
+}
+
+// decodeObjectModel 处理对象形态。
+//
+// 借道 json.Marshal → json.Unmarshal 而不是手写字段映射：条目来自 `[]any`，
+// 直接转成结构体能复用 modelEntry 的 json tag 与零值语义，也避免每个字段都判一次类型。
+func decodeObjectModel(obj map[string]any, providerID string) (DiscoveredModel, bool) {
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return DiscoveredModel{}, false
+	}
+	var entry modelEntry
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return DiscoveredModel{}, false
+	}
+	id := firstNonEmpty(entry.Model, entry.ID, entry.Name)
+	if id == "" {
+		return DiscoveredModel{}, false
+	}
+	return DiscoveredModel{
+		ID:              id,
+		Name:            firstNonEmpty(entry.DisplayName, entry.Name, id),
+		Provider:        providerID,
+		ContextWindow:   firstPositive(entry.ContextLength, entry.ContextWindow),
+		MaxOutputTokens: firstPositive(entry.MaxTokens, entry.MaxOutputTokens),
+		Reasoning:       firstOptionalBool(entry.Capabilities.Reasoning, entry.SupportsReasoning),
+		Tools:           firstOptionalBool(entry.Capabilities.Tools, entry.SupportsTools),
+	}, true
+}
+
+// firstOptionalBool 取第一个显式给出的布尔值；都没给时按 false。
+//
+// 必须区分"指针为 nil（上游未提供）"与"指针指向 false（上游明确说不支持）"，
+// 所以不能把两个字段直接 OR 起来。
+func firstOptionalBool(preferred, fallback *bool) bool {
+	if preferred != nil {
+		return *preferred
+	}
+	if fallback != nil {
+		return *fallback
+	}
+	return false
 }
 
 // dedupeModels 按 ID 去重并保持首次出现顺序（同一模型可能挂在多个供应商下）。

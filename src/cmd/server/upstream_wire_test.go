@@ -57,6 +57,44 @@ func newTestAuthManager(t *testing.T) *auth.Manager {
 	return mgr
 }
 
+// newUpstreamTestClient 按测试服务器地址构造真实客户端（固定 app id 与 base64 密钥）。
+func newUpstreamTestClient(t *testing.T, baseURL string) *upstream.Client {
+	t.Helper()
+	client, err := upstream.New(upstream.Options{
+		BaseURL: baseURL, AppID: auth.DefaultClientID,
+		SigningSecret: "c2VjcmV0", // "secret"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+// assertCatalogModelFields 校验同步后目录里单个模型的字段映射（长度、能力、归属）。
+func assertCatalogModelFields(t *testing.T, cat *model.Catalog, id string) {
+	t.Helper()
+	got, err := cat.Resolve(id)
+	if err != nil {
+		t.Fatalf("解析模型失败: %v", err)
+	}
+	if got.ContextWindow != 128000 || got.MaxOutputTokens != 8192 ||
+		!got.Capabilities.Reasoning || !got.Capabilities.Tools || got.OwnedBy != "p1" {
+		t.Fatalf("目录字段映射不符: %+v", got)
+	}
+}
+
+// assertResyncAddsNothing 校验同一份目录再次同步不产生新增（条数为 0）。
+func assertResyncAddsNothing(t *testing.T, client *upstream.Client, cat *model.Catalog, lg *testLogger) {
+	t.Helper()
+	n2, err := syncCatalog(context.Background(), client, cat, lg)
+	if err != nil {
+		t.Fatalf("第二次同步失败: %v", err)
+	}
+	if n2 != 0 {
+		t.Fatalf("重复同步不应新增，实际 %d", n2)
+	}
+}
+
 // 同步成功：上游模型写进目录，条数为**新增**条数，目录不再标记为内置。
 func TestSyncCatalogSuccess(t *testing.T) {
 	srv := providersServer(t, `{"data":[{"id":"p1","models":[
@@ -64,13 +102,7 @@ func TestSyncCatalogSuccess(t *testing.T) {
 		 "capabilities":{"reasoning":true,"tools":true}},
 		{"model":"glm-5","context_length":200000}
 	]}]}`)
-	client, err := upstream.New(upstream.Options{
-		BaseURL: srv.URL, AppID: auth.DefaultClientID,
-		SigningSecret: "c2VjcmV0", // "secret"
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := newUpstreamTestClient(t, srv.URL)
 	cat := model.NewCatalog(&testLogger{}, nil)
 	lg := &testLogger{}
 
@@ -84,22 +116,9 @@ func TestSyncCatalogSuccess(t *testing.T) {
 	if cat.UsingBuiltin() {
 		t.Error("同步成功后不该再标记为内置目录")
 	}
-	got, err := cat.Resolve("deepseek-v4")
-	if err != nil {
-		t.Fatalf("解析模型失败: %v", err)
-	}
-	if got.ContextWindow != 128000 || got.MaxOutputTokens != 8192 ||
-		!got.Capabilities.Reasoning || !got.Capabilities.Tools || got.OwnedBy != "p1" {
-		t.Fatalf("目录字段映射不符: %+v", got)
-	}
+	assertCatalogModelFields(t, cat, "deepseek-v4")
 	// 再次同步同一份目录：没有新增，条数为 0。
-	n2, err := syncCatalog(context.Background(), client, cat, lg)
-	if err != nil {
-		t.Fatalf("第二次同步失败: %v", err)
-	}
-	if n2 != 0 {
-		t.Fatalf("重复同步不应新增，实际 %d", n2)
-	}
+	assertResyncAddsNothing(t, client, cat, lg)
 }
 
 // 缺密钥：错误信息必须点名环境变量，用户才知道该配什么。

@@ -30,17 +30,45 @@ const (
 
 // 默认值（§4.2）。
 const (
-	DefaultListenAddr    = "127.0.0.1:7864"
-	DefaultBaseURL       = "https://www.srdcloud.cn"
+	// defaultListenPort 是默认监听端口。单独命名，让测试与帮助文本引用同一来源，
+	// 避免"文档写 7864、代码改 7865"这类漂移。
+	defaultListenPort = "7864"
+	// DefaultListenAddr 是默认监听地址，只绑回环，避免装好即暴露到局域网。
+	DefaultListenAddr = "127.0.0.1:" + defaultListenPort
+	// DefaultBaseURL 是上游默认基址（末尾不带斜杠，拼路径不会出现 //）。
+	DefaultBaseURL = "https://www.srdcloud.cn"
+	// DefaultClientVersion 是上报给上游的默认客户端版本，决定能力下发。
 	DefaultClientVersion = "1.9.0"
+	// DefaultMaxConcurrent 是默认上游并发上限。
 	DefaultMaxConcurrent = 8
-	DefaultRetention     = 168 * time.Hour
+	// defaultRetentionHours 是响应留档默认保留小时数；写成具名常量是为了让
+	// "168h" 的来历可读，而不是一个裸数字。
+	defaultRetentionHours = 168
+	// DefaultRetention 是响应留档默认保留时长。
+	DefaultRetention = defaultRetentionHours * time.Hour
 	// DefaultLogLevel 是默认日志级别：info（debug 需显式开启，避免默认刷盘）。
 	DefaultLogLevel = "info"
 	// DefaultImportLocalAuth 与原版一致：原版 -help 里该 bool flag 没有 "(default true)"，
 	// 即默认 false（2026-12-10 复验原版 -help）。我们此前误写成 true 并声称"与原版一致"，已改正。
 	// 这样"装好就能用"，不需要用户先手工登录。
 	DefaultImportLocalAuth = false
+)
+
+// 默认文件名与目录名，被配置文件定位、派生路径与兜底数据目录共用。
+//
+// 提成常量而不是散落字面量：这些名字一旦改动，会同时影响默认配置查找与运行时文件落点，
+// 必须只有一处定义。
+const (
+	// defaultConfigFileName 是默认配置文件基名（数据目录与 exe 同目录都找它）。
+	defaultConfigFileName = "config.yaml"
+	// defaultAuthFileName 是授权文件默认名，与原版同名，便于用户迁移。
+	defaultAuthFileName = "codefree-auth.json"
+	// defaultSQLiteFileName 是留档数据库默认名。
+	defaultSQLiteFileName = "codefree2api.db"
+	// defaultLogFileName 是网关日志默认名。
+	defaultLogFileName = "gateway.log"
+	// defaultDataDirName 是兜底用户级数据目录名。
+	defaultDataDirName = "codefree2api"
 )
 
 // 字段来源标记，用于诊断与测试断言（UC-CFG-03/05）。
@@ -128,8 +156,7 @@ type Config struct {
 // Source 返回某字段最终取自哪一层（default/file/env/flag/derived）。
 func (c *Config) Source(field string) string { return c.sources[field] }
 
-// Warnings 返回需要启动时打印的非致命提示（如无鉴权暴露）。
-// Warnings 返回启动时需要人注意的告警。
+// Warnings 返回启动时需要打印的非致命提示（如无鉴权暴露、数据目录回退）。
 func (c *Config) Warnings() []string { return c.warnings }
 
 // AuthModeNote 返回"授权模式"这一行的补充说明；没有补充说明时返回空串。
@@ -160,45 +187,42 @@ func (c *Config) mark(field, source string) {
 	c.sources[field] = source
 }
 
+// stringFieldSetter 把字符串值写入 Config 的某个字段。
+type stringFieldSetter func(*Config, string)
+
+// stringFieldSetters 是字符串字段名到写入器的映射。
+//
+// 用映射而不是在 set 里堆一个长 switch：字段集合固定且有限，新增字段只改这张表；
+// 查不到同样视为"未知字段"（编程错误）；来源标记仍由 set 统一记录，保证"改了值
+// 就一定有来源"。不用反射是为了不让 vet/静态检查失效。
+var stringFieldSetters = map[string]stringFieldSetter{
+	FieldListenAddr:    func(c *Config, v string) { c.ListenAddr = v },
+	FieldAuthMode:      func(c *Config, v string) { c.AuthMode = AuthMode(v) },
+	FieldDataDir:       func(c *Config, v string) { c.DataDir = v },
+	FieldAuthFile:      func(c *Config, v string) { c.AuthFile = v },
+	FieldLocalAuthFile: func(c *Config, v string) { c.LocalAuthFile = v },
+	FieldAccessToken:   func(c *Config, v string) { c.AccessToken = v },
+	FieldUserID:        func(c *Config, v string) { c.UserID = v },
+	FieldProjectID:     func(c *Config, v string) { c.ProjectID = v },
+	FieldBaseURL:       func(c *Config, v string) { c.BaseURL = v },
+	FieldClientVersion: func(c *Config, v string) { c.ClientVersion = v },
+	FieldSQLitePath:    func(c *Config, v string) { c.SQLitePath = v },
+	FieldAPIKey:        func(c *Config, v string) { c.APIKey = v },
+	FieldLogFile:       func(c *Config, v string) { c.LogFile = v },
+	FieldLogLevel:      func(c *Config, v string) { c.LogLevel = v },
+}
+
 // set 按字段名写入字符串值并记录来源。
 //
-// 这里用字符串键 + switch 而不是反射，原因有三：① 字段集合固定且有限，switch 更直观；
-// ② 来源标记与赋值必须成对出现，集中在一处可以保证"改了值就一定有来源"，不会漏记；
-// ③ 反射会让 vet/静态检查失效。字段名只来自包内常量，因此未知字段属编程错误，
-// 直接 panic（而不是返回 error）——用户输入不可能走到这里。
+// 字段名只来自包内常量，因此未知字段属编程错误，直接 panic（而不是返回 error）——
+// 用户输入不可能走到这里。赋值与来源标记在同一个函数里成对完成，不会出现"改了值
+// 但来源还停留在上一层"。
 func (c *Config) set(field, source, value string) {
-	switch field {
-	case FieldListenAddr:
-		c.ListenAddr = value
-	case FieldAuthMode:
-		c.AuthMode = AuthMode(value)
-	case FieldDataDir:
-		c.DataDir = value
-	case FieldAuthFile:
-		c.AuthFile = value
-	case FieldLocalAuthFile:
-		c.LocalAuthFile = value
-	case FieldAccessToken:
-		c.AccessToken = value
-	case FieldUserID:
-		c.UserID = value
-	case FieldProjectID:
-		c.ProjectID = value
-	case FieldBaseURL:
-		c.BaseURL = value
-	case FieldClientVersion:
-		c.ClientVersion = value
-	case FieldSQLitePath:
-		c.SQLitePath = value
-	case FieldAPIKey:
-		c.APIKey = value
-	case FieldLogFile:
-		c.LogFile = value
-	case FieldLogLevel:
-		c.LogLevel = value
-	default:
+	setter, ok := stringFieldSetters[field]
+	if !ok {
 		panic("config: 未知字段 " + field)
 	}
+	setter(c, value)
 	c.mark(field, source)
 }
 
@@ -288,7 +312,7 @@ func defaultExecutableDir() (string, error) {
 // Windows %APPDATA%、回退 exe 同目录 data/）；这里只保证单独调用 Load 也可用。
 func fallbackDataDir() (string, bool, error) {
 	if base, err := os.UserConfigDir(); err == nil && base != "" {
-		return filepath.Join(base, "codefree2api"), false, nil
+		return filepath.Join(base, defaultDataDirName), false, nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -310,81 +334,20 @@ func defaultEnsureDir(dir string) error { return os.MkdirAll(dir, 0o700) }
 // （auth_file/sqlite_path/log_file），不会反向改变配置文件的查找位置，
 // 避免"配置在 A 目录、数据在 B 目录"的循环依赖。
 func LoadWith(o Options) (*Config, error) {
-	getenv := o.Getenv
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	dataDirOf := o.DataDirFunc
-	if dataDirOf == nil {
-		dataDirOf = fallbackDataDir
-	}
-	ensureDir := o.EnsureDirFunc
-	if ensureDir == nil {
-		ensureDir = defaultEnsureDir
-	}
-	stderr := o.Stderr
-	if stderr == nil {
-		stderr = io.Discard
-	}
+	deps := resolveLoadDeps(o)
 
 	cfg := defaults()
 
 	// 1) 先解析 flag，仅收集值，不落库（保证优先级顺序）。
-	fv, err := parseFlags(o.Args, stderr)
+	fv, err := parseFlags(o.Args, deps.stderr)
 	if err != nil {
 		return nil, err
 	}
 
 	// 2) 定位配置文件：flag > env > <数据目录>/config.yaml。
-	configPath, explicit := "", false
-	if fv.isSet("config") {
-		configPath, explicit = fv.config, true
-	} else if v := strings.TrimSpace(getenv("CODEFREE_CONFIG_FILE")); v != "" {
-		configPath, explicit = v, true
-	} else {
-		base := ""
-		switch {
-		case fv.isSet("data-dir"):
-			base = fv.dataDir
-		case getenv("CODEFREE2API_DATA_DIR") != "":
-			base = getenv("CODEFREE2API_DATA_DIR")
-		default:
-			d, fallback, derr := dataDirOf()
-			if derr != nil {
-				return nil, derr
-			}
-			base = d
-			// 记下平台默认数据目录，避免第 6 步重复探测与重复告警。
-			cfg.DataDir = d
-			cfg.mark(FieldDataDir, SourceDerived)
-			if fallback {
-				cfg.notes = append(cfg.notes, "未找到用户级数据目录，回退到可执行文件同目录 data/："+d)
-			}
-		}
-		configPath = filepath.Join(base, "config.yaml")
-		// 回退：数据目录里没有 config.yaml 时，再看可执行文件同目录。
-		// 原版就是在 exe 同目录找 config.yaml（README-Windows.txt 第 9 节），
-		// 少了这一步，"把 exe 换成本程序"的用户会发现自己的配置被静默忽略。
-		if !fileExists(configPath) {
-			exeDirOf := o.ExecutableDirFunc
-			if exeDirOf == nil {
-				exeDirOf = defaultExecutableDir
-			}
-			if exeDir, eerr := exeDirOf(); eerr == nil && exeDir != "" {
-				alt := filepath.Join(exeDir, "config.yaml")
-				if fileExists(alt) {
-					configPath = alt
-					cfg.notes = append(cfg.notes, "配置文件取自可执行文件同目录："+alt)
-				}
-			}
-		}
-	}
-	cfg.ConfigFile = configPath
-	cfg.mark(FieldConfigFile, SourceDefault)
-	if fv.isSet("config") {
-		cfg.mark(FieldConfigFile, SourceFlag)
-	} else if strings.TrimSpace(getenv("CODEFREE_CONFIG_FILE")) != "" {
-		cfg.mark(FieldConfigFile, SourceEnv)
+	configPath, explicit, err := cfg.resolveConfigPath(fv, deps)
+	if err != nil {
+		return nil, err
 	}
 
 	// 3) 配置文件（稀疏合并）。
@@ -393,7 +356,7 @@ func LoadWith(o Options) (*Config, error) {
 	}
 
 	// 4) 环境变量。
-	if err := cfg.applyEnv(getenv); err != nil {
+	if err := cfg.applyEnv(deps.getenv); err != nil {
 		return nil, err
 	}
 
@@ -403,7 +366,7 @@ func LoadWith(o Options) (*Config, error) {
 	}
 
 	// 6) 数据目录定稿（必要时创建），再补派生路径。
-	if err := cfg.resolveDataDir(dataDirOf, ensureDir); err != nil {
+	if err := cfg.resolveDataDir(deps.dataDirOf, deps.ensureDir); err != nil {
 		return nil, err
 	}
 	cfg.derivePaths()
@@ -414,6 +377,137 @@ func LoadWith(o Options) (*Config, error) {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// loadDeps 是 LoadWith 用到的注入依赖；nil 项在 resolveLoadDeps 里统一换成生产默认实现。
+//
+// 集中归一化有两个好处：各步骤不必重复判空，同一个依赖也不会被探测两次
+// （例如平台数据目录与可执行文件目录在定位配置阶段只需要探测一次）。
+type loadDeps struct {
+	// getenv 读环境变量，nil 时用 os.Getenv。
+	getenv func(string) string
+	// dataDirOf 返回平台默认数据目录，nil 时用 fallbackDataDir。
+	dataDirOf func() (string, bool, error)
+	// ensureDir 创建数据目录，nil 时用 defaultEnsureDir。
+	ensureDir func(string) error
+	// stderr 接收 flag 包的用法输出，nil 时丢弃。
+	stderr io.Writer
+	// exeDirOf 返回可执行文件目录，nil 时用 defaultExecutableDir。
+	exeDirOf func() (string, error)
+}
+
+// resolveLoadDeps 把 Options 里的 nil 注入项补成生产默认实现。
+func resolveLoadDeps(o Options) loadDeps {
+	deps := loadDeps{
+		getenv:    o.Getenv,
+		dataDirOf: o.DataDirFunc,
+		ensureDir: o.EnsureDirFunc,
+		stderr:    o.Stderr,
+		exeDirOf:  o.ExecutableDirFunc,
+	}
+	if deps.getenv == nil {
+		deps.getenv = os.Getenv
+	}
+	if deps.dataDirOf == nil {
+		deps.dataDirOf = fallbackDataDir
+	}
+	if deps.ensureDir == nil {
+		deps.ensureDir = defaultEnsureDir
+	}
+	if deps.stderr == nil {
+		deps.stderr = io.Discard
+	}
+	if deps.exeDirOf == nil {
+		deps.exeDirOf = defaultExecutableDir
+	}
+	return deps
+}
+
+// resolveConfigPath 按 flag > env > 数据目录默认位置的优先级定位配置文件。
+//
+// 返回 explicit=true 表示路径来自用户的显式指定（--config 或 CODEFREE_CONFIG_FILE），
+// 此时文件缺失必须报 ErrConfigNotFound 而不是静默跳过（UC-CFG-10）。
+// ConfigFile 的来源也在这里记录，避免调用方再猜一次路径从哪来。
+func (c *Config) resolveConfigPath(fv *flagValues, deps loadDeps) (string, bool, error) {
+	if fv.isSet(flagConfig) {
+		c.ConfigFile = fv.config
+		c.mark(FieldConfigFile, SourceFlag)
+		return fv.config, true, nil
+	}
+	if v := strings.TrimSpace(deps.getenv(envConfigFile)); v != "" {
+		c.ConfigFile = v
+		c.mark(FieldConfigFile, SourceEnv)
+		return v, true, nil
+	}
+	path, err := c.defaultConfigPath(fv, deps)
+	if err != nil {
+		return "", false, err
+	}
+	c.ConfigFile = path
+	c.mark(FieldConfigFile, SourceDefault)
+	return path, false, nil
+}
+
+// defaultConfigPath 推导默认配置文件位置：<数据目录>/config.yaml，并回退到 exe 同目录。
+func (c *Config) defaultConfigPath(fv *flagValues, deps loadDeps) (string, error) {
+	base, err := c.configBaseDir(fv, deps)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(base, defaultConfigFileName)
+	return c.preferExecutableConfig(path, deps), nil
+}
+
+// configBaseDir 返回默认配置文件所在的数据目录。
+//
+// 顺序是 flag > env > 平台默认；平台默认这一步会被记进 DataDir（来源 derived），
+// 这样第 6 步 resolveDataDir 不必重复探测，也不会重复追加回退提示。
+func (c *Config) configBaseDir(fv *flagValues, deps loadDeps) (string, error) {
+	if fv.isSet(flagDataDir) {
+		return fv.dataDir, nil
+	}
+	if v := deps.getenv(envDataDir); v != "" {
+		return v, nil
+	}
+	d, fallback, err := deps.dataDirOf()
+	if err != nil {
+		return "", err
+	}
+	c.DataDir = d
+	c.mark(FieldDataDir, SourceDerived)
+	if fallback {
+		c.addDataDirFallbackNote(d)
+	}
+	return d, nil
+}
+
+// preferExecutableConfig 在数据目录没有配置文件时回退到 exe 同目录。
+//
+// 原版就是在 exe 同目录找 config.yaml（README-Windows.txt 第 9 节）；少了这一步，
+// "把 exe 换成本程序"的用户会发现自己的配置被静默忽略。数据目录那份优先，因为
+// 它是本程序的标准落点，exe 同目录只是兼容旧部署。
+func (c *Config) preferExecutableConfig(path string, deps loadDeps) string {
+	if fileExists(path) {
+		return path
+	}
+	exeDir, err := deps.exeDirOf()
+	if err != nil || exeDir == "" {
+		return path
+	}
+	alt := filepath.Join(exeDir, defaultConfigFileName)
+	if !fileExists(alt) {
+		return path
+	}
+	c.notes = append(c.notes, "配置文件取自可执行文件同目录："+alt)
+	return alt
+}
+
+// addDataDirFallbackNote 记录"用户级数据目录不可用、回退到 exe 同目录"的提示。
+//
+// 两条回退路径（定位配置阶段与定稿阶段）共用同一句文案，避免告警措辞漂移；
+// 同一目录只会被其中一条走到，因此不会重复追加。
+func (c *Config) addDataDirFallbackNote(dir string) {
+	c.notes = append(c.notes, "未找到用户级数据目录，回退到可执行文件同目录 data/："+dir)
 }
 
 // resolveDataDir 确定最终数据目录并确保其存在。
@@ -430,7 +524,7 @@ func (c *Config) resolveDataDir(dataDirOf func() (string, bool, error), ensureDi
 		c.DataDir = d
 		c.mark(FieldDataDir, SourceDerived)
 		if fb {
-			c.notes = append(c.notes, "未找到用户级数据目录，回退到可执行文件同目录 data/："+d)
+			c.addDataDirFallbackNote(d)
 		}
 	}
 	c.DataDir = filepath.Clean(c.DataDir)
@@ -446,15 +540,15 @@ func (c *Config) resolveDataDir(dataDirOf func() (string, bool, error), ensureDi
 // 只填空值，用户显式给的路径一律不动。
 func (c *Config) derivePaths() {
 	if c.AuthFile == "" {
-		c.AuthFile = filepath.Join(c.DataDir, "codefree-auth.json")
+		c.AuthFile = filepath.Join(c.DataDir, defaultAuthFileName)
 		c.mark(FieldAuthFile, SourceDerived)
 	}
 	if c.SQLitePath == "" {
-		c.SQLitePath = filepath.Join(c.DataDir, "codefree2api.db")
+		c.SQLitePath = filepath.Join(c.DataDir, defaultSQLiteFileName)
 		c.mark(FieldSQLitePath, SourceDerived)
 	}
 	if c.LogFile == "" {
-		c.LogFile = filepath.Join(c.DataDir, "gateway.log")
+		c.LogFile = filepath.Join(c.DataDir, defaultLogFileName)
 		c.mark(FieldLogFile, SourceDerived)
 	}
 }

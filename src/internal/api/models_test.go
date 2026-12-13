@@ -62,6 +62,32 @@ func newCatalogServer(t *testing.T, cat Catalog, mutate func(*config.Config)) *S
 	return s
 }
 
+// assertModelsListFirst 断言首条模型的字段、扩展能力与别名归组。
+func assertModelsListFirst(t *testing.T, got modelsResponse) {
+	t.Helper()
+	first := got.Data[0]
+	if first.ID != "GLM-5.3-TokenPlan" || first.Object != "model" || first.OwnedBy != "codefree" {
+		t.Fatalf("基本字段不符: %+v", first)
+	}
+	if first.ContextWindow != 200000 || first.MaxOutputTokens != 8192 || first.Capabilities == nil || !first.Capabilities.Tools {
+		t.Fatalf("扩展字段不符: %+v", first)
+	}
+	if len(first.Aliases) != 1 || first.Aliases[0] != "glm" {
+		t.Fatalf("别名归组不符: %+v", first.Aliases)
+	}
+}
+
+// assertModelsListSecond 断言缺失 owned_by 的默认值与无别名时的空值。
+func assertModelsListSecond(t *testing.T, got modelsResponse) {
+	t.Helper()
+	if got.Data[1].OwnedBy != "codefree" {
+		t.Fatalf("缺失的 owned_by 应默认 codefree: %+v", got.Data[1])
+	}
+	if got.Data[1].Aliases != nil {
+		t.Fatalf("没有别名的模型不应带 aliases 字段: %+v", got.Data[1])
+	}
+}
+
 // 目录为空（未装配）时返回 200 + 空 data，而不是 500。
 func TestModelsWithoutCatalog(t *testing.T) {
 	s := newTestServer(t, nil)
@@ -100,22 +126,8 @@ func TestModelsList(t *testing.T) {
 	if got.Object != "list" || len(got.Data) != 2 {
 		t.Fatalf("应有 2 条: %+v", got)
 	}
-	first := got.Data[0]
-	if first.ID != "GLM-5.3-TokenPlan" || first.Object != "model" || first.OwnedBy != "codefree" {
-		t.Fatalf("基本字段不符: %+v", first)
-	}
-	if first.ContextWindow != 200000 || first.MaxOutputTokens != 8192 || first.Capabilities == nil || !first.Capabilities.Tools {
-		t.Fatalf("扩展字段不符: %+v", first)
-	}
-	if len(first.Aliases) != 1 || first.Aliases[0] != "glm" {
-		t.Fatalf("别名归组不符: %+v", first.Aliases)
-	}
-	if got.Data[1].OwnedBy != "codefree" {
-		t.Fatalf("缺失的 owned_by 应默认 codefree: %+v", got.Data[1])
-	}
-	if got.Data[1].Aliases != nil {
-		t.Fatalf("没有别名的模型不应带 aliases 字段: %+v", got.Data[1])
-	}
+	assertModelsListFirst(t, got)
+	assertModelsListSecond(t, got)
 }
 
 // 配置了 api_key 后，缺密钥/错密钥一律 401，正确密钥放行。

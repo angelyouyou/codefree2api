@@ -33,8 +33,17 @@ func isAddrInUse(err error) bool {
 	return false
 }
 
-// tcpTableOwnerPIDListener 对应 C 里的 TCP_TABLE_OWNER_PID_LISTENER（只列监听态套接字）。
-const tcpTableOwnerPIDListener = 3
+// TCP 表查询的 Win32 常量。
+const (
+	// tcpTableOwnerPIDListener 对应 C 里的 TCP_TABLE_OWNER_PID_LISTENER（只列监听态套接字）。
+	tcpTableOwnerPIDListener = 3
+	// tcpTableSortByPort 是 GetExtendedTcpTable 的 bOrder=TRUE：按端口排序，便于人工核对。
+	tcpTableSortByPort = 1
+	// tcpTableHeaderSize 是表头 dwNumEntries 的字节数（一个 DWORD），行数据紧排在其后。
+	tcpTableHeaderSize = 4
+	// maxTCPPort 是合法端口上界（>0 且 ≤65535）；越界输入直接拒绝，不去查表。
+	maxTCPPort = 65535
+)
 
 var (
 	modIPHelperAPI            = syscall.NewLazyDLL("iphlpapi.dll")
@@ -60,39 +69,68 @@ type mibTCPRowOwnerPID struct {
 // 只按端口匹配、不比对地址：用户给的地址可能是 ":7897"（绑定全部网卡），
 // 也可能写成具体 IP，而记录里两种情况都会出现，比对地址反而会漏。
 func listenerPID(listenAddr string) (int, error) {
+	port, err := parseListenerPort(listenAddr)
+	if err != nil {
+		return 0, err
+	}
+	buf, err := readTCPListenerTable()
+	if err != nil {
+		return 0, err
+	}
+	return findListenerPID(buf, port)
+}
+
+// parseListenerPort 从 host:port 里取端口并做范围校验。
+func parseListenerPort(listenAddr string) (int, error) {
 	_, portStr, err := net.SplitHostPort(listenAddr)
 	if err != nil {
 		return 0, err
 	}
 	port, err := strconv.Atoi(portStr)
-	if err != nil || port <= 0 || port > 65535 {
+	if err != nil || port <= 0 || port > maxTCPPort {
 		return 0, errListenerPIDUnavailable
 	}
+	return port, nil
+}
 
-	// 第一次调用只为拿到所需缓冲区大小，必然返回 ERROR_INSUFFICIENT_BUFFER(122)。
+// readTCPListenerTable 读取"监听态套接字 → 拥有者 PID"表。
+//
+// 两次调用同一接口是 Win32 的固定用法：第一次传空缓冲区只为拿到所需大小
+// （必然返回 ERROR_INSUFFICIENT_BUFFER=122），第二次才真正填表。
+func readTCPListenerTable() ([]byte, error) {
 	var size uint32
-	_, _, _ = procGetExtendedTcpTable.Call(0, uintptr(unsafe.Pointer(&size)), 1, syscall.AF_INET, tcpTableOwnerPIDListener, 0)
+	_, _, _ = procGetExtendedTcpTable.Call(
+		0, uintptr(unsafe.Pointer(&size)),
+		tcpTableSortByPort, syscall.AF_INET, tcpTableOwnerPIDListener, 0,
+	)
 	if size == 0 {
-		return 0, errListenerPIDUnavailable
+		return nil, errListenerPIDUnavailable
 	}
 	buf := make([]byte, size)
 	ret, _, _ := procGetExtendedTcpTable.Call(
 		uintptr(unsafe.Pointer(&buf[0])),
 		uintptr(unsafe.Pointer(&size)),
-		1, // bOrder：按端口排序，便于人工核对
+		tcpTableSortByPort,
 		syscall.AF_INET,
 		tcpTableOwnerPIDListener,
 		0,
 	)
 	if ret != 0 {
+		return nil, errListenerPIDUnavailable
+	}
+	return buf, nil
+}
+
+// findListenerPID 在表里按端口找监听者；表头与越界行都要挡住，避免读到别的内存。
+func findListenerPID(buf []byte, port int) (int, error) {
+	if len(buf) < tcpTableHeaderSize {
 		return 0, errListenerPIDUnavailable
 	}
-
 	// 表结构：DWORD dwNumEntries，随后是紧排的行数组。
 	count := *(*uint32)(unsafe.Pointer(&buf[0]))
 	rowSize := int(unsafe.Sizeof(mibTCPRowOwnerPID{}))
 	for i := 0; i < int(count); i++ {
-		off := 4 + i*rowSize
+		off := tcpTableHeaderSize + i*rowSize
 		if off+rowSize > len(buf) {
 			break
 		}

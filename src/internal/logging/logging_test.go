@@ -110,30 +110,50 @@ func TestRedactionAndTruncation(t *testing.T) {
 	)
 
 	out := buf.String()
-	for _, leaked := range []string{"sk-REAL-SECRET", "another-secret", "Bearer abc"} {
-		if strings.Contains(out, leaked) {
-			t.Fatalf("凭据泄漏到日志：%s", out)
-		}
-	}
+	assertNoCredentialLeak(t, out)
 	m := decode(t, strings.TrimSpace(out))
-	if m["access_token"] != "***" || m["X-Api-Key"] != "***" || m["Authorization"] != "***" {
-		t.Errorf("敏感键应写成 ***：%v", m)
-	}
+	assertRedactedFields(t, m)
 	if m["err"] != "上游 500" {
 		t.Errorf("error 应取 Error() 文本：%v", m["err"])
 	}
 	if m["ratio"] != 0.5 {
 		t.Errorf("浮点应保持数字：%v", m["ratio"])
 	}
+	assertTruncatedNote(t, m)
+	if _, ok := m["log_args_odd"]; !ok {
+		t.Errorf("奇数个 kv 参数应显式记录 log_args_odd：%v", m)
+	}
+}
+
+// assertNoCredentialLeak 确认输出行里没有任何一组测试凭据。
+func assertNoCredentialLeak(t *testing.T, out string) {
+	t.Helper()
+	for _, leaked := range []string{"sk-REAL-SECRET", "another-secret", "Bearer abc"} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("凭据泄漏到日志：%s", out)
+		}
+	}
+}
+
+// assertRedactedFields 确认三个敏感键都被替换成 ***，每个键单独断言。
+func assertRedactedFields(t *testing.T, m map[string]any) {
+	t.Helper()
+	for _, key := range []string{"access_token", "X-Api-Key", "Authorization"} {
+		if m[key] != "***" {
+			t.Errorf("敏感键 %s 应写成 ***：%v", key, m)
+		}
+	}
+}
+
+// assertTruncatedNote 确认超长值带截断标记，且没有从多字节字符中间切断。
+func assertTruncatedNote(t *testing.T, m map[string]any) {
+	t.Helper()
 	note, _ := m["note"].(string)
 	if !strings.HasSuffix(note, "…(truncated)") {
 		t.Errorf("超长值应带截断标记，实际结尾 %q", note[max(0, len(note)-20):])
 	}
 	if !strings.HasPrefix(note, "汉") {
 		t.Errorf("截断不应切坏多字节字符开头：%q", note[:9])
-	}
-	if _, ok := m["log_args_odd"]; !ok {
-		t.Errorf("奇数个 kv 参数应显式记录 log_args_odd：%v", m)
 	}
 }
 
@@ -183,27 +203,49 @@ func TestRotationKeepsBackups(t *testing.T) {
 		t.Fatalf("关闭失败: %v", err)
 	}
 
-	if _, err := os.Stat(path + ".1"); err != nil {
-		t.Fatalf("应有 .1 历史文件: %v", err)
+	t.Run("生成历史文件", func(t *testing.T) {
+		if _, err := os.Stat(path + ".1"); err != nil {
+			t.Fatalf("应有 .1 历史文件: %v", err)
+		}
+	})
+	t.Run("不超出备份上限", func(t *testing.T) {
+		if _, err := os.Stat(path + ".4"); err == nil {
+			t.Fatal("MaxBackups=3 时不应出现 .4")
+		}
+	})
+	t.Run("当前文件大小与权限", func(t *testing.T) {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("当前文件缺失: %v", err)
+		}
+		if info.Size() > 400 {
+			t.Errorf("当前文件应小于 MaxBytes，实际 %d", info.Size())
+		}
+		assertLogFilePerm(t, info)
+	})
+	t.Run("历史文件仍是完整 JSON 行", func(t *testing.T) {
+		assertBackupFilesAreJSON(t, path+".1", path+".2")
+	})
+}
+
+// assertLogFilePerm 核对日志文件权限为 0600。
+// Windows 上 os.OpenFile 的 perm 只影响只读位，0600 无从体现；
+// 那里的隐私保护来自 %APPDATA% 的按用户 ACL 继承（见 §4.3 与审计记录）。
+func assertLogFilePerm(t *testing.T, info os.FileInfo) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
 	}
-	if _, err := os.Stat(path + ".4"); err == nil {
-		t.Fatal("MaxBackups=3 时不应出现 .4")
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("当前文件缺失: %v", err)
-	}
-	if info.Size() > 400 {
-		t.Errorf("当前文件应小于 MaxBytes，实际 %d", info.Size())
-	}
-	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
-		// Windows 上 os.OpenFile 的 perm 只影响只读位，0600 无从体现；
-		// 那里的隐私保护来自 %APPDATA% 的按用户 ACL 继承（见 §4.3 与审计记录）。
+	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Errorf("日志文件权限应为 0600，实际 %o", perm)
 	}
+}
 
-	// 历史文件内容仍必须是完整 JSON 行。
-	for _, p := range []string{path + ".1", path + ".2"} {
+// assertBackupFilesAreJSON 确认每个历史文件里的非空行都是完整 JSON。
+// 历史文件可能因轮转次数不足而不存在，读不到时跳过（与拆分前一致）。
+func assertBackupFilesAreJSON(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			continue

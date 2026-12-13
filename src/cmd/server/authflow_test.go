@@ -36,10 +36,10 @@ func okTokenHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"cf_token":"at-1","cf_token_expires_in":3600,"cf_refresh_token":"rt-1","user_id":"u-9"}`))
 }
 
-// 登录成功：凭据落盘、Manager 状态为 authorized、Completed 可轮询到。
-func TestAuthControllerCompletesAndPersists(t *testing.T) {
-	ctl, mgr, path, _ := newTestAuthController(t, okTokenHandler)
-
+// startAuthFlow 发起一次授权，校验授权地址里的 state 与返回的 state 一致，
+// 并确认回调之前轮询不到已完成。返回可供 Complete 使用的 state。
+func startAuthFlow(t *testing.T, ctl *authController) string {
+	t.Helper()
 	authURL, state, err := ctl.Start("http://127.0.0.1:18080")
 	if err != nil {
 		t.Fatalf("Start 失败: %v", err)
@@ -54,7 +54,12 @@ func TestAuthControllerCompletesAndPersists(t *testing.T) {
 	if ctl.Completed(state) {
 		t.Fatal("尚未回调不该显示已完成")
 	}
+	return state
+}
 
+// completeAuthFlow 用授权码完成回调，校验完成标记、Manager 状态与凭据落盘内容。
+func completeAuthFlow(t *testing.T, ctl *authController, mgr *auth.Manager, path, state string) {
+	t.Helper()
 	if err := ctl.Complete(context.Background(), state, "the-code"); err != nil {
 		t.Fatalf("Complete 失败: %v", err)
 	}
@@ -72,6 +77,13 @@ func TestAuthControllerCompletesAndPersists(t *testing.T) {
 	if onDisk.AccessToken != "at-1" || onDisk.RefreshToken != "rt-1" {
 		t.Fatalf("落盘内容不符: %+v", onDisk)
 	}
+}
+
+// 登录成功：凭据落盘、Manager 状态为 authorized、Completed 可轮询到。
+func TestAuthControllerCompletesAndPersists(t *testing.T) {
+	ctl, mgr, path, _ := newTestAuthController(t, okTokenHandler)
+	state := startAuthFlow(t, ctl)
+	completeAuthFlow(t, ctl, mgr, path, state)
 }
 
 // 回调失败时不标记完成，且不写文件。

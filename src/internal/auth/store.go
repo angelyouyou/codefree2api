@@ -30,6 +30,32 @@ import (
 // fileVersion 是当前 auth 文件格式版本。
 const fileVersion = 1
 
+const (
+	// authDirMode 是 auth 文件所在目录的权限：仅当前用户可进入/列举。
+	authDirMode os.FileMode = 0o700
+	// authTempPattern 是原子写临时文件的命名模式（同目录 rename 才是原子的）。
+	authTempPattern = ".codefree-auth-*.tmp"
+	// authFileIndent 是落盘 JSON 的缩进：保持可读、便于排查与 diff。
+	authFileIndent = "  "
+
+	// secondsEpochThreshold 是"秒级时间戳"的判定上界：|v| < 1e11 秒 ≈ 5138 年，
+	// 现代毫秒时间戳在 1e12 量级，两者不会混淆（兼容以秒为单位的第三方写法）。
+	secondsEpochThreshold = 100_000_000_000
+	// millisPerSecond 是秒转毫秒的换算系数。
+	millisPerSecond = 1000
+)
+
+// expiryLayouts 是 auth 文件字符串时间字段接受的格式（按优先级尝试）。
+//
+// 前两种带时区；后两种是无时区形态，早期版本/第三方工具写过，不能因为换了写法
+// 就让老用户的文件变"损坏"（time.Parse 对无时区串按 UTC 处理，与文件其它时间一致）。
+var expiryLayouts = []string{
+	time.RFC3339,
+	time.RFC3339Nano,
+	"2006-01-02T15:04:05",
+	"2006-01-02 15:04:05",
+}
+
 // authFile 是磁盘上的 JSON 形态。
 type authFile struct {
 	Version     int    `json:"version"`
@@ -62,31 +88,42 @@ func (e *expiry) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	if s[0] == '"' {
-		var str string
-		if err := json.Unmarshal(data, &str); err != nil {
-			return err
-		}
-		if str == "" {
-			*e = 0
-			return nil
-		}
-		for _, layout := range []string{time.RFC3339, time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
-			if t, err := time.Parse(layout, str); err == nil {
-				*e = expiry(t.UnixMilli())
-				return nil
-			}
-		}
-		// 解析不了的时间不该让整份文件报废（否则用户只能删文件重登），按"未知"处理。
+		return e.unmarshalString(data)
+	}
+	return e.unmarshalNumber(data)
+}
+
+// unmarshalString 解析字符串形态的时间。
+//
+// 解析不了的时间不该让整份文件报废（否则用户只能删文件重登），按"未知"处理。
+func (e *expiry) unmarshalString(data []byte) error {
+	var str string
+	if err := json.Unmarshal(data, &str); err != nil {
+		return err
+	}
+	if str == "" {
 		*e = 0
 		return nil
 	}
+	for _, layout := range expiryLayouts {
+		if t, err := time.Parse(layout, str); err == nil {
+			*e = expiry(t.UnixMilli())
+			return nil
+		}
+	}
+	*e = 0
+	return nil
+}
+
+// unmarshalNumber 解析数字形态的时间：毫秒整数，或小于 1e11 的秒级写法。
+func (e *expiry) unmarshalNumber(data []byte) error {
 	var num json.Number
 	if err := json.Unmarshal(data, &num); err != nil {
 		return err
 	}
 	if v, err := num.Int64(); err == nil {
-		if v > -100000000000 && v < 100000000000 { // 秒级时间戳（1e11 秒 ≈ 5138 年）
-			v *= 1000
+		if v > -secondsEpochThreshold && v < secondsEpochThreshold {
+			v *= millisPerSecond
 		}
 		*e = expiry(v)
 		return nil
@@ -180,15 +217,38 @@ func SaveFile(path string, cred Credential) error {
 		return errors.New("未配置授权文件路径")
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := ensureAuthDir(dir); err != nil {
+		return err
+	}
+	blob, err := marshalAuthFile(cred)
+	if err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(dir, authTempPattern)
+	if err != nil {
+		return fmt.Errorf("创建临时授权文件失败：%w", err)
+	}
+	return writeAuthFileAtomic(tmp, blob, path)
+}
+
+// ensureAuthDir 创建 auth 文件目录并收紧权限。
+//
+// 目录必须在写文件**之前**收紧：Windows 上新文件会继承目录的 ACE，
+// 先建文件再改目录等于把一个短暂的"别人可读"窗口留在那。POSIX 侧就是 chmod 0700。
+// 实现由外层注入（perms.go）：核心包不 import internal/platform。
+func ensureAuthDir(dir string) error {
+	if err := os.MkdirAll(dir, authDirMode); err != nil {
 		return fmt.Errorf("创建授权文件目录 %s 失败：%w", dir, err)
 	}
-	// 目录必须在写文件**之前**收紧：Windows 上新文件会继承目录的 ACE，
-	// 先建文件再改目录等于把一个短暂的"别人可读"窗口留在那。POSIX 侧就是 chmod 0700。
-	// 实现由外层注入（perms.go）：核心包不 import internal/platform。
 	if err := hardener.Dir(dir); err != nil {
 		return fmt.Errorf("收紧授权文件目录 %s 的权限失败：%w", dir, err)
 	}
+	return nil
+}
+
+// marshalAuthFile 把凭据编码成磁盘 JSON（缩进 + 末尾换行，保持可读与 diff 友好）。
+func marshalAuthFile(cred Credential) ([]byte, error) {
 	payload := authFile{
 		Version:               fileVersion,
 		UserID:                cred.UserID,
@@ -203,18 +263,18 @@ func SaveFile(path string, cred Credential) error {
 		CfRefreshExpiresAt:    expiryOf(cred.CfRefreshExpiresAt),
 		RefreshTokenExpiresAt: expiryOf(cred.RefreshTokenExpiresAt),
 	}
-	blob, err := json.MarshalIndent(payload, "", "  ")
+	blob, err := json.MarshalIndent(payload, "", authFileIndent)
 	if err != nil {
-		return fmt.Errorf("序列化授权文件失败：%w", err)
+		return nil, fmt.Errorf("序列化授权文件失败：%w", err)
 	}
-	blob = append(blob, '\n')
+	return append(blob, '\n'), nil
+}
 
-	tmp, err := os.CreateTemp(dir, ".codefree-auth-*.tmp")
-	if err != nil {
-		return fmt.Errorf("创建临时授权文件失败：%w", err)
-	}
+// writeAuthFileAtomic 收紧临时文件权限、写入并 fsync，最后 rename 到目标路径。
+//
+// 任何一条失败路径都要删掉临时文件，否则数据目录里会堆积半成品。
+func writeAuthFileAtomic(tmp *os.File, blob []byte, path string) error {
 	tmpName := tmp.Name()
-	// 任何一条失败路径都要删掉临时文件，否则数据目录里会堆积半成品。
 	defer func() { _ = os.Remove(tmpName) }()
 
 	// 先收紧权限再写内容：反过来的话，内容在 0644 的窗口里可能已被其他进程读到。

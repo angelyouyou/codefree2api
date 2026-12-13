@@ -28,15 +28,7 @@ func TestParseClientModelsRealPayload(t *testing.T) {
 	// ctx 是**总**窗口（maxTotalTokens），in 是输入上限（maxTokens），out 是最大输出。
 	// 上一版把 maxTokens 当 ctx 断言（184000/232000/917504），导致 /v1/models 的
 	// context_window 比原版小一截、max_input_tokens 永远缺失，见 discover.go 的注释。
-	want := []struct {
-		id       string
-		name     string
-		provider string
-		ctx      int
-		in       int
-		out      int
-		reason   bool
-	}{
+	want := []realPayloadWant{
 		{"GLM-5.3-TokenPlan", "GLM-5.3", "glm", 200000, 184000, 16000, true},
 		{"DeepSeek-V4.1-Flash-1017-TokenPlan", "DeepSeek-V4.1-Flash-1017", "deepseek", 200000, 184000, 16000, true},
 		{"Qwen3.8-27B-TokenPlan", "Qwen3.8-27B（多模态）", "qwen", 200000, 184000, 16000, true},
@@ -45,12 +37,45 @@ func TestParseClientModelsRealPayload(t *testing.T) {
 		{"Xing4.1-Preview", "Xing4.1-Preview-Unlimited", "deepseek", 1048576, 917504, 131072, false},
 	}
 	for i, w := range want {
-		got := models[i]
-		if got.ID != w.id || got.Name != w.name || got.Provider != w.provider ||
-			got.ContextWindow != w.ctx || got.MaxInputTokens != w.in ||
-			got.MaxOutputTokens != w.out || got.Reasoning != w.reason {
-			t.Errorf("第 %d 个模型不符：\n得 %+v\n想 %+v", i, got, w)
-		}
+		assertRealPayloadModel(t, i, models[i], w)
+	}
+}
+
+// realPayloadWant 是真实响应里每个模型要核对的字段集合。
+type realPayloadWant struct {
+	id       string
+	name     string
+	provider string
+	ctx      int
+	in       int
+	out      int
+	reason   bool
+}
+
+// assertRealPayloadModel 逐字段核对一个真实响应模型；字段分开断言，
+// 保留原有期望值且不把七个判断压进一个 || 链。
+func assertRealPayloadModel(t *testing.T, index int, got DiscoveredModel, want realPayloadWant) {
+	t.Helper()
+	if got.ID != want.id {
+		t.Errorf("第 %d 个模型 ID 应为 %q，实际 %q", index, want.id, got.ID)
+	}
+	if got.Name != want.name {
+		t.Errorf("第 %d 个模型展示名应为 %q，实际 %q", index, want.name, got.Name)
+	}
+	if got.Provider != want.provider {
+		t.Errorf("第 %d 个模型供应商应为 %q，实际 %q", index, want.provider, got.Provider)
+	}
+	if got.ContextWindow != want.ctx {
+		t.Errorf("第 %d 个模型总窗口应为 %d，实际 %d", index, want.ctx, got.ContextWindow)
+	}
+	if got.MaxInputTokens != want.in {
+		t.Errorf("第 %d 个模型输入上限应为 %d，实际 %d", index, want.in, got.MaxInputTokens)
+	}
+	if got.MaxOutputTokens != want.out {
+		t.Errorf("第 %d 个模型最大输出应为 %d，实际 %d", index, want.out, got.MaxOutputTokens)
+	}
+	if got.Reasoning != want.reason {
+		t.Errorf("第 %d 个模型 Reasoning 应为 %t，实际 %t", index, want.reason, got.Reasoning)
 	}
 }
 

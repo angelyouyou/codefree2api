@@ -30,6 +30,46 @@ const DefaultTokenURL = "https://www.srdcloud.cn/api/usercenterbackend/oauth/acc
 // 需要在 environment 模式下用完整授权流程时，通过 CODEFREE_CLIENT_SECRET 注入。
 const DefaultClientID = "2542334461226y3rzqmr"
 
+const (
+	// grantAuthorizationCode 是授权码换取令牌的 grant_type。
+	grantAuthorizationCode = "authorization_code"
+	// grantRefreshToken 是标准 OAuth 刷新令牌的 grant_type。
+	grantRefreshToken = "refresh_token"
+	// grantRefreshCfToken 是 CodeFree 会话链续期的 grant_type。
+	grantRefreshCfToken = "refresh_x_cf_token"
+
+	// 以下常量是表单/查询参数名（RFC 6749 §4.1.3、§6 与上游 cf 链扩展）。
+	// 上游换接口时只需改这里，调用点不会各写一份字面量。
+	paramGrantType    = "grant_type"
+	paramCode         = "code"
+	paramCodeVerifier = "code_verifier"
+	paramClientID     = "client_id"
+	paramClientSecret = "client_secret"
+	paramRedirectURI  = "redirect_uri"
+	paramRefreshToken = "refresh_token"
+	// paramCfRefreshToken 是 CodeFree 会话链的刷新令牌字段名。
+	paramCfRefreshToken = "x_cf_refresh_token"
+	// tokenTypeHintRefresh 是 RFC 7009 撤销请求里 refresh_token 的提示值。
+	tokenTypeHintRefresh = "refresh_token"
+
+	// 以下常量是令牌/续期请求的 HTTP 头名与值。
+	headerContentType   = "Content-Type"
+	headerAccept        = "Accept"
+	headerAuthorization = "Authorization"
+	contentTypeForm     = "application/x-www-form-urlencoded"
+	acceptJSON          = "application/json"
+	// bearerPrefix 是 Authorization 头的前缀（上游要求 Bearer 方案）。
+	bearerPrefix = "Bearer "
+
+	// oauthErrorInvalidGrant 是上游判定"刷新令牌失效"的错误码。
+	oauthErrorInvalidGrant = "invalid_grant"
+
+	// maxResponseBytes 是一次上游响应最多读入的字节数：异常时不要把内存吃光。
+	maxResponseBytes = 1 << 20
+	// maxErrorDetailBytes 是错误详情里引用原始响应时的截断长度。
+	maxErrorDetailBytes = 200
+)
+
 // tokenResponse 是上游令牌端点的响应。
 //
 // 2026-12-11 用真实账号实测：上游返回的是**标准 OAuth 2.0** 结构
@@ -211,40 +251,58 @@ func (t tokenResponse) idsFromInfo() (userID, projectID string) {
 // 支持的形态：JSON 对象、JSON 字符串里再套一个 JSON 对象、base64url(JSON)、JWT 载荷。
 func decodeInfoObject(raw json.RawMessage) (tokenInfo, bool) {
 	var info tokenInfo
-	if err := json.Unmarshal(raw, &info); err == nil {
-		if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
-			return info, true
-		}
+	if decodeInfoCandidate(raw, &info) {
+		return info, true
 	}
-	// 字符串形态：先去掉引号，再依次尝试 JSON / base64url / JWT 载荷。
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
+	s, ok := infoString(raw)
+	if !ok {
 		return tokenInfo{}, false
 	}
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return tokenInfo{}, false
-	}
-	if err := json.Unmarshal([]byte(s), &info); err == nil {
-		if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
+	// 候选按"字符串本体 → base64url → JWT 载荷"排：前一种是上游实际用过的形态，
+	// 后两种是不同部署的历史写法，顺序保持与旧实现一致（先命中先返回）。
+	for _, candidate := range infoCandidates(s) {
+		if decodeInfoCandidate(candidate, &info) {
 			return info, true
-		}
-	}
-	if decoded, ok := decodeBase64URL(s); ok {
-		if err := json.Unmarshal(decoded, &info); err == nil {
-			if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
-				return info, true
-			}
-		}
-	}
-	if payload, ok := jwtPayload(s); ok {
-		if err := json.Unmarshal(payload, &info); err == nil {
-			if info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != "" {
-				return info, true
-			}
 		}
 	}
 	return tokenInfo{}, false
+}
+
+// infoCandidates 列出一个字符串载荷可能编码的字节候选。
+func infoCandidates(s string) [][]byte {
+	out := [][]byte{[]byte(s)}
+	if decoded, ok := decodeBase64URL(s); ok {
+		out = append(out, decoded)
+	}
+	if payload, ok := jwtPayload(s); ok {
+		out = append(out, payload)
+	}
+	return out
+}
+
+// decodeInfoCandidate 尝试把一段字节解成 tokenInfo；只有解出至少一个 ID 才算成功，
+// 因为"合法 JSON 但没有 ID"不能作为取到用户信息的依据。
+func decodeInfoCandidate(data []byte, info *tokenInfo) bool {
+	*info = tokenInfo{}
+	if err := json.Unmarshal(data, info); err != nil {
+		return false
+	}
+	return info.hasID()
+}
+
+// hasID 报告 tokenInfo 是否解出了任一用户 ID 字段。
+func (info tokenInfo) hasID() bool {
+	return info.UserID != "" || info.UserIDAlt != "" || info.UID != "" || info.ID != ""
+}
+
+// infoString 取出 info 的字符串形态；顶层不是 JSON 字符串或去空白后为空时返回 false。
+func infoString(raw json.RawMessage) (string, bool) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	s = strings.TrimSpace(s)
+	return s, s != ""
 }
 
 // decodeBase64URL 解 base64url（有无 padding 都认）。
@@ -297,60 +355,103 @@ func (t tokenResponse) infoKeys() string {
 
 // doRefresh 用 refresh_token 换新的 access token。
 func (m *Manager) doRefresh(ctx context.Context, cred Credential) (Credential, error) {
-	form := url.Values{}
-	form.Set("grant_type", "refresh_token")
-	form.Set("refresh_token", cred.RefreshToken)
 	clientID := firstNonEmpty(cred.ClientID, m.opts.ClientID, DefaultClientID)
-	form.Set("client_id", clientID)
-	if m.opts.ClientSecret != "" {
-		form.Set("client_secret", m.opts.ClientSecret)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.opts.TokenURL, strings.NewReader(form.Encode()))
+	req, err := newTokenRequest(ctx, m.opts.TokenURL, refreshForm(cred, clientID, m.opts.ClientSecret))
 	if err != nil {
 		return Credential{}, fmt.Errorf("构造刷新请求失败：%w", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
 	resp, err := m.opts.HTTP.Do(req)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return Credential{}, fmt.Errorf("%w：请求被取消或超时（%v）", ErrRefreshFailed, err)
-		}
-		return Credential{}, fmt.Errorf("%w：无法连接上游（%v）", ErrRefreshFailed, err)
+		return Credential{}, refreshTransportError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// 限制读取大小：上游异常时不要因为一个巨大响应把内存吃光。
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := readTokenBody(resp.Body)
 	if err != nil {
 		return Credential{}, fmt.Errorf("%w：读取响应失败（%v）", ErrRefreshFailed, err)
 	}
 	var tr tokenResponse
 	decErr := json.Unmarshal(body, &tr)
-
 	if resp.StatusCode != http.StatusOK {
-		// 400 + invalid_grant 是"刷新令牌失效"的确定信号：状态必须是"要重新登录"，
-		// 而不是笼统的"刷新失败"，否则用户会一直点重试。
-		// error_description 比 error 码更有信息量（"upstream busy" vs "server_error"）；
-		// 两者都缺时退回截断的原始响应，至少让人看到上游到底回了什么。
-		detail := firstNonEmpty(strings.TrimSpace(tr.ErrorDescription), strings.TrimSpace(tr.Error), truncate(string(body), 200))
-		if tr.Error == "invalid_grant" || resp.StatusCode == http.StatusBadRequest {
-			return Credential{}, fmt.Errorf("%w：上游拒绝刷新（HTTP %d，%s）", ErrRefreshTokenExpired, resp.StatusCode, detail)
-		}
-		return Credential{}, fmt.Errorf("%w：上游返回 HTTP %d（%s）", ErrRefreshFailed, resp.StatusCode, detail)
+		return Credential{}, refreshStatusError(resp.StatusCode, tr, body)
 	}
 	if decErr != nil {
 		return Credential{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrRefreshFailed, decErr)
 	}
-	if tok := tr.accessToken(); tok == "" {
-		return Credential{}, fmt.Errorf("%w：响应缺少 access_token（顶层字段：%s；info 字段：%s）",
-			ErrRefreshFailed, jsonKeys(body), tr.infoKeys())
+	if tr.accessToken() == "" {
+		return Credential{}, missingAccessTokenError(body, tr)
 	}
-	infoUserID, infoProjectID := tr.ids()
+	return credentialFromRefresh(cred, tr, clientID, m.opts.Now()), nil
+}
 
-	now := m.opts.Now()
+// refreshForm 组装标准刷新的表单（机密客户端才带 client_secret）。
+func refreshForm(cred Credential, clientID, clientSecret string) url.Values {
+	form := url.Values{}
+	form.Set(paramGrantType, grantRefreshToken)
+	form.Set(paramRefreshToken, cred.RefreshToken)
+	form.Set(paramClientID, clientID)
+	if clientSecret != "" {
+		form.Set(paramClientSecret, clientSecret)
+	}
+	return form
+}
+
+// newTokenRequest 构造表单编码的 POST 请求（令牌端点只有这一种形状）。
+func newTokenRequest(ctx context.Context, tokenURL string, form url.Values) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(headerContentType, contentTypeForm)
+	req.Header.Set(headerAccept, acceptJSON)
+	return req, nil
+}
+
+// readTokenBody 读取响应体，并对异常巨大的响应设上限。
+func readTokenBody(body io.Reader) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(body, maxResponseBytes))
+}
+
+// refreshTransportError 区分"取消/超时"与"连不上"，两者排查方向完全不同。
+func refreshTransportError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w：请求被取消或超时（%v）", ErrRefreshFailed, err)
+	}
+	return fmt.Errorf("%w：无法连接上游（%v）", ErrRefreshFailed, err)
+}
+
+// refreshStatusError 把非 200 响应翻译成刷新错误。
+//
+// 400 + invalid_grant 是"刷新令牌失效"的确定信号：状态必须是"要重新登录"，
+// 而不是笼统的"刷新失败"，否则用户会一直点重试。
+// error_description 比 error 码更有信息量（"upstream busy" vs "server_error"）；
+// 两者都缺时退回截断的原始响应，至少让人看到上游到底回了什么。
+func refreshStatusError(status int, tr tokenResponse, body []byte) error {
+	detail := responseDetail(tr.ErrorDescription, tr.Error, body)
+	if tr.Error == oauthErrorInvalidGrant || status == http.StatusBadRequest {
+		return fmt.Errorf("%w：上游拒绝刷新（HTTP %d，%s）", ErrRefreshTokenExpired, status, detail)
+	}
+	return fmt.Errorf("%w：上游返回 HTTP %d（%s）", ErrRefreshFailed, status, detail)
+}
+
+// responseDetail 从上游响应的错误字段里挑出最适合放进错误文案的详情。
+//
+// 不同响应结构（标准 / cf 链）都有 error_description 与 error，这里只收字符串，
+// 避免为两种 response 类型各写一份。
+func responseDetail(description, code string, body []byte) string {
+	return firstNonEmpty(strings.TrimSpace(description), strings.TrimSpace(code),
+		truncate(string(body), maxErrorDetailBytes))
+}
+
+// missingAccessTokenError 是"200 但响应没有 access_token"的统一文案（刷新与登录共用）。
+func missingAccessTokenError(body []byte, tr tokenResponse) error {
+	return fmt.Errorf("%w：响应缺少 access_token（顶层字段：%s；info 字段：%s）",
+		ErrRefreshFailed, jsonKeys(body), tr.infoKeys())
+}
+
+// credentialFromRefresh 把一次标准刷新响应折算成下一份凭据。
+func credentialFromRefresh(cred Credential, tr tokenResponse, clientID string, now time.Time) Credential {
+	infoUserID, infoProjectID := tr.ids()
 	next := Credential{
 		AccessToken:  tr.accessToken(),
 		CfToken:      firstNonEmpty(tr.cfToken(), cred.CfToken),
@@ -359,35 +460,59 @@ func (m *Manager) doRefresh(ctx context.Context, cred Credential) (Credential, e
 		ProjectID:    firstNonEmpty(infoProjectID, cred.ProjectID),
 		ClientID:     clientID,
 	}
+	applyAccessExpiry(&next, tr, now)
+	applyRefreshExpiry(&next, cred, tr, now)
+	applyCfExpiry(&next, cred, tr, now)
+	return next
+}
+
+// applyAccessExpiry 按 expires_in 计算 access token 到期时刻。
+//
+// 上游没给 expires_in 时，退而读 JWT 的 exp（不验签，只读声明）。
+func applyAccessExpiry(next *Credential, tr tokenResponse, now time.Time) {
 	if secs := tr.expiresIn(); secs > 0 {
 		next.AccessTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
-	} else if exp, ok := jwtExpiry(tr.accessToken()); ok {
-		// 上游没给 expires_in 时，退而读 JWT 的 exp（不验签，只读声明）。
+		return
+	}
+	if exp, ok := jwtExpiry(tr.accessToken()); ok {
 		next.AccessTokenExpiresAt = exp
 	}
+}
+
+// applyRefreshExpiry 按 refresh_token_expires_in 计算刷新令牌到期时刻；缺失时沿用旧值。
+func applyRefreshExpiry(next *Credential, cred Credential, tr tokenResponse, now time.Time) {
 	if secs := tr.refreshExpiresIn(); secs > 0 {
 		next.RefreshTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
-	} else {
-		next.RefreshTokenExpiresAt = cred.RefreshTokenExpiresAt
+		return
 	}
+	next.RefreshTokenExpiresAt = cred.RefreshTokenExpiresAt
+}
 
-	// cf 令牌：标准刷新通常不回它（回了也原样带着旧值），所以只在"真的换发了新值"时
-	// 才按响应里的有效期重新计时；否则一律沿用旧值，避免把 30 分钟的 x_cf_token
-	// 误标成 7 天有效——那会让网关跳过续期，直到上游 401 才暴露。
+// applyCfExpiry 合并标准刷新响应里的 cf 字段。
+//
+// cf 令牌：标准刷新通常不回它（回了也原样带着旧值），所以只在"真的换发了新值"时
+// 才按响应里的有效期重新计时；否则一律沿用旧值，避免把 30 分钟的 x_cf_token
+// 误标成 7 天有效——那会让网关跳过续期，直到上游 401 才暴露。
+func applyCfExpiry(next *Credential, cred Credential, tr tokenResponse, now time.Time) {
 	next.CfRefreshToken = firstNonEmpty(tr.XCfRefreshToken, tr.CfRefreshToken, cred.CfRefreshToken)
 	next.CfTokenExpiresAt = cred.CfTokenExpiresAt
 	next.CfRefreshExpiresAt = cred.CfRefreshExpiresAt
 	if got := tr.cfToken(); got != "" && got != cred.CfToken {
-		if secs := firstPositive(tr.XCfTokenExpiresIn, tr.CfTokenExpiresIn); secs > 0 {
-			next.CfTokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
-		}
+		next.CfTokenExpiresAt = expiresAtOr(now,
+			firstPositive(tr.XCfTokenExpiresIn, tr.CfTokenExpiresIn), next.CfTokenExpiresAt)
 	}
 	if got := firstNonEmpty(tr.XCfRefreshToken, tr.CfRefreshToken); got != "" && got != cred.CfRefreshToken {
-		if secs := firstPositive(tr.CfRefreshExpiresIn); secs > 0 {
-			next.CfRefreshExpiresAt = now.Add(time.Duration(secs) * time.Second)
-		}
+		next.CfRefreshExpiresAt = expiresAtOr(now,
+			firstPositive(tr.CfRefreshExpiresIn), next.CfRefreshExpiresAt)
 	}
-	return next, nil
+}
+
+// expiresAtOr 把秒数换算成绝对时间；秒数缺失（<=0）时保留 fallback（"未知"沿用旧值）。
+func expiresAtOr(now time.Time, secs int64, fallback time.Time) time.Time {
+	if secs <= 0 {
+		return fallback
+	}
+	return now.Add(time.Duration(secs) * time.Second)
 }
 
 // pickExpiresIn 取"令牌有效期秒数"，兼容旧字段名。

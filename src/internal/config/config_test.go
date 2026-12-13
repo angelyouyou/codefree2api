@@ -24,6 +24,7 @@ type harness struct {
 	env      map[string]string
 }
 
+// newHarness 构造隔离的配置测试环境（临时目录 + 受控环境变量）。
 func newHarness(t *testing.T, env map[string]string) *harness {
 	t.Helper()
 	if env == nil {
@@ -32,6 +33,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 	return &harness{t: t, dataRoot: filepath.Join(t.TempDir(), "appdata"), env: env}
 }
 
+// load 以给定的命令行参数加载配置。
 func (h *harness) load(args ...string) (*Config, error) {
 	h.t.Helper()
 	return LoadWith(Options{
@@ -41,6 +43,7 @@ func (h *harness) load(args ...string) (*Config, error) {
 	})
 }
 
+// mustLoad 与 load 相同，但要求必须成功。
 func (h *harness) mustLoad(args ...string) *Config {
 	h.t.Helper()
 	cfg, err := h.load(args...)
@@ -63,6 +66,7 @@ func writeConfig(t *testing.T, dir, name, content string) string {
 	return path
 }
 
+// mustContain 断言错误/日志包含子串，失败时带上“检查的是什么”。
 func mustContain(t *testing.T, got, sub, what string) {
 	t.Helper()
 	if !strings.Contains(got, sub) {
@@ -72,60 +76,63 @@ func mustContain(t *testing.T, got, sub, what string) {
 
 // UC-CFG-01：无任何配置启动 → 默认值 + 数据目录自动创建。
 func TestLoadDefaults_UC_CFG_01(t *testing.T) {
+	t.Run("标量默认值与派生路径", testLoadDefaultsValues)
+	t.Run("数据目录创建与回环告警", testLoadDefaultsSideEffects)
+}
+
+// testLoadDefaultsValues 验证所有标量默认值与四个派生路径都落在注入的数据目录下。
+func testLoadDefaultsValues(t *testing.T) {
+	t.Helper()
 	h := newHarness(t, nil)
 	cfg := h.mustLoad()
 
-	if cfg.ListenAddr != "127.0.0.1:7864" {
-		t.Fatalf("listen_addr 默认值错误: %q", cfg.ListenAddr)
+	defaults := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{"listen_addr 默认值", cfg.ListenAddr, "127.0.0.1:7864"},
+		{"auth_mode 默认值", cfg.AuthMode, AuthModeAuto},
+		{"import_local_auth 默认值", cfg.ImportLocalAuth, false},
+		{"base_url 默认值", cfg.BaseURL, "https://www.srdcloud.cn"},
+		{"client_version 默认值", cfg.ClientVersion, "1.9.0"},
+		{"max_concurrent 默认值", cfg.MaxConcurrent, 8},
+		{"response_retention 默认值", cfg.ResponseRetention, 168 * time.Hour},
 	}
-	if cfg.AuthMode != AuthModeAuto {
-		t.Fatalf("auth_mode 默认值错误: %q", cfg.AuthMode)
+	for _, c := range defaults {
+		assertEqual(t, c.name, c.got, c.want)
 	}
-	if cfg.ImportLocalAuth {
-		t.Fatal("import_local_auth 默认应为 false（与原版 -help 的 flag 默认值一致）")
+	// 与原版 -help 的 flag 默认值一致：未设置 api_key 时不要求网关鉴权。
+	assertEqual(t, "未设置 api_key 时 gateway_auth_required", cfg.GatewayAuthRequired(), false)
+
+	derived := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"auth_file 派生", cfg.AuthFile, filepath.Join(h.dataRoot, "codefree-auth.json")},
+		{"sqlite_path 派生", cfg.SQLitePath, filepath.Join(h.dataRoot, "codefree2api.db")},
+		{"log_file 派生", cfg.LogFile, filepath.Join(h.dataRoot, "gateway.log")},
+		{"config 默认路径", cfg.ConfigFile, filepath.Join(h.dataRoot, "config.yaml")},
 	}
-	if cfg.BaseURL != "https://www.srdcloud.cn" {
-		t.Fatalf("base_url 默认值错误: %q", cfg.BaseURL)
+	for _, c := range derived {
+		assertEqual(t, c.name, c.got, c.want)
 	}
-	if cfg.ClientVersion != "1.9.0" {
-		t.Fatalf("client_version 默认值错误: %q", cfg.ClientVersion)
-	}
-	if cfg.MaxConcurrent != 8 {
-		t.Fatalf("max_concurrent 默认值错误: %d", cfg.MaxConcurrent)
-	}
-	if cfg.ResponseRetention != 168*time.Hour {
-		t.Fatalf("response_retention 默认值错误: %s", cfg.ResponseRetention)
-	}
-	if cfg.GatewayAuthRequired() {
-		t.Fatal("未设置 api_key 时 gateway_auth_required 应为 false")
-	}
+	assertEqual(t, "listen_addr 来源", cfg.Source(FieldListenAddr), SourceDefault)
+}
+
+// testLoadDefaultsSideEffects 验证数据目录已被创建（§4.3），且回环监听不产生暴露告警。
+func testLoadDefaultsSideEffects(t *testing.T) {
+	t.Helper()
+	h := newHarness(t, nil)
+	cfg := h.mustLoad()
 
 	// 数据目录必须已被创建（§4.3）
 	if st, err := os.Stat(h.dataRoot); err != nil || !st.IsDir() {
 		t.Fatalf("数据目录未创建: %v", err)
 	}
-	// 派生路径
-	if want := filepath.Join(h.dataRoot, "codefree-auth.json"); cfg.AuthFile != want {
-		t.Fatalf("auth_file 派生错误: 期望 %q 实际 %q", want, cfg.AuthFile)
-	}
-	if want := filepath.Join(h.dataRoot, "codefree2api.db"); cfg.SQLitePath != want {
-		t.Fatalf("sqlite_path 派生错误: 期望 %q 实际 %q", want, cfg.SQLitePath)
-	}
-	if want := filepath.Join(h.dataRoot, "gateway.log"); cfg.LogFile != want {
-		t.Fatalf("log_file 派生错误: 期望 %q 实际 %q", want, cfg.LogFile)
-	}
-	if want := filepath.Join(h.dataRoot, "config.yaml"); cfg.ConfigFile != want {
-		t.Fatalf("config 默认路径错误: 期望 %q 实际 %q", want, cfg.ConfigFile)
-	}
-	if cfg.Source(FieldListenAddr) != SourceDefault {
-		t.Fatalf("listen_addr 来源应为 default，实际 %q", cfg.Source(FieldListenAddr))
-	}
 	// 回环监听 + 无密钥 → 不应有暴露告警
-	for _, w := range cfg.Warnings() {
-		if strings.Contains(w, "无鉴权暴露") {
-			t.Fatalf("回环监听不应告警: %s", w)
-		}
-	}
+	assertNoWarning(t, cfg.Warnings(), "无鉴权暴露", "回环监听不应告警")
 }
 
 // UC-CFG-02：非回环监听 → 生效并告警"无鉴权暴露"。
@@ -291,7 +298,8 @@ func TestDefaultConfigPathIsDataDir(t *testing.T) {
 	}
 }
 
-// 四级优先级完整矩阵：同一字段被四层同时设置。
+// 四级优先级完整矩阵：同一字段被四层同时设置，验证 flag > env > file > default，
+// 且每个字段的来源标记都指向真正生效的那一层。
 func TestPrecedenceMatrix(t *testing.T) {
 	h := newHarness(t, map[string]string{
 		"LISTEN_ADDR":           "127.0.0.1:3002",
@@ -314,32 +322,18 @@ func TestPrecedenceMatrix(t *testing.T) {
 
 	cases := []struct {
 		field string
+		get   func(*Config) string
 		want  string
 		src   string
 	}{
-		{FieldListenAddr, "127.0.0.1:3003", SourceFlag},
-		{FieldMaxConcurrent, "6", SourceEnv},
-		{FieldAPIKey, "env-key", SourceEnv},
-		{FieldBaseURL, "https://env.example.com", SourceEnv},
+		{FieldListenAddr, func(c *Config) string { return c.ListenAddr }, "127.0.0.1:3003", SourceFlag},
+		{FieldMaxConcurrent, func(c *Config) string { return itoa(c.MaxConcurrent) }, "6", SourceEnv},
+		{FieldAPIKey, func(c *Config) string { return c.APIKey }, "env-key", SourceEnv},
+		{FieldBaseURL, func(c *Config) string { return c.BaseURL }, "https://env.example.com", SourceEnv},
 	}
 	for _, c := range cases {
-		var got string
-		switch c.field {
-		case FieldListenAddr:
-			got = cfg.ListenAddr
-		case FieldMaxConcurrent:
-			got = itoa(cfg.MaxConcurrent)
-		case FieldAPIKey:
-			got = cfg.APIKey
-		case FieldBaseURL:
-			got = cfg.BaseURL
-		}
-		if got != c.want {
-			t.Fatalf("%s: 期望 %q 实际 %q", c.field, c.want, got)
-		}
-		if cfg.Source(c.field) != c.src {
-			t.Fatalf("%s: 来源期望 %q 实际 %q", c.field, c.src, cfg.Source(c.field))
-		}
+		assertEqual(t, c.field, c.get(cfg), c.want)
+		assertEqual(t, c.field+" 来源", cfg.Source(c.field), c.src)
 	}
 	// 仅出现在文件里的字段取 file
 	if cfg.Source(FieldMaxConcurrent) == SourceFile {
@@ -347,6 +341,7 @@ func TestPrecedenceMatrix(t *testing.T) {
 	}
 }
 
+// itoa 把整数转成十进制字符串，避免为拼接端口号引入 strconv。
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
@@ -613,7 +608,16 @@ func TestDesktopFlagAccepted(t *testing.T) {
 }
 
 // log_level 是新增字段：默认 info、非法值必须启动失败、四个合法值都要能过。
+// 同时验证配置文件的 yaml tag 与环境变量层都没有写错（否则会静默忽略）。
 func TestLogLevelDefaultsAndValidation(t *testing.T) {
+	t.Run("默认值与合法枚举", testLogLevelDefaultsAndLegalValues)
+	t.Run("非法值在加载阶段失败", testLogLevelRejectsIllegalValue)
+	t.Run("配置文件与环境变量层", testLogLevelLayers)
+}
+
+// testLogLevelDefaultsAndLegalValues 验证默认值为 info，且全部合法枚举值都能通过校验。
+func testLogLevelDefaultsAndLegalValues(t *testing.T) {
+	t.Helper()
 	h := newHarness(t, nil)
 	cfg, err := h.load()
 	if err != nil {
@@ -633,21 +637,29 @@ func TestLogLevelDefaultsAndValidation(t *testing.T) {
 			t.Errorf("log_level=%q 应合法: %v", ok, err)
 		}
 	}
+}
 
+// testLogLevelRejectsIllegalValue 验证非法值在 LoadWith 内部校验时即失败，并点名 log_level。
+func testLogLevelRejectsIllegalValue(t *testing.T) {
+	t.Helper()
 	// LoadWith 内部就会 Validate，因此非法值在加载阶段即失败（这正是我们要的：
 	// 配置错误绝不允许"启动成功后再出问题"）。
-	h = newHarness(t, nil)
-	_, err = h.load("--log-level", "verbose")
+	h := newHarness(t, nil)
+	_, err := h.load("--log-level", "verbose")
 	if err == nil {
 		t.Fatal("非法 log_level 必须让加载失败")
 	} else if !strings.Contains(err.Error(), "log_level") {
 		t.Errorf("错误信息应指出 log_level：%v", err)
 	}
+}
 
+// testLogLevelLayers 验证配置文件层读取 log_level，且环境变量层优先并记到 env 来源。
+func testLogLevelLayers(t *testing.T) {
+	t.Helper()
 	// 配置文件层也要能读到（防止 yaml tag 写错导致静默忽略）。
-	h = newHarness(t, nil)
+	h := newHarness(t, nil)
 	writeConfig(t, h.dataRoot, "config.yaml", "log_level: debug\n")
-	cfg, err = h.load()
+	cfg, err := h.load()
 	if err != nil {
 		t.Fatalf("加载失败: %v", err)
 	}
@@ -828,6 +840,25 @@ func TestExposedToNetwork_UC_SEC_04(t *testing.T) {
 		}
 		if tc.exposed && port != tc.port {
 			t.Errorf("%s 的端口应为 %d，实际 %d", tc.addr, tc.port, port)
+		}
+	}
+}
+
+// assertEqual 断言 got 与 want 相等；what 说明被检查的字段或场景。
+// 抽出来是为了让表驱动用例的循环体只保留"取值 → 断言"，不重复拼错误信息。
+func assertEqual[T comparable](t *testing.T, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s: 期望 %v 实际 %v", what, want, got)
+	}
+}
+
+// assertNoWarning 断言告警列表中不含 sub 片段；用于"本不该出现某条告警"的负向检查。
+func assertNoWarning(t *testing.T, warnings []string, sub, what string) {
+	t.Helper()
+	for _, w := range warnings {
+		if strings.Contains(w, sub) {
+			t.Fatalf("%s: 意外告警 %q", what, w)
 		}
 	}
 }

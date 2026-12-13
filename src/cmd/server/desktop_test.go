@@ -88,56 +88,63 @@ func TestStubDesktopRunReturnsImmediately_UC_BLD_04(t *testing.T) {
 	}
 }
 
+// autostartPrintCase 是一条 -print-autostart / -apply-autostart 的期望：
+// handled 表示是否由该分支接管，code 是期望退出码，wantOut/wantErr 是必须出现的片段。
+type autostartPrintCase struct {
+	name        string
+	args        []string
+	wantHandled bool
+	wantCode    int
+	wantOut     []string
+	wantErr     []string
+}
+
+// autostartPrintCases 是 TestPrintAutostartIfRequested_UC_MAC_03 的用例表。
+// 放到包级是为了让用例函数只表达"逐项断言"，不被几十行数据淹没。
+var autostartPrintCases = []autostartPrintCase{
+	{
+		name:        "plist 含标签与可执行路径",
+		args:        []string{"-print-autostart", "plist", "-data-dir", `C:\data\cf2api`, "-exe", `C:\app\gateway.exe`},
+		wantHandled: true,
+		wantOut:     []string{"com.codefree2api.agent", "gateway.exe", "RunAtLoad"},
+	},
+	{
+		name:        "schtasks 含登录触发与删除命令",
+		args:        []string{"--print-autostart=schtasks", "-data-dir", `C:\data\cf2api`},
+		wantHandled: true,
+		wantOut:     []string{"/SC ONLOGON", "schtasks.exe /Delete", "codefree2api"},
+	},
+	{
+		name:        "status 输出中文状态",
+		args:        []string{"-print-autostart", "status", "-data-dir", `C:\data\cf2api`},
+		wantHandled: true,
+		wantOut:     []string{"开机自启："},
+	},
+	{
+		name:        "未知格式报错并退出 2",
+		args:        []string{"-print-autostart", "registry"},
+		wantHandled: true,
+		wantCode:    2,
+		wantErr:     []string{"只支持 plist / schtasks / status"},
+	},
+	{
+		name:        "非法 on/off 值报错",
+		args:        []string{"-apply-autostart", "yes"},
+		wantHandled: true,
+		wantCode:    2,
+		wantErr:     []string{"只接受 on / off"},
+	},
+	{
+		name:        "不带参数不接管进程",
+		args:        []string{"-listen-addr", "127.0.0.1:8787"},
+		wantHandled: false,
+	},
+}
+
 // -print-autostart 的输出就是部署脚本写进系统的内容，因此必须逐项断言：
 // 包脚本一旦拿到空配置，用户看到的是"开机自启已开启"但系统里什么都没有。
 func TestPrintAutostartIfRequested_UC_MAC_03(t *testing.T) {
-	cases := []struct {
-		name        string
-		args        []string
-		wantHandled bool
-		wantCode    int
-		wantOut     []string
-		wantErr     []string
-	}{
-		{
-			name:        "plist 含标签与可执行路径",
-			args:        []string{"-print-autostart", "plist", "-data-dir", `C:\data\cf2api`, "-exe", `C:\app\gateway.exe`},
-			wantHandled: true,
-			wantOut:     []string{"com.codefree2api.agent", "gateway.exe", "RunAtLoad"},
-		},
-		{
-			name:        "schtasks 含登录触发与删除命令",
-			args:        []string{"--print-autostart=schtasks", "-data-dir", `C:\data\cf2api`},
-			wantHandled: true,
-			wantOut:     []string{"/SC ONLOGON", "schtasks.exe /Delete", "codefree2api"},
-		},
-		{
-			name:        "status 输出中文状态",
-			args:        []string{"-print-autostart", "status", "-data-dir", `C:\data\cf2api`},
-			wantHandled: true,
-			wantOut:     []string{"开机自启："},
-		},
-		{
-			name:        "未知格式报错并退出 2",
-			args:        []string{"-print-autostart", "registry"},
-			wantHandled: true,
-			wantCode:    2,
-			wantErr:     []string{"只支持 plist / schtasks / status"},
-		},
-		{
-			name:        "非法 on/off 值报错",
-			args:        []string{"-apply-autostart", "yes"},
-			wantHandled: true,
-			wantCode:    2,
-			wantErr:     []string{"只接受 on / off"},
-		},
-		{
-			name:        "不带参数不接管进程",
-			args:        []string{"-listen-addr", "127.0.0.1:8787"},
-			wantHandled: false,
-		},
-	}
-	for _, tc := range cases {
+	for _, tc := range autostartPrintCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			handled, code := printAutostartIfRequested(tc.args, &out, &errOut)

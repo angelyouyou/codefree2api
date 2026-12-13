@@ -35,6 +35,12 @@ const maxAliasEntries = 200
 // maxAliasKeyLen 是别名键的最大字节长度，与前端输入框的合理长度一致。
 const maxAliasKeyLen = 64
 
+// maxAliasBodyBytes 是 `PUT /console/api/aliases` 请求体上限。
+//
+// 别名表整体替换，正常体积在几 KB；超过 64 KiB 通常意味着调用方传错了对象
+// （例如把模型列表塞进来），在入口挡掉比落库后再排查便宜。
+const maxAliasBodyBytes = 64 << 10
+
 // historyWindow 是"近 1 小时请求分布"的时间窗。
 const historyWindow = time.Hour
 
@@ -167,40 +173,13 @@ func (s *Server) replaceAliases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
-	if err != nil {
-		s.writeError(w, http.StatusBadRequest, "invalid_body", "读取请求体失败："+err.Error())
+	req, ok := s.readAliasRequest(w, r)
+	if !ok {
 		return
 	}
-	var req consoleAliasesRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		s.writeError(w, http.StatusBadRequest, "invalid_json", "请求体不是合法 JSON："+err.Error())
+	desired, ok := s.normalizeAliasTargets(w, req.Aliases)
+	if !ok {
 		return
-	}
-	// 四种拒绝都用 invalid_target + param=aliases：原版只给这一个码（§18.3），
-	// 具体原因写在 message 里。客户端按 param 高亮输入框，按码决定"能不能重试"，
-	// 码越少越好判断。
-	desired := make(map[string]string, len(req.Aliases))
-	for alias, target := range req.Aliases {
-		key := strings.ToLower(strings.TrimSpace(alias))
-		target = strings.TrimSpace(target)
-		if key == "" || target == "" {
-			s.writeErrorParam(w, http.StatusBadRequest, "invalid_target", "aliases", "别名与目标模型都不能为空")
-			return
-		}
-		if len(key) > maxAliasKeyLen || utf8.RuneCountInString(key) != len(key) {
-			s.writeErrorParam(w, http.StatusBadRequest, "invalid_target", "aliases",
-				fmt.Sprintf("别名 %q 只能用 ASCII 且不超过 %d 字节", alias, maxAliasKeyLen))
-			return
-		}
-		// 别名与 canonical ID 同名会让"别名优先"变成不可见行为：客户端以为在用模型，
-		// 实际被重定向到另一个模型，排查时几乎不可能想到。直接拒绝。
-		if m, err := s.opts.Catalog.Resolve(target); err != nil || strings.EqualFold(m.ID, key) {
-			s.writeErrorParam(w, http.StatusBadRequest, "invalid_target", "aliases",
-				fmt.Sprintf("别名 %q 的目标 %q 无效：目标必须是目录内的模型，且不能与别名自身同名", alias, target))
-			return
-		}
-		desired[key] = target
 	}
 	if len(desired) > maxAliasEntries {
 		s.writeError(w, http.StatusBadRequest, "too_many_aliases",
@@ -211,6 +190,76 @@ func (s *Server) replaceAliases(w http.ResponseWriter, r *http.Request) {
 	current := s.opts.Catalog.Aliases()
 	// 先删后加：若要保留的别名恰好是"换了目标"的旧键，先删再写可避免中间态出现
 	// "同一个 key 同时出现在两份列表"的歧义（SetAlias 本身是覆盖语义，这里只为顺序清晰）。
+	if !s.deleteStaleAliases(w, writable, current, desired) {
+		return
+	}
+	if !s.writeDesiredAliases(w, writable, current, desired) {
+		return
+	}
+
+	writeJSON(w, http.StatusOK, s.aliasEnvelope())
+}
+
+// readAliasRequest 读取并解析别名替换载荷。
+//
+// readAliasRequest 读取并解析别名替换载荷（大小上限见 maxAliasBodyBytes）。
+func (s *Server) readAliasRequest(w http.ResponseWriter, r *http.Request) (consoleAliasesRequest, bool) {
+	var req consoleAliasesRequest
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAliasBodyBytes))
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid_body", "读取请求体失败："+err.Error())
+		return req, false
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid_json", "请求体不是合法 JSON："+err.Error())
+		return req, false
+	}
+	return req, true
+}
+
+// normalizeAliasTargets 逐条校验入参并归一化键（小写、去空白）。
+//
+// 四种拒绝都用 invalid_target + param=aliases：原版只给这一个码（§18.3），
+// 具体原因写在 message 里。客户端按 param 高亮输入框，按码决定"能不能重试"，
+// 码越少越好判断。
+func (s *Server) normalizeAliasTargets(w http.ResponseWriter, raw map[string]string) (map[string]string, bool) {
+	desired := make(map[string]string, len(raw))
+	for alias, target := range raw {
+		key, trimmed := normalizeAliasPair(alias, target)
+		if key == "" || trimmed == "" {
+			s.writeErrorParam(w, http.StatusBadRequest, "invalid_target", "aliases", "别名与目标模型都不能为空")
+			return nil, false
+		}
+		if len(key) > maxAliasKeyLen || utf8.RuneCountInString(key) != len(key) {
+			s.writeErrorParam(w, http.StatusBadRequest, "invalid_target", "aliases",
+				fmt.Sprintf("别名 %q 只能用 ASCII 且不超过 %d 字节", alias, maxAliasKeyLen))
+			return nil, false
+		}
+		// 别名与 canonical ID 同名会让"别名优先"变成不可见行为：客户端以为在用模型，
+		// 实际被重定向到另一个模型，排查时几乎不可能想到。直接拒绝。
+		if !s.aliasTargetIsDistinct(key, trimmed) {
+			s.writeErrorParam(w, http.StatusBadRequest, "invalid_target", "aliases",
+				fmt.Sprintf("别名 %q 的目标 %q 无效：目标必须是目录内的模型，且不能与别名自身同名", alias, target))
+			return nil, false
+		}
+		desired[key] = trimmed
+	}
+	return desired, true
+}
+
+// normalizeAliasPair 归一化一条别名的键与目标值（键小写，两者都去首尾空白）。
+func normalizeAliasPair(alias, target string) (string, string) {
+	return strings.ToLower(strings.TrimSpace(alias)), strings.TrimSpace(target)
+}
+
+// aliasTargetIsDistinct 判断目标是否为目录内模型、且不与别名自身同名。
+func (s *Server) aliasTargetIsDistinct(key, target string) bool {
+	m, err := s.opts.Catalog.Resolve(target)
+	return err == nil && !strings.EqualFold(m.ID, key)
+}
+
+// deleteStaleAliases 删除当前表里已不在目标集合中的别名（按字典序，便于日志复现）。
+func (s *Server) deleteStaleAliases(w http.ResponseWriter, writable AliasStore, current, desired map[string]string) bool {
 	removed := make([]string, 0, len(current))
 	for key := range current {
 		if _, keep := desired[key]; !keep {
@@ -222,10 +271,14 @@ func (s *Server) replaceAliases(w http.ResponseWriter, r *http.Request) {
 		if _, err := writable.DeleteAlias(key); err != nil {
 			s.writeError(w, http.StatusInternalServerError, "alias_write_failed",
 				fmt.Sprintf("删除别名 %q 失败：%s", key, err.Error()))
-			return
+			return false
 		}
 	}
+	return true
+}
 
+// writeDesiredAliases 写入目标表里新增或换过目标的别名（同目标跳过，减少无谓落库）。
+func (s *Server) writeDesiredAliases(w http.ResponseWriter, writable AliasStore, current, desired map[string]string) bool {
 	keys := make([]string, 0, len(desired))
 	for key := range desired {
 		keys = append(keys, key)
@@ -238,11 +291,10 @@ func (s *Server) replaceAliases(w http.ResponseWriter, r *http.Request) {
 		if err := writable.SetAlias(key, desired[key]); err != nil {
 			s.writeError(w, http.StatusBadRequest, "alias_write_failed",
 				fmt.Sprintf("写入别名 %q 失败：%s", key, err.Error()))
-			return
+			return false
 		}
 	}
-
-	writeJSON(w, http.StatusOK, s.aliasEnvelope())
+	return true
 }
 
 // handleConsoleResponses 处理 `GET /console/api/responses?limit=&cursor=`。
@@ -295,7 +347,7 @@ func (s *Server) handleConsoleModelUsage(w http.ResponseWriter, r *http.Request)
 	out := make([]any, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, map[string]any{
-			"model":             row.Model,
+			fieldModel:          row.Model,
 			"count":             row.Requests,
 			"prompt_tokens":     row.PromptTokens,
 			"completion_tokens": row.CompletionTokens,

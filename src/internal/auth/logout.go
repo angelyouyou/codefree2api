@@ -86,10 +86,10 @@ func (m *Manager) revokeUpstream(ctx context.Context, cred Credential) error {
 	form := url.Values{}
 	// 优先撤销 refresh_token：标准语义下 refresh 一失效，access 也就无法续期。
 	form.Set("token", cred.RefreshToken)
-	form.Set("token_type_hint", "refresh_token")
-	form.Set("client_id", firstNonEmpty(cred.ClientID, m.opts.ClientID, DefaultClientID))
+	form.Set("token_type_hint", tokenTypeHintRefresh)
+	form.Set(paramClientID, firstNonEmpty(cred.ClientID, m.opts.ClientID, DefaultClientID))
 	if secret := effectiveClientSecret(m.opts.ClientSecret); secret != "" {
-		form.Set("client_secret", secret)
+		form.Set(paramClientSecret, secret)
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, revokeTimeout)
@@ -98,8 +98,8 @@ func (m *Manager) revokeUpstream(ctx context.Context, cred Credential) error {
 	if err != nil {
 		return fmt.Errorf("构造撤销请求失败：%w", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(headerContentType, contentTypeForm)
+	req.Header.Set(headerAccept, acceptJSON)
 
 	resp, err := m.opts.HTTP.Do(req)
 	if err != nil {
