@@ -29,6 +29,8 @@ import re
 import shutil
 import struct
 import subprocess
+import time
+import subprocess
 import sys
 import zipfile
 
@@ -91,9 +93,10 @@ def build(arch, version, go):
     stage.mkdir(parents=True, exist_ok=True)
     exe = stage / EXE_NAME
     env = {**os.environ, "CGO_ENABLED": "0", "GOOS": "windows", "GOARCH": arch}
+    build_time = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     cmd = [
         go, "build", "-tags", "desktop", "-trimpath",
-        "-ldflags", f"-s -w -X main.version={version} -H windowsgui",
+        "-ldflags", f"-s -w -X main.version={version} -X main.buildTime={build_time} -H windowsgui",
         "-o", str(exe), "./cmd/server",
     ]
     print("构建：" + " ".join(cmd[1:3]) + f" GOARCH={arch}")

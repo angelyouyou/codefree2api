@@ -356,7 +356,9 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 	consoleData, recorder := consoleStoreAdapters(st)
 
 	srv, err := api.New(api.Options{
-		Config:  cfg,
+		Version:   version,
+		BuildTime: buildTime,
+		Config:    cfg,
 		Console: console.FS(),
 		Logger:  lg,
 		// 桌面形态才接管端口：设置页保存后可热切换监听端口并落盘。

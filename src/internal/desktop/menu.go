@@ -29,6 +29,8 @@ const (
 	ActionQuit = "quit"
 	// IDStatus 是"授权状态"那一行的只读 ID。
 	IDStatus = "status"
+	// IDVersion 是"版本"那一行的只读 ID。
+	IDVersion = "version"
 )
 
 // TaskName 是 Windows 计划任务名，也是 macOS launchd 的 Label 后缀来源。
@@ -83,19 +85,15 @@ type Menu struct {
 // BuildMenu 按当前运行状态生成菜单。
 //
 // 顺序固定为：打开控制台 → 系统设置… → 打开数据目录 → 打开日志 → 分隔线 → 授权状态（置灰）
-// → 开机自启（可勾选）→ 分隔线 → 退出。固定顺序的理由很实际：用户形成肌肉记忆后，
-// 菜单位置跳动会点错；而"授权状态"置灰而不是隐藏，是为了让用户一眼看到"现在是未授权"，
-// 而不是以为程序坏了。
-//
-// logPath 为空（没配日志文件、或日志只输出到终端）时「打开日志」置灰：宁可让用户看到
-// 这一项不可点，也不能点了弹出一个"文件不存在"的系统错误框。
-//
-// 「打开控制台」只写动作名、不拼 URL：菜单是给人点的地方，地址对排障有用但每条都念一遍
-// 会让菜单变长且难扫；地址在控制台页与 `-print-console-url` 输出里都能拿到。
-func BuildMenu(consoleURL, logPath, authStatus string, autostart bool) Menu {
+// → 版本（置灰）→ 开机自启（可勾选）→ 分隔线 → 退出。
+func BuildMenu(consoleURL, logPath, authStatus string, autostart bool, version ...string) Menu {
 	status := strings.TrimSpace(authStatus)
 	if status == "" {
 		status = "unknown"
+	}
+	ver := "dev"
+	if len(version) > 0 && strings.TrimSpace(version[0]) != "" {
+		ver = strings.TrimSpace(version[0])
 	}
 	// consoleURL 仍保留在签名里：调用方不必为了"菜单不显示地址"而改装配代码，
 	// 将来若要做"复制地址"菜单项也能直接复用。
@@ -106,7 +104,8 @@ func BuildMenu(consoleURL, logPath, authStatus string, autostart bool) Menu {
 		{ID: ActionOpenLog, Label: "打开日志", Symbol: "doc.text", Disabled: strings.TrimSpace(logPath) == ""},
 		{Separator: true},
 		{ID: IDStatus, Label: "授权状态：" + status, Symbol: "person.crop.circle", Disabled: true},
-		{ID: ActionToggleAutostart, Label: "开机自动启动", Symbol: "power", Checked: autostart},
+		{ID: IDVersion, Label: "版本：" + ver, Symbol: "info.circle", Disabled: true},
+		{ID: ActionToggleAutostart, Label: "开机自动启动", Symbol: "arrow.clockwise.circle", Checked: autostart},
 		{Separator: true},
 		{ID: ActionQuit, Label: "退出", Symbol: "xmark.circle"},
 	}}

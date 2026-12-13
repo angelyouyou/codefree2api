@@ -12,7 +12,7 @@ import (
 
 // 菜单项与顺序固定：两端 GUI 代码各自实现绘制，内容必须来自同一份数据。
 func TestBuildMenu_TC_WIN_01(t *testing.T) {
-	menu := BuildMenu("http://127.0.0.1:8787/console/", "/tmp/data/gateway.log", "authorized", true)
+	menu := BuildMenu("http://127.0.0.1:8787/console/", "/tmp/data/gateway.log", "authorized", true, "v1.9.0")
 
 	assertMenuIDs(t, menu)
 	assertMenuFlags(t, menu)
@@ -28,6 +28,7 @@ func assertMenuIDs(t *testing.T, menu Menu) {
 		ActionOpenLog,
 		"", // 分隔线
 		IDStatus,
+		IDVersion,
 		ActionToggleAutostart,
 		"", // 分隔线
 		ActionQuit,
@@ -40,21 +41,16 @@ func assertMenuIDs(t *testing.T, menu Menu) {
 			t.Fatalf("第 %d 项 ID 应为 %q，实际 %q", i, want, menu.Items[i].ID)
 		}
 	}
-	if !menu.Items[4].Separator || !menu.Items[7].Separator {
-		t.Fatal("第 5、8 项应为分隔线")
+	if !menu.Items[4].Separator || !menu.Items[8].Separator {
+		t.Fatal("第 5、9 项应为分隔线")
 	}
 }
 
 // assertMenuFlags 断言各菜单项的置灰、勾选与文案内容。
 func assertMenuFlags(t *testing.T, menu Menu) {
 	t.Helper()
-	if !menu.Items[5].Disabled {
-		t.Fatal("授权状态行必须置灰（只读展示，点了没用）")
-	}
-	if !strings.Contains(menu.Items[5].Label, "authorized") {
-		t.Fatalf("授权状态行应包含当前状态：%q", menu.Items[4].Label)
-	}
-	if !menu.Items[6].Checked {
+	assertMenuStatusAndVersion(t, menu)
+	if !menu.Items[7].Checked {
 		t.Fatal("自启开启时该项应显示勾选")
 	}
 	// 菜单只写动作名：每条都拼一遍 URL 会把菜单撑长、也难扫；地址在控制台页可查。
@@ -64,6 +60,24 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 	if strings.Contains(menu.Items[0].Label, "://") {
 		t.Fatalf("控制台项不应打印 URL：%q", menu.Items[0].Label)
 	}
+	assertMenuSymbols(t, menu)
+	if menu.Items[3].Disabled {
+		t.Fatal("配了日志文件时「打开日志」应可点")
+	}
+}
+
+func assertMenuStatusAndVersion(t *testing.T, menu Menu) {
+	t.Helper()
+	if !menu.Items[5].Disabled || !strings.Contains(menu.Items[5].Label, "authorized") {
+		t.Fatalf("授权状态行应置灰且包含当前状态：%q", menu.Items[5].Label)
+	}
+	if !menu.Items[6].Disabled || !strings.Contains(menu.Items[6].Label, "v1.9.0") {
+		t.Fatalf("版本行应置灰且包含版本号：%q", menu.Items[6].Label)
+	}
+}
+
+func assertMenuSymbols(t *testing.T, menu Menu) {
+	t.Helper()
 	// 图标标识必须给出：macOS 侧按 SF Symbol 名画图标，测试锁住"不是空字符串"，
 	// 免得将来改动把图标整批丢掉而没人发现（真正画没画由 macOS 自检读回）。
 	for _, item := range menu.Items {
@@ -73,9 +87,6 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 		if item.Symbol == "" {
 			t.Fatalf("菜单项 %q 缺少图标标识", item.Label)
 		}
-	}
-	if menu.Items[3].Disabled {
-		t.Fatal("配了日志文件时「打开日志」应可点")
 	}
 }
 
@@ -94,8 +105,11 @@ func TestBuildMenuLogItemDisabledWithoutPath_TC_WIN_01(t *testing.T) {
 // 自启勾选状态必须跟着入参走；未知授权状态要有可读兜底，不能出现空白。
 func TestBuildMenuState_TC_MAC_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:1/", "", "  ", false)
-	if menu.Items[6].Checked {
+	if menu.Items[7].Checked {
 		t.Fatal("自启关闭时不应显示勾选")
+	}
+	if !strings.Contains(menu.Items[6].Label, "dev") {
+		t.Fatalf("未传版本时应兜底成 dev：%q", menu.Items[6].Label)
 	}
 	if !strings.Contains(menu.Items[5].Label, "unknown") {
 		t.Fatalf("空状态应兜底成 unknown：%q", menu.Items[4].Label)

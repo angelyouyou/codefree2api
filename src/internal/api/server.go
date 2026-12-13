@@ -35,6 +35,10 @@ type AuthInfo struct {
 // 全部字段都是可选的：为零时使用"保守的安全默认值"（未初始化 / 未授权 / 0 并发），
 // 使 M0 阶段就能启动并暴露真实状态，而不是靠假数据冒充就绪。
 type Options struct {
+	// Version 是当前程序版本号，供控制台关于/页脚展示。
+	Version string
+	// BuildTime 是当前程序构建时间，供控制台关于/页脚展示。
+	BuildTime string
 	// Config 是已校验的配置，必须非空（New 会拒绝 nil）。
 	Config *config.Config
 	// Console 是内嵌控制台资源（console.FS()）；nil 表示不挂载 /console。

@@ -84,7 +84,7 @@ func consoleURL(listenAddr, advertised string) string {
 
 // menuFor 把当前状态变成菜单数据；两端 GUI 实现都只调用它，保证内容一致。
 func menuFor(cfg desktopConfig, authStatus string, autostart bool) desktop.Menu {
-	return desktop.BuildMenu(cfg.ConsoleURL, cfg.LogPath, authStatus, autostart)
+	return desktop.BuildMenu(cfg.ConsoleURL, cfg.LogPath, authStatus, autostart, cfg.Version)
 }
 
 // 桌面端自检的退出码。单独定义在不带构建标签的文件里，是因为三个平台都要用：

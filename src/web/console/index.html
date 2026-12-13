@@ -7,7 +7,7 @@
 <title>CodeFree 2API 控制台</title>
 <!-- ?v=2：Chrome 会把标签页图标缓存在自己的库里，Cache-Control 管不到，只能换 URL -->
 <link rel="icon" href="/console/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/console/app.css?v=9">
+<link rel="stylesheet" href="/console/app.css?v=11">
 </head>
 <body>
 <div class="shell">
@@ -72,11 +72,15 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.9 4c0-.4 0-.8-.1-1.2l2-1.5-2-3.4-2.3.9a7.7 7.7 0 0 0-2.1-1.2L16.1 3h-4l-.3 2.6c-.8.3-1.5.7-2.1 1.2l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2.1 1.2l.3 2.6h4l.3-2.6c.8-.3 1.5-.7 2.1-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
             <span>系统设置</span>
           </button>
+          <button class="nav-item" data-view="about" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 15h-2v-6h2Zm0-8h-2V7h2Z"/></svg>
+            <span>关于</span>
+          </button>
         </div>
       </div>
     </nav>
 
-    <div class="sidebar-foot"><span class="local-dot"></span><span>本机单用户模式</span></div>
+    <div class="sidebar-foot"><span class="local-dot"></span><span>本机单用户</span><span class="mono sidebar-ver" id="appVersion"></span></div>
   </aside>
 
   <main class="main">
@@ -483,6 +487,42 @@
               <button class="button button-primary" id="settingsSave" type="button">保存</button>
               <span class="sub">保存写入数据目录的 desktop.json，并自动切换端口。</span>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 关于 -->
+      <section class="view" id="view-about">
+        <div class="card card-pad">
+          <div class="about-head">
+            <span class="about-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32"><defs><linearGradient id="cf2a-about" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#72b2ff"/><stop offset="1" stop-color="#2868f6"/></linearGradient></defs><rect width="32" height="32" rx="7.5" fill="url(#cf2a-about)"/><g fill="#fff"><rect x="6.24" y="11.01" width="16.03" height="2.62" rx="1.31"/><path d="M20.96 9.52 25.76 12.32 20.96 15.12Z"/><rect x="9.73" y="18.37" width="16.03" height="2.62" rx="1.31"/><path d="M11.04 16.88 6.24 19.68 11.04 22.48Z"/></g></svg>
+            </span>
+            <div>
+              <div class="about-title-row">
+                <h2>CodeFree 2API</h2>
+                <span class="chip info mono" id="aboutVersionBadge">--</span>
+              </div>
+              <p class="sub">将 SRD Cloud CodeFree 模型能力转换为本地标准 API 网关</p>
+            </div>
+          </div>
+
+          <dl class="detail-list about-grid">
+            <div><dt>程序版本</dt><dd class="mono" id="aboutVersion">--</dd></div>
+            <div><dt>运行平台</dt><dd class="mono" id="aboutPlatform">--</dd></div>
+            <div><dt>构建时间</dt><dd class="mono" id="aboutBuildTime">--</dd></div>
+            <div><dt>监听地址</dt><dd class="mono" id="aboutListenAddr">--</dd></div>
+            <div><dt>授权模式</dt><dd class="mono" id="aboutAuthMode">--</dd></div>
+            <div><dt>运行模式</dt><dd>本机单用户</dd></div>
+          </dl>
+
+          <div class="about-foot">
+            <div class="about-protos">
+              <span class="chip neutral">OpenAI Chat Completions</span>
+              <span class="chip neutral">OpenAI Responses</span>
+              <span class="chip neutral">Anthropic Messages</span>
+            </div>
+            <p class="hint">凭据、模型别名与响应留档仅保存在本机数据目录，不上传第三方服务器。</p>
           </div>
         </div>
       </section>

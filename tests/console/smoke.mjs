@@ -70,7 +70,8 @@ window.fetch = async (path, init = {}) => {
     }
     // listen_addr 是"当前运行端口"的唯一来源：自动端口模式下列表里只有它有真实端口。
     return json({ port_mode: "fixed", port: 7864, configurable: true,
-      default_port: 7864, min_port: 1024, max_port: 65535, listen_addr: "127.0.0.1:7864" });
+      default_port: 7864, min_port: 1024, max_port: 65535, listen_addr: "127.0.0.1:7864",
+      version: "v1.9.0", platform: "darwin/arm64", build_time: "2026-12-13T17:38:38Z" });
   }
   if (path === "/v1/models" || path === "/console/api/models") {
     return json({ object: "list", data: [
@@ -303,6 +304,14 @@ check("设置页回显 fixed", $("#portModeFixed").checked === true);
 check("设置页回显端口", $("#portValue").value === "7864", $("#portValue").value);
 // 页面要回答"我现在跑在哪个端口"：自动端口模式下 location.port 推不出来，只能靠后端。
 check("设置页显示当前运行端口", txt("#settingsLiveAddr") === "127.0.0.1:7864", txt("#settingsLiveAddr"));
+check("侧边栏展示版本号", txt("#appVersion") === "v1.9.0", txt("#appVersion"));
+$('.nav-item[data-view="about"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(80);
+check("关于页展示版本", txt("#aboutVersion") === "v1.9.0", txt("#aboutVersion"));
+check("关于页展示平台", txt("#aboutPlatform") === "darwin/arm64", txt("#aboutPlatform"));
+check("关于页构建时间转本地格式", /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(txt("#aboutBuildTime")), txt("#aboutBuildTime"));
+$('.nav-item[data-view="settings"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(80);
 check("运行端口条说明提示", txt("#settingsLiveHint").includes("默认 7864"), txt("#settingsLiveHint"));
 $("#portModeAuto").checked = true;
 $("#portModeAuto").dispatchEvent(new window.Event("change", { bubbles: true }));

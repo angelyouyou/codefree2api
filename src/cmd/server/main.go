@@ -15,6 +15,9 @@ import (
 // 未注入时为 "dev"（本地 go build / go run 的常见情形）。
 var version = "dev"
 
+// buildTime 是构建时间（UTC RFC3339），由 `-ldflags "-X main.buildTime=..."` 注入。
+var buildTime = "unknown"
+
 // main 把进程参数、标准输出、标准错误显式传给 run，然后以 run 的返回码退出。
 //
 // 退出码约定（便于脚本判断）：0 正常退出（含 -h/-version 与服务被信号停止）；

@@ -137,6 +137,7 @@
     models: { crumb: "配置", title: "模型管理" },
     tools: { crumb: "配置", title: "接入管理" },
     settings: { crumb: "配置", title: "系统设置" },
+    about: { crumb: "配置", title: "关于" },
   };
 
   // 多轮对话与任务调用共用一个"调试台"视图：导航只有一个入口，
@@ -426,6 +427,7 @@
       setText($("#healthTitle"), ok ? "服务运行中" : "服务异常");
       setText($("#databaseStatus"), h.database || "--");
       setText($("#authMode"), h.auth_mode || "未配置");
+      setText($("#aboutAuthMode"), h.auth_mode || "未配置");
       setText($("#authStatus"), authStatusLabel(h.auth_status));
       setText($("#authExpiry"), h.auth_expires_at ? fmtTime(h.auth_expires_at) : "--");
       setText($("#retentionValue"), h.response_retention || "--");
@@ -1571,6 +1573,14 @@
       ? "本页就从这个端口访问 · 默认 " + data.default_port
       : "本页经 " + via + " 访问 · 默认 " + data.default_port;
     setText($("#settingsLiveHint"), hint);
+    if (data.version) {
+      setText($("#appVersion"), data.version);
+      setText($("#aboutVersionBadge"), data.version);
+      setText($("#aboutVersion"), data.version);
+    }
+    setText($("#aboutPlatform"), data.platform || "--");
+    setText($("#aboutBuildTime"), data.build_time && data.build_time !== "unknown" ? fmtTime(data.build_time) : "--");
+    setText($("#aboutListenAddr"), addr || "--");
   }
 
   async function loadSettingsView() {
@@ -1652,6 +1662,7 @@
 
   function initSettings() {
     ON_ENTER.settings = loadSettingsView;
+    ON_ENTER.about = loadSettingsView;
     const save = $("#settingsSave");
     if (save) save.addEventListener("click", saveSettings);
     // 联动挂在表单上做委托：单选按钮的 change 一定冒泡到 form，单个 input 绑不上时
@@ -1733,6 +1744,10 @@
     loadHealth();
     setInterval(loadHealth, 10000);
     loadModels();
+    fetch("/console/api/settings", { headers: { Accept: "application/json" } })
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((d) => { if (d) applySettingsView(d); })
+      .catch(() => {});
 
     const switchedPort = new URLSearchParams(location.search).get("switched");
     if (switchedPort) {

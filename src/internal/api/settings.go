@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime"
 	"strconv"
 
 	"codefree2api/internal/desktop"
@@ -45,10 +46,13 @@ type settingsView struct {
 	MinPort     int `json:"min_port"`
 	MaxPort     int `json:"max_port"`
 	// ListenAddr 是本进程**此刻**的监听地址（如 `127.0.0.1:7864`），空表示未知。
-	//
-	// 设置页要回答"我现在到底跑在哪个端口"：自动端口模式下配置里是 `127.0.0.1:0`，
-	// 页面自己从 location.port 推也推不出来（反向代理、改了 host 都会偏）。
 	ListenAddr string `json:"listen_addr"`
+	// Version 是当前程序版本号，供控制台展示"关于"信息。
+	Version string `json:"version,omitempty"`
+	// BuildTime 是构建时间，供控制台展示"关于"信息。
+	BuildTime string `json:"build_time,omitempty"`
+	// Platform 是当前运行平台（GOOS/GOARCH）。
+	Platform string `json:"platform,omitempty"`
 }
 
 // settingsRequest 是 PUT 的入参；只收这两个字段，多余字段忽略。
@@ -68,6 +72,9 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.opts.DesktopSettings == nil {
 		view.ListenAddr = s.currentListenAddr()
+		view.Version = s.opts.Version
+		view.BuildTime = s.opts.BuildTime
+		view.Platform = runtime.GOOS + "/" + runtime.GOARCH
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
@@ -83,6 +90,9 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	view.Port = cur.Port
 	view.Configurable = true
 	view.ListenAddr = s.currentListenAddr()
+	view.Version = s.opts.Version
+	view.BuildTime = s.opts.BuildTime
+	view.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -171,6 +181,9 @@ func (s *Server) respondSavedSettings(w http.ResponseWriter, next desktop.Settin
 		MinPort:      desktop.MinPort,
 		MaxPort:      desktop.MaxPort,
 		ListenAddr:   s.currentListenAddr(),
+		Version:      s.opts.Version,
+		BuildTime:    s.opts.BuildTime,
+		Platform:     runtime.GOOS + "/" + runtime.GOARCH,
 	}
 	needSwitch := next.PortMode == desktop.PortModeAuto || !s.isCurrentListenPort(next.Port)
 	if s.opts.SwitchPort != nil && needSwitch {
