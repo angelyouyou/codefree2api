@@ -544,6 +544,25 @@ def scheduled_task_exists():
     return proc.returncode == 0
 
 
+def registry_run_value():
+    """读 HKCU Run 键里本程序的值（Windows 自启的首选落地方式）。
+
+    读不到就返回 None：非 Windows、值不存在、无权限都算"这条路径没落地"，
+    由调用方用另外两条路径兜底，而不是把排障信息变成失败。
+    """
+    try:
+        import winreg
+    except ImportError:
+        return None
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_QUERY_VALUE) as key:
+            value, _ = winreg.QueryValueEx(key, "CodeFree2API")
+    except OSError:
+        return None
+    return value or None
+
+
 def kill_pid(pid):
     subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -562,7 +581,7 @@ def main():
     ap.add_argument("--skip-logon-run", action="store_true", help="跳过「原样执行自启脚本」这一步")
     ap.add_argument("--skip-menu-actions", action="store_true", help="跳过「外部投递 WM_COMMAND」这一步")
     ap.add_argument("--sweep-only", action="store_true",
-                    help="只清掉上一轮残留的冒烟实例（%TEMP%\\pkg-smoke-*）后退出")
+                    help="只清掉上一轮残留的冒烟实例（%%TEMP%%\\pkg-smoke-*）后退出")
     args = ap.parse_args()
 
     if os.name != "nt":
@@ -656,6 +675,14 @@ def main():
         rep.check("含 /SC ONLOGON", "/SC ONLOGON" in out, (out.splitlines() or [""])[0][:90])
         rep.check("含删除命令", "/Delete" in out)
 
+        # 2b) run：Windows 自启的首选落地方式（HKCU Run 值），安装器与排障同源
+        code, out, err = run("-print-autostart", "run", "-data-dir", data_dir, "-exe", exe)
+        rep.check("run 格式退出码 0", code == 0, err.strip()[:120])
+        rep.check("run 输出含 reg add 与值名", "reg add" in out and "/v CodeFree2API" in out,
+                  (out.splitlines() or [""])[0][:120])
+        rep.check("run 输出含 -desktop（自启即托盘形态）", "-desktop" in out)
+        rep.check("run 输出含 reg delete", "reg delete" in out)
+
         # 3) 自启真开关。落到"启动"文件夹脚本还是计划任务取决于权限，两者都算成功。
         if args.skip_autostart:
             print("  --   跳过自启开关（--skip-autostart）")
@@ -671,19 +698,27 @@ def main():
             # 两条路径都算成功：有权限时写计划任务，被组策略/无权限拒绝时退回"启动"文件夹脚本。
             # 只认其中一条会把"另一条真能用"判成失败——GitHub 的 Windows runner 上 schtasks 是
             # 成功的（有权限），脚本却只找 Startup\codefree2api.cmd，于是假红。
+            run_value = registry_run_value()
+            run_ok = bool(run_value)
             script_ok = os.path.exists(startup)
             task_ok = scheduled_task_exists()
             rep.check(
-                "开启后系统里有制品（启动脚本或计划任务）",
-                script_ok or task_ok,
-                "脚本=%s 计划任务=%s" % (script_ok, task_ok),
+                "开启后系统里有制品（注册表/启动脚本/计划任务）",
+                run_ok or script_ok or task_ok,
+                "注册表=%s 脚本=%s 计划任务=%s" % (run_ok, script_ok, task_ok),
             )
+            if run_ok:
+                rep.check("注册表值以引号包住可执行路径", run_value.startswith('"'), run_value[:100])
+                rep.check("注册表值带 -desktop", "-desktop" in run_value, run_value[:100])
             if err.strip():
                 print("    stderr 提示：" + err.strip().splitlines()[0][:160])
             if args.skip_logon_run:
                 print("  --   跳过「原样执行自启脚本」（--skip-logon-run）")
             elif script_ok:
                 check_logon_script(rep, startup, exe, data_dir)
+            elif run_ok:
+                # 注册表值是 `"<exe>" -desktop`：形状已逐项断言，不原样执行（会再起一个常驻实例抢端口）。
+                print("  --   本轮自启落在注册表 Run，未原样执行（形状已在上面断言）")
             else:
                 # 计划任务形状是 `schtasks /Create … /SC ONLOGON`，上面已按参数逐项断言；
                 # 这里不真的 /Run 它（那会以当前用户身份起一个常驻实例，可能与冒烟自己抢端口）。
@@ -695,6 +730,7 @@ def main():
             rep.check("关闭自启：退出码 0", code == 0, err.strip()[:120])
             rep.check("关闭后启动脚本已删除", not os.path.exists(startup))
             rep.check("关闭后计划任务已删除", not scheduled_task_exists())
+            rep.check("关闭后注册表值已删除", not registry_run_value())
             if existed:
                 print("    ! 测试前已存在同名启动脚本，已被本次测试覆盖，请人工确认")
             code, out, err = run("-print-autostart", "status", "-data-dir", data_dir)
