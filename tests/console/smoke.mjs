@@ -325,9 +325,9 @@ let redirectedTo = "";
 window.__cfNavigate = (u) => { redirectedTo = u; };
 $("#portValue").value = "7865";
 $("#settingsSave").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-await sleep(320);
+await sleep(620);
 check("热切换提示新端口", txt("#toast").includes("7865"), txt("#toast"));
-check("热切换自动跳转新地址", redirectedTo === "http://127.0.0.1:7865/console/#settings", redirectedTo);
+check("热切换自动跳转新地址", redirectedTo === "http://127.0.0.1:7865/console/?switched=7865#settings", redirectedTo);
 
 // 13. 错误处理：fetch 失败不应崩溃
 check("无控制台错误", errors.length === 0, errors.join(" | "));

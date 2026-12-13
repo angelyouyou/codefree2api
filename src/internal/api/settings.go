@@ -103,28 +103,20 @@ func (s *Server) currentListenAddr() string {
 
 // isCurrentListenPort 判断 port 是否就是本进程正在监听的端口。
 //
-// 先问实际地址（桌面端自动端口时配置里是 `127.0.0.1:0`，只有运行时才知道真实端口），
-// 再回退到配置值。用户从地址栏抄下端口填进设置页是很自然的操作，那种情况下
-// "被占用"的占用者就是自己，报冲突只会让人困惑。
+// 必须只看 currentListenAddr()（运行时实际地址优先，仅未注入时回退 Config.ListenAddr）；
+// 不能把两者都放进列表一起比——热切端口后 Config.ListenAddr 仍保留启动初值（如 7864），
+// 若同时比对它，切回 7864 时会被误判成"本来就在 7864"而跳过切换。
 func (s *Server) isCurrentListenPort(port int) bool {
-	addrs := make([]string, 0, 2)
-	if s.opts.ListenAddr != nil {
-		addrs = append(addrs, s.opts.ListenAddr())
+	addr := s.currentListenAddr()
+	if addr == "" {
+		return false
 	}
-	if s.opts.Config != nil {
-		addrs = append(addrs, s.opts.Config.ListenAddr)
+	_, cur, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
 	}
-	for _, addr := range addrs {
-		_, cur, err := net.SplitHostPort(addr)
-		if err != nil {
-			continue
-		}
-		n, err := strconv.Atoi(cur)
-		if err == nil && n != 0 && n == port {
-			return true
-		}
-	}
-	return false
+	n, err := strconv.Atoi(cur)
+	return err == nil && n != 0 && n == port
 }
 
 // handlePutSettings 处理 `PUT /console/api/settings`。

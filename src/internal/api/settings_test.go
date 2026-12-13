@@ -365,3 +365,32 @@ func TestSettingsEndpointSwitchPortError(t *testing.T) {
 		t.Fatalf("错误码缺失：%s", rec.Body.String())
 	}
 }
+
+// 热切换后再切回启动初始端口（7863 -> 7864）：不能被启动时的 Config.ListenAddr=7864 误判为无需切换。
+func TestSettingsEndpointSwitchBackToStartupPort(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.Settings{PortMode: desktop.PortModeFixed, Port: 7863}}
+	switched := false
+	srv := newTestServer(t, func(o *Options) {
+		o.Config.ListenAddr = "127.0.0.1:7864"
+		o.ListenAddr = func() string { return "127.0.0.1:7863" }
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { return nil }
+		o.SwitchPort = func(s desktop.Settings) (string, error) {
+			switched = true
+			return "127.0.0.1:7864", nil
+		}
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":7864}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT 状态 = %d，body=%s", rec.Code, rec.Body.String())
+	}
+	var view settingsView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if !switched || !view.Switched || view.ListenAddr != "127.0.0.1:7864" {
+		t.Fatalf("切回初始端口应触发 SwitchPort，实际 switched=%v view=%+v", switched, view)
+	}
+}

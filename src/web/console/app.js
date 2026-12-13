@@ -45,7 +45,7 @@
     el.className = "toast" + (kind === "bad" ? " is-bad" : kind === "ok" ? " is-ok" : "");
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+    toastTimer = setTimeout(() => { el.hidden = true; }, kind === "bad" ? 5000 : 3500);
   }
 
   async function copyText(text) {
@@ -1592,7 +1592,11 @@
       return;
     }
     const body = { port_mode: auto ? "auto" : "fixed", port: Number.isInteger(port) ? port : 0 };
-    if (saveBtn) saveBtn.disabled = true;
+    const origLabel = saveBtn ? saveBtn.textContent : "保存";
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "保存中…";
+    }
     try {
       const res = await fetch("/console/api/settings", {
         method: "PUT",
@@ -1610,8 +1614,9 @@
         const newPort = m ? m[1] : "";
         if (newPort && newPort !== (location.port || "80")) {
           const nextOrigin = location.protocol + "//" + location.hostname + ":" + newPort;
-          const nextURL = nextOrigin + "/console/#settings";
-          toast("已切换到端口 " + newPort + "，正在跳转…", "ok");
+          const nextURL = nextOrigin + "/console/?switched=" + encodeURIComponent(newPort) + "#settings";
+          toast("正在切换到端口 " + newPort + "…", "ok");
+          const startedAt = Date.now();
           for (let i = 0; i < 25; i++) {
             await new Promise((r) => setTimeout(r, 200));
             try {
@@ -1620,6 +1625,10 @@
             } catch (_) {
               // 新端口正在就绪，继续等待
             }
+          }
+          const elapsed = Date.now() - startedAt;
+          if (elapsed < 500) {
+            await new Promise((r) => setTimeout(r, 500 - elapsed));
           }
           if (typeof window.__cfNavigate === "function") window.__cfNavigate(nextURL);
           else location.replace(nextURL);
@@ -1634,7 +1643,10 @@
     } catch (err) {
       toast("保存失败：" + err.message, "bad");
     } finally {
-      if (saveBtn) saveBtn.disabled = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = origLabel;
+      }
     }
   }
 
@@ -1721,6 +1733,14 @@
     loadHealth();
     setInterval(loadHealth, 10000);
     loadModels();
+
+    const switchedPort = new URLSearchParams(location.search).get("switched");
+    if (switchedPort) {
+      toast("已切换到新端口 " + switchedPort, "ok");
+      if (history && history.replaceState) {
+        history.replaceState(null, "", location.pathname + location.hash);
+      }
+    }
   }
 
   if (document.readyState === "loading") {
