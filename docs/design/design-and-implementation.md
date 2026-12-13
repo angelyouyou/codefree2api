@@ -99,15 +99,19 @@ codefree2api/
 │   │   └── desktop/menu.go                 # 菜单项模型（平台无关）
 │   ├── web/console/                        # 内嵌前端（html/css/js + embed.go）
 │   └── testdata/                           # 包内测试夹具
-├── tests/                                  # ══ 测试区（独立 module，replace => ../src）══
-│   ├── go.mod  fixtures/  e2e/  compat/  mockupstream/
-├── build/                                  # icons / macos(bundle,codesign,dmg) / windows(manifest,versioninfo,zip)
-├── deploy/                                 # macos(launchd) / windows(install.ps1,task.xml) / common(config 样例)
-├── scripts/                                # dev / lint / extract-constants（.ps1 + .sh 双份）
-└── dist/                                   # 产物：windows-{amd64,arm64} / darwin-{arm64,amd64,universal} / release
+├── tests/                                  # ══ 黑盒测试（无 go.mod：console/diff/setup/coverage）══
+├── build/                                  # 本机构建与打包：icons / macos(bundle,dmg) / windows(package.ps1)
+├── deploy/                                 # 目标机部署：macos(launchd) / windows(install/uninstall/自启/config 样例)
+├── scripts/                                # 门禁与开发辅助（layout/ci/check-*/build-matrix/…）
+└── dist/                                   # 产物四桶：bin/<goos>-<goarch> / stage / report / out
 ```
 
-**为什么 `tests/` 独立 module**：以黑盒外部视角测试（只经 HTTP 与进程交互），避免测试反向依赖 `internal` 实现；可用 `replace codefree2api => ../src` 引用主模块。
+目录结构的**权威说明只有一份**：[workspace-layout.md](workspace-layout.md)（含四桶规则、命名规则与
+`scripts/check-layout.py` 的判据）。本节只给骨架，不重复细节——上一版各自抄树，三处都过期了。
+
+**为什么 `tests/` 没有 go.mod**：测试全部经 HTTP/进程/文件系统交互，没有任何 Go 代码 import 被测包，
+独立 module 的唯一收益已由语言边界保证；ADR-0004 的前提（`tests/` 下有 Go module）已不成立，
+由 ADR-0006 废止。
 
 ---
 
@@ -242,7 +246,7 @@ codefree2api/
 | `POST /healthz` | 405 |
 | `GET /console/app.js` 响应头 | `Content-Type: text/javascript; charset=utf-8`、`Cache-Control: no-store`、`nosniff`、`Cross-Origin-Resource-Policy: same-origin` |
 
-**验证环境说明（如实记录）**：本机为 Windows，**未安装 `make`**，因此 `make build` / `make lint` 无法直接执行；已按 Makefile 中同名 recipe 的**逐条命令行**用 Git Bash 实测：`CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(git describe ...)" -o ../dist/windows-amd64/codefree2api-server.exe ./cmd/server` 成功产出 **6,958,080 B** 的 stripped 二进制并 `-version` 输出正常；`lint` 三步（编码守卫 / `go vet` / 注释守卫）逐条通过。`go test -race` 本机不可用（`-race requires cgo`，本机无 gcc），CI 上由 ubuntu/macos runner 覆盖。
+**验证环境说明（如实记录）**：本机为 Windows，**未安装 `make`**，因此 `make build` / `make lint` 无法直接执行；已按 Makefile 中同名 recipe 的**逐条命令行**用 Git Bash 实测：`CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(git describe ...)" -o ../dist/bin/windows-amd64/codefree2api-server.exe ./cmd/server` 成功产出 **6,958,080 B** 的 stripped 二进制并 `-version` 输出正常；`lint` 三步（编码守卫 / `go vet` / 注释守卫）逐条通过。`go test -race` 本机不可用（`-race requires cgo`，本机无 gcc），CI 上由 ubuntu/macos runner 覆盖。
 
 **日志实测（2026-12-09，`-log-level debug` + `-api-key`）**：`gateway.log` 生成 6 行、**逐行合法 JSON**，`sk-gateway-SECRET-test` 未出现；`/healthz` 记 `debug`（503，bytes 219），`/console/` 200、`/` 302 记 `info`，`/nope` 404 记 `warn`；每行都带 16 位 `request_id` 与 `duration_ms`。写入 `%TEMP%` 的日志文件权限在 Windows 上无法体现 0600（继承 `%APPDATA%` 的按用户 ACL），Unix 上由 `os.OpenFile(..., 0600)` 保证，用例按平台断言。
 
@@ -544,7 +548,7 @@ https://www.srdcloud.cn/login/oauth/authorize?client_id=2542334461226y3rzqmr
 | `GET /console/` | 200，含 `#authPasteInput` 与「用粘贴的内容完成登录」 |
 | 日志检查 | 无授权码、无长 state 原文（grep 断言） |
 
-**前端接线已验证**：`tests/ui/auth-flow.mjs`（jsdom + fetch 桩，驱动真实 `app.js`）——未授权首屏、
+**前端接线已验证**：`tests/console/auth-flow.mjs`（jsdom + fetch 桩，驱动真实 `app.js`）——未授权首屏、
 点登录调 `start`、弹窗被导航、轮询带 state、`completed` 后停止、健康状态刷新、按钮翻转、脱敏、退出、
 无控制台错误；新增「粘贴回调地址完成登录」用例（`complete` 端点 + 成功后刷新）。
 
@@ -1601,7 +1605,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 
 实现要点三条：① 注册消息编号是**运行期分配**的（`0xC000–0xFFFF` 区段），必须 `RegisterWindowMessageW` 现取，不能写死常量，因此它只能放在 `switch` 之前用 `if` 比对（`case` 只吃编译期常量）；② 重加之前先 `NIM_DELETE`，因为同一个 `hWnd+uID` 重复 `NIM_ADD` 会失败，而删一条不存在的登记只是返回失败、无害；③ 失败一律静默——图标不显示是体验问题，不值得在窗口过程里弹错或让托盘线程崩掉。两条新单测（`-tags desktop`）：`TestResolveTaskbarCreatedMessage_UC_WIN_01` 断言编号非零、落在注册消息区段、重复调用不漂移（拿到 0 就等于这条修复是死代码），`TestReAddIcon_NoWindowIsNoop_UC_WIN_01` 断言窗口未建时是空操作。**边界**：本用例证明不了"Explorer 真的重启后图标回来了"，那要真去结束 `explorer.exe`——留给 §9.6 的人工清单。
 
-**哪个产物带托盘，必须分清（v1.26 踩过的坑）**：`dist/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 产物，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面外壳已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
+**哪个产物带托盘，必须分清（v1.26 踩过的坑）**：`dist/bin/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 产物，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/stage/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面外壳已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
 
 菜单内容（`internal/desktop.BuildMenu`，固定顺序）：
 `打开控制台（含地址）` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
@@ -1677,9 +1681,9 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 **构建**：CLI 版本仍是 `CGO_ENABLED=0`，产物字节不变；只有 desktop 形态需要 C 编译器。
 
 ```bash
-CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags desktop -o dist/darwin-arm64/codefree2api-server ./cmd/server
-CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -tags desktop -o dist/darwin-amd64/codefree2api-server ./cmd/server
-bash build/macos/bundle.sh --version 1.29.7 --out dist/release   # .app + DMG
+CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags desktop -o dist/bin/darwin-arm64/codefree2api-server ./cmd/server
+CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -tags desktop -o dist/bin/darwin-amd64/codefree2api-server ./cmd/server
+bash build/macos/bundle.sh --version 1.29.7 --out dist/out   # .app + DMG
 ```
 
 > `bundle.sh` 已从 `CGO_ENABLED=0` 改成 `CGO_ENABLED=1`：用 0 打出来的 `.app` 会静默回落到
@@ -1862,7 +1866,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `build/icons/app.ico` 逐字节一致（`scripts/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
 
 macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判定**（§9.3 的 8 项自检）：
-`bash build/macos/bundle.sh --no-sign --out dist/assemble/macos` + `python scripts/check-macos-bundle.py --app …` 一次给出
+`bash build/macos/bundle.sh --no-sign --out dist/stage/macos` + `python scripts/check-macos-bundle.py --app …` 一次给出
 7 项机器判定（见 §9.3 表）。真机上仍需人做的只有三件：Finder 里的图标观感、双击启动后的控制台是否自己打开、DMG 挂载外观。
 
 ---
@@ -1974,10 +1978,10 @@ CREATE TABLE requests(            -- recordRequest
 根目录 `Makefile`（Windows 无 make 时用 `scripts/dev.ps1`、`scripts/build-matrix.py` 或直接 `go build`）：
 
 ```make
-build:          # 本平台 CLI → dist/<os>-<arch>/codefree2api-server[.exe]
+build:          # 本平台 CLI → dist/bin/<os>-<arch>/codefree2api-server[.exe]
 build-all:      # 四平台 CLI（任意机交叉编译，CGO=0）
                 # windows/amd64、windows/arm64、darwin/arm64、darwin/amd64
-matrix:         # 四平台构建 + 产物元数据校验 + 本机冒烟 + 写 docs/assets/build-matrix.md
+matrix:         # 四平台构建 + 产物元数据校验 + 本机冒烟 + 写 docs/reports/build-matrix.md
 universal:      # macOS 通用二进制（仅 macOS，lipo 合并，依赖 build-all）
 app:            # macOS .app + DMG（真打包仅 macOS；DRY=1 走 --dry-run）
 win-package:    # Windows zip（-tags desktop + -H windowsgui + 打包后回读校验）
@@ -1985,7 +1989,7 @@ desktop-check:  # 桌面外壳编译检查（CGO=0 交叉，CI 用）
 test:           # cd src && go test ./... -race
 diff-test:      # 与原版逐字段对拍（REF 指向原版可执行文件，§18.7）
 setup-test / setup-test-ps1 / setup-parity   # 安装器功能测试与两脚本等价性对拍（§8.3）
-lint:           # 编码守卫 + 追踪矩阵守卫 + vet + 注释守卫 + staticcheck + gofmt
+lint:           # 编码守卫 + 追踪矩阵守卫 + 布局守卫 + vet + 注释守卫 + staticcheck + gofmt
 trace-check:    # scripts/check-traceability.py：UC 双向闭合 / 编号零填充 / §15.N 连续
 tidy / clean / help
 ```
@@ -1994,13 +1998,13 @@ tidy / clean / help
 
 | 目标 | 产物 | 构建机要求 | 当前状态 |
 |---|---|---|---|
-| `make build` | `dist/<os>-<arch>/codefree2api-server[.exe]` | 任意（Go 1.26+） | ✅ 实测（`-version` + `/healthz` + `/v1/models`） |
-| `make build-all` | windows-{amd64,arm64}、darwin-{arm64,amd64} | 任意（CGO=0） | ✅ 四产物实测（元数据/格式/摘要，`docs/assets/build-matrix.md`） |
-| `make matrix` | 同上 + `dist/build-matrix.json` + `docs/assets/build-matrix.md` | 任意 + Python 3 | ✅ 2026-12-10 实测 |
-| `make universal` | `dist/darwin-universal/codefree2api-server` | 仅 macOS（`lipo`） | 待 macOS 机器 |
-| `make app` | `dist/release/CodeFree 2API.app` + `.dmg` | 真打包仅 macOS（`codesign`/`hdiutil`） | ✅ 脚本 + CI 真打包（`desktop` job 在 macOS 上出 `.app`/DMG；`CGO_ENABLED=1`） |
-| `make win-package` | `dist/release/codefree2api-<ver>-windows-<arch>-desktop.zip`（`-Arch amd64\|arm64`，默认 amd64） | Windows + PowerShell（无需 make） | ✅ 实测（`Subsystem=2`、5 条目、约 5.25 MB、同名 `.sha256`）；名字带 `-desktop` 是为了不与 `make release` 的 CLI 归档撞名 |
-| `make desktop-check` | `dist/windows-amd64/codefree2api-desktop.exe`、darwin 产物 | 任意（CGO=0 交叉） | ✅ 编译实测；托盘运行时见 §9.5 |
+| `make build` | `dist/bin/<os>-<arch>/codefree2api-server[.exe]` | 任意（Go 1.26+） | ✅ 实测（`-version` + `/healthz` + `/v1/models`） |
+| `make build-all` | windows-{amd64,arm64}、darwin-{arm64,amd64} | 任意（CGO=0） | ✅ 四产物实测（元数据/格式/摘要，`docs/reports/build-matrix.md`） |
+| `make matrix` | 同上 + `dist/report/build-matrix.json` + `docs/reports/build-matrix.md` | 任意 + Python 3 | ✅ 2026-12-10 实测 |
+| `make universal` | `dist/bin/darwin-universal/codefree2api-server` | 仅 macOS（`lipo`） | 待 macOS 机器 |
+| `make app` | `dist/stage/macos/CodeFree 2API.app` + `dist/out/*.dmg` | 真打包仅 macOS（`codesign`/`hdiutil`） | ✅ 脚本 + CI 真打包（`desktop` job 在 macOS 上出 `.app`/DMG；`CGO_ENABLED=1`） |
+| `make win-package` | `dist/out/codefree2api-<ver>-windows-<arch>-desktop.zip`（`-Arch amd64\|arm64`，默认 amd64） | Windows + PowerShell（无需 make） | ✅ 实测（`Subsystem=2`、5 条目、约 5.25 MB、同名 `.sha256`）；名字带 `-desktop` 是为了不与 `make release` 的 CLI 归档撞名 |
+| `make desktop-check` | `dist/bin/windows-amd64/codefree2api-desktop.exe`、darwin 产物 | 任意（CGO=0 交叉） | ✅ 编译实测；托盘运行时见 §9.5 |
 
 交叉编译约束：**CGO=0 可全平台交叉；CGO=1（macOS 菜单栏/AppKit、bundle 签名）必须在目标平台本机构建** —— 这是双平台唯一的构建机差异。
 
@@ -2034,12 +2038,19 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > 跳一半，最后打印一屏绿"——那是最容易让人误以为受支持的输出。
 
 "跳过"不算失败，但会在汇总里单列——**跨平台产物只验了构建与元数据，运行时行为必须在目标
-平台跑同一条命令**。每次运行写 `dist/ci-report.json`，加 `--markdown docs/assets/ci-report.md`
-可留成文档可引用的表（本仓库的最近一次：[`docs/assets/ci-report.md`](../assets/ci-report.md)）。
+平台跑同一条命令**。每次运行写 `dist/report/ci-report.json`，加 `--markdown docs/reports/ci-report.md`
+可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
-实测（2026-12-12，windows/amd64 构建机，Go 1.26.12）：`--quick` 8 步全过约 120 s（编码守卫占 60–90 s）；
-默认全量 **21 步**（20 通过 + 1 跳过 = macOS 签名/DMG）约 190 s；加 `--with-coverage` 变 **22 步**、
-约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 静态检查与单测全过约 15 s；
+默认全量 **32 步**（本机 23 通过 / 0 失败 / 9 跳过，36 s；跳过项按平台与宿主能力判定，见下），
+加 `--with-coverage` 变 **33 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+> **本次布局调整后的变化（2026-12-13）**：新增「布局守卫负向对照」与「仓库布局（dist 四桶 /
+> 目录归属 / 旧路径不得复活）」两步，紧跟追踪闭合之后——目录规则从文档约定变成机器门禁。
+> 同一轮还修掉三处"换台机器就红"的门禁自身缺陷：`build-matrix.py` / `check-migration.py` 把
+> 「/healthz 有应答」当就绪（快机器会抢在数据库打开与首个健康快照之间读到 503，随后断言
+> `/v1/models` 未返回模型）、`check-console-browser.py` 在 503 分支里忙等且把被信号杀死的浏览器
+> 判成产品失败、`bundle.sh` 把"宿主不允许建盘映像"判成打包失败。现在三处都按真实原因分类：
+> 就绪等 200、浏览器信号死亡与 hdiutil 被拒记环境跳过（退出码 3）。
 > **v1.29.8 变化**：默认步数 **20 → 21**，新增第 3 步「脚本语法（`scripts/` 与 `build/` 的 python
 > 全部可编译）」。加这一步的直接原因很丢人：改 `check-package-smoke.py` 时往双引号字符串里塞了
 > 一句带 ASCII 双引号的 `print`，本机改完没再跑就提交——Go 编译全绿、门禁全绿，Windows runner
@@ -2056,7 +2067,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > **v1.28 的另外三个「跑不起来」是被这一轮顺手修掉的**（都不是新功能，而是让门禁能在
 > 「本机正跑着自己的产品」这种常态下说真话）：
 > 1. **打包步骤不再要求先退出网关**：Windows 锁住正在执行的 exe，固定暂存目录
->    `dist/win-package-<arch>` 删不掉——现在改成带时间戳的备选暂存目录继续打包（产物内容一致），
+>    `dist/stage/win-package-<arch>` 删不掉——现在改成带时间戳的备选暂存目录继续打包（产物内容一致），
 >    只打一条 `Write-Warning`；以前的失败长得像 `Remove-Item … Access denied` 堆栈。
 > 2. **`go test ./...` 不再被单实例锁误伤**：Windows 互斥体名此前与数据目录无关，于是任何
 >    `run()` 都会「已有实例」以 0 退出（报错像"服务起不来"）。修了命名（见 §9.4），并给
@@ -2084,15 +2095,15 @@ Windows 上 `go test ./...` 会在收尾报 `go: unlinkat … Access is denied` 
 | `darwin/amd64` | 12,349,136 | darwin/amd64 | 0 | ok | 未执行（本机无法运行） |
 | `darwin/arm64` | 11,668,578 | darwin/arm64 | 0 | ok | 未执行（本机无法运行） |
 
-> 上表随源码变化，**权威值是脚本产出的 `docs/assets/build-matrix.md`**（含 sha256 前 16 位）；本节数字为
+> 上表随源码变化，**权威值是脚本产出的 `docs/reports/build-matrix.md`**（含 sha256 前 16 位）；本节数字为
 > v1.23 时的快照，核对以产物为准。
 
-完整摘要与时间戳见 `docs/assets/build-matrix.md`（脚本产物，勿手改）。守卫本身也做了反向自检
+完整摘要与时间戳见 `docs/reports/build-matrix.md`（脚本产物，勿手改）。守卫本身也做了反向自检
 （把 windows 产物按 darwin 判必须 `False`、反之亦然），避免"检查器永远通过"——与 §11.2-7 的注释守卫
 负向用例同一思路。
 
-**已知边界**：本机无 `make`，`make matrix` 的 recipe 以等价命令直接执行；`docs/assets/build-matrix.md`
-每次运行覆盖，不带时间戳字段，历史结果只能从 `dist/build-matrix.json` 的变更里追溯。**边界要说清**：这三行
+**已知边界**：本机无 `make`，`make matrix` 的 recipe 以等价命令直接执行；`docs/reports/build-matrix.md`
+每次运行覆盖，不带时间戳字段，历史结果只能从 `dist/report/build-matrix.json` 的变更里追溯。**边界要说清**：这三行
 "未执行"是"这台机器跑不了"，不是"通过"；darwin 产物的运行时行为、`-race`（需 C 编译器，本机无
 gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时部分）。
 
@@ -2191,7 +2202,7 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
    把 here-string 解析坏掉（报的是"Unexpected token"这种完全不相干的错）。所以 `*.ps1` 一律带 BOM
    （与 §11.1.1 的编码策略一致，守卫脚本按扩展名放行）；
 3. 桌面包名必须带 `-desktop`。`scripts/make-release.py` 的 CLI 归档已经占了
-   `codefree2api-<ver>-windows-amd64.zip`，两个脚本都往 `dist/release` 写，同名时**双方都成功**、
+   `codefree2api-<ver>-windows-amd64.zip`，两个脚本都往 `dist/out` 写，同名时**双方都成功**、
    后跑的静默覆盖前一个——这种错在 CI 里完全看不出来；
 4. **GUI 参数必须真的被 `flag` 解析器接受**。开机自启命令写的是 `exe -desktop`，而 `-desktop`
    这个名字一度**没有注册**——`flag` 包遇到未定义参数直接报错退出，于是"自启已开启"但登录后
@@ -2216,7 +2227,7 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
    且默认值注释成"不填就是这值"。它同时是用户文档与配置契约，字段增删不跟着改，用户照着填就会踩
    `unknown field`。
    上一版这条是**已知缺口**：示例内嵌在 `package.ps1` 的 here-string 里，Go 测试读不到，只能人工核对。
-   本轮把示例挪成独立文件 `build/windows/config.yaml.example`（打包脚本 `Get-Content -Raw` 读它），
+   本轮把示例挪成独立文件 `deploy/windows/config.yaml.example`（打包脚本 `Get-Content -Raw` 读它），
    缺口由 `src/internal/config/example_test.go` 三个用例闭合：
    - `TestConfigExampleDocumentsEveryKey`：反射取 `fileConfig` 的 yaml 标签，逐个要求在示例里出现
      （生效行或注释行都算，因为"能不能配"和"要不要改默认"是两件事）；
@@ -2332,7 +2343,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |---|---|---|
 | 登记表 | `tests/coverage/uc-coverage.json` | 128 条逐条声明归属类别 + 指向的测试函数/脚本 |
 | 校验器 | `scripts/uc-coverage.py` | 闭合校验 + 引用校验 + 真跑（`--run`）+ 生成 Markdown |
-| 报告 | `docs/assets/uc-coverage.md` | 总览、按模块分布、128 条明细、未自动化原因汇总 |
+| 报告 | `docs/reports/uc-coverage.md` | 总览、按模块分布、128 条明细、未自动化原因汇总 |
 
 三重校验，缺一条这层就会退化成"文档里写着有测试"：
 
@@ -3449,7 +3460,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 不能为了好看改值，所以前端加了 `authStatusLabel()` 做单向映射（`missing`→"未登录"、`expired`→"已过期，
 需重新登录"、`environment`→"环境变量凭据"，未知状态原样透出）。同时把 `environment` 计入"已授权"
 ——凭据来自环境变量同样能用，若按状态字判成未授权，用户会被诱导去点登录、覆盖掉可用的环境凭据。
-`tests/ui/auth-flow.mjs` 的夹具随之从内部的 `unauthenticated` 改成对外真实的 `missing`（当前 23/23 通过）。
+`tests/console/auth-flow.mjs` 的夹具随之从内部的 `unauthenticated` 改成对外真实的 `missing`（当前 23/23 通过）。
 
 第 10 条是这次最有价值的一条：用户报的 `502 upstream_auth_refresh_failed` 在原版里**只**出现在
 "有凭据但被上游拒绝"这一条路径上。我们此前既没有这个码，也没把两种失败分开，导致用户看到
@@ -3521,9 +3532,9 @@ v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口
 
 | 段 | 命令 | 产物 | 缺口时怎么办 |
 |---|---|---|---|
-| 采集（Windows） | `python3 scripts/uc-coverage.py --run --json dist/parity/uc-windows.json` | 逐条 UC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
+| 采集（Windows） | `python3 scripts/uc-coverage.py --run --json dist/report/parity/uc-windows.json` | 逐条 UC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
 | 采集（macOS） | 同上，CI 的 `coverage-macos` 作业 | `uc-macos.json` | 同上 |
-| 相减 | `python3 scripts/check-platform-parity.py --dir dist/parity --write docs/assets/platform-parity.md` | 《双平台一致性对拍》 | 少于两份快照退出码 **3**（"本机验不了"），门禁记跳过 |
+| 相减 | `python3 scripts/check-platform-parity.py --dir dist/report/parity --write docs/reports/platform-parity.md` | 《双平台一致性对拍》 | 少于两份快照退出码 **3**（"本机验不了"），门禁记跳过 |
 
 除 UC 结果，还要比**响应本身**：`scripts/probe-platform.py` 在每台 runner 上用同一个二进制、
 同一份临时数据目录起一次服务，跑 `tests/diff/probe.py` 的 32 例矩阵，产出
@@ -3552,7 +3563,7 @@ coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为
 |---|---|
 | UC 逐条对拍（Windows vs macOS，同一份 128 条登记表） | 一致 **104** / 不一致 **0** / 未对拍 **5** / 仅单平台 **6** |
 | 黑盒响应矩阵（同 32 例，三平台各跑一遍） | 一致字段比较 **64** / 不一致 **0** / 缺用例 **0** |
-| 报告 | `docs/assets/platform-parity.md`（由脚本生成，**不手改**） |
+| 报告 | `docs/reports/platform-parity.md`（由脚本生成，**不手改**） |
 
 "未对拍 5 条"是 `UC-BLD-02`、`UC-MAC-07`、`UC-MIG-01,02,03`——它们在登记表里标"不可自动化"，
 两侧都没执行，所以如实记未对拍而不是"一致"。"仅单平台 6 条"是 `platforms` 声明的物理独占
@@ -3684,7 +3695,7 @@ macOS 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewal
 实际需要的是**一次跨 runner 的文件交换**，CI 里可以做：
 
 ```
-build（三平台矩阵）──► 各自 --export dist/migration/fixture-<os>.tar.gz + .json 清单
+build（三平台矩阵）──► 各自 --export dist/stage/migration/fixture-<os>.tar.gz + .json 清单
         │                                    │
         ├──► migration-win-to-mac（macos-latest）：download windows 工件 → --import → 9 项断言
         └──► migration-mac-to-win（windows-latest）：download macos 工件 → --import → 9 项断言
@@ -3707,7 +3718,7 @@ build（三平台矩阵）──► 各自 --export dist/migration/fixture-<os>.
 ## 19. 数据迁移与覆盖升级实测（T-M4-03 / UC-MIG-01、UC-MIG-02、UC-MIG-03）
 
 > 入口：`python3 scripts/check-migration.py --bin <网关二进制>`（Windows 无 `make` 时直接用这条命令；
-> 有 `make` 时 `make migrate-test`）。脚本产物：`dist/migration-check.json`。
+> 有 `make` 时 `make migrate-test`）。脚本产物：`dist/report/migration-check.json`。
 
 ### 19.1 要防的两类事故
 

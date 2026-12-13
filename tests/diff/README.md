@@ -32,7 +32,7 @@ py tests/diff/run.py --ref C:\path\to\codefree2api-server.exe
 
 | 开关 | 作用 |
 | --- | --- |
-| `--ours` | 重写版可执行文件路径，默认 `dist/windows-amd64/codefree2api-server.exe` |
+| `--ours` | 重写版可执行文件路径，默认 `dist/bin/windows-amd64/codefree2api-server.exe` |
 | `--keep` | 保留临时目录（两边原始 JSON + 原版日志），排查时用 |
 | `--ref-model` / `--ours-model` | 显式指定 `{model}` 占位符取值，跳过自动探测 |
 | `--expected` | 换一份白名单（例如对照旧版原版做回归） |

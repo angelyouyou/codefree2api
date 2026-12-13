@@ -5,8 +5,9 @@
 **单代码库，双平台产物**：Windows（amd64/arm64）+ macOS（Apple Silicon / Intel / universal）。核心逻辑 100% 平台无关，差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
-> 门禁 `python scripts/ci.py` 已增至 **21 步**；macOS 真机实测 **16 通过 / 0 失败 / 5 环境跳过**（第 20 步
-> `.app` 签名 + DMG 现场真跑通过，不再计入跳过），`go test -race ./...` 16 包全绿；128 条 UC 逐条执行，
+> 门禁 `python scripts/ci.py` 已增至 **32 步**；macOS 本机实测 **23 通过 / 0 失败 / 9 环境跳过**（跳过的
+> 是 Windows 专属步骤、跨平台对拍、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
+> 建盘被拒——两项都记"环境跑不了"，不伪装成通过），`go test -race ./...` 16 包全绿；128 条 UC 逐条执行，
 > Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
 > **不提供任何服务担保，也不替代官方客户端**，详见文末免责声明。
 
@@ -21,9 +22,9 @@
 | 工程目录规划 | [docs/design/workspace-layout.md](docs/design/workspace-layout.md) | 本仓库目录职责、准入规则、构建入口 |
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起 |
-| CI 报告（生成物） | [docs/assets/ci-report.md](docs/assets/ci-report.md) | 每次门禁跑的 21 步结果与耗时 |
-| UC 覆盖（生成物） | [docs/assets/uc-coverage.md](docs/assets/uc-coverage.md) | 128 条用例的判据、归属与最近一次结果 |
-| 构建矩阵（生成物） | [docs/assets/build-matrix.md](docs/assets/build-matrix.md) | 四平台产物的元数据校验结果 |
+| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 32 步结果与耗时 |
+| UC 覆盖（生成物） | [docs/reports/uc-coverage.md](docs/reports/uc-coverage.md) | 128 条用例的判据、归属与最近一次结果 |
+| 构建矩阵（生成物） | [docs/reports/build-matrix.md](docs/reports/build-matrix.md) | 四平台产物的元数据校验结果 |
 
 ## 快速开始
 
@@ -120,14 +121,15 @@ src/         源码区（Go module 根）
   cmd/         入口（含平台桌面集成，构建标签隔离）
   internal/    核心逻辑（全部平台无关）+ platform 平台抽象层
   web/         内嵌控制台前端（go:embed）
-tests/       测试区（独立 module，replace => ../src）夹具 / e2e / 双平台对拍
-build/       打包资源与脚本（icons/ macos/ windows/）
-deploy/      部署与自启（launchd / 计划任务 / 安装器）
-scripts/     开发辅助脚本（PowerShell + bash 双份）
-dist/        构建产物（不入版本控制）
+tests/       黑盒测试（console / diff / setup / coverage，无 go.mod）
+build/       本机构建与打包（icons / macos / windows）
+deploy/      目标机部署（launchd / 安装器 / 自启 / config 样例）
+scripts/     门禁与开发辅助（layout.py / ci.py / check-*）
+dist/        产物四桶：bin/<goos>-<goarch> / stage / report / out（不入版本控制）
 ```
 
-完整说明见 [docs/design/workspace-layout.md](docs/design/workspace-layout.md)。
+目录结构的权威说明只有一份：[docs/design/workspace-layout.md](docs/design/workspace-layout.md)
+（四桶规则、命名规则、`scripts/check-layout.py` 的判据都在那里）。
 
 ## 平台差异边界（重要约束）
 

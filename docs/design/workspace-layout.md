@@ -1,7 +1,11 @@
 # 工程目录规划（Workspace Layout）
 
-> 工作区根：`C:\Users\constantine\Documents\code\codefree2api`（macOS 等价路径 `~/code/codefree2api`）
-> 版本：v1.1（2026-12-09，源码集中到 `src/`）
+> 本文件是**目录结构的唯一权威说明**。`README.md` 与《设计与实现文档》只放三行摘要 + 链接，
+> 不再各自抄一棵树——抄一份就会过期一份（v1.1 的树里 `tests/fixtures`、`scripts/lint.sh`、
+> `deploy/windows/install.ps1` 三处都已不存在）。
+> 机器可执行的版本是 `scripts/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
+>
+> 版本：v1.2（2026-12-13，dist 四桶 / 安装器归位 / 报告分树 / 测试并包）
 > 设计原则见《设计与实现文档》§1.2 双平台原则
 
 ---
@@ -14,256 +18,225 @@
 | P2 | **源码集中一个目录** | 全部 Go 源码与前端源码在 `src/`；根目录只留文档、构建、部署、脚本、测试、产物 |
 | P3 | **平台差异只允许三处** | ① `src/cmd/server/*_windows.go`、`*_darwin.go`（构建标签）；② `src/internal/platform/`；③ `build/`、`deploy/`、Makefile |
 | P4 | **核心逻辑零平台依赖** | `src/internal/{api,model,store,upstream,config}` 禁止 import Windows/Cocoa 相关包 |
-| P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR"分层 |
+| P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
 | P6 | **前端无独立构建链** | `src/web/console/` 纯静态 + `go:embed`，无 npm/打包器 |
-| P7 | **测试与源码解耦** | `tests/` 为**独立 module**，用 `replace codefree2api => ../src` 引用主模块（黑盒视角） |
-| P8 | **产物不入库** | `dist/`、`data/`、`*.db`、`*.log` 全忽略 |
+| P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
+| P8 | **产物只有一个根、四个桶** | `dist/{bin,stage,report,out}`，见 §3；`dist/` 整体入库忽略 |
+| P9 | **"目标机执行的东西"与"本机构建的东西"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本在 `build/` |
 
 ---
 
-## 2. 完整目录树
+## 2. 目录树（只列职责，不逐文件枚举）
 
 ```
 codefree2api/
-├── README.md                          # 仓库首页：文档索引、快速开始、产物矩阵
-├── LICENSE                            # 未定（默认保留所有权利，见 §6）
-├── .gitignore  .editorconfig
-├── go.work                            # go workspace：use ./src + ./tests（IDE 双 module 识别）
-├── Makefile                           # 构建总入口（在根目录执行，内部 cd src）
+├── README.md                       # 首页：文档索引、快速开始、产物矩阵摘要
+├── LICENSE                         # 未定（默认保留所有权利）
+├── Makefile                        # 构建总入口（在根目录执行，内部 cd src）
+├── go.work                         # go workspace：只有 use ./src（ADR-0006）
+├── go.work.sum                     # workspace 校验和（入库；否则每台机器各生成一份）
+├── .gitignore  .editorconfig  .gitattributes
 │
-├── docs/                              # ── 文档区 ──────────────────────────
-│   ├── analysis/
-│   │   └── reverse-engineering-report.md
-│   ├── requirements/
-│   │   └── rtm-ir-sr-ar.md            # IR→SR→AR→UC 矩阵 + 任务状态
-│   ├── design/
-│   │   ├── design-and-implementation.md
-│   │   ├── workspace-layout.md        # 本文件
-│   │   └── document-audit.md          # 文档审计记录（可落地性/完整性）
-│   ├── adr/
-│   │   ├── 0001-go-single-codebase-dual-platform.md
-│   │   ├── 0002-cgo-isolation-for-desktop-integration.md
-│   │   ├── 0003-sqlite-pure-go.md
-│   │   └── 0004-source-in-src-tests-separate-module.md
-│   └── assets/                        # 架构图、时序图、控制台截图
+├── docs/                           # ── 文档区 ───────────────────────────────
+│   ├── analysis/                   # 逆向分析报告（历史快照，不改写）
+│   ├── requirements/               # rtm-ir-sr-ar.md：IR→SR→AR→UC 矩阵 + 状态
+│   ├── design/                     # 设计与实现、本文件、注释审计、文档审计、剩余工作
+│   ├── guides/                     # install-and-deploy.md：用户安装与部署
+│   ├── adr/                        # 0001~0006；ADR 只增不改，废止在头部标注
+│   ├── reports/                    # 生成物：build-matrix / ci-report / platform-parity / uc-coverage
+│   └── assets/                     # 静态素材：baseline/（安装脚本基线等）；不放生成物
 │
-├── src/                               # ══ 源码区（Go module 根）══════════
-│   ├── go.mod  go.sum                 # module codefree2api（Go 1.26+）
-│   │
-│   ├── cmd/
-│   │   └── server/
-│   │       ├── main.go                # 装配：config→store→catalog→upstream→api→serve
-│   │       ├── run.go                 # 启动 / 优雅关闭（_gatewayshutdown 语义）
-│   │       ├── desktop.go             # 平台无关：desktopShell 接口 / 控制台地址 / -print-autostart
-│   │       ├── desktop_windows.go     # //go:build desktop && windows：Win32 托盘（syscall，无 CGO）
-│   │       ├── desktop_selftest_windows.go  # //go:build desktop && windows：-desktop-selftest（9 项机器判定）
-│   │       ├── desktop_selftest_stub.go     # 非 Windows 托盘构建：自检明确回"不支持"（退出码 3，不是静默成功）
-│   │       ├── desktop_actions_windows_test.go  # //go:build desktop && windows：命令表时序回归（不依赖窗口站）
-│   │       ├── desktop_shell_open_windows_test.go  # 同上：断言"打开控制台/数据目录"交出的目标字符串
-│   │       └── desktop_stub.go        # //go:build !(desktop && windows)：空实现（macOS 也走这里）
-│   │
-│   ├── internal/                      # ── 核心（全部平台无关）──
-│   │   ├── api/
-│   │   │   ├── app.go                 # App、routes()、中间件
-│   │   │   ├── chat.go                # /v1/chat/completions
-│   │   │   ├── responses.go           # /v1/responses CRUD
-│   │   │   ├── responses_convert.go   # Responses items ↔ Chat messages
-│   │   │   ├── responses_stream.go    # Responses SSE 事件机
-│   │   │   ├── anthropic.go           # /v1/messages + count_tokens
-│   │   │   ├── anthropic_convert.go   # Anthropic ↔ Chat
-│   │   │   ├── sse.go                 # 上游 SSE 解析器
-│   │   │   ├── console.go             # /console 资源与 API
-│   │   │   ├── setup.go               # /setup.sh 动态生成
-│   │   │   ├── health.go              # /healthz
-│   │   │   └── errors.go              # OpenAI / Anthropic 双格式错误体
-│   │   ├── model/catalog.go           # 模型目录、别名、canonical 解析
-│   │   ├── store/store.go             # SQLite DAO
-│   │   ├── upstream/                  # 上游协议唯一出口（已落地）
-│   │   │   ├── sign.go                # ★ codeFreeSignature（HMAC-SHA256，§5.4）+ 端点拼接
-│   │   │   ├── client.go              # Client：签名请求、16 个请求头、错误分类（Do/DoJSON）
-│   │   │   ├── discover.go            # E-02 容错目录解析 + E-03 连通性探测
-│   │   │   └── (待 M1) chat.go stream.go decode.go   # SSE 分帧、N-01~N-07 怪异行为兼容
-│   │   ├── config/                    # config.go / file.go / load.go / validate.go
-│   │   ├── platform/                  # ── 平台抽象（唯二允许差异处）──
-│   │   │   ├── datadir.go  datadir_windows.go  datadir_darwin.go  datadir_unix.go
-│   │   │   ├── singleton.go  singleton_windows.go  singleton_darwin.go
-│   │   │   ├── (未实现) notify.go     # 通知抽象：Toast 方案已取消（Win10+ 托盘气泡即通知中心）
-│   │   │   └── browser.go             # 打开浏览器（start / open）
-│   │   └── desktop/
-│   │       ├── menu.go                # 菜单项模型（平台无关），供 cmd 层渲染
-│   │       ├── icons.go               # //go:embed assets/tray.ico → desktop.TrayICO()
-│   │       └── assets/tray.ico        # 由 scripts/gen-icons.py 生成的副本（源头是脚本）
-│   │
-│   ├── web/                           # ── 前端源码（内嵌）──
-│   │   └── console/
-│   │       ├── index.html  app.css  app.js  favicon.svg
-│   │       └── embed.go               # //go:embed *
-│   │
-│   └── testdata/                      # 就近夹具（Go test 约定，随包）
-│       └── upstream/                  # 该目录下样本由 src 内单测直接读取
+├── src/                            # ══ 源码区（Go module 根）════════════════
+│   ├── go.mod  go.sum
+│   ├── cmd/server/                 # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
+│   ├── internal/                   # 核心（平台无关）+ platform/（唯一平台差异层）
+│   ├── web/console/                # 内嵌前端（index.html / app.css / app.js / favicon.svg）
+│   └── testdata/                   # 就近夹具（Go test 约定）
 │
-├── tests/                             # ══ 测试区（独立 module）════════════
-│   ├── go.mod                         # module codefree2api/tests + replace => ../src
-│   ├── fixtures/                      # 黄金样本
-│   │   ├── upstream/                  # chat / responses / anthropic SSE 回放
-│   │   ├── catalog/                   # /v1/models 响应样本
-│   │   └── auth/                      # OAuth 流程样本（脱敏）
-│   ├── e2e/                           # 起真进程的端到端（-tags e2e）
-│   │   ├── chat_test.go  responses_test.go
-│   │   ├── anthropic_test.go  console_test.go
-│   │   └── harness.go                 # 启停网关进程、等待 /healthz 就绪
-│   ├── compat/                        # 双平台对拍
-│   │   ├── compare.go                 # 归一化 nonce/时间戳后逐字段 diff
-│   │   ├── run-windows.ps1
-│   │   └── run-macos.sh
-│   └── mockupstream/                  # 上游 mock 服务（SSE 回放）
-│       └── server.go
+├── tests/                          # ══ 黑盒测试（无 go.mod）════════════════
+│   ├── console/                    # 一个 package：smoke.mjs(44) + auth-flow.mjs(23) + lock
+│   ├── diff/                       # 与原版逐字段对拍（compare/probe/run + expected.json）
+│   ├── setup/                      # 安装器功能测试 + sh/ps1 双胞胎对拍
+│   └── coverage/                   # uc-coverage.json（128 条 UC 的判据与归属）
 │
-├── build/                             # ── 构建资源区 ──────────────────────
-│   ├── icons/
-│   │   └── README.md                  # tray.ico / IconTemplate*.png / Icon.icns / app.ico 均已生成（gen-icons.py）
-│   ├── macos/
-│   │   └── bundle.sh                  # 组装 .app + ad-hoc codesign + hdiutil DMG（Info.plist 脚本内生成）
-│   └── windows/
-│       └── package.ps1                # -tags desktop + -H windowsgui + zip + 回读 PE 校验
+├── build/                          # ── 本机构建与打包 ──────────────────────
+│   ├── icons/                      # 图标真源与生成物（gen-icons.py 产出 .ico/.icns/png）
+│   ├── macos/                      # bundle.sh（.app 装配 + 签名 + DMG）、dmg-background.png
+│   ├── windows/                    # package.ps1（-tags desktop + -H windowsgui + zip 回读校验）
+│   └── quickstart/                 # 随包"快速开始"文本（cli-windows / cli-macos）
 │
-├── deploy/                            # ── 部署区 ──────────────────────────
-│   ├── README.md                      # 两种形态怎么选 + 为什么脚本都很薄
-│   ├── macos/  install-autostart.sh  uninstall-autostart.sh   # launchd（plist 由二进制生成）
-│   ├── windows/  install-autostart.ps1                        # 转调 -apply-autostart
-│   │             install.ps1  uninstall.ps1                   # 按用户安装/卸载（PowerShell，无需管理员）
-│   └── （linux/ 已删除：Linux 不在交付范围，见 ADR-0005）
+├── deploy/                         # ── 目标机部署（在用户机器上执行）──────────
+│   ├── README.md                   # 两种形态怎么选 + 为什么脚本都很薄
+│   ├── macos/                      # install-autostart.sh / uninstall-autostart.sh（launchd）
+│   └── windows/                    # install.ps1 / uninstall.ps1 / install-autostart.ps1
+│                                   # config.yaml.example（随包发布的配置样例）
 │
-├── scripts/                           # ── 开发辅助区 ──────────────────────
-│   ├── dev.ps1  dev.sh                # 本机热启（go run + 自动开控制台）
-│   ├── lint.ps1  lint.sh              # go vet + gofmt + staticcheck
-│   └── extract-constants/             # 从原版二进制提取 client_id/secret
-│       ├── extract.ps1  extract.sh
-│       └── README.md                  # 说明输出到 data/（不入库）
+├── scripts/                        # ── 开发辅助与门禁 ──────────────────────
+│   ├── dev.{sh,ps1}                # 本机热启（构建到 dist/bin + 自动开控制台）
+│   ├── layout.py  hostbin.py       # dist 分桶的唯一定义 / 给 bash 打印本机产物路径
+│   ├── ci.py                       # 一键门禁（静态检查→单测→构建→打包→冒烟）
+│   ├── build-matrix.py  make-release.py  probe-platform.py  uc-coverage.py
+│   ├── check-*.{py,sh,ps1}         # 各条机器判据（编码/追踪/布局/包边界/安装器/…）
+│   └── gen-icons.py  tamper-manifest.py
 │
-├── dist/                              # ── 产物（.gitignore）──
-│   ├── windows-amd64/  windows-arm64/
-│   ├── darwin-arm64/   darwin-amd64/  darwin-universal/
-│   └── release/                        # zip / dmg / checksums.txt
+├── dist/                           # ── 产物（.gitignore，四桶，见 §3）────────
+│   ├── bin/<goos>-<goarch>/        # 编译产物
+│   ├── stage/                      # 中间物（.app 装配、迁移夹具、win-package 暂存、desktop 试编）
+│   ├── report/                     # 机器可读结果（+ parity/ 子目录）
+│   └── out/                        # 唯一可交付目录（zip / dmg / checksums.txt / manifest.json）
 │
-└── .github/workflows/
-    ├── ci.yml                         # 矩阵：windows/macos × amd64/arm64（Linux 不再参与）
-    └── release.yml                    # tag 触发全平台产物 + checksums
+└── .github/workflows/ci.yml        # CI：guard / build / migration / coverage / parity / release / …
 ```
 
 ---
 
-## 3. 为什么 `src/` + 独立 `tests/` module
+## 3. `dist/` 四桶（产物只走这四个门）
 
-| 方案 | 优点 | 缺点 | 结论 |
-|---|---|---|---|
-| 全部平铺在根（Go 惯例 `cmd/`+`internal/`） | 符合 Go 社区习惯 | 根目录混入源码，文档/构建/部署不突出；用户要求源码集中 | ✗ |
-| `src/` 作 module 根 + `tests/` 独立 module | 源码集中；测试以**黑盒外部视角**编写，天然避免测试代码反向依赖内部实现；可单独 `go test` | 多一个 `go.mod` | ✓ **采用** |
-| `src/` 作 module 根 + 测试内嵌 `src/tests/` | 单 module 简单 | 测试与源码同 module，容易误 import internal 私有实现；根级 `tests/` 空置 | ✗ |
+| 桶 | 放什么 | 谁写 | 谁读 | 入库 |
+|---|---|---|---|---|
+| `dist/bin/<goos>-<goarch>/` | `codefree2api-server[.exe]`、`codefree2api-desktop.exe` | `make build`/`build-all`、`build-matrix.py`、`ci.py` 的 hostbin | 冒烟、迁移、探测、打包脚本 | 否 | <!-- layout-guard:ok -->
+| `dist/stage/` | `macos/`（.app 装配）、`migration/`（夹具 tar.gz + 清单）、`win-package-<arch>/`（打包暂存）、`desktop/`（CI 试编） | `bundle.sh --stage`、`check-migration.py --export`、`package.ps1`、CI desktop 作业 | 结构校验、跨平台迁移作业 | 否 | <!-- layout-guard:ok -->
+| `dist/report/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,uc-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 产物上传、生成文档 | 否 | <!-- layout-guard:ok -->
+| `dist/out/` | `codefree2api-<ver>-<os>-<arch>[.zip|.tar.gz]`、`codefree2api-<ver>-macos-<arch>.dmg`、`codefree2api-<ver>-windows-<arch>-desktop.zip`、`checksums.txt`、`manifest.json` | `make-release.py`、`bundle.sh`、`package.ps1` | 发布/交付，**人只从这里拿东西** | 否 | <!-- layout-guard:ok -->
 
-`tests/go.mod` 关键内容：
+**命名规则（交付件必须一致）**：`<product>-<version>-<os>-<arch>[-desktop].<ext>`。
+带 `-desktop` 的是托盘/菜单栏桌面包，不带的是 CLI 归档；DMG 必须带 arch
+（`codefree2api-1.9.0-macos-arm64.dmg`），不再出现无 arch 的 `...-macos.dmg`。
 
-```go
-module codefree2api/tests
-go 1.26
-require codefree2api v0.0.0
-replace codefree2api => ../src
-```
+**禁用的旧名字**（`scripts/check-layout.py` 会拦）：
 
----
+| 旧路径 | 现在 |
+|---|---|
+| `dist/<goos>-<goarch>/` | `dist/bin/<goos>-<goarch>/` | <!-- layout-guard:ok -->
+| 角色命名的 `dist/host/` | `dist/bin/<本机 goos-goarch>/`（与矩阵同一份，不再多编一份） | <!-- layout-guard:ok -->
+| `dist/assemble/macos/` | `dist/stage/macos/` | <!-- layout-guard:ok -->
+| `dist/parity/`、`dist/migration/` | `dist/report/parity/`、`dist/stage/migration/` | <!-- layout-guard:ok -->
+| `dist/release/` | `dist/out/` | <!-- layout-guard:ok -->
+| 根下 `dist/*.json` | `dist/report/*.json` | <!-- layout-guard:ok -->
 
-## 4. 各目录职责与准入规则
-
-| 目录 | 职责 | 准入规则 | 禁止 |
-|---|---|---|---|
-| `docs/` | 文档单一来源 | Markdown、kebab-case、ADR 只增不改 | 提交 >2MB 二进制图 |
-| `src/cmd/` | 仅装配与桌面集成 | 只允许 main/run/desktop_* | 业务逻辑、HTTP handler |
-| `src/internal/api/` | HTTP 协议层 | 只依赖 internal 其他包 | 直连上游 |
-| `src/internal/upstream/` | 上游协议唯一出口 | 签名/头/端点集中于此 | 其他包直接发上游请求 |
-| `src/internal/platform/` | 平台差异唯一实现 | 每函数必有 windows/darwin/unix 三实现 | 业务判断 |
-| `src/web/` | 内嵌前端 | 纯静态 + `go:embed` | npm / 打包器 |
-| `tests/` | 黑盒测试与夹具 | 只通过 HTTP 与进程交互；样本必须脱敏 | import `src/internal/*`（除 e2e harness 用 cmd 外） |
-| `build/` `deploy/` | 打包与安装 | 每平台独立子目录 + `common/` 样例 | 硬编码绝对路径、业务代码 |
-| `scripts/` | 开发者工具 | 同时提供 `.ps1` 与 `.sh` | 生产逻辑 |
-| `dist/` | 产物 | 由 `make` 重建，不入库 | 手工提交 |
+**架构口径**：`make universal` 仍保留（本机 `lipo` 调试用），但**不是交付物**——
+DMG 按 arch 各出一个，`.app` 里装的是本机架构的二进制；跨架构 cgo 需要目标平台工具链，
+仓库不假装能交叉产出 universal。
 
 ---
 
-## 5. 构建入口（根目录 Makefile）
+## 4. `build/` 与 `deploy/` 的分工
+
+一句话：**`build/` 在这台开发机上跑，`deploy/` 在用户机器上跑。**
+
+| 目录 | 判定标准 | 例子 |
+|---|---|---|
+| `build/` | 产出交付件；依赖 Go/Node/PowerShell 开发环境 | `package.ps1`、`bundle.sh`、图标源与生成物、随包快速开始 |
+| `deploy/` | 装/卸/自启；目标机上执行，尽量只依赖系统自带工具 | `install.ps1`、`uninstall.ps1`、`install-autostart.sh/ps1`、`config.yaml.example` |
+
+`build/windows/package.ps1` 只负责**打包**，安装脚本从 `deploy/windows/` 读取并原样装入 zip
+（`$DeployDir`）；配置样例的键覆盖率由 `src/internal/config/example_test.go` 守着，
+所以它必须留在能被 Go 测试读到的 `deploy/windows/config.yaml.example`
+（相对 `src/internal/config` 是 `../../../deploy/windows/config.yaml.example`）。
+
+---
+
+## 5. 测试：一个前端 package + 四类黑盒脚本
+
+`tests/` 没有 `go.mod`。原因不是"省一个文件"，而是：**测试全部通过 HTTP/进程/文件系统与被测对象交互**，
+没有任何 Go 代码 import 被测包，独立 module 的唯一收益（黑盒强制）在这里已经由语言边界天然保证。
+ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就不成立了，ADR-0006 记录废止。
+
+| 目录 | 语言 | 跑法 |
+|---|---|---|
+| `tests/console/` | Node + jsdom | `cd tests/console && npm install && npm run test:all`（44 + 23 项） |
+| `tests/diff/` | Python | `make diff-test REF=/路径/原版`（逐字段对拍） |
+| `tests/setup/` | Python + sh/ps1 | `make setup-test` / `make setup-parity` |
+| `tests/coverage/` | JSON 数据 | `make uc-coverage`（`uc-coverage.py` 读它） |
+
+`tests/console` 曾分成 `tests/console`（jsdom ^26）与另一个目录（jsdom ^27）两份 package，
+同一件事两套依赖；现已合并为一个 `package.json` + `package-lock.json`（lock 入库，CI 可复现）。
+
+---
+
+## 6. 文档分树
+
+| 目录 | 内容性质 | 能否手改 |
+|---|---|---|
+| `docs/analysis/` | 逆向分析快照 | 不改写（历史证据） |
+| `docs/requirements/` | IR→SR→AR→UC 矩阵与状态 | 状态列随任务更新 |
+| `docs/design/` | 设计与实现、本文件、注释/文档审计 | 可以，且必须与代码同 PR |
+| `docs/guides/` | 面向使用者的安装/部署说明 | 可以 |
+| `docs/adr/` | 决策记录，只增不改；废止在头部写"已废止 + 替代 ADR" | 不改正文 |
+| `docs/reports/` | **生成物**（matrix/ci/parity/uc 四份） | 不手改，由脚本生成 |
+| `docs/assets/` | 静态素材与基线（`baseline/`） | 可以 |
+
+生成物与静态素材分家的判据：**能否被一条命令重新生成**。能 → `docs/reports/`；
+不能（人画的图、基线文本）→ `docs/assets/`。
+
+---
+
+## 7. 构建入口（根目录 Makefile）
 
 | 目标 | 产物 | 平台限制 |
 |---|---|---|
-| `make build` | `dist/<os>-<arch>/codefree2api-server[.exe]` | 任意机 |
-| `make build-all` | windows-amd64/arm64 + darwin-arm64/amd64 | 任意机（CGO=0） |
-| `make universal` | `dist/darwin-universal/codefree2api-server` | 仅 macOS（lipo） |
-| `make app` | `dist/release/codefree2api.app` + `.dmg` | 仅 macOS（CGO=1） |
-| `make win-package` | `dist/release/codefree2api-<ver>-win-x64.zip` | Windows |
+| `make build` | `dist/bin/<本机 os-arch>/codefree2api-server[.exe]` | 任意机 |
+| `make build-all` | `dist/bin/{windows-amd64,windows-arm64,darwin-arm64,darwin-amd64}/` | 任意机（CGO=0） |
+| `make universal` | `dist/bin/darwin-universal/codefree2api-server`（仅调试，不交付） | 仅 macOS（`lipo`） |
+| `make app` | `.app` 装配到 `dist/stage/macos/`，DMG 到 `dist/out/` | 仅 macOS（CGO=1） |
+| `make app-assemble` | `dist/stage/macos/CodeFree 2API.app` + 结构校验 | 任意机（`--no-sign`） |
+| `make win-package` | `dist/out/codefree2api-<ver>-windows-<arch>-desktop.zip` | Windows |
+| `make matrix` | `dist/report/build-matrix.json` + `docs/reports/build-matrix.md` | 任意机 + Python 3 |
+| `make release` | `dist/out/` 四平台归档 + `checksums.txt` | 任意机 |
 | `make test` | — | 任意机（`cd src && go test ./... -race`） |
-| `make e2e` | — | 任意机（`cd tests && go test ./e2e -tags e2e`） |
-| `make compat` | `tests/compat/out/*.diff` | 需双平台各一台 |
-| `make lint` | — | 任意机 |
+| `make lint` | — | 任意机（编码 / 追踪 / 布局 / vet / 注释 / gofmt） |
+| `make ci` | — | 任意机（Windows/macOS；Linux 直接拒绝，ADR-0005） |
 
 ---
 
-## 6. 版本控制约定
+## 8. 布局守卫
+
+`python3 scripts/check-layout.py` 检查四件事（并自带正向/负向对照 `--self-test`）：
+
+1. **必备路径**存在：`deploy/windows/*`、`docs/reports/*`、`tests/console/*`、
+   `scripts/layout.py`、`scripts/hostbin.py`、`go.work`、`go.work.sum`、本文件；
+2. **禁用路径**不存在：`deploy/linux`、`tests/ui`、`tests/go.mod`、旧 `dist/` 分桶、 <!-- layout-guard:ok -->
+   `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}`、`docs/assets/*.md` 四份报告；
+3. **旧字样**不再出现于当前有效文件（scripts / build / deploy / tests / .github / Makefile /
+   README / 本文件 / 设计文档 / 安装指南）；历史快照（`docs/analysis/`、
+   `docs/design/document-audit.md`、`docs/requirements/rtm-ir-sr-ar.md` 的变更记录）不扫；
+4. **`dist/` 下只允许四个桶**（跑过构建时生效）。
+
+历史文档里描述当时路径的句子已就地归一化为当前布局（语义不变）；只有上述三处快照保留原文。
+
+---
+
+## 9. 版本控制约定
 
 | 项 | 规则 |
 |---|---|
-| 分支 | `main` 保护；`feat/<sr-id>-<slug>`、`fix/<sr-id>-<slug>` |
-| 提交 | `feat(SR-003-01): anthropic 流式事件机`（首行含追踪矩阵编号，见下"当前状态"的例外） |
+| 分支 | `main`；`feat/<sr-id>-<slug>`、`fix/<sr-id>-<slug>` |
+| 提交 | `区域: 摘要`（如 `refactor(platform): 废弃 Linux 支持`）；首行含追踪矩阵编号时用 `<type>(SR-xxx-xx):` |
 | 版本号 | `vMAJOR.MINOR.PATCH`，与上游 `client_version` 解耦 |
-| 产物校验 | release 附 `checksums.txt`（sha256） |
-| 机密 | 禁止提交 secret；`scripts/extract-constants/` 输出到本地 `data/`（已忽略） |
-| 换行/编码 | `.gitattributes`：文本走 LF；`*.ps1`/`*.cmd`/`*.bat` 用 `-text` 关掉归一化（仓库里本就混有 CRLF 与 LF 的脚本，强转属于静默变更）；`.syso`/`.ico`/`.exe`/压缩包声明为 binary |
-
-**当前状态（2026-12-11）**：仓库已在本机 `git init -b main`，两个提交：
-`692192f` 初始提交（全量收录，非 `feat/fix(...)` 格式——首次提交没有可引用的 SR）、
-`9bd3351` v1.23 收尾（登录 404 机理证据 + CI 自述校准）。**未配置远端、未推送**。
-`main` 的分支保护、PR 评审、提交信息强制校验都依赖远端平台，本地无法验证，属未落地项。
+| 产物校验 | 发布附 `checksums.txt`（sha256），`make-release.py` 会重新解包复核 |
+| 机密 | 禁止提交 secret；token 只放本机凭据存储 |
+| 换行/编码 | `.gitattributes`：文本走 LF；`*.ps1`/`*.cmd`/`*.bat` 用 `-text`；`.syso`/`.ico`/`.exe`/压缩包声明为 binary |
+| 生成物入库例外 | `src/cmd/server/rsrc_windows_*.syso` 是 `go build` 的资源段输入，**必须入库**（由 `make icons` 重新生成）；这是唯一入库的编译型生成物 |
 
 ---
 
-## 7. 迁移映射（旧文档 → 新工作区）
+## 10. 历史迁移映射（只读，供查旧记录）
 
 | 现有文件（原工作区） | 新位置 |
 |---|---|
 | `codefree2api-逆向分析报告.md` | `docs/analysis/reverse-engineering-report.md` |
 | `codefree2api-macOS版设计与实现文档.md` | `docs/design/design-and-implementation.md`（v2.0 跨平台） |
-| `codefree2api-macOS-需求追踪矩阵-IR-SR-AR.md` | `docs/requirements/rtm-ir-sr-ar.md`（v1.3） |
+| `codefree2api-macOS-需求追踪矩阵-IR-SR-AR.md` | `docs/requirements/rtm-ir-sr-ar.md` |
 
----
+2026-12-13 的布局调整（本版）：
 
-## 8. 落地进度（2026-12-09，M0 首批）
-
-> 只列**已存在**的文件；未列出的目录仍为规划态。判定标准：文件已在工作区、且经 `go build` / `go vet` / `go test` 实际验证。
-
-| 路径 | 状态 | 说明 |
+| 旧位置 | 新位置 | 理由 |
 |---|---|---|
-| `go.work` | ✅ | `go 1.26` + `use (./src ./tests)`，BOM 已清除 |
-| `src/go.mod`、`src/go.sum` | ✅ | `module codefree2api`；仅 `gopkg.in/yaml.v3 v3.0.1`（+ 间接 `check.v1`） |
-| `src/internal/platform/datadir.go` | ✅ | 三级探测、`EnsureDir` 0700、`ErrNoDataDir`；**不 import 上层包** |
-| `src/internal/platform/datadir_{windows,darwin,other}.go` | ✅ | 构建标签互斥；Windows/macOS 真跑，其他平台只验可编译（ADR-0005；`ErrUnsupportedPlatform` 分支无机器执行） |
-| `src/internal/platform/datadir_test.go` | ✅ | 4 用例 |
-| `src/internal/config/{config,file,env,flags,validate}.go` | ✅ | 四级合并 + 稀疏 YAML + 校验；**不含 token 字段** |
-| `src/internal/config/config_test.go` | ✅ | 25 用例（UC-CFG-01~10 逐条对应），覆盖率 84.9% |
-| `src/web/console/{index.html,app.css,app.js,favicon.svg}` | ✅ | 四资产 90,575 B，jsdom 冒烟 44/44 |
-| `src/web/console/{embed.go,embed_test.go}` | ✅ | `go:embed` + 4 个"缺资产即失败"用例 |
-| `src/internal/docaudit/docaudit_test.go` | ✅ | 注释规范 AST 守卫（R1~R4）+ 反证用例；接入 CI 与 `make lint`，见《代码注释审计》 |
-| `src/internal/api/{server,health,console}.go` | ✅ | `/healthz` 十项字段（503 未就绪语义）、`/console` 四资产、302/404/405 行为；13 用例，覆盖率 89.8% |
-| `src/cmd/server/{main,run,banner}.go` + `addrinuse_*.go` | ✅ | 装配 + 优雅关闭 + 启动横幅 + 端口冲突提示；9 用例，覆盖率 82.8%；真实二进制冒烟见《设计文档》§4.6 |
-| `src/internal/logging/logging.go` | ✅ | JSON 行日志 + 大小轮转 + 敏感键脱敏；10 用例 |
-| `tests/ui/auth-flow.mjs` | ✅ | 登录/退出/粘贴完成交互：23 项断言；`package.json` 显式声明 jsdom，`README.md` 说明运行方式 |
-| `src/internal/auth/{auth,store,refresh,env}.go` | ✅ | 授权三模式、凭据持久化（原子写 + 0600）、单飞刷新、JWT exp 兜底；19 用例，覆盖率 81.4% |
-| `src/internal/platform/singleton.go` + `singleton_{windows,darwin,other}.go` | ✅ | 单实例锁：命名互斥体（Windows）/ flock（macOS）/ 明确不支持（其他）；6 用例 |
-| `src/internal/model/{catalog,builtin}.go` | ✅ | 模型目录 + 别名 + 内置兜底（4 条 canonical ID）；10 用例，覆盖率 93.6% |
-| `src/internal/api/models.go` | ✅ | `GET /v1/models` + 网关鉴权（Bearer / x-api-key）；5 用例 |
-| `src/internal/store/models.go` | ✅ | 目录/别名持久化（`__all__` 汇总行）；4 用例 |
-| `src/internal/store/{schema,store}.go` | ✅ | SQLite 留档（modernc 纯 Go 驱动）：迁移、链式留档、keyset 分页、级联删除、清理、用量聚合；12 用例，覆盖率 83.4% |
-| `src/internal/api/middleware.go` | ✅ | 请求日志、`X-Request-Id`、`statusRecorder` 透传 `Flush`/`Unwrap`；7 用例 |
-| `tests/console/{smoke.mjs,package.json,README.md}` | ✅ | jsdom 契约冒烟（须 `process.exit()`） |
-| `scripts/check-encoding.{sh,ps1}` | ✅ | 编码/换行守卫，已接入 `make lint` 与 CI |
-| `.github/workflows/ci.yml`、`Makefile`、`scripts/dev.{sh,ps1}` | ✅ | 均可执行；缺 `cmd/` 时有显式跳过分支 |
-| `src/internal/upstream/{sign,client,discover}.go` | ✅ | 签名器 + 签名请求 + 目录容错解析；45 例，覆盖率 89.7%；真实上游 406 实测见《设计文档》§5.4.1 |
-| `src/cmd/server/{authflow,upstream_wire}.go` | ✅ | PKCE 登录编排 + 上游装配/目录同步；含首次同步与每小时刷新 |
-| `src/internal/api/{auth,models_refresh}.go` | ✅ | `§6.3` 登录三端点 + 回调页；`POST /console/api/models/refresh`；22 例 |
-| `src/internal/{api,model,store,upstream}/`、`protocol/`、`deploy/`、`build/` | ⏳ 部分规划态 | `protocol/`、`deploy/`、`build/` 仍待 M2~M4，见 §2 目录树 |
+| `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9） |
+| `tests/ui/` | 并入 `tests/console/` | 同一件事两套依赖 | <!-- layout-guard:ok -->
+| `docs/assets/{build-matrix,ci-report,platform-parity,uc-coverage}.md` | `docs/reports/` | 生成物与静态素材分家 |
+| `dist/<平台>/`、`dist/host/`、`dist/assemble/`、`dist/release/`、`dist/parity/`、`dist/migration/`、根下 `dist/*.json` | `dist/{bin,stage,report,out}` | 五种语义平铺 → 四桶（P8） | <!-- layout-guard:ok -->
+
+本文件旧版 §8「落地进度」快照已删除：它逐行列 2026-12-09 的文件状态，三个月内必然过期，
+且与 `docs/requirements/rtm-ir-sr-ar.md` 重复。需要查当时状态请用
+`git log -- docs/design/workspace-layout.md` 找回历史版本。

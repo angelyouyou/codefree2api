@@ -87,7 +87,7 @@ Linux 的 ufw 文案已随 Linux 支持一并删除（ADR-0005）。
 v1.31 核对后发现，卡住它的不是"没有 macOS 机器"——CI 里一直有 macOS runner——而是**没有任何一步
 把两台机器的结果放在一起相减**。于是补齐三段流水线（`uc-coverage.py --run --json` 采集两侧快照、
 CI 新增 `coverage-macos` 作业、`parity` 作业相减），并把同一份 32 例黑盒矩阵在三个平台上各跑一遍
-再比。详见《设计文档》§18.9 与 `docs/assets/platform-parity.md`。本机只能出「未对拍」分支
+再比。详见《设计文档》§18.9 与 `docs/reports/platform-parity.md`。本机只能出「未对拍」分支
 （退出码 3），这不是漏跑。
 
 ## 2. 本轮的验收方式

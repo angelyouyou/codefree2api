@@ -11,7 +11,7 @@
 
 ## 1. 交付物在哪儿
 
-全部产物在本仓库的 `dist/release/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
+全部产物在本仓库的 `dist/out/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
 发给谁，目前还没有定渠道）：
 
 | 文件 | 形态 | 平台 | 大小 | 状态 |
@@ -29,8 +29,8 @@
 > 区别只在本机（x64）只能实跑 amd64 那份，arm64 那份靠 PE 头证明没打错架构。
 >
 > **macOS 的 `.app`（含菜单栏）与 DMG 需在 Mac 上打包**（`hdiutil`/`codesign`；菜单栏是 AppKit + CGO）。
-> 在 macOS 上 `make app VERSION=1.9.0` 即可产出 `dist/release/CodeFree 2API.app` 与
-> `dist/release/codefree2api-1.9.0-macos.dmg`（ad-hoc 签名、未公证；菜单栏 `NSStatusItem` 已实现，
+> 在 macOS 上 `make app VERSION=1.9.0` 即可产出 `dist/stage/macos/CodeFree 2API.app` 与
+> `dist/out/codefree2api-1.9.0-macos-arm64.dmg`（文件名带架构；ad-hoc 签名、未公证；菜单栏 `NSStatusItem` 已实现，
 > 并被 `-desktop-selftest` 8 项覆盖）。任意平台可先 `make app-assemble` 产结构样本、`make app DRY=1` 只看脚本逻辑。
 
 归档内容（解压后是一个以版本命名的目录）：
@@ -116,7 +116,7 @@ cd codefree2api-1.9.0-darwin-arm64
 
 ```bash
 make app VERSION=1.9.0
-open "dist/release/CodeFree 2API.app"     # DMG 也产在 dist/release/codefree2api-1.9.0-macos.dmg
+open "dist/stage/macos/CodeFree 2API.app"   # DMG 产在 dist/out/codefree2api-1.9.0-macos-<arch>.dmg
 ```
 
 - **菜单栏已实现**（AppKit `NSStatusItem`，无 Dock 图标、模板图标自适应深浅色）；用
@@ -124,7 +124,7 @@ open "dist/release/CodeFree 2API.app"     # DMG 也产在 dist/release/codefree2
   `desktop_stub.go`（有意保留的合法降级路径）。
 - 双击 / `open` 后：后台起服务 → 等 `/healthz` → 打开控制台，菜单栏出现图标（`LSUIElement=1`）。
 - `.app`/`.dmg` 为 **ad-hoc 签名、未公证**：如被 Gatekeeper 拦，去掉隔离标记
-  `xattr -d com.apple.quarantine "dist/release/CodeFree 2API.app"`，或到「系统设置 → 隐私与安全性 → 仍要打开」。
+  `xattr -d com.apple.quarantine "dist/stage/macos/CodeFree 2API.app"`，或到「系统设置 → 隐私与安全性 → 仍要打开」。
 - **开机自启**：`-apply-autostart on|off`（写 `~/Library/LaunchAgents` + `launchctl load -w`，见第 5 节）。
 
 ---
@@ -332,7 +332,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、UC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
-| 安装包 | zip（无安装器） | `make app` 产出 `.app` + `codefree2api-<ver>-macos.dmg`（ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
+| 安装包 | zip（无安装器） | `make app` 产出 `.app`（在 `dist/stage/macos/`）+ `codefree2api-<ver>-macos-<arch>.dmg`（在 `dist/out/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
 | 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |
 | 代码签名 | 未签名（SmartScreen 会提示） | ad-hoc `codesign --sign -`（第 20 步真跑）；**正式签名/公证未做**，需 Apple Developer 账号，Gatekeeper 首次可能拦 |
 
@@ -352,7 +352,7 @@ shasum -a 256 -c checksums.txt
 （zip/tar/gzip 时间戳已钉死）。自己重打：
 
 ```bash
-python3 scripts/make-release.py --version 1.9.0 --out dist/release
+python3 scripts/make-release.py --version 1.9.0 --out dist/out
 python3 scripts/ci.py --with-release          # 一条命令跑完全套并重打归档
 ```
 
