@@ -394,6 +394,17 @@ jobs:
       - name: 打包四平台并校验 checksums（含篡改反向自检）
         shell: bash
         run: python scripts/release/make-release.py --version "ci-${GITHUB_SHA::7}"
+      - name: 下载 Windows 安装包产物（setup.exe）
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows-latest
+          path: dist/staging/desktop-win
+      - name: 合并 Windows setup.exe 到 release 并追加 checksums
+        shell: bash
+        run: |
+          find dist/staging/desktop-win -name "*_desktop_setup.exe" -exec cp {} dist/release/ \;
+          ( cd dist/release && shasum -a 256 *_desktop_setup.exe >> checksums.txt )
+          ls -lh dist/release/codefree2api_*
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ github.sha }}
