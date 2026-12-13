@@ -125,11 +125,15 @@ start_gateway() { # $1=额外参数
   # shellcheck disable=SC2086
   "$PYTHON" "$HERE/mock_gateway.py" --port-file "$port_file" $1 >"$WORK/gw.log" 2>&1 &
   GW_PID=$!
-  for _ in $(seq 1 100); do
+  for _ in $(seq 1 200); do
     [[ -s "$port_file" ]] && break
     sleep 0.05
   done
-  [[ -s "$port_file" ]] || { echo "mock 网关未启动：$(cat "$WORK/gw.log")" >&2; exit 2; }
+  if [[ ! -s "$port_file" ]]; then
+    echo "mock 网关未启动（port-file=$port_file）——下面是它的完整日志：" >&2
+    cat "$WORK/gw.log" >&2 2>/dev/null || echo "（gw.log 不存在）" >&2
+    exit 2
+  fi
   GW_PORT="$(cat "$port_file")"
   GW_URL="http://127.0.0.1:$GW_PORT"
 }

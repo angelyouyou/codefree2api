@@ -237,8 +237,11 @@ def run_command(cmd, cwd, timeout, env=None):
     if _is_transient_cleanup_failure(proc.stdout, proc.stderr):
         return True, "通过（清理临时测试二进制时被占用，测试本体已 ok）", elapsed
     tail = (proc.stdout or "") + (proc.stderr or "")
-    lines = [line for line in tail.splitlines() if line.strip()]
-    return False, f"退出码 {proc.returncode}；{lines[-1][:160] if lines else '无输出'}", elapsed
+    lines = [line.strip() for line in tail.splitlines() if line.strip()]
+    # 只留最后一行会被 bash 的 "Terminated: 15" 作业通知顶掉（macOS 上就是这么丢的
+    # 关键信息）。留最后几行，但压成一个摘要行，避免报告被长日志撑爆。
+    detail = " / ".join(lines[-6:]) if lines else "无输出"
+    return False, f"退出码 {proc.returncode}；{detail[:400]}", elapsed
 
 
 def execute(go_groups, scripts, timeout):

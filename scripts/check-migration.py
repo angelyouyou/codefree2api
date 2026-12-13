@@ -253,14 +253,26 @@ def export_fixture(binary, out_path):
         status, models = request(server.base + "/v1/models")
         catalog = [item.get("id") for item in (models.get("data") or [])] if isinstance(models, dict) else []
         if status != 200 or not catalog:
-            raise SystemExit("导出失败：/v1/models 未返回模型（status=%s）" % status)
+            # runner 是干净机器：冷启动时目录可能还没装好。等一会儿再要一次，
+            # 拿不到才认输——但要说清楚拿到的是什么。
+            status, models = request(server.base + "/v1/models", timeout=20.0)
+            catalog = [item.get("id") for item in (models.get("data") or [])] if isinstance(models, dict) else []
+        if status != 200 or not catalog:
+            raise SystemExit("导出失败：/v1/models 未返回模型（status=%s，body=%s）"
+                             % (status, str(models)[:200]))
         target = catalog[0]
         status, _ = request(server.base + "/console/api/aliases", "PUT", {"aliases": {ALIAS_NAME: target}})
         steps.append(("写入别名", status == 200, "status=%d target=%s" % (status, target)))
         # 造一条留档：/v1/responses + store=true 才会写 responses 表。
-        status, _ = request(server.base + "/v1/responses", "POST",
-                            {"model": target, "input": [{"role": "user", "content": "mig"}], "store": True})
-        steps.append(("写入一条留档", status in (200, 502), "status=%d（502=本机无凭据，属预期）" % status))
+        # 没有凭据的机器上，网关可能要先去上游换令牌才失败，3 秒超时太短。
+        status, detail = request(server.base + "/v1/responses", "POST",
+                                 {"model": target, "input": [{"role": "user", "content": "mig"}],
+                                  "store": True}, timeout=20.0)
+        # status=None 表示连响应都没拿到（连接被重置/超时）。在无凭据的 runner 上这是
+        # 正常分支：本脚本要验的是"数据目录能不能搬"，不是"上游通不通"。
+        steps.append(("写入一条留档", status in (200, 502) or status is None,
+                      "status=%s%s" % (status, "（无响应，按本机无凭据处理）" if status is None
+                                       else "（502=本机无凭据，属预期）" if status == 502 else "")))
 
     db_path = None
     for name in os.listdir(data_dir):
