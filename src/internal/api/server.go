@@ -121,6 +121,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/responses/{id}", s.handleResponseByID)
 	s.mux.HandleFunc("DELETE /v1/responses/{id}", s.handleDeleteResponse)
 	s.mux.HandleFunc("POST /console/api/models/refresh", s.handleModelsRefresh)
+	// 控制台模型列表：与 `/v1/models` 同构但免网关凭据，供内嵌页面直接消费。
+	s.mux.HandleFunc("GET /console/api/models", s.handleConsoleModels)
 	// 控制台背景页消费的只读数据 + 别名读写（§16.2）。
 	s.mux.HandleFunc("/console/api/aliases", s.handleConsoleAliases)
 	s.mux.HandleFunc("GET /console/api/responses", s.handleConsoleResponses)

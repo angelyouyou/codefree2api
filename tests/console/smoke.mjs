@@ -48,7 +48,7 @@ window.fetch = async (path, init = {}) => {
       gateway_auth_required: false,
     });
   }
-  if (path === "/v1/models") {
+  if (path === "/v1/models" || path === "/console/api/models") {
     return json({ object: "list", data: [
       { id: "deepseek-v4", name: "DeepSeek V4", context_length: 128000, capabilities: { tools: true, reasoning: true } },
       { id: "glm-5", name: "GLM 5", context_length: 200000 },

@@ -44,8 +44,10 @@ func TestConsoleStaysOpenWithGatewayAuth(t *testing.T) {
 
 	// 3) 控制台 API 同样不鉴权——这是有意的取舍，不是漏加（见文件头注释）。
 	// 这里必须是 200 而不是"非 401"：数据层已装配，任何非 200 都说明别处坏了。
-	if r := do(t, s, http.MethodGet, "/console/api/aliases"); r.Code != http.StatusOK {
-		t.Fatalf("/console/api/aliases 应为 200（控制台 API 不鉴权），实际 %d", r.Code)
+	for _, target := range []string{"/console/api/aliases", "/console/api/models"} {
+		if r := do(t, s, http.MethodGet, target); r.Code != http.StatusOK {
+			t.Fatalf("%s 应为 200（控制台 API 不鉴权），实际 %d", target, r.Code)
+		}
 	}
 
 	// 4) 对照组：/v1/models 必须被挡住，且错误信封可读。

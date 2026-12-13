@@ -68,6 +68,20 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	if !s.requireGatewayAuth(w, r) {
 		return
 	}
+	s.writeModelsList(w)
+}
+
+// handleConsoleModels 是控制台专用的模型列表：与 `/v1/models` 同构，但不校验网关凭据。
+//
+// 控制台页面由服务端内嵌、请求不带 Authorization（见 console_auth_test.go 的取舍说明），
+// 所以在开了 api_key 的部署里，前端若直接请求 `/v1/models` 会拿到 401，
+// 接入工具页与模型页的动态内容全部空白。控制台 API 一律开放，模型列表也走同一条规则。
+func (s *Server) handleConsoleModels(w http.ResponseWriter, r *http.Request) {
+	s.writeModelsList(w)
+}
+
+// writeModelsList 写 `/v1/models` 形状的目录响应（两个入口共用）。
+func (s *Server) writeModelsList(w http.ResponseWriter) {
 	if s.opts.Catalog == nil {
 		// 未装配目录：如实返回空列表 + 说明，避免客户端把 500 当成网关崩溃。
 		writeJSON(w, http.StatusOK, modelsResponse{Object: "list", Data: []modelItem{}})

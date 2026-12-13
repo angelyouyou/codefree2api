@@ -130,6 +130,32 @@ func TestModelsList(t *testing.T) {
 	assertModelsListSecond(t, got)
 }
 
+// 控制台模型列表：与 `/v1/models` 同构，但开了网关鉴权后仍可直接访问。
+// 这是接入工具页与模型页动态内容的唯一数据源（内嵌页面不带 Authorization）。
+func TestConsoleModelsIgnoresGatewayAuth(t *testing.T) {
+	cat := &fakeCatalog{models: []model.Model{
+		{ID: "DeepSeek-V4.1-Flash-1017-TokenPlan",
+			ContextWindow: 200000,
+			Capabilities:  model.Capabilities{Image: true, Reasoning: true, Tools: true}},
+	}}
+	s := newCatalogServer(t, cat, func(c *config.Config) { c.APIKey = "sk-test-key" })
+
+	rr := doWithHeaders(t, s, http.MethodGet, "/console/api/models", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("应为 200（控制台不鉴权），实际 %d body=%s", rr.Code, rr.Body.String())
+	}
+	var got modelsResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	if got.Object != "list" || len(got.Data) != 1 || got.Data[0].ID != "DeepSeek-V4.1-Flash-1017-TokenPlan" {
+		t.Fatalf("模型列表不符: %+v", got)
+	}
+	if got.Data[0].Capabilities == nil || !got.Data[0].Capabilities.Image {
+		t.Fatalf("capabilities.image 应透传: %+v", got.Data[0])
+	}
+}
+
 // 配置了 api_key 后，缺密钥/错密钥一律 401，正确密钥放行。
 func TestModelsGatewayAuth(t *testing.T) {
 	cat := &fakeCatalog{models: []model.Model{{ID: "m1"}}}

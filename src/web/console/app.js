@@ -658,7 +658,9 @@
 
   async function loadModels() {
     try {
-      const r = await api("/v1/models");
+      // 走控制台专用的免鉴权入口：开了 api_key 后 /v1/models 会 401，
+      // 接入工具页与模型页会整体空白（控制台请求不带 Authorization）。
+      const r = await api("/console/api/models");
       state.models = (r && r.data) || [];
       renderModels();
       fillModelSelects();

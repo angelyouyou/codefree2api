@@ -3012,6 +3012,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/auth/codefree/complete` | POST | 粘贴回调 URL / 授权码完成登录，返回 `{completed:true}` | 面板内 textarea + 按钮；成功后清空输入并 `loadHealth()` |
 | `/auth/codefree/logout` | POST | 删除本地授权文件 | confirm 后调用 |
 | `/v1/models` | GET | 模型表 + 下拉填充 | data[]：id/name、context_length、max_input/output_tokens、capabilities{image,reasoning,tools} |
+| `/console/api/models` | GET | 控制台内嵌页的模型列表（**免网关凭据**，与 `/v1/models` 同构） | 同 `/v1/models`；开了 `api_key` 后前端不再直连 `/v1/models`，否则接入工具页与模型页整体空白 |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
 | `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count} |
@@ -3230,6 +3231,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 | 端点 | 方法 | 实现 | 数据来源 |
 |---|---|---|---|
+| `/console/api/models` | GET | `models.go: handleConsoleModels`（复用 `writeModelsList`） | `model.Catalog.List()` / `Aliases()` |
 | `/console/api/aliases` | GET / PUT | `console_api.go: handleConsoleAliases` | `model.Catalog`（`Aliases` / `SetAlias` / `DeleteAlias`） |
 | `/console/api/responses` | GET | `handleConsoleResponses` | `store.ListResponses(limit, cursor)` |
 | `/console/api/model-usage` | GET | `handleConsoleModelUsage` | `store.ModelUsage()` |
@@ -3386,7 +3388,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 | `console_api_unknown_post` | `POST /console/api/nope` | 404 JSON `not_found` | 同 | 一致 |
 | `console_index` | `GET /console/` | 200 HTML | 同 | 一致 |
 | `console_deeplink` | `GET /console/responses/xyz` | 200 HTML（SPA 回退） | 同 | 一致 |
-| `console_model` | `GET /console/api/model` | 200 HTML（**注意**：原版把拼错的 API 也回 SPA） | 同 | 一致 |
+| `console_model` | `GET /console/api/model` | 200 HTML（**注意**：原版把拼错的 API 也回 SPA；正确路径 `/console/api/models` 已注册为控制台模型列表） | 同 | 一致 |
 | `console_request` | `GET /console/api/request` | 200 HTML | 同 | 一致 |
 | `console_app_js` | `GET /console/app.js` | 200 文本 | 同 | 一致 |
 
