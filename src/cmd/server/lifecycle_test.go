@@ -268,7 +268,12 @@ func TestRunLogsConfigWarnings(t *testing.T) {
 	// 这个用例只关心"告警有没有进日志"，不能让启动过程真的去读开发机上的
 	// ~/.codefree-o/... 并打一次上游（否则本机单测会消耗真实令牌、还依赖网络）。
 	// CODEFREE_O_STORE 指到一个不存在的路径，让导入按"没有可导入的登录态"降级。
-	t.Setenv("CODEFREE_O_STORE", filepath.Join(dataDir, "no-codefree-o.json"))
+	//
+	// **必须放在数据目录之外**：导入失败的 error 里带着这个路径，而本用例下面那条
+	// 断言要求 gateway.log 不出现数据目录的绝对路径（日志会跟着数据目录搬机器）。
+	// 放在 dataDir 里就等于自己把路径写进日志、再断言它不该出现——2026-12-13 三平台
+	// 一起红就是这么来的。
+	t.Setenv("CODEFREE_O_STORE", filepath.Join(t.TempDir(), "absent.json"))
 	done := make(chan int, 1)
 	go func() {
 		done <- run([]string{"-listen-addr", addr, "-data-dir", dataDir, "-import-local-auth"}, io.Discard, io.Discard)
