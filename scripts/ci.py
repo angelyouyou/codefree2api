@@ -225,6 +225,11 @@ def build_steps(args, go, bash, py):
     # 跑 3 分钟的冒烟去发现，更不该由远端发现。
     add(Step("py-syntax", "脚本语法（scripts/ 与 build/ 的 python 全部可编译）",
              [py, "-m", "compileall", "-q", "scripts", "build"]))
+    # DMG 布局回读：布局存在 .DS_Store 里，而 Finder 写失败时 osascript 往往仍返回 0，
+    # 只判退出码会交付"打开后图标堆在左上角"的 DMG。自检用合成样本，任意平台都能跑；
+    # 真挂载校验放在 macOS 打包之后（check-dmg-layout）。
+    add(Step("dmg-layout-selftest", "DMG 布局校验自检（坏样本必须被报出来）",
+             [py, "scripts/check-dmg-layout.py", "--self-test"]))
     add(
         Step(
             "boundary",
@@ -501,6 +506,16 @@ def build_steps(args, go, bash, py):
             note="需要 macOS 的 hdiutil/codesign（宿主拒绝建盘时记环境跳过）",
             # hdiutil 建盘要 disk arbitration；容器/受限终端里会以"操作不被允许"失败，
             # 而 .app 已经产出并校验过。脚本对此显式退出码 3，这里记环境跳过。
+            exit3_skip=True,
+        )
+    )
+    add(
+        Step(
+            "check-dmg-layout",
+            "DMG 布局回读（.DS_Store 坐标 / 背景 / 窗口）",
+            [py, "scripts/check-dmg-layout.py", layout.OUT],
+            platforms="mac",
+            note="需要上一步产出 DMG（Finder 布局已写入）",
             exit3_skip=True,
         )
     )

@@ -510,6 +510,14 @@ jobs:
         run: |
           bash build/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/out --stage dist/stage/macos
 
+      # 布局也要回读：Finder 写 .DS_Store 失败时 osascript 常仍返回 0，
+      # "打包脚本没报错"证明不了 DMG 打开后是拖动安装的样子。
+      - name: DMG 布局校验（.DS_Store 回读）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python scripts/check-dmg-layout.py dist/out
+
       # 4) 冒烟"发出去的那个 zip"：解压 → 跑 exe → 查 /healthz 与控制台 → 自启真落盘再删掉
       #    → 原样执行"启动"文件夹里的 .cmd 看服务是否真起来 → -desktop-selftest（问 Shell
       #    要托盘图标的真实屏幕坐标、把真 HMENU 读回来比对）→ 按窗口类名投 WM_COMMAND

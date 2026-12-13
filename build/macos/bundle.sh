@@ -371,56 +371,142 @@ if [ "$MAKE_DMG" -eq 1 ]; then
     fi
     DMG_RW="${DMG_STAGE}.rw.dmg"
     hdiutil create -volname "CodeFree 2API" -srcfolder "$DMG_STAGE" -fs HFS+ -ov -format UDRW "$DMG_RW" >/dev/null
-    # 必须挂到默认 /Volumes/<卷名>：Finder 用卷名（disk "CodeFree 2API"）访问，挂到
-    # 自定义 mountpoint 时 Finder 认不到卷，.DS_Store 就写不出来。-noautoopen 阻止 Finder
-    # 自动弹窗，由下面的 osascript 自己 open 再布局。
+    # 建盘前先卸掉同名残留卷。Finder 的 `disk "<卷名>"` 是全局名字匹配：本机若已有同名卷，
+    # 新盘会挂成 "CodeFree 2API 1"，AppleScript 把布局写进旧卷，新 DMG 悄悄退回默认视图
+    # （无背景、图标堆在左上角）。2026-12-13 的交付物就是这样坏的，而 osascript 与脚本都
+    # 返回 0，所以这里既清残留，也在下面改成"布局没落盘就失败"。
+    stale_vols="$(mount | sed -n 's|.* on \(/Volumes/CodeFree 2API[^)]*\) (.*|\1|p')"
+    if [ -n "$stale_vols" ]; then
+        while IFS= read -r stale; do
+            [ -n "$stale" ] || continue
+            echo "==> 卸载同名残留卷：$stale"
+            hdiutil detach "$stale" -force >/dev/null 2>&1 || true
+        done <<EOF
+$stale_vols
+EOF
+    fi
+    if mount | grep -q ' on /Volumes/CodeFree 2API'; then
+        echo "错误：同名卷无法卸载，无法保证 DMG 布局写到正确卷上" >&2
+        rm -rf "$DMG_STAGE"
+        rm -f "$DMG_RW" "$DMG_PATH"
+        exit 4
+    fi
+    # 必须挂到默认 /Volumes/<卷名>：Finder 用卷名访问，挂到自定义 mountpoint 时 Finder
+    # 认不到卷，.DS_Store 就写不出来。-noautoopen 阻止 Finder 自动弹窗，由下面的 osascript
+    # 自己 open 再布局。
     MNT="$(hdiutil attach "$DMG_RW" -noautoopen -readwrite 2>/dev/null | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -n 1)"
-    if [ -n "${MNT:-}" ] && [ -d "$MNT" ]; then
-        # 窗口内容 600x400（与背景图等大）；app {150,200} 与 Applications {450,200} 关于
-        # 窗口中点 x=300 左右对称、y=200 垂直居中——这就是「图标居中」的判据。
-        # 背景图里的箭头横跨 x≈212→412，正好落在两图标之间的空档、指向右侧 Applications。
-        osascript >/dev/null 2>&1 <<'APPLESCRIPT' || true
-tell application "Finder"
-    -- 卷的 POSIX 路径必须在 tell disk 之外取：在 tell disk 内再写 disk "<name>"
-    -- 会被解析成 "disk of disk"，as alias 直接 -1700 抛错。
-    set volPath to POSIX path of (disk "CodeFree 2API" as alias)
-    tell disk "CodeFree 2API"
-        open
-        set current view of container window to icon view
-        set toolbar visible of container window to false
-        set statusbar visible of container window to false
-        set the bounds of container window to {200, 100, 800, 522}
-        set opts to the icon view options of container window
-        set arrangement of opts to not arranged
-        set icon size of opts to 96
-        -- 背景必须用「卷内相对路径」(file ".background:...")，不能用 POSIX 绝对 alias：
-        -- 后者存的是绝对 bookmark，UDRW→UDZO 换卷后 inode/UUID 变化会让它失效，
-        -- Finder 于是退回纯白背景（用户「看不到背景」的真因）。相对 alias 转换后仍可解析。
-        set bgDone to false
-        try
-            set background picture of opts to file ".background:dmg-bg.png"
-            set bgDone to true
-        end try
-        if not bgDone then
+    if [ -z "${MNT:-}" ] || [ ! -d "$MNT" ]; then
+        echo "错误：读写盘挂载失败，无法布置 DMG 窗口" >&2
+        rm -rf "$DMG_STAGE"
+        rm -f "$DMG_RW" "$DMG_PATH"
+        exit 4
+    fi
+    # 卷名从实际挂载点取，不写死：写死时挂成 "... 1" 也会把布局写到别的卷。
+    VOLNAME="$(basename "$MNT")"
+    if [ "$VOLNAME" != "CodeFree 2API" ]; then
+        echo "错误：卷名不是 CodeFree 2API（实际 ${VOLNAME}），布局脚本会写错目标" >&2
+        hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
+        rm -rf "$DMG_STAGE"
+        rm -f "$DMG_RW" "$DMG_PATH"
+        exit 4
+    fi
+    LAYOUT_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/cf2api-layout.XXXXXX")"
+    LAYOUT_LOG="$(mktemp "${TMPDIR:-/tmp}/cf2api-layout-log.XXXXXX")"
+    cat > "$LAYOUT_SCRIPT" <<'APPLESCRIPT'
+-- 布局脚本：卷名由 argv 传入，绝不写死。
+-- 写死卷名时，本机若已有同名卷（或新盘挂成 "... 1"），Finder 会把布局写到别的卷上，
+-- 而 osascript 依旧返回 0 —— 交付物少一个 .DS_Store，用户看到的是默认视图。
+on run argv
+    set volName to item 1 of argv
+    tell application "Finder"
+        set d to disk named volName
+        -- 卷的 POSIX 路径必须在 tell 之外取：在 tell 内再写 disk "<name>" 会被解析成
+        -- "disk of disk"，as alias 直接 -1700 抛错。
+        set volPath to POSIX path of (d as alias)
+        tell d
+            open
+            set current view of container window to icon view
+            set toolbar visible of container window to false
+            set statusbar visible of container window to false
+            set the bounds of container window to {200, 100, 800, 522}
+            set opts to the icon view options of container window
+            set arrangement of opts to not arranged
+            set icon size of opts to 96
+            -- 背景必须用「卷内相对路径」(file ".background:...")，不能用 POSIX 绝对 alias：
+            -- 后者存的是绝对 bookmark，UDRW→UDZO 换卷后 inode/UUID 变化会让它失效，
+            -- Finder 于是退回纯白背景。
+            set bgDone to false
             try
-                set background picture of opts to (POSIX file (volPath & ".background/dmg-bg.png") as alias)
+                set background picture of opts to file ".background:dmg-bg.png"
+                set bgDone to true
             end try
-        end if
-        set position of item "CodeFree 2API.app" of container window to {150, 200}
-        set position of item "Applications" of container window to {450, 200}
-        update without registering applications
-        delay 2
-        close
-        open
-        update without registering applications
-        delay 1
+            if not bgDone then
+                try
+                    set background picture of opts to (POSIX file (volPath & ".background/dmg-bg.png") as alias)
+                end try
+            end if
+            -- 窗口内容 600x400（与背景图等大）；app {150,200} 与 Applications {450,200} 关于
+            -- 窗口中点 x=300 左右对称、y=200 垂直居中——这就是「图标居中」的判据。
+            -- 背景图里的箭头横跨 x≈212→412，正好落在两图标之间的空档、指向右侧 Applications。
+            set position of item "CodeFree 2API.app" of container window to {150, 200}
+            set position of item "Applications" of container window to {450, 200}
+            update without registering applications
+            delay 2
+            -- 最后必须关窗：Finder 在窗口关闭时把布局落进 .DS_Store，
+            -- 窗口开着就 detach 会丢掉刚设的视图选项。
+            close
+        end tell
     end tell
-end tell
+end run
 APPLESCRIPT
-        sync
-        hdiutil detach "$MNT" >/dev/null 2>&1 || true
+    if ! osascript "$LAYOUT_SCRIPT" "$VOLNAME" >>"$LAYOUT_LOG" 2>&1; then
+        echo "警告：Finder 布局脚本首次执行失败，稍后重试一次（详见下方日志）" >&2
+    fi
+    sleep 2
+    if [ ! -s "$MNT/.DS_Store" ]; then
+        osascript "$LAYOUT_SCRIPT" "$VOLNAME" >>"$LAYOUT_LOG" 2>&1 || true
+        sleep 2
+    fi
+    # .fseventsd 是 Finder 接触卷时留下的索引目录，没必要进镜像。
+    rm -rf "$MNT/.fseventsd"
+    sync
+    if [ ! -s "$MNT/.DS_Store" ]; then
+        echo "错误：Finder 没有写出 .DS_Store（卷 ${VOLNAME}），DMG 打开会是默认视图。" >&2
+        echo "      需要可用的 Finder 会话（无头/纯 SSH 环境写不了布局）；只要 .app 请用 --no-dmg。" >&2
+        sed 's/^/    /' "$LAYOUT_LOG" >&2 || true
+        hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
+        rm -f "$LAYOUT_SCRIPT" "$LAYOUT_LOG"
+        rm -rf "$DMG_STAGE"
+        rm -f "$DMG_RW" "$DMG_PATH"
+        exit 4
+    fi
+    rm -f "$LAYOUT_SCRIPT" "$LAYOUT_LOG"
+    detached=0
+    for _ in 1 2 3; do
+        if hdiutil detach "$MNT" >/dev/null 2>&1; then
+            detached=1
+            break
+        fi
+        sleep 2
+    done
+    if [ "$detached" -ne 1 ]; then
+        echo "错误：卷 ${VOLNAME} 无法卸载，转换会读到半写状态，放弃本次 DMG" >&2
+        rm -rf "$DMG_STAGE"
+        rm -f "$DMG_RW" "$DMG_PATH"
+        exit 4
     fi
     hdiutil convert "$DMG_RW" -format UDZO -ov -o "${DMG_PATH%.dmg}" >/dev/null
+    # 转换后再确认一次：UDZO 里丢了 .DS_Store 时前面所有布局工作都白费，
+    # 必须在交付前发现，而不是等用户打开 DMG 看见图标堆在左上角。
+    FINAL_MNT="$(hdiutil attach "$DMG_PATH" -nobrowse -readonly -noautoopen 2>/dev/null | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -n 1)"
+    if [ -z "${FINAL_MNT:-}" ] || [ ! -s "$FINAL_MNT/.DS_Store" ]; then
+        echo "错误：生成的 DMG 缺少 .DS_Store（窗口布局丢失）：$DMG_PATH" >&2
+        [ -n "${FINAL_MNT:-}" ] && hdiutil detach "$FINAL_MNT" -force >/dev/null 2>&1 || true
+        rm -rf "$DMG_STAGE"
+        rm -f "$DMG_RW" "$DMG_PATH"
+        exit 4
+    fi
+    hdiutil detach "$FINAL_MNT" -force >/dev/null 2>&1 || true
     rm -rf "$DMG_STAGE"
     rm -f "$DMG_RW"
     ( cd "$(dirname "$DMG_PATH")" && shasum -a 256 "$(basename "$DMG_PATH")" > "$(basename "$DMG_PATH").sha256" )

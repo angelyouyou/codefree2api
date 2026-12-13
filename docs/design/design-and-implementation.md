@@ -1832,6 +1832,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | **菜单命令真派发（外部投递）** | 冒烟脚本：`FindWindowW("CodeFree2APITray")` → `PostMessageW(WM_COMMAND, id)` | 命令 ID 取自自检 JSON（不在脚本里硬编码）。`toggle_autostart`：另一个进程 `-print-autostart status` 从「未开启」变「已开启」，再投一次回到「未开启」（不留副作用）；`quit`：进程**自己**退出、`exit=0`、端口释放、日志出现「从桌面菜单退出」 |
 | **这条检查的负向对照** | 摘掉 `Run` 里的 `initActions()` 重新构建后跑同一检查 | **4 项失败**：自启状态不变（`未开启 → 未开启`）、`exit=None`、端口仍占用、日志无退出行——证明它测的是真行为，不是"投了就算过" |
 | **打包产物冒烟** | `python scripts/check-package-smoke.py` | **48/48 通过**（上一轮 44 项，本轮 +4：包内文本文件逐条断言无 BOM）：解压 zip → 包内 exe 起服务 `/healthz=200`、`/console/` 回 HTML → 自启开/关真落盘真删除 → 原样执行"启动"脚本 → `-desktop-selftest` → **投递 `WM_COMMAND`（自启翻转+复原、quit 退出、端口释放、日志行）** → plist 被 `plistlib` 解析 → `Info.plist` 合法 → `launcher.sh` 过 `bash -n` |
+| **DMG 窗口布局（机器可判定）** | `python scripts/check-dmg-layout.py dist/out` | 旧交付包（17:02 生成的 `codefree2api-dev-macos-arm64.dmg`）挂载后**没有 `.DS_Store`**，Finder 退回默认视图——与用户看到的"布局不对"一致；先挂一个同名卷再打包可复现：新盘挂成 "CodeFree 2API 1"，osascript 把布局写进旧卷仍返回 0，脚本 `|| true` 吞掉错误。修复后重建的包解析出 app (150,200)/Applications (450,200)、`WindowBounds {600,422}`、`backgroundType=2`、96px、背景 alias 指向 `.background/dmg-bg.png`、背景图 600×400；负向对照（坐标跑偏/窗口变宽/背景退回纯色）三类坏样本都会被报红 |
 | darwin 交叉编译（带标签） | `GOOS=darwin GOARCH=arm64 go build -tags desktop` | 成功，产物是 Mach-O；二进制内**不含** `Shell_NotifyIconW`/`TrackPopupMenu`/`NOTIFYICONDATA` 字符串，证实 darwin 确实落到 stub 而非带托盘代码 |
 | 自启载荷真跑 | 冒烟脚本：执行"启动"文件夹里的 `codefree2api.cmd` | 本机默认端口 7864 被常驻实例占用，改用隔离端口跑同一 exe + 同一参数：服务起来、`/healthz` 200；默认端口那条按"跳过并注明"记录，不写成通过 |
 | `-desktop` 参数可解析 | 打包版 `-desktop -listen-addr 127.0.0.1:7865` | 修前：`启动失败：flag provided but not defined: -desktop`（**开机自启命令里写的就是 `-desktop`，等于自启写了永远起不来**）；修后正常起服务。`TestDesktopFlagAccepted` 守住回归，拼错仍报错 |
@@ -1867,7 +1868,11 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 
 macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判定**（§9.3 的 8 项自检）：
 `bash build/macos/bundle.sh --no-sign --out dist/stage/macos` + `python scripts/check-macos-bundle.py --app …` 一次给出
-7 项机器判定（见 §9.3 表）。真机上仍需人做的只有三件：Finder 里的图标观感、双击启动后的控制台是否自己打开、DMG 挂载外观。
+7 项机器判定（见 §9.3 表）。DMG 的**窗口布局**也已进机器判定：`python scripts/check-dmg-layout.py <dmg>`
+挂载后直接解析 `.DS_Store`，断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、
+图片背景与 600×400 背景图、`/Applications` 链接。真机上仍需人做的只剩视觉两类：Finder 里的图标观感、
+双击启动后的控制台是否自己打开（DMG 背景图与文字的观感同样只能人眼，但"背景挂没挂上、图标在不在
+指定位置"已经是数值断言）。
 
 ---
 
@@ -2042,8 +2047,21 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
 实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 静态检查与单测全过约 15 s；
-默认全量 **34 步**（本机 27 通过 / 0 失败 / 7 跳过，168 s；跳过项按平台与宿主能力判定，见下），
-加 `--with-coverage` 变 **35 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+默认全量 **36 步**（本机 29 通过 / 0 失败 / 7 跳过，64 s；跳过项按平台与宿主能力判定，见下），
+加 `--with-coverage` 变 **37 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+"> **v1.31.3 变化（2026-12-13）**：默认步数 **34 → 36**，新增「DMG 布局校验自检（坏样本必须被
+> 报出来）」（任意平台可跑）与「DMG 布局回读（.DS_Store 坐标 / 背景 / 窗口）」（macOS 打包后）。
+> 直接原因是用户打开交付的 DMG 发现布局不对：图标堆在左上角、没有背景与箭头。查下来**设计本身
+> 没问题**——`bundle.sh` 的 AppleScript 设了 600×422 窗口、app/Applications 各在 (150,200)/(450,200)、
+> 96px 图标、图片背景，问题在**写入静默失败**：Finder 的 `disk "<卷名>"` 按名字匹配，本机已有同名
+> 卷时新盘会挂成 "CodeFree 2API 1"，布局被写进旧卷，而 osascript 仍返回 0，脚本又用 `|| true`
+> 吞掉错误，最终 UDZO 里没有 `.DS_Store`，Finder 退回默认视图。修法四条：① 建盘前卸载同名残留卷；
+> ② 卷名从实际挂载点取、由 argv 传给 AppleScript，不再写死；③ 布局没落进 `.DS_Store`（或卷卸不掉、
+> 转换后 `.DS_Store` 丢失）就**失败退出**，不再交付布局缺失的 DMG；④ 新增 `scripts/check-dmg-layout.py`：
+> 直接解析 `.DS_Store` 的 Bud1 容器与 B 树，断言 Iloc 坐标、窗口尺寸、背景类型/alias、图标大小与
+> 排列方式，再把背景图尺寸与 `/Applications` 链接一起验——负向对照覆盖"坐标跑偏 / 窗口变宽 /
+> 背景退回纯色"三类坏样本。**诚实边界**：本机按"挂同名卷"复现了坏包并验证修复，但 GitHub
+> macOS runner 上 Finder 能否写布局要等本轮 CI 真跑；背景图与文字的**视觉**效果仍属人眼项（§9.6）。
 > **本次布局调整后的变化（2026-12-13）**：新增「布局守卫负向对照」与「仓库布局（dist 四桶 /
 > 目录归属 / 旧路径不得复活）」两步，紧跟追踪闭合之后——目录规则从文档约定变成机器门禁。
 > 同一轮还修掉三处"换台机器就红"的门禁自身缺陷：`build-matrix.py` / `check-migration.py` 把
@@ -2185,6 +2203,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 | --- | --- | --- |
 | `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / install.ps1 / uninstall.ps1 / VERSION.txt，共 8 条，exe 在根层与原版一致） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
 | `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
+| `scripts/check-dmg-layout.py` | 挂载 DMG 并解析 `.DS_Store`（Bud1 容器 + B 树），断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、图片背景 alias、排列方式 none；同时验 600×400 背景图与 `Applications→/Applications` | 布局字段任何一项不符退 1；解析不了 `.DS_Store` 退 1；非 macOS/挂载失败退 3；`--self-test` 用合成坏样本（坐标跑偏/窗口变宽/背景退回纯色）证明断言会报错 |
 | `scripts/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **4 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
 | `deploy/{windows,macos}` | 自启安装/卸载 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现；Linux 的 systemd 单元已删除（ADR-0005） |
 | `scripts/check-package-smoke.py` | **开跑前先清 `%TEMP%\\pkg-smoke-*` 里上一轮残留的实例**（脚本被杀时子进程会变孤儿：既占端口，又会把**托盘图标**留在通知区域，让人分不清看到的是哪个程序；清理判据只看 exe 路径前缀，绝不按进程名乱杀）→ 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按「窗口类名 + 子进程 PID」投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
