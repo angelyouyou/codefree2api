@@ -28,6 +28,16 @@ import subprocess
 import sys
 import tempfile
 
+
+def _use_utf8_stdio():
+    """Windows 控制台默认 cp1252，打印中文/箭头会 UnicodeEncodeError（CI 上真踩过）。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+_use_utf8_stdio()
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISS = os.path.join(ROOT, "build", "windows", "installer.iss")
 BUILD_PS1 = os.path.join(ROOT, "build", "windows", "build-installer.ps1")

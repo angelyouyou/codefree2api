@@ -15,6 +15,8 @@
 *.json text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+# Inno Setup 脚本：无 BOM 的 UTF-8 + LF（Inno 7 能正确读取，且与文档/Go 源码一致）
+*.iss text eol=lf
 
 # 二进制：不要让 git 做文本转换或合并冲突标记
 *.syso binary

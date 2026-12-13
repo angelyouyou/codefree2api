@@ -3,7 +3,7 @@
 #
 #   1. UTF-8 BOM —— go.work / Makefile / package.json 带 BOM 会导致
 #      "unexpected input character '\ufeff'"、make "missing separator"、
-#      JSON 解析失败；排查成本极高（本项目已踩过一次）。
+#      JSON 解析失败、Inno Setup 把 BOM 当成脚本首字符；排查成本极高（本项目已踩过一次）。
 #   2. CRLF —— *.sh / *.go 出现 CRLF 会让 shebang 变成 "bash\r" 而无法执行。
 #
 # 用法：bash scripts/check-encoding.sh    退出码 0 表示通过。
@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # 参与 BOM 检查的文件名模式
-INCLUDE=(*.go *.mod *.sum *.work *.yml *.yaml *.json *.ps1 *.sh *.py *.md Makefile)
+INCLUDE=(*.go *.mod *.sum *.work *.yml *.yaml *.json *.ps1 *.iss *.sh *.py *.md Makefile)
 # 跳过的目录（产物 / 外部依赖 / 本地数据 / 存档基线）
 PRUNE=(.git dist node_modules vendor data .idea .vscode)
 PRUNE+=(-path ./docs/assets)

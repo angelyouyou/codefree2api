@@ -224,7 +224,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | 版本号 | `vMAJOR.MINOR.PATCH`，与上游 `client_version` 解耦 |
 | 产物校验 | 发布附 `checksums.txt`（sha256），`make-release.py` 会重新解包复核 |
 | 机密 | 禁止提交 secret；token 只放本机凭据存储 |
-| 换行/编码 | `.gitattributes`：文本走 LF；`*.ps1`/`*.cmd`/`*.bat` 用 `-text`；`.syso`/`.ico`/`.exe`/压缩包声明为 binary |
+| 换行/编码 | `.gitattributes`：文本走 LF（含 `*.iss`）；`*.ps1`/`*.cmd`/`*.bat` 用 `-text`；`.syso`/`.ico`/`.exe`/压缩包声明为 binary |
 | 生成物入库例外 | `src/cmd/server/rsrc_windows_*.syso` 是 `go build` 的资源段输入，**必须入库**（由 `make icons` 重新生成）；这是唯一入库的编译型生成物 |
 
 ---
