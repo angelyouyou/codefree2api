@@ -642,6 +642,10 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
+// ErrInvalidCursor 是"请求参数错"：调用方要映射 400；ListResponses 的其余错误
+// 是读库失败，映射 500。两者混在一起会让客户端重试坏游标、或把服务端故障当成自己的错。
+var ErrInvalidCursor = errors.New("分页游标无效")
+
 // ListResponses 按时间倒序分页；cursor 为空表示第一页。
 //
 // 采用 keyset 分页（(created_at, id) 严格小于游标），而不是 OFFSET：
@@ -650,7 +654,7 @@ func (s *Store) ListResponses(limit int, cursor string) ([]StoredResponse, strin
 	limit = clampPageLimit(limit)
 	bound, err := parseResponsePageBound(cursor)
 	if err != nil {
-		return nil, "", fmt.Errorf("分页游标无效：%w", err)
+		return nil, "", fmt.Errorf("%w：%v", ErrInvalidCursor, err)
 	}
 	query, args := responsePageQuery(bound, limit)
 	rows, err := s.db.Query(query, args...)

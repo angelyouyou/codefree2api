@@ -310,7 +310,14 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 	}
 	rows, next, err := s.opts.ConsoleData.ListResponses(limit, strings.TrimSpace(r.URL.Query().Get("cursor")))
 	if err != nil {
-		s.writeError(w, http.StatusBadRequest, "list_failed", err.Error())
+		// 游标坏是客户端参数错（400）；读库失败才是 500。两者混在一起会让
+		// 调用方要么重试无望的坏游标，要么把服务端故障当成自己的请求问题。
+		// 500 的错误文案不透 err.Error()——里面可能带表名、SQL 片段或文件路径。
+		if errors.Is(err, store.ErrInvalidCursor) {
+			s.writeError(w, http.StatusBadRequest, "invalid_cursor", "分页游标无效")
+		} else {
+			s.writeError(w, http.StatusInternalServerError, "list_failed", "读取留档失败")
+		}
 		return
 	}
 	items := make([]consoleHistoryItem, 0, len(rows))
@@ -341,7 +348,7 @@ func (s *Server) handleConsoleModelUsage(w http.ResponseWriter, r *http.Request)
 	}
 	rows, err := s.opts.ConsoleData.ModelUsage()
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "usage_failed", err.Error())
+		s.writeError(w, http.StatusInternalServerError, "usage_failed", "统计用量失败")
 		return
 	}
 	out := make([]any, 0, len(rows))
@@ -373,7 +380,7 @@ func (s *Server) handleConsoleRequestHistory(w http.ResponseWriter, r *http.Requ
 	// 再多的旧记录会被时间窗过滤掉，多读只是浪费。
 	rows, err := s.opts.ConsoleData.RequestHistory(1000)
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "history_failed", err.Error())
+		s.writeError(w, http.StatusInternalServerError, "history_failed", "统计请求分布失败")
 		return
 	}
 

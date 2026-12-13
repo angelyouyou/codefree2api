@@ -4,7 +4,7 @@
 // 外部图标文件一旦缺位，托盘会静默退回系统默认图标——用户只会觉得"图标有点怪"，
 // 不会报 bug。内嵌之后图标跟着可执行文件走，不存在这个失败模式。
 //
-// 字节来源：`scripts/gen-icons.py` 生成的 `build/icons/tray.ico` 的副本
+// 字节来源：`scripts/build/gen-icons.py` 生成的 `build/icons/tray.ico` 的副本
 // （`go:embed` 只能引用包内路径，所以由脚本同步写一份到 assets/）。不要手改本目录下的二进制。
 package desktop
 

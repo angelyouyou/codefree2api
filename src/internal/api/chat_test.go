@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"codefree2api/internal/model"
 )
@@ -212,6 +213,7 @@ func TestChatRequestValidation(t *testing.T) {
 		{"缺 model", `{"messages":[{"role":"user","content":"hi"}]}`, "缺少 model"},
 		{"缺 messages", `{"model":"` + model + `"}`, "缺少 messages"},
 		{"messages 非数组", `{"model":"` + model + `","messages":"x"}`, "messages 必须是数组"},
+		{"messages 空数组", `{"model":"` + model + `","messages":[]}`, "messages 不能为空"},
 		{"非法 JSON", `{`, "不是合法 JSON"},
 		{"空体", ``, "请求体为空"},
 	}
@@ -488,4 +490,81 @@ func (b *ctxBlockingBody) Close() error {
 		close(b.closed)
 	}
 	return nil
+}
+
+// UC-SEC-03：入站请求体超过 8 MiB 时必须在 handler 层拒绝，且不打到上游。
+// 限制写在 decodeChatPayload 里，但以前只有 decode 的单测，没有 HTTP 用例，
+// 于是"限制被绕过/错误码变了"不会被发现。
+func TestChatRejectsOversizeBody(t *testing.T) {
+	fc := &fakeChat{body: `{}`}
+	srv := newChatServer(t, fc)
+	big := `{"model":"` + modelsFirstID(t) + `","messages":[{"role":"user","content":"` +
+		strings.Repeat("a", chatRequestLimit) + `"}]}`
+	rec := postChat(t, srv, big, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("超限请求应为 400，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "超过") {
+		t.Errorf("错误信息应说明超出上限：%s", rec.Body.String())
+	}
+	if fc.calls != 0 {
+		t.Errorf("超限请求不应调用上游，实际调用 %d 次", fc.calls)
+	}
+}
+
+// UC-AUTH-01：本地没有可用凭据时先回 502 upstream_auth_required，不打上游。
+// 顺序很重要：上游只会回含糊的签名错误，用户需要的是"去登录"。
+func TestChatUpstreamAuthRequired(t *testing.T) {
+	fc := &fakeChat{body: `{}`}
+	srv := newTestServer(t, func(o *Options) {
+		o.Chat = fc
+		o.Catalog = model.NewCatalog(nil, nil)
+		o.AuthInfo = func(context.Context) AuthInfo { return AuthInfo{Status: "missing"} }
+	})
+	rec := postChat(t, srv, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}]}`, nil)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("应回 502，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "upstream_auth_required") {
+		t.Errorf("错误码应为 upstream_auth_required：%s", rec.Body.String())
+	}
+	if fc.calls != 0 {
+		t.Errorf("无凭据时不应调用上游，实际调用 %d 次", fc.calls)
+	}
+}
+
+// UC-OPS-03：并发闸门占满时回 503 server_busy + Retry-After，且不打上游。
+func TestChatBusyReturns503(t *testing.T) {
+	fc := &fakeChat{body: `{}`}
+	lim := NewLimiter(1)
+	release, err := lim.Acquire(context.Background())
+	if err != nil {
+		t.Fatalf("占位失败：%v", err)
+	}
+	defer release()
+	srv := newTestServer(t, func(o *Options) {
+		o.Chat = fc
+		o.Catalog = model.NewCatalog(nil, nil)
+		o.Limiter = lim
+	})
+	// Acquire 在闸门满时会一直等到请求上下文结束，必须给请求设超时，
+	// 否则测试自己会挂死（handler 永远等不到名额）。
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}]}`)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("并发满应为 503，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "server_busy") {
+		t.Errorf("错误码应为 server_busy：%s", rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got != "1" {
+		t.Errorf("Retry-After 应为 1，实际 %q", got)
+	}
+	if fc.calls != 0 {
+		t.Errorf("限流拒绝时不应调用上游，实际调用 %d 次", fc.calls)
+	}
 }

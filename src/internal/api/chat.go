@@ -200,6 +200,12 @@ func validateChatPayload(payload map[string]any) error {
 	if _, ok := messages.([]any); !ok {
 		return errors.New("messages 必须是数组")
 	}
+	// 空数组不是"没带 messages"，而是"带了但没内容"：上游会把它当自由补全，
+	// 回一段与对话无关的正文（实测），所以必须在这里挡住，与 Anthropic 面的
+	// `len(req.Messages)==0` 保持一致。
+	if len(messages.([]any)) == 0 {
+		return errors.New("messages 不能为空")
+	}
 	return nil
 }
 

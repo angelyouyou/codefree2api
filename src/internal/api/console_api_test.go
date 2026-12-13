@@ -36,7 +36,7 @@ func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]store.Store
 	if cursor != "" {
 		// 游标格式固定为 "idx:<n>"，只在本测试内使用。
 		if _, err := fmt.Sscanf(cursor, "idx:%d", &start); err != nil {
-			return nil, "", fmt.Errorf("分页游标无效：%w", err)
+			return nil, "", fmt.Errorf("%w：%v", store.ErrInvalidCursor, err)
 		}
 	}
 	if start >= len(f.responses) {
@@ -399,5 +399,36 @@ func TestConsoleRequestHistoryBuckets(t *testing.T) {
 	}
 	if got := items[9].(map[string]any)["count"].(float64); got != 1 {
 		t.Fatalf("09:55 桶应 1 条，实际 %v", got)
+	}
+}
+
+// UC-OPS-02：留档库读失败是服务端错误（500），不是客户端参数错（400）；
+// 响应里也不能带内部错误原文（可能含表名/路径）。
+func TestConsoleDataFailures(t *testing.T) {
+	boom := fmt.Errorf("db down: /var/lib/codefree/db.sqlite")
+	cases := []struct {
+		name string
+		path string
+		data *fakeConsoleData
+	}{
+		{"历史列表", "/console/api/responses", &fakeConsoleData{listErr: boom}},
+		{"请求分布", "/console/api/request-history", &fakeConsoleData{historyErr: boom}},
+		{"模型用量", "/console/api/model-usage", &fakeConsoleData{usageErr: boom}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv, _ := newConsoleServer(t, c.data)
+			rr := do(t, srv, http.MethodGet, c.path)
+			if rr.Code != http.StatusInternalServerError {
+				t.Fatalf("%s 应为 500，实际 %d：%s", c.path, rr.Code, rr.Body.String())
+			}
+			body := rr.Body.String()
+			if strings.Contains(body, "db down") || strings.Contains(body, "db.sqlite") {
+				t.Errorf("%s 泄露了内部错误：%s", c.path, body)
+			}
+			if !strings.Contains(body, `"error"`) {
+				t.Errorf("%s 应返回结构化错误：%s", c.path, body)
+			}
+		})
 	}
 }

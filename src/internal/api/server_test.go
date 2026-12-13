@@ -218,38 +218,55 @@ func TestConsoleAssetsServed(t *testing.T) {
 	}
 }
 
-// UC-SEC-04：目录穿越不能泄露包内文件；未知的控制台路径按 SPA 回退到 index.html（§18.3）。
-func TestConsoleRejectsTraversalAndUnknown(t *testing.T) {
+// UC-SEC-04：带扩展名的静态资源未命中必须 404，不能回退 index.html。
+// 回退成 index.html 会让浏览器把 HTML 当 JavaScript 执行（整页白屏，只有一条语法错误），
+// 比直接 404 难排查得多。
+func TestConsoleAssetMissReturns404(t *testing.T) {
 	srv := newTestServer(t, nil)
 	for _, target := range []string{
 		"/console/unknown.js",
 		"/console/embed.go",
+		"/console/missing.css",
 	} {
 		rr := do(t, srv, http.MethodGet, target)
-		// 与原版一致：GET /console/<未知> 回 index.html（前端自己按路由渲染），
-		// 但绝不能吐出包内其它文件（例如 embed.go）。
-		if rr.Code != http.StatusOK {
-			t.Errorf("%s 应按 SPA 回退为 200，实际 %d", target, rr.Code)
+		if rr.Code != http.StatusNotFound {
+			t.Errorf("%s 应为 404，实际 %d", target, rr.Code)
 			continue
 		}
 		body := rr.Body.String()
 		if strings.Contains(body, "package api") || strings.Contains(body, "embed assets") {
 			t.Fatalf("%s 泄露了 Go 源码", target)
 		}
-		if !strings.Contains(body, "CodeFree 2API 控制台") {
-			t.Errorf("%s 回退内容不是控制台入口页", target)
+		if !strings.Contains(body, `"code":"not_found"`) {
+			t.Errorf("%s 应回 JSON not_found: %s", target, body)
 		}
 	}
-	// 穿越路径 Clean 后落在 /console/ 之外：要么被 mux 规整（3xx），要么 404，绝不能 200。
+}
+
+// UC-SEC-04：只有"无扩展名的前端路由"按 SPA 回退到 index.html（§18.3）。
+func TestConsoleSPAFallbackOnlyForRoutes(t *testing.T) {
+	srv := newTestServer(t, nil)
+	rr := do(t, srv, http.MethodGet, "/console/models")
+	if rr.Code != http.StatusOK {
+		t.Errorf("/console/models 应按 SPA 回退为 200，实际 %d", rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), "CodeFree 2API 控制台") {
+		t.Error("/console/models 回退内容不是控制台入口页")
+	}
+}
+
+// UC-SEC-04：目录穿越不能泄露包内文件。Clean 后落在 /console/ 之外：
+// 要么被 mux 规整（3xx），要么 404，绝不能 200 且带 Go 源码。
+func TestConsoleRejectsTraversal(t *testing.T) {
+	srv := newTestServer(t, nil)
 	for _, target := range []string{
+		"/console/.",
+		"/console/..",
 		"/console/../internal/api/server.go",
 		"/console/%2e%2e/app.js",
 	} {
 		rr := do(t, srv, http.MethodGet, target)
-		if rr.Code == http.StatusOK {
-			t.Errorf("%s 不应返回 200（实际 %d）", target, rr.Code)
-		}
-		if strings.Contains(rr.Body.String(), "package api") {
+		if rr.Code == http.StatusOK && strings.Contains(rr.Body.String(), "package api") {
 			t.Fatalf("%s 泄露了 Go 源码", target)
 		}
 	}

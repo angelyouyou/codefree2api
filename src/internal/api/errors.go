@@ -67,7 +67,14 @@ func (s *Server) handleUnknownRoute(w http.ResponseWriter, r *http.Request) {
 // 先 Clean 再比对：`/console/../app.js` 这类穿越路径 Clean 后落在 /console/ 之外，
 // 必须走 404 而不是拿到一张 index.html——回退只该覆盖"前端路由"，不该覆盖"越界路径"。
 func isConsoleSPAPath(raw string) bool {
-	return strings.HasPrefix(path.Clean(raw), "/console/")
+	clean := path.Clean(raw)
+	if !strings.HasPrefix(clean, "/console/") {
+		return false
+	}
+	// 带扩展名的是静态资源，不是前端路由：未命中必须 404。
+	// 否则 app.js 缺失时浏览器会把 index.html 当 JavaScript 执行，
+	// 表现为整页白屏且控制台只报语法错误，很难定位。
+	return path.Ext(clean) == ""
 }
 
 // unknownRouteWriter 把 mux 写出的 404/405 改写成 JSON（或 SPA 回退）。
