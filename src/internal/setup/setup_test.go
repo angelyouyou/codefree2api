@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"codefree2api/internal/testutil"
 )
 
 // TestAssetsNonEmpty 确认两个脚本都真的嵌进来了（embed 路径写错时此处失败）。
@@ -31,8 +33,8 @@ func TestAssetsNonEmpty(t *testing.T) {
 // TestAssetsMatchBaseline 保证内嵌副本与 docs 下的基线逐字节一致。
 func TestAssetsMatchBaseline(t *testing.T) {
 	cases := map[string]string{
-		ShName: "../../../docs/assets/baseline/setup.sh",
-		PSName: "../../../docs/assets/baseline/setup.ps1",
+		ShName: testutil.RepoPath(t, "docs/assets/baseline/setup.sh"),
+		PSName: testutil.RepoPath(t, "docs/assets/baseline/setup.ps1"),
 	}
 	for name, path := range cases {
 		want, err := os.ReadFile(path)

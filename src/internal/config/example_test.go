@@ -7,18 +7,20 @@ package config
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"codefree2api/internal/testutil"
 )
 
-// examplePath 是从本包到发布包内 config.yaml.example 源文件的相对路径。
+// exampleRel 是仓库内 config.yaml.example 的位置（相对仓库根）。
 // 该文件被 packaging/windows/package.ps1 原样打进 zip（不再内嵌 here-string），
-// 所以这里读到什么，用户拿到的就是什么。
-const examplePath = "../../../deploy/windows/config.yaml.example"
+// 所以这里读到什么，用户拿到的就是什么。绝对路径由 testutil.RepoPath 解析，
+// 不再从包目录写 ../../../ 硬跳。
+const exampleRel = "deploy/windows/config.yaml.example"
 
 // yamlKeysOf 从 fileConfig 的结构标签里取出"这个程序认识的配置文件键"。
 // 用反射而不是手抄列表：加字段忘了改这里，测试仍会覆盖到新键。
@@ -56,9 +58,9 @@ func documentedKey(text, key string) bool {
 // 文档只好如实标注"键覆盖率是人工检查、没有自动断言"（v1.21 已知缺口）。
 // 把示例挪成独立文件后，这条缺口由本测试闭合。
 func TestConfigExampleDocumentsEveryKey(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(examplePath))
+	raw, err := os.ReadFile(testutil.RepoPath(t, exampleRel))
 	if err != nil {
-		t.Fatalf("读不到发布包示例 %s：%v（它被打进 zip，路径不能随便挪）", examplePath, err)
+		t.Fatalf("读不到发布包示例 %s：%v（它被打进 zip，路径不能随便挪）", testutil.RepoPath(t, exampleRel), err)
 	}
 	if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
 		t.Error("config.yaml.example 带 UTF-8 BOM：Windows 记事本之外的解析器可能把 BOM 当键名的一部分")
@@ -75,9 +77,9 @@ func TestConfigExampleDocumentsEveryKey(t *testing.T) {
 // TestConfigExampleParsesStrictly 保证示例本身能过我们的严格解析：
 // 生效的键（未注释的行）不能有拼写错误，否则用户"照着示例改"会直接启动失败。
 func TestConfigExampleParsesStrictly(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(examplePath))
+	raw, err := os.ReadFile(testutil.RepoPath(t, exampleRel))
 	if err != nil {
-		t.Fatalf("读不到发布包示例 %s：%v", examplePath, err)
+		t.Fatalf("读不到发布包示例 %s：%v", testutil.RepoPath(t, exampleRel), err)
 	}
 	var fc fileConfig
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
@@ -91,9 +93,9 @@ func TestConfigExampleParsesStrictly(t *testing.T) {
 // 与默认值、与原版 -help 的 flag 默认值三者一致。
 // 示例若写成 true，用户复制后行为就和"默认"不同了——这种不一致最难查。
 func TestConfigExampleImportLocalAuthOff(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(examplePath))
+	raw, err := os.ReadFile(testutil.RepoPath(t, exampleRel))
 	if err != nil {
-		t.Fatalf("读不到发布包示例 %s：%v", examplePath, err)
+		t.Fatalf("读不到发布包示例 %s：%v", testutil.RepoPath(t, exampleRel), err)
 	}
 	var fc fileConfig
 	if err := yaml.Unmarshal(raw, &fc); err != nil {

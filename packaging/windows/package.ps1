@@ -40,7 +40,7 @@ $DistDir = Join-Path $Root "dist"
 # 本脚本只负责打包，不再把这些文件放在 build/ 下（见 docs/design/workspace-layout.md §2）。
 $DeployDir = Join-Path $Root "deploy\windows"
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Root $OutDir }
-$StageDir = Join-Path (Join-Path $DistDir "stage") "win-package-$Arch"
+$StageDir = Join-Path (Join-Path $DistDir "staging") "win-package-$Arch"
 $ExeName = "codefree2api-server.exe"
 # 名字里必须带 desktop：scripts/release/make-release.py 已经占用了
 # codefree2api-<ver>-windows-amd64.zip 这个名字（CLI 归档）。两个脚本都往 dist/release 写，

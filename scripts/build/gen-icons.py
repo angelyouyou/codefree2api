@@ -31,7 +31,10 @@ except ImportError:  # pragma: no cover - 仅用于给出可读提示
     print("需要 Pillow：pip install pillow", file=sys.stderr)
     raise
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 OUT = os.path.join(ROOT, "packaging", "icons")
 EMBED = os.path.join(ROOT, "src", "internal", "desktop", "assets")
 

@@ -24,7 +24,10 @@ import re
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 SRC = os.path.join(ROOT, "src")
 
 # 固定版本：门禁工具本身也要可复现；@latest 会让"今天绿、明天红"变成运气问题。

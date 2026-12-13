@@ -19,7 +19,10 @@ import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 DESIGN = os.path.join(ROOT, "docs", "design", "design-and-implementation.md")
 RTM = os.path.join(ROOT, "docs", "requirements", "rtm-ir-sr-ar.md")
 

@@ -39,7 +39,10 @@ def _use_utf8_stdio():
 
 _use_utf8_stdio()
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 ISS = os.path.join(ROOT, "packaging", "windows", "installer.iss")
 BUILD_PS1 = os.path.join(ROOT, "packaging", "windows", "build-installer.ps1")
 OUT_DIR = os.path.join(ROOT, "dist", "out")

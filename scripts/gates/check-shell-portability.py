@@ -23,7 +23,10 @@ import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 
 # 只扫"会在 macOS 上被真跑"的脚本；测试夹具里的 Windows 专用片段不在其中。
 SCAN_DIRS = ("scripts", "tests", "packaging")

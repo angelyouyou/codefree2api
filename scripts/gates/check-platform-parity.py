@@ -31,7 +31,10 @@ import json
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 sys.path.insert(0, os.path.join(ROOT, "tests", "diff"))
 
 import compare  # noqa: E402 - 复用同一套"契约比对"口径，避免两处实现漂移

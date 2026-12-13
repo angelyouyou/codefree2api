@@ -46,7 +46,7 @@ import time
 
 import layout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = layout.ROOT
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 

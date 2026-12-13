@@ -32,7 +32,10 @@ import os
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 
 DIST_BUCKETS = ("bin", "staging", "reports", "release")
 
@@ -102,6 +105,13 @@ LEGACY_TOKENS = [
     "build/windows",
     "build/icons",
     "build/quickstart",
+    "build\\macos",
+    "build\\windows",
+    "build\\icons",
+    "build\\quickstart",
+    "dist\\stage\\",
+    "dist\\out\\",
+    "dist\\report\\",
     "dist/host",
     "dist/stage/",
     "dist/out/",
@@ -222,6 +232,31 @@ def scan_tokens(root, fails):
     return hits
 
 
+
+def check_python_root(root, fails):
+    """scripts/ 下的工具必须从 layout.py 取 ROOT，不得再各自向上拼 dirname。
+
+    ROOT 原先散落在 20+ 个脚本里（三层 dirname 复制粘贴），目录一改就要全员跟着改；
+    layout.py 是路径唯一来源，再拼一份就会出现第二个真相。脚本仍可用
+    `sys.path.insert(...)+import layout` 定位模块，但不能再自己算仓库根。
+    """
+    base = os.path.join(root, "scripts")
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(dirpath, name)
+            relpath = rel(root, path)
+            if relpath == "scripts/layout.py":
+                continue
+            text = open(path, encoding="utf-8", errors="replace").read()
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if line.strip().startswith("ROOT = os.path.dirname("):
+                    fails.append(("脚本应从 layout 取 ROOT，不得自拼",
+                                  "%s:%d" % (relpath, lineno)))
+
+
 def check_go_work(root, fails):
     path = os.path.join(root, "go.work")
     if not os.path.isfile(path):
@@ -240,6 +275,7 @@ def run(root):
     check_forbidden(root, fails)
     buckets = check_buckets(root, fails)
     hits = scan_tokens(root, fails)
+    check_python_root(root, fails)
     check_go_work(root, fails)
     return fails, buckets, hits
 
@@ -255,6 +291,8 @@ def self_test():
         os.makedirs(os.path.join(tmp, "scripts"), exist_ok=True)
         open(os.path.join(tmp, "scripts", "bad.py"), "w", encoding="utf-8").write(
             'OUT = "dist/host/codefree2api-server"\n')
+        open(os.path.join(tmp, "scripts", "bad_root.py"), "w", encoding="utf-8").write(
+            "ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n")
         bad, _, bad_hits = run(tmp)
         kinds = [f[0] for f in bad]
         problems = []
@@ -264,6 +302,8 @@ def self_test():
             problems.append("没报出 dist/out 这个禁用路径")
         if bad_hits == 0:
             problems.append("没报出 dist/host 字样")
+        if not any(k == "脚本应从 layout 取 ROOT，不得自拼" for k in kinds):
+            problems.append("没报出自拼 ROOT 的脚本")
         if problems:
             print("✗ 布局守卫负向对照失败：%s" % "；".join(problems))
             return 1

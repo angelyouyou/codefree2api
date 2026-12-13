@@ -2318,7 +2318,7 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
 调用方式（Windows 本机无 `make`，直接调脚本；`make` 目标只是同一行的封装）：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\windows\package.ps1 -Version 0.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\package.ps1 -Version 0.1.0
 python scripts\check-package-smoke.py            # 再验一次产物：解压后真跑
 ```
 

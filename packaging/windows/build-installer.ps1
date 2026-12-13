@@ -40,9 +40,9 @@ function Write-Step([string]$Message) {
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Root $OutDir }
 if (-not $SourceDir) {
-    $SourceDir = Join-Path $Root "dist\stage\win-package-$Arch"
+    $SourceDir = Join-Path $Root "dist\staging\win-package-$Arch"
 }
-$IssPath = Join-Path $Root "build\windows\installer.iss"
+$IssPath = Join-Path $Root "packaging\windows\installer.iss"
 $SetupName = "codefree2api_${Version}_windows_${Arch}_desktop_setup.exe"
 $SetupPath = Join-Path $OutPath $SetupName
 

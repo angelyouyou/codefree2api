@@ -29,7 +29,10 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
+
+ROOT = layout.ROOT
 DESIGN = os.path.join(ROOT, "docs", "design", "design-and-implementation.md")
 REGISTRY = os.path.join(ROOT, "tests", "coverage", "uc-coverage.json")
 SRC = os.path.join(ROOT, "src")

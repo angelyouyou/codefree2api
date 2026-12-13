@@ -4,9 +4,9 @@
 
     dist/
     ├── bin/<goos>-<goarch>/   编译产物（codefree2api-server[.exe] 等）
-    ├── stage/                 中间物（macOS .app 装配、迁移快照、win-package 暂存）
-    ├── report/                机器可读结果（matrix / ci / parity / migration）
-    └── out/                   可交付件（zip / dmg / checksums / manifest）
+    ├── staging/               中间物（macOS .app 装配、迁移快照、win-package 暂存）
+    ├── reports/               机器可读结果（matrix / ci / parity / migration）
+    └── release/               可交付件（zip / dmg / checksums / manifest）
 
 为什么单独一个模块：这些路径原先散落在 15 个脚本里，`dist/host`、`dist/release`、
 `dist/assemble`、`dist/parity` 各叫各的，改一次就漏一处。集中之后 Python 侧只有这一份；

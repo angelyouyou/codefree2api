@@ -10,8 +10,8 @@
 ;
 ; 编译（版本号、源目录、输出目录都由 /D 传入，脚本本身不写死）：
 ;   ISCC.exe /Qp /DAppVersion=1.9.0 /DArch=amd64 \
-;     /DSourceDir=<仓库>\dist\stage\win-package-amd64 /DOutputDir=<仓库>\dist\out \
-;     build\windows\installer.iss
+;     /DSourceDir=<仓库>\dist\staging\win-package-amd64 /DOutputDir=<仓库>\dist\release \
+;     packaging\windows\installer.iss
 ;
 ; 编译器版本必须 7.1+：下面的 #if Ver 在编译期断言（ISCC.exe 的 FileVersion 资源官方
 ; 没填，用 PowerShell 读出是 0.0.0.0；CI 另外用 SHA-256 钉死 7.1.1 的官方安装器）。
@@ -23,10 +23,10 @@
   #define Arch "amd64"
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\..\dist\stage\win-package-amd64"
+  #define SourceDir "..\..\dist\staging\win-package-amd64"
 #endif
 #ifndef OutputDir
-  #define OutputDir "..\..\dist\out"
+  #define OutputDir "..\..\dist\release"
 #endif
 
 ; 编译器版本守卫：Ver 是 ISPP 内置的编译器版本数值，EncodeVer 把它编码成可比较的整数。

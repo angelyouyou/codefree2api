@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Encoding and line-ending guard (Windows). Mirrors scripts/gates/check-encoding.sh.
 
@@ -23,10 +23,10 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)  # 仓库根，与 check-encoding.sh 的 ../../ 对齐
 Push-Location $root
 try {
-    $includePatterns = @('*.go', '*.mod', '*.sum', '*.work', '*.yml', '*.yaml', '*.json', '*.ps1', '*.sh', '*.md', 'Makefile')
+    $includePatterns = @('*.go', '*.mod', '*.sum', '*.work', '*.yml', '*.yaml', '*.json', '*.ps1', '*.iss', '*.sh', '*.md', 'Makefile')
     $skipDirs = @('.git', 'dist', 'node_modules', 'vendor', 'data', '.idea', '.vscode')
 
     $files = Get-ChildItem -Path $root -Recurse -File -Force -Include $includePatterns -ErrorAction SilentlyContinue |

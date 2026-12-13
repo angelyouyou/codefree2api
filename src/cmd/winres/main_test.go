@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"codefree2api/internal/testutil"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -17,11 +18,7 @@ import (
 // appIconPath 返回源图标的绝对路径：测试的工作目录是包目录，不能按 cwd 拼相对路径。
 func appIconPath(t *testing.T) string {
 	t.Helper()
-	root, err := moduleRoot()
-	if err != nil {
-		t.Fatalf("定位模块根失败：%v", err)
-	}
-	return filepath.Join(root, "..", "packaging", "icons", "app.ico")
+	return testutil.RepoPath(t, "packaging/icons/app.ico")
 }
 
 // TestParseICOAppIcon 用真实图标做一次解析：尺寸序列与 ICO 目录里的元信息必须对上。
