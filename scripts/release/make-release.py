@@ -45,7 +45,7 @@ TARGETS = [
 
 def load_build_matrix():
     """复用 build-matrix.py 的构建与摘要逻辑，避免两套构建参数漂移。"""
-    path = os.path.join(ROOT, "scripts", "build-matrix.py")
+    path = os.path.join(ROOT, "scripts", "build", "build-matrix.py")
     spec = importlib.util.spec_from_file_location("build_matrix", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
