@@ -77,11 +77,32 @@
 
 ### 1.2 总体架构
 
+请求只走一条主链路，其余组件都是旁路：
+
+```
+客户端 ──HTTP──▶ 接入层 ──▶ 转换层 ──▶ 上游层 ──▶ www.srdcloud.cn
+ Codex/            api/      chat/responses/  upstream/
+ Claude Code/                anthropic/wire   auth/
+ Cherry Studio      │
+                    ├─ 鉴权 · 限流 · SSE
+                    ▼
+                  存储层 store/（请求历史 / 响应正文 / 用量 / 别名）
+```
+
+一次调用的顺序：
+
+1. **接入层**（`src/internal/api/`）按路径路由到三套协议之一，做鉴权、限流、请求体校验；
+2. **转换层**把客户端请求翻成上游模型请求（模型名、角色、工具、思考开关），并准备把 SSE 事件翻回去；
+3. **上游层**（`src/internal/upstream/`）加签、发请求、解析 SSE；令牌快过期时由 `src/internal/auth/` 刷新后重试；
+4. 响应回程按原协议组装（流式逐事件写出），同时往**存储层**写一条留档；
+5. **Web 控制台**（`src/web/console/`，`/console/`）与**桌面外壳**（`src/cmd/server/` 的托盘/菜单栏）是旁路：
+   控制台读存储层出页面，外壳调平台层做自启/通知/开浏览器，都不在请求链路上。
+
 | 层 | 职责 | 代码位置 |
 | --- | --- | --- |
 | 接入层 | 四套 API 的路由、鉴权、限流、SSE 输出、错误码映射 | `src/internal/api/` |
-| 上游层 | 与 CodeFree 的私有协议：请求签名、SSE 解析、令牌刷新 | `src/internal/upstream/`、`src/internal/auth/` |
 | 转换层 | OpenAI / Responses / Anthropic 三种语义与上游模型的双向映射 | `src/internal/api/`（chat.go / responses.go / anthropic.go / wire.go） |
+| 上游层 | 与 CodeFree 的私有协议：请求签名、SSE 解析 | `src/internal/upstream/`；令牌刷新在 `src/internal/auth/` |
 | 存储层 | SQLite 留档：请求历史、响应正文、模型用量、别名 | `src/internal/store/` |
 | 平台层 | 数据目录、单实例锁、自启、通知、开浏览器、文件权限 | `src/internal/platform/` |
 | 外壳 | 窗口/托盘/菜单栏、Web 控制台静态资源 | `src/cmd/server/`、`src/web/console/` |
@@ -344,6 +365,25 @@ make app VERSION=1.34.0            # macOS .app + DMG（仅 macOS）
 
 ## 6. 目录结构
 
+仓库按职责分成**五个区**，一条构建流水线把它们串起来：
+
+| 区 | 目录 | 职责 |
+| --- | --- | --- |
+| 源码区 | `src/` | 唯一可交付的 Go 代码（Go module 根） |
+| 测试区 | `tests/` | 黑盒测试与 TC 登记，不参与构建 |
+| 文档区 | `docs/` | 设计、需求、安装指南、ADR、生成报告 |
+| 工具与部署 | `scripts/`、`packaging/`、`deploy/` | 门禁、打包、目标机部署资产 |
+| 产物区 | `dist/` | 构建与打包写入的四桶，不入版本控制 |
+
+流水线：
+
+```
+src/ ──构建（Makefile / scripts/ci.py）──▶ dist/bin ──打包（packaging/）──▶ dist/release
+tests/ ──门禁（scripts/gates/）──▶ dist/reports（结果同时写 docs/reports/）
+```
+
+读法建议：先看 §6.1 掌握整体，改代码看 §6.2，改测试或门禁看 §6.3，找产物看 §6.4。
+
 ### 6.1 顶层
 
 ```
@@ -360,7 +400,10 @@ codefree2api/
 └── dist/                # 产物四桶（不入版本控制）
 ```
 
-### 6.2 src/
+### 6.2 源码
+
+`cmd/` 是入口与工具，`internal/` 是主体；`internal/` 下每个包只看第一行注释就知道职责。
+读代码建议从 `cmd/server/main.go` 进，再到 `internal/api/server.go`，最后跟一次请求进 `internal/upstream/`。
 
 ```
 src/
@@ -380,6 +423,9 @@ src/
 ```
 
 ### 6.3 测试与脚本
+
+`tests/` 是不带 `go.mod` 的黑盒层：它从外部起进程、发 HTTP、看落盘结果，因此能验真实二进制。
+`scripts/` 是门禁与打包的实现，`packaging/` 与 `deploy/` 只放脚本与资源，不放产物。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -403,6 +449,8 @@ src/
 （四桶规则、命名规则、`check-layout.py` 的判据都在那里）。
 
 ### 6.4 产物四桶
+
+构建与打包**只往这四个桶里写**，其他位置出现产物即违规（`check-layout.py` 会拦）。
 
 | 桶 | 内容 | 会不会入库 |
 | --- | --- | --- |
