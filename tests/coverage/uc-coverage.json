@@ -1,5 +1,5 @@
 {
-  "_comment": "UC 自动化归属登记表：由 T-M4-05 建立，scripts/uc-coverage.py 校验并执行。kind=auto 表示 check 通过即视为该 UC 通过；partial 表示主干已自动化、缺口见 note。",
+  "_comment": "UC 自动化归属登记表：由 T-M4-05 建立，scripts/ops/uc-coverage.py 校验并执行。kind=auto 表示 check 通过即视为该 UC 通过；partial 表示主干已自动化、缺口见 note。",
   "source": "docs/design/design-and-implementation.md §15",
   "entries": [
     {
@@ -462,7 +462,7 @@
     {
       "id": "UC-DIFF-06",
       "kind": "os",
-      "check": "python scripts/check-platform-parity.py --dir dist/report/parity",
+      "check": "python scripts/gates/check-platform-parity.py --dir dist/report/parity",
       "runnable": false,
       "note": "全 UC 双平台回归 + 归一化对拍：由 windows/macos 两侧各自 `uc-coverage.py --run --json` 产出快照，再由 `check-platform-parity.py` 逐条比对（同一份黑盒探测响应也一并比对）"
     },
@@ -591,7 +591,7 @@
       "kind": "partial",
       "check": "",
       "runnable": false,
-      "note": "告警与命令文案由 go test（横幅 + FirewallAdviceFor 三平台）覆盖；「真建入站规则 → 回读 7 项 → 删净」由 CI 的 windows-latest 作业跑 scripts/check-firewall.py（本机无法提权，故此条不登记为可执行）；macOS pf / Linux ufw 只验证文案（§18.10）",
+      "note": "告警与命令文案由 go test（横幅 + FirewallAdviceFor 三平台）覆盖；「真建入站规则 → 回读 7 项 → 删净」由 CI 的 windows-latest 作业跑 scripts/gates/check-firewall.py（本机无法提权，故此条不登记为可执行）；macOS pf / Linux ufw 只验证文案（§18.10）",
       "platforms": [
         "windows"
       ]
@@ -760,14 +760,14 @@
     {
       "id": "UC-BLD-01",
       "kind": "auto",
-      "check": "python scripts/build-matrix.py --version cov",
+      "check": "python scripts/build/build-matrix.py --version cov",
       "runnable": true,
       "note": "本平台产物 + 启动冒烟在 build-matrix.py 内"
     },
     {
       "id": "UC-BLD-02",
       "kind": "partial",
-      "check": "python scripts/build-matrix.py --version cov",
+      "check": "python scripts/build/build-matrix.py --version cov",
       "runnable": false,
       "note": "四产物已产出并校验；跨平台运行时由 CI 三 runner 覆盖（T-M4-05 后仍非本机）"
     },
@@ -791,7 +791,7 @@
     {
       "id": "UC-BLD-05",
       "kind": "auto",
-      "check": "python scripts/make-release.py --version cov --out dist/stage/cov/release",
+      "check": "python scripts/release/make-release.py --version cov --out dist/stage/cov/release",
       "runnable": true
     },
     {
@@ -828,7 +828,7 @@
     {
       "id": "UC-MIG-02",
       "kind": "auto",
-      "check": "python scripts/check-migration.py --bin <本机构建产物>",
+      "check": "python scripts/gates/check-migration.py --bin <本机构建产物>",
       "runnable": false,
       "note": "T-M4-03 已实跑 11/11（换二进制后 data 保留、无迁移报错）；此处不重复执行（本机由 scripts/ci.py 的 migexport/migimport 两步覆盖同一条链路）"
     },
