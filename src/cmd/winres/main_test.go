@@ -21,7 +21,7 @@ func appIconPath(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("定位模块根失败：%v", err)
 	}
-	return filepath.Join(root, "..", "build", "icons", "app.ico")
+	return filepath.Join(root, "..", "packaging", "icons", "app.ico")
 }
 
 // TestParseICOAppIcon 用真实图标做一次解析：尺寸序列与 ICO 目录里的元信息必须对上。

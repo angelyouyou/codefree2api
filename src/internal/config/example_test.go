@@ -16,7 +16,7 @@ import (
 )
 
 // examplePath 是从本包到发布包内 config.yaml.example 源文件的相对路径。
-// 该文件被 build/windows/package.ps1 原样打进 zip（不再内嵌 here-string），
+// 该文件被 packaging/windows/package.ps1 原样打进 zip（不再内嵌 here-string），
 // 所以这里读到什么，用户拿到的就是什么。
 const examplePath = "../../../deploy/windows/config.yaml.example"
 

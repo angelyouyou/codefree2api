@@ -2,8 +2,8 @@
 """校验 macOS `.app` 包的结构（任意平台可跑，不需要 macOS 工具链）。
 
 为什么需要它：`.app` 的"好不好看、点开能不能用"只能在 macOS 上看，但**结构与元数据**
-是可以在 Windows 上验的——上一版恰恰是这里断了：`bundle.sh` 去 `build/macos/AppIcon.icns`
-找图标，而真正的产物在 `build/icons/Icon.icns`，于是"图标没接上"这件事悄悄发生了
+是可以在 Windows 上验的——上一版恰恰是这里断了：`bundle.sh` 去 `packaging/macos/AppIcon.icns`
+找图标，而真正的产物在 `packaging/icons/Icon.icns`，于是"图标没接上"这件事悄悄发生了
 （`if [ -f ... ]` 静默跳过），Info.plist 里也根本没有 `CFBundleIconFile`。结构校验能抓住
 这类"文件都在，但接错了/没接"的错误。
 
@@ -163,12 +163,12 @@ class Checker:
             problems.append("只有 %d 张图，应用图标至少要 4 张（16~512）" % len(types))
         if not keep:
             problems.append("没有任何 ic07~ic14 类型的块")
-        src = os.path.join(ROOT, "build", "icons", "Icon.icns")
+        src = os.path.join(ROOT, "packaging", "icons", "Icon.icns")
         if os.path.exists(src):
             if sha256_file(src) != sha256_file(icon):
-                problems.append("与源文件 build/icons/Icon.icns 字节不一致")
+                problems.append("与源文件 packaging/icons/Icon.icns 字节不一致")
         else:
-            problems.append("源文件 build/icons/Icon.icns 不存在，无法比对")
+            problems.append("源文件 packaging/icons/Icon.icns 不存在，无法比对")
         self.expect("MAC-APP-03", not problems,
                     "ICNS 合法（%d 张图，含 %s，%d 字节）" % (len(types), "/".join(keep), declared)
                     if not problems else "；".join(problems))
@@ -354,7 +354,7 @@ def main(argv=None):
 
     if not os.path.isdir(args.app):
         log("错误：找不到 .app 目录：%s" % args.app)
-        log("      先跑：bash build/macos/bundle.sh --no-sign --stage dist/staging/macos --out dist/release")
+        log("      先跑：bash packaging/macos/bundle.sh --no-sign --stage dist/staging/macos --out dist/release")
         return 2
 
     log("== 校验 macOS 应用包：%s" % args.app)

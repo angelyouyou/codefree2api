@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """打包产物冒烟：验证"发出去的那个 zip"，而不是 build 目录里的中间产物。
 
-为什么单独有这个脚本：`build/windows/package.ps1` 只能证明"包的结构对"（PE 子系统、
+为什么单独有这个脚本：`packaging/windows/package.ps1` 只能证明"包的结构对"（PE 子系统、
 条目数、摘要）。它证明不了包里的 exe 真能跑、自启配置真能落盘、launchd/plist 真能被解析。
 这三件事恰恰是用户拿到手第一分钟就会踩的。
 
@@ -17,7 +17,7 @@
    与派发表是否与模型一致（退出码 3 = 本会话没有通知区域，记为跳过而不是失败）；
 7. 开机自启真实跑一遍：把"启动"文件夹里那个 `.cmd`（登录时 Windows 真正执行的东西）
    原样执行，等 `/healthz` 起来再按 PID 杀掉——证明的是"自启载荷可用"，不是"文件写了"；
-6. `build/macos/bundle.sh --dry-run` 打印的 Info.plist 能被 plistlib 解析、launcher.sh 过 `bash -n`。
+6. `packaging/macos/bundle.sh --dry-run` 打印的 Info.plist 能被 plistlib 解析、launcher.sh 过 `bash -n`。
 
 只支持 Windows 运行（要执行 PE 二进制）；macOS/Linux 上会打印跳过原因并退出 0，
 这样 CI 里可以无条件调用。
@@ -578,7 +578,7 @@ def main():
 
     zip_path = args.zip or pick_zip()
     if not zip_path or not os.path.exists(zip_path):
-        print("错误：找不到桌面版 zip，请先跑 build/windows/package.ps1", file=sys.stderr)
+        print("错误：找不到桌面版 zip，请先跑 packaging/windows/package.ps1", file=sys.stderr)
         return 2
     print("检查对象：" + zip_path)
 
@@ -776,7 +776,7 @@ def main():
                 print("  --   跳过 bundle.sh 检查（找不到 bash）")
             else:
                 p = subprocess.run(
-                    [bash, "build/macos/bundle.sh", "--dry-run", "--version", "0.0.0-smoke"],
+                    [bash, "packaging/macos/bundle.sh", "--dry-run", "--version", "0.0.0-smoke"],
                     cwd=ROOT,
                     capture_output=True,
                     timeout=180,

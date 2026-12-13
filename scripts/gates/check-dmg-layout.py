@@ -301,7 +301,7 @@ def check_volume_icon(mount):
     """DMG 在 Finder 里显示的是"卷图标"：卷根要有 .VolumeIcon.icns，且卷要带自定义图标位。"""
     problems = []
     icon = os.path.join(mount, ".VolumeIcon.icns")
-    src = os.path.join(ROOT, "build", "icons", "Icon.icns")
+    src = os.path.join(ROOT, "packaging", "icons", "Icon.icns")
     if not os.path.isfile(icon):
         problems.append("卷里没有 .VolumeIcon.icns（DMG 在 Finder 里会是默认磁盘图标）")
     elif os.path.isfile(src):
@@ -310,7 +310,7 @@ def check_volume_icon(mount):
         with open(src, "rb") as handle:
             want = handle.read()
         if got != want:
-            problems.append(".VolumeIcon.icns 与 build/icons/Icon.icns 不一致（%d vs %d 字节）" % (len(got), len(want)))
+            problems.append(".VolumeIcon.icns 与 packaging/icons/Icon.icns 不一致（%d vs %d 字节）" % (len(got), len(want)))
     try:
         out = subprocess.run(["GetFileInfo", "-a", mount], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):

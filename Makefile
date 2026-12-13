@@ -47,17 +47,17 @@ universal: build-all
 ## 注意：macOS 菜单栏已实现（desktop_darwin.m / AppKit NSStatusItem，需 CGO_ENABLED=1）；
 ## 在 macOS 上打包会用 CGO=1 编出「带菜单栏、无 Dock」的 .app，并出 DMG（ad-hoc 签名、未公证）。
 app:
-	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" $(if $(DRY),--dry-run,)
+	bash packaging/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" $(if $(DRY),--dry-run,)
 
 ## macOS .app 离线组装 + 结构校验（任意平台可跑；不签名、不出 DMG）
 ## 校验项见 scripts/gates/check-macos-bundle.py 表头（7 项断言 + 3 个负向对照）
 app-assemble:
-	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" --no-sign
+	bash packaging/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" --no-sign
 	python3 scripts/gates/check-macos-bundle.py --app "$(STAGE)/macos/CodeFree 2API.app" --version "$(VERSION)"
 
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
 win-package:
-	powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(OUT)"
+	powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(OUT)"
 
 ## 桌面外壳编译检查（不需要 Windows 运行时；CI 用）
 desktop-check:
@@ -120,7 +120,7 @@ uc-coverage:
 icons:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/gen-icons.py
 	cd src && go run ./cmd/winres
-	@echo "提示：改了图标记得一起提交 build/icons/ 与 src/cmd/server/rsrc_windows_*.syso"
+	@echo "提示：改了图标记得一起提交 packaging/icons/ 与 src/cmd/server/rsrc_windows_*.syso"
 
 ## 追踪矩阵守卫：UC 双向闭合 + 编号零填充 + §15.N 连续
 trace-check:

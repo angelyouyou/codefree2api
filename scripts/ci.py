@@ -224,7 +224,7 @@ def build_steps(args, go, bash, py):
     # `SyntaxError: invalid syntax. Perhaps you forgot a comma?` 才炸。语法错误不该由
     # 跑 3 分钟的冒烟去发现，更不该由远端发现。
     add(Step("py-syntax", "脚本语法（scripts/ 与 build/ 的 python 全部可编译）",
-             [py, "-m", "compileall", "-q", "scripts", "build"]))
+             [py, "-m", "compileall", "-q", "scripts", "packaging"]))
     # DMG 布局回读：布局存在 .DS_Store 里，而 Finder 写失败时 osascript 往往仍返回 0，
     # 只判退出码会交付"打开后图标堆在左上角"的 DMG。自检用合成样本，任意平台都能跑；
     # 真挂载校验放在 macOS 打包之后（check-dmg-layout）。
@@ -463,7 +463,7 @@ def build_steps(args, go, bash, py):
                     "-ExecutionPolicy",
                     "Bypass",
                     "-File",
-                    os.path.join(ROOT, "build", "windows", "package.ps1"),
+                    os.path.join(ROOT, "packaging", "windows", "package.ps1"),
                     "-Version",
                     args.version,
                     "-Arch",
@@ -493,7 +493,7 @@ def build_steps(args, go, bash, py):
                     "-ExecutionPolicy",
                     "Bypass",
                     "-File",
-                    os.path.join(ROOT, "build", "windows", "build-installer.ps1"),
+                    os.path.join(ROOT, "packaging", "windows", "build-installer.ps1"),
                     "-Version",
                     args.version,
                     "-Arch",
@@ -534,7 +534,7 @@ def build_steps(args, go, bash, py):
             # 相对路径 + 步骤 cwd=ROOT 在两个平台都对。
             [
                 bash or "bash",
-                "build/macos/bundle.sh",
+                "packaging/macos/bundle.sh",
                 "--version",
                 args.version,
                 "--out",
@@ -569,7 +569,7 @@ def build_steps(args, go, bash, py):
             "macOS .app 签名 / DMG",
             [
                 bash or "bash",
-                os.path.join(ROOT, "build", "macos", "bundle.sh"),
+                os.path.join(ROOT, "packaging", "macos", "bundle.sh"),
                 "--version",
                 args.version,
                 "--out",
@@ -641,7 +641,7 @@ def platform_notes():
                  "本机能验的只有 `CGO_ENABLED=0` 的回退构建（stub）与 `.app` 结构样本。"
                  "真机人眼项（图标观感、深浅色反相、点击后浏览器前置、注销重登自启）仍未验，"
                  "见 RTM 的 UC-MAC-01/02/03/06/07。")
-    lines.append("macOS 的 `.app` 图标已接线（`build/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + "
+    lines.append("macOS 的 `.app` 图标已接线（`packaging/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + "
                  "`CFBundleIconFile`），结构由「.app 结构校验（7 项 + 4 个负向对照）」这一步保证；"
                  "但\"Finder 里看起来对不对\"只能人眼看，且 DMG 外观需 macOS。")
     if IS_WIN:

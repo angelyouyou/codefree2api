@@ -1,0 +1,69 @@
+CodeFree 2API 网关（CLI 形态，Windows amd64/arm64，版本 1.9.0）
+================================================================
+
+这是一个"无界面"版本：运行后是个控制台程序（黑窗口），适合放服务器、
+写脚本、或想自己管进程的人。想要托盘图标、双击即后台的，请下载
+codefree2api-1.9.0-windows-amd64-desktop.zip。
+
+1. 解压
+   解压到任意目录即可，不需要管理员权限，不必放 C:\Program Files
+   （放系统目录反而会让数据目录权限变复杂）。目录内两个文件：
+   - codefree2api-server.exe   网关本体
+   - 快速开始.txt              就是你正在看的这份
+
+2. 启动
+   双击 codefree2api-server.exe，或在 PowerShell 里：
+     cd <解压目录>
+     .\codefree2api-server.exe
+   默认监听 http://127.0.0.1:7864（仅本机可访问）。
+   想换地址加参数：.\codefree2api-server.exe -listen-addr 127.0.0.1:8080
+
+3. 打开控制台并登录
+   浏览器访问 http://127.0.0.1:7864/console/
+   - 本机装过原版且已登录：网关会自动导入授权，稍等即可；
+   - 否则点控制台里的"登录 CodeFree"完成网页授权。
+   注意：与原版**不要同时使用同一份授权**——刷新令牌是一次性的，
+   两边轮流刷新会把对方挤下线。
+
+4. 数据在哪
+   默认 %APPDATA%\codefree2api\（授权、配置、留档库、日志）。
+   想放到别处：set CODEFREE2API_DATA_DIR=D:\cf2api-data
+   或 .\codefree2api-server.exe -data-dir D:\cf2api-data
+
+5. 接入客户端
+   OpenAI 兼容：base_url = http://127.0.0.1:7864/v1
+   Anthropic 兼容：base_url = http://127.0.0.1:7864
+   控制台"接入工具"页可复制一键命令；也可直接下载脚本：
+     curl.exe -fsS http://127.0.0.1:7864/setup.ps1 -o setup.ps1
+   若设置了 api_key，客户端里填同一个值。
+
+6. 开机自启（注意：命令行版**不支持**）
+   本包没有桌面外壳，-apply-autostart 会直接报"当前构建不含桌面外壳（Windows 需
+   -tags desktop）"并以退出码 2 结束——这是设计如此，不是装坏了。
+   要自启，两条路：
+   a) 换用桌面版包 codefree2api-1.9.0-windows-amd64-desktop.zip，双击 exe 后在托盘里
+      勾"开机自动启动"（会先试计划任务，被拒则写"启动"文件夹脚本），
+      或运行它自带的 install-autostart.cmd；
+   b) 留在命令行版，自己建一条登录计划任务：
+      schtasks /Create /TN codefree2api /SC ONLOGON /RL LIMITED /F ^
+        /TR "\"<解压目录>\codefree2api-server.exe\" -listen-addr 127.0.0.1:7864"
+      删除：schtasks /Delete /TN codefree2api /F
+
+7. 停止
+   在窗口里按 Ctrl+C。
+
+8. 升级
+   用新的 exe 覆盖同名文件即可，数据目录里的授权与历史记录会保留。
+
+9. 排障三件套
+   .\codefree2api-server.exe -version               # 确认跑的是哪个二进制
+   curl.exe http://127.0.0.1:7864/healthz           # 进程/数据库/授权状态
+   type %APPDATA%\codefree2api\gateway.log          # 结构化日志（JSON 行）
+
+10. 校验下载（可选但推荐）
+    解压前在下载目录执行：
+      certutil -hashfile codefree2api-1.9.0-windows-amd64.zip SHA256
+    与发布目录 checksums.txt 里的值逐字比对。
+
+完整手册（含端口安全、暴露到局域网的注意事项、常见错误码）在仓库文档里：
+docs/guides/install-and-deploy.md —— 本压缩包内不含 docs/ 目录。

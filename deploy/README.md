@@ -4,8 +4,8 @@
 
 | 场景 | 用哪个 | 说明 |
 | --- | --- | --- |
-| Windows 桌面用户 | `build/windows/package.ps1` 产出的 zip | 内含带托盘的 exe；自启用包里 `install-autostart.cmd` 或托盘菜单 |
-| macOS 桌面用户 | `build/macos/bundle.sh` 产出的 `.app` | 双击启动并打开控制台；自启用 `deploy/macos/install-autostart.sh` |
+| Windows 桌面用户 | `packaging/windows/package.ps1` 产出的 zip | 内含带托盘的 exe；自启用包里 `install-autostart.cmd` 或托盘菜单 |
+| macOS 桌面用户 | `packaging/macos/bundle.sh` 产出的 `.app` | 双击启动并打开控制台；自启用 `deploy/macos/install-autostart.sh` |
 
 > **Linux 不在交付范围**（ADR-0005）：曾经放在这里的 `linux/codefree2api.service` 已删除。
 > 它会让人以为"Linux 有官方部署方式"，而实际上没有打包、没有门禁、没有真机验收。

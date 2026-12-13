@@ -100,7 +100,7 @@ Windows 先试计划任务；受管机器上普通用户常被拒（`Access is d
 | 场景 | 命令 |
 | --- | --- |
 | Windows 发布包 | `powershell -NoProfile -ExecutionPolicy Bypass -File build\windows\package.ps1 -Version 1.9.0` |
-| macOS 打包（仅 macOS） | `bash build/macos/bundle.sh --version 1.9.0`；任意平台可加 `--dry-run` 只看结构 |
+| macOS 打包（仅 macOS） | `bash packaging/macos/bundle.sh --version 1.9.0`；任意平台可加 `--dry-run` 只看结构 |
 | 部署脚本 | `deploy/windows/install-autostart.ps1`、`deploy/macos/{install,uninstall}-autostart.sh` |
 | 产物冒烟（解压后真跑） | `python scripts/gates/check-package-smoke.py`（Windows；48 项：包内 exe 起服务、自启落盘、**原样执行"启动"脚本看服务真起来**、**托盘自检 9 项**、**投递 WM_COMMAND 验证菜单动作真执行**、plist/Info.plist 可解析） |
 

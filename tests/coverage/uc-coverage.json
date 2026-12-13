@@ -774,7 +774,7 @@
     {
       "id": "UC-BLD-03",
       "kind": "partial",
-      "check": "powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win",
+      "check": "powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win",
       "runnable": true,
       "note": "Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12）",
       "platforms": [
@@ -804,7 +804,7 @@
     {
       "id": "UC-WIN-02",
       "kind": "partial",
-      "check": "powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win",
+      "check": "powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win",
       "runnable": true,
       "note": "互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6）",
       "platforms": [

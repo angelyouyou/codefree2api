@@ -1,4 +1,4 @@
-// main.go 把 build/icons/app.ico 写进 Windows 可执行文件的资源段，产出 .syso。
+// main.go 把 packaging/icons/app.ico 写进 Windows 可执行文件的资源段，产出 .syso。
 //
 // 为什么要自己拼字节：Windows 的 exe 文件图标只能来自 PE 的 `.rsrc` 段，而 Go 只认
 // "与包放在一起的 `.syso`（COFF 目标文件）"，不认 `.rc`。常规做法是装 windres / rc.exe，
@@ -97,7 +97,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "失败：%v\n", err)
 		os.Exit(1)
 	}
-	icoPath := flag.String("ico", filepath.Join(root, "..", "build", "icons", "app.ico"), "源 .ico 路径")
+	icoPath := flag.String("ico", filepath.Join(root, "..", "packaging", "icons", "app.ico"), "源 .ico 路径")
 	outDir := flag.String("out", filepath.Join(root, "cmd", "server"), ".syso 输出目录")
 	check := flag.Bool("check", false, "只校验已提交的 .syso 与重新生成的结果是否一致")
 	flag.Parse()

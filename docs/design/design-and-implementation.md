@@ -1638,18 +1638,18 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 `0=全通过 / 1=有失败 / 3=环境不具备（无窗口站或无通知区域）`——3 与 1 分开，是为了让无头 CI
 报"跳过"而不是红，否则这条检查一进 CI 就会被人关掉。
 
-`-H windowsgui` 由 `build/windows/package.ps1` 注入到 `-ldflags` 里（`go build` 本身没有 `-H` 参数，
+`-H windowsgui` 由 `packaging/windows/package.ps1` 注入到 `-ldflags` 里（`go build` 本身没有 `-H` 参数，
 这点写错会得到 `flag provided but not defined: -H`），打包后脚本回读 PE 头校验 `Subsystem==2`。
 
 ### 9.3 macOS（`.app` 与菜单栏均已实现，证据在 macOS CI 上）
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `build/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
-| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/build/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
+| `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `packaging/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
+| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `packaging/icons/Icon.icns`（`scripts/build/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
 | 双击可用性 | ✅ 设计为"启动服务→等 `/healthz`→`open` 控制台→等退出" | `launcher.sh` 由脚本生成；`stop` 脚本负责优雅停止 |
 | DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过；卷图标 = 卷根 `.VolumeIcon.icns`（与 `.app` 同一张 `Icon.icns`）+ `SetFile -a C`，Finder 卸载时会覆盖 C 位，所以在 `hdiutil convert` 前重新读写挂载再设一次并回读；`check-dmg-layout.py` 断言图标与 C 位 |
-| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/gates/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
+| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash packaging/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/gates/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
 | 菜单栏图标（AppKit/NSStatusItem） | ✅ 已实现，macOS CI 编译 + 8 项自检 | `desktop_darwin.go/.m/.h`；`CGO_ENABLED=1`；模板图 + `setActivationPolicy:Accessory`；自检退出码 3 = 本 runner 无图形会话 |
 
 **本轮为什么可以动手了**：此前的结论是「在 Windows 上写不出可验证的 AppKit 代码」——这条前提
@@ -1696,7 +1696,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 ```bash
 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags desktop -o dist/bin/darwin-arm64/codefree2api-server ./cmd/server
 CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -tags desktop -o dist/bin/darwin-amd64/codefree2api-server ./cmd/server
-bash build/macos/bundle.sh --version 1.29.7 --out dist/release   # .app + DMG
+bash packaging/macos/bundle.sh --version 1.29.7 --out dist/release   # .app + DMG
 ```
 
 > `bundle.sh` 已从 `CGO_ENABLED=0` 改成 `CGO_ENABLED=1`：用 0 打出来的 `.app` 会静默回落到
@@ -1835,11 +1835,11 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 托盘构建可编译 | `go build -tags desktop ./cmd/server` | 成功；`go vet -tags desktop ./...` 无告警 |
 | 形态 A 仍可编译 | `go build ./cmd/server`（无标签） | 成功，落到 `desktop_stub.go` |
 | 运行时共存 | 桌面版二进制 + `-listen-addr 127.0.0.1:7391` | 进程存活，`/healthz` → 200，日志出现 `桌面外壳已启动`，stderr 无警告 |
-| PE 子系统 | `build/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 6 个条目、带 `.sha256` |
-| 安装包（Inno Setup 7.1） | `build/windows/build-installer.ps1` + `scripts/gates/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 17 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程；`-Arch amd64/arm64` 各出一份，arm64 包按 `ArchitecturesAllowed=arm64` 只许原生 ARM64 安装，端到端装/卸仍只验 amd64 |
+| PE 子系统 | `packaging/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 6 个条目、带 `.sha256` |
+| 安装包（Inno Setup 7.1） | `packaging/windows/build-installer.ps1` + `scripts/gates/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 17 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程；`-Arch amd64/arm64` 各出一份，arm64 包按 `ArchitecturesAllowed=arm64` 只许原生 ARM64 安装，端到端装/卸仍只验 amd64 |
 | 自启（真实创建） | `-apply-autostart on` → `off` | 计划任务被拒（Access denied）→ 写 `启动\codefree2api.cmd`；`off` 后文件消失；`status` 报"未开启" |
 | 菜单模型/plist/参数 | `go test ./internal/desktop ./cmd/server` | 8 例全通过（含 `TestLaunchdPlist_UC_MAC_03`、`TestScheduledTaskArgs_UC_WIN_03`） |
-| macOS 打包脚本 | `bash build/macos/bundle.sh --dry-run` | 输出应用包结构与 Info.plist；非 macOS 真跑时明确报错退出（退出码 2） |
+| macOS 打包脚本 | `bash packaging/macos/bundle.sh --dry-run` | 输出应用包结构与 Info.plist；非 macOS 真跑时明确报错退出（退出码 2） |
 | macOS 自启逻辑 | `go test ./internal/autostart`（Windows 上跑） | 8 例全过：写 plist/命令顺序 `unload→load -w`/加载失败保留文件并带路径/幂等关闭/状态需文件+launchctl 双确认 |
 | **托盘自检（机器可判定）** | 打包版 `codefree2api-server.exe -desktop-selftest` | **9/9 通过**：`Shell_NotifyIconGetRect` 返回 S_OK 且给出屏幕坐标（某一轮实测 `(3142,1736)-(3222,1832)`，句柄与坐标每轮都不同，故只作样例）；`hIcon`（实测 `0x1b9065d`）与系统默认图标 `0x1002b` 不同（证明用的是自带 `.ico`）；提示文字 31/128 个 UTF-16 单元；`GetMenuItemCount=8` 与模型一致（v1.21 新增「打开日志」）；`GetMenuStringW`+`GetMenuState` 逐项比对文案/置灰/勾选/分隔符全一致；全部 6 个动作 ID（含置灰的只读状态行）在派发表里齐全——期望集合**从菜单模型推导**而非手抄（手抄会在加项时漏掉，v1.21 加「打开日志」时就差点让这条变成假通过）；命令表在弹菜单前已就绪且与弹菜单那份完全一致（`DeepEqual`）；`NIM_DELETE` 后同一接口查不到（**负向对照**，证明第 1 条不是恒真） |
 | **"打开控制台/打开数据目录/打开日志"送出的目标** | `go test -tags desktop ./cmd/server -run 'TestDispatch'` | 把 Shell 出口 `openTarget` 换成记账函数后跑 `dispatch`：送出的正是 `/healthz` 同源的 `…/console/`、数据目录本身、以及日志文件本身（三者含空格与中文也逐字一致）；负向对照："授权状态"与不存在的命令 ID **一次 Shell 都不调** |
@@ -1878,10 +1878,10 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 6 | 点"打开日志"：系统默认程序打开日志文件（与原版托盘同名项对齐） | ✅ 动作在派发表里；✅ 同一个用例断言送出的是**日志文件路径本身**（不是目录）；✅ 未配置日志文件时该项置灰（`TestBuildMenuLogItemDisabledWithoutPath_UC_WIN_01`） | 默认程序是否真的打开、内容是否最新 |
 | 7 | 点"开机自动启动"：勾选变化，重开菜单仍保持；注销重登后服务自动起来 | ✅ 勾选位读回一致；✅ 冒烟**投递 toggle 命令**后另一个进程读到状态真的翻转并复原；✅ 冒烟执行"启动"文件夹里的 `.cmd` 后服务真起来 | 注销→重登这个动作本身；菜单弹出时手点的观感 |
 | 8 | 点"退出"：进程结束，日志末行是"从桌面菜单退出"，端口释放 | ✅ 冒烟**投递 quit 命令**后进程自己退出、`exit=0`、端口释放、日志含该行 | 用鼠标从菜单里点这一下 |
-| 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `build/icons/app.ico` 逐字节一致（`scripts/gates/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
+| 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `packaging/icons/app.ico` 逐字节一致（`scripts/gates/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
 
 macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判定**（§9.3 的 8 项自检）：
-`bash build/macos/bundle.sh --no-sign --out dist/staging/macos` + `python scripts/gates/check-macos-bundle.py --app …` 一次给出
+`bash packaging/macos/bundle.sh --no-sign --out dist/staging/macos` + `python scripts/gates/check-macos-bundle.py --app …` 一次给出
 7 项机器判定（见 §9.3 表）。DMG 的**窗口布局**也已进机器判定：`python scripts/gates/check-dmg-layout.py <dmg>`
 挂载后直接解析 `.DS_Store`，断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、
 图片背景与 600×400 背景图、`/Applications` 链接。真机上仍需人做的只剩视觉两类：Finder 里的图标观感、
@@ -2067,8 +2067,8 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > 新增「安装包脚本语义自检」「安装包脚本语义」（任意平台）与「Windows 安装包（Inno Setup 7.1）」
 > 「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」（Windows）。直接原因是用户要求 Windows 交付
 > Inno Setup 7.1 安装包：zip 是绿色版，装完在「设置 → 应用」里找不到；PowerShell 安装脚本能补，
-> 但要先解压再开窗口。新增 `build/windows/installer.iss`（按用户装、与旧安装同目录、
-> 卸载前关自启、自启默认不勾）、`build/windows/build-installer.ps1`（定位 ISCC；7.1+ 由 `#if Ver` 在编译期断言 → 编译 →
+> 但要先解压再开窗口。新增 `packaging/windows/installer.iss`（按用户装、与旧安装同目录、
+> 卸载前关自启、自启默认不勾）、`packaging/windows/build-installer.ps1`（定位 ISCC；7.1+ 由 `#if Ver` 在编译期断言 → 编译 →
 > 回读 PE 头 + `.sha256`）、`scripts/gates/check-inno-installer.py`（静态 17 条 + 4 个负向对照；
 > Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载并确认
 > `%APPDATA%\codefree2api` 没被动过）。升级通道由固定 `AppId` 保证（换掉会出现两份卸载项）。
@@ -2181,7 +2181,7 @@ gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时�
 > **2026-12-11 补：CLI 归档之前只塞了仓库 README**——它的"文档索引"指向 `docs/…`，而归档里没有
 > `docs/`，等于给最终用户一堆死链；macOS 那边尤其糟：只有一个 `tar.gz`，没有任何"怎么装、怎么首次
 > 放行、数据在哪"的说明。现在每个归档都有**平台专属的 `快速开始.txt`**（Windows / macOS 两份，
-> 源文件在 `build/quickstart/`），离线可读、不含死链；仓库侧另有面向用户的
+> 源文件在 `packaging/quickstart/`），离线可读、不含死链；仓库侧另有面向用户的
 > [`docs/guides/install-and-deploy.md`](../guides/install-and-deploy.md)。
 
 外加 `checksums.txt`（`<sha256>  <文件名>`，`sha256sum -c` / `shasum -a 256 -c` 通用）与 `manifest.json`
@@ -2229,10 +2229,10 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 
 | 脚本 | 做什么 | 内建校验 |
 | --- | --- | --- |
-| `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建；exe 图标来自包目录里已提交的 `rsrc_windows_{amd64,arm64}.syso`（`cmd/winres` 生成，`check-winres.py` 保证与 `build/icons/app.ico` 字节一致），`go build` 自动链进 PE `.rsrc`；打包后额外断言 `.rsrc` 节存在（防 syso 被误删后交付空白图标）→ 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
-| `build/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前先结束运行中的实例（`taskkill` 不带 `/F`，发 WM_CLOSE 让程序自己收尾）再关自启；`CloseApplications=force`；版本/架构/源目录/输出目录全由 `/D` 传入 | `check-inno-installer.py --script` 钉住 17 条语义（按用户装 / 目录与旧安装一致 / 卸载前关实例 / 卸载关自启 / 自启默认不勾 / 7.1+ 编译期断言），4 个负向对照证明断言真会报错 |
-| `build/windows/build-installer.ps1` | 定位 ISCC（7.1+ 由 `installer.iss` 的 `#if Ver` 在编译期断言；ISCC.exe 的 FileVersion 官方没填）→ 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/gates/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
-| `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
+| `packaging/windows/package.ps1` | `-tags desktop -H windowsgui` 构建；exe 图标来自包目录里已提交的 `rsrc_windows_{amd64,arm64}.syso`（`cmd/winres` 生成，`check-winres.py` 保证与 `packaging/icons/app.ico` 字节一致），`go build` 自动链进 PE `.rsrc`；打包后额外断言 `.rsrc` 节存在（防 syso 被误删后交付空白图标）→ 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
+| `packaging/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前先结束运行中的实例（`taskkill` 不带 `/F`，发 WM_CLOSE 让程序自己收尾）再关自启；`CloseApplications=force`；版本/架构/源目录/输出目录全由 `/D` 传入 | `check-inno-installer.py --script` 钉住 17 条语义（按用户装 / 目录与旧安装一致 / 卸载前关实例 / 卸载关自启 / 自启默认不勾 / 7.1+ 编译期断言），4 个负向对照证明断言真会报错 |
+| `packaging/windows/build-installer.ps1` | 定位 ISCC（7.1+ 由 `installer.iss` 的 `#if Ver` 在编译期断言；ISCC.exe 的 FileVersion 官方没填）→ 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/gates/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
+| `packaging/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
 | `scripts/gates/check-dmg-layout.py` | 挂载 DMG 并解析 `.DS_Store`（Bud1 容器 + B 树），断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、图片背景 alias、排列方式 none；同时验 600×400 背景图与 `Applications→/Applications` | 布局字段任何一项不符退 1；解析不了 `.DS_Store` 退 1；非 macOS/挂载失败退 3；`--self-test` 用合成坏样本（坐标跑偏/窗口变宽/背景退回纯色）证明断言会报错 |
 | `scripts/gates/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **4 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
 | `deploy/{windows,macos}` | 自启安装/卸载 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现；Linux 的 systemd 单元已删除（ADR-0005） |
@@ -2324,7 +2324,7 @@ python scripts\check-package-smoke.py            # 再验一次产物：解压�
 
 ```bash
 DRY=1 make app          # 任意平台：只打印 .app 结构与 Info.plist
-bash build/macos/bundle.sh --version 0.1.0   # 仅 macOS：真打包
+bash packaging/macos/bundle.sh --version 0.1.0   # 仅 macOS：真打包
 ```
 
 ### 11.1.4 Windows exe 文件图标（`.syso`，纯 Go 生成）
@@ -2337,7 +2337,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |---|---|---|
 | 生成器 | `src/cmd/winres/main.go` | `.ico` → `RT_ICON` + `RT_GROUP_ICON` 资源树 → `.rsrc` 段 → COFF 目标文件 |
 | 产物 | `src/cmd/server/rsrc_windows_amd64.syso`、`…_arm64.syso` | 按架构分开：COFF 机器类型（`0x8664` / `0xAA64`）与重定位类型（`ADDR32NB` 3 / 2）都不同 |
-| 源图 | `build/icons/app.ico`（16/24/32/48/64/128/256） | 由 `scripts/build/gen-icons.py` 画；托盘那份 `tray.ico` 不含 256，两者分开 |
+| 源图 | `packaging/icons/app.ico`（16/24/32/48/64/128/256） | 由 `scripts/build/gen-icons.py` 画；托盘那份 `tray.ico` 不含 256，两者分开 |
 | 单测 | `src/cmd/winres/main_test.go` | 6 例：ICO 解析（含坏输入）、资源树布局、重定位位置与对齐、COFF 头/符号表字段、`-check` 能抓"改了图没重新生成" |
 | 核对 | `scripts/gates/check-exe-icon.py` | **另写一份 PE 解析器**读链接后的 exe，逐张比对 `RT_ICON` 字节与源 `.ico` |
 | CI | `scripts/gates/check-winres.py`（`ci.py` 的 winres 步） | 一步两件事：`go run ./cmd/winres -check`（生成物同步）+ exe 内 `.rsrc` 核对 |
@@ -2499,7 +2499,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-09 | 两平台路径/编码差异（大小写敏感、GBK 控制台、长路径） | 文件/日志异常 | 路径一律走 `filepath` 且支持 `\\?\` 长路径；日志固定 UTF-8；控制台输出避免依赖代码页 | 已缓解 |
 | R-10 | Windows 命名互斥体跨会话（`Global\` 需权限） | 单实例失效 | 默认用 `Local\` 作用域；仅当配置为跨用户单实例时用 `Global\` 并处理权限失败 | 已缓解 |
 | R-11 | 法律/授权 | — | 仅分析自有授权账号，遵循上游服务条款；网关不提供破解或绕过付费能力 | — |
-| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
+| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`packaging/windows/package.ps1`、`packaging/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
 | R-13 | ~~库结构没有按 `user_version` 递增的迁移函数~~ | — | **已撤销（v1.19）：这条判断本身是错的**。`internal/store/schema.go` 一直有 `schema_migrations` 表 + `migrations []string` 顺序迁移 + 事务化 `migrate()` + "版本超前则拒绝启动"；本轮补了 `TestMigrateForwardAppliesNewVersion`（注入 v2 迁移：加列、保数据、二次启动不重跑）与 `TestMigrateFailureRollsBack`（坏 SQL 整体回滚、版本不前进、不留半截列），并把 `currentSchemaVersion` 从 `const` 改成 `var` **仅供测试注入**（生产代码只读，注释里写明）。教训：写风险清单前要先读代码，否则会把"我没看到"写成"不存在"，让真正该做的事被一条假风险挡住。 | **已关闭（v1.19，原判断有误）** |
 | R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包产物冒烟（`scripts/gates/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面外壳的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面外壳，已按无界面方式运行" | **已关闭（v1.20）** |
 | R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_UC_WIN_01` 守住契约 | **已关闭（v1.20）** |

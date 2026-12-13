@@ -173,8 +173,8 @@ def main():
     # 平台专属快速开始：CLI 归档里必须有"离线、无死链"的安装说明，
     # 只有 README.md（指向仓库里的 docs/）对拿到 tar.gz 的人没用。
     quickstart = {
-        "windows": os.path.join(ROOT, "build", "quickstart", "cli-windows.txt"),
-        "darwin": os.path.join(ROOT, "build", "quickstart", "cli-macos.txt"),
+        "windows": os.path.join(ROOT, "packaging", "quickstart", "cli-windows.txt"),
+        "darwin": os.path.join(ROOT, "packaging", "quickstart", "cli-macos.txt"),
     }
     # macOS 的 `-apply-autostart on|off` 已由 autostart_darwin.go 落地（写 plist + launchctl），
     # 归档仍附脚本，作为不记命令、或用无该子命令的旧构建时的显式入口。

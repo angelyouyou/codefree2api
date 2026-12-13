@@ -6,11 +6,11 @@
 模板图 / .icns），手工作业必然漂移；脚本保证"三处产物是同一张图"。
 
 产物（全部由本脚本生成，不要手改）：
-    build/icons/tray.ico            Windows 托盘（16/24/32/48 多尺寸）
-    build/icons/app.ico             Windows exe 文件图标（16~256，含大图标视图用的 256）
-    build/icons/IconTemplate.png    macOS 菜单栏模板图（黑 + alpha，16pt）
-    build/icons/IconTemplate@2x.png 同上 @2x（32pt）
-    build/icons/Icon.icns           macOS 应用图标（32~512）
+    packaging/icons/tray.ico            Windows 托盘（16/24/32/48 多尺寸）
+    packaging/icons/app.ico             Windows exe 文件图标（16~256，含大图标视图用的 256）
+    packaging/icons/IconTemplate.png    macOS 菜单栏模板图（黑 + alpha，16pt）
+    packaging/icons/IconTemplate@2x.png 同上 @2x（32pt）
+    packaging/icons/Icon.icns           macOS 应用图标（32~512）
     src/internal/desktop/assets/tray.ico
                                     嵌入二进制用的副本（go:embed 只能引用包内文件）
 
@@ -32,7 +32,7 @@ except ImportError:  # pragma: no cover - 仅用于给出可读提示
     raise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, "build", "icons")
+OUT = os.path.join(ROOT, "packaging", "icons")
 EMBED = os.path.join(ROOT, "src", "internal", "desktop", "assets")
 
 BG = (37, 99, 235, 255)     # 品牌蓝，与控制台 --brand (#2563eb) 同一值

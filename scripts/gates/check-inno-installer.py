@@ -40,8 +40,8 @@ def _use_utf8_stdio():
 _use_utf8_stdio()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ISS = os.path.join(ROOT, "build", "windows", "installer.iss")
-BUILD_PS1 = os.path.join(ROOT, "build", "windows", "build-installer.ps1")
+ISS = os.path.join(ROOT, "packaging", "windows", "installer.iss")
+BUILD_PS1 = os.path.join(ROOT, "packaging", "windows", "build-installer.ps1")
 OUT_DIR = os.path.join(ROOT, "dist", "out")
 DISPLAY_NAME = "CodeFree 2API 网关"
 PS = shutil.which("powershell") or shutil.which("pwsh")
@@ -377,7 +377,7 @@ def main():
         return 3
     setup = find_setup(args.exe)
     if not setup:
-        print("跳过：dist/release 里没有 *_desktop_setup.exe（先跑 build/windows/build-installer.ps1）", file=sys.stderr)
+        print("跳过：dist/release 里没有 *_desktop_setup.exe（先跑 packaging/windows/build-installer.ps1）", file=sys.stderr)
         return 3
 
     print("→ 安装包：%s" % setup)

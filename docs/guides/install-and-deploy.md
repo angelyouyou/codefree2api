@@ -109,8 +109,8 @@
 自己编译安装包：装好 Inno Setup 7.1.x 后
 
 ```powershell
-./build/windows/package.ps1 -Version 1.9.0 -OutDir dist/release
-./build/windows/build-installer.ps1 -Version 1.9.0 -OutDir dist/release
+./packaging/windows/package.ps1 -Version 1.9.0 -OutDir dist/release
+./packaging/windows/build-installer.ps1 -Version 1.9.0 -OutDir dist/release
 python scripts/gates/check-inno-installer.py --exe dist/release/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
 ```
 

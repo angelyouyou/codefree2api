@@ -8,11 +8,11 @@
 
 1. **四桶存在性**：`dist/` 下只允许 `bin/ staging/ reports/ release/` 四个目录（产物树在
    仓库里不存在，所以这一条只在跑过构建时有约束力）；
-2. **必备路径**：Windows 安装包脚本在 `build/windows/`、目标机自启/配置在
+2. **必备路径**：Windows 安装包脚本在 `packaging/windows/`、目标机自启/配置在
    `deploy/windows/`、报告在 `docs/reports/`、前端测试只有
    `tests/console`、`go.work.sum` 入库等；
 3. **禁用路径**：旧分桶与已搬走的文件不得重新出现（`deploy/linux`、`tests/ui`、
-   `dist/host`、`dist/release`、`build/windows/install.ps1` …）；
+   `dist/host`、`dist/release`、`packaging/windows/install.ps1` …）；
 4. **旧字样扫描**：scripts / build / deploy / tests / .github / Makefile / README 与
    三份当前目录文档里不得残留旧路径字样，防止"代码搬了、注释没搬"。
 
@@ -39,14 +39,14 @@ DIST_BUCKETS = ("bin", "staging", "reports", "release")
 # 必备路径：相对仓库根。
 REQUIRED = [
     # —— 安装/部署与打包脚本：目标机执行的东西在 deploy/，打包在 build/ ——
-    # Windows 安装已改为 Inno Setup 安装包（build/windows/installer.iss），
+    # Windows 安装已改为 Inno Setup 安装包（packaging/windows/installer.iss），
     # 旧的 PowerShell 安装（deploy/windows/install.ps1）已废弃并从交付件移除。
     "deploy/windows/install-autostart.ps1",
     "deploy/windows/config.yaml.example",
-    "build/windows/package.ps1",
-    "build/windows/installer.iss",
-    "build/windows/build-installer.ps1",
-    "build/macos/bundle.sh",
+    "packaging/windows/package.ps1",
+    "packaging/windows/installer.iss",
+    "packaging/windows/build-installer.ps1",
+    "packaging/macos/bundle.sh",
     # —— 生成报告：机器结果住在 docs/reports/，与静态素材 docs/assets/ 分开 ——
     "docs/reports/build-matrix.md",
     "docs/reports/ci-report.md",
@@ -69,12 +69,13 @@ REQUIRED = [
 
 # 禁用路径：旧布局/旧归属，出现即失败。
 FORBIDDEN_PATHS = [
+    "build",                 # 打包脚本目录已改名 packaging/，避免被误读成构建中间产物
     "deploy/linux",          # Linux 不是交付平台（ADR-0005）
     "tests/ui",              # 已并入 tests/console
     "tests/go.mod",          # 测试不再有独立 module（ADR-0006）
-    "build/windows/install.ps1",
-    "build/windows/uninstall.ps1",
-    "build/windows/config.yaml.example",
+    "packaging/windows/install.ps1",
+    "packaging/windows/uninstall.ps1",
+    "packaging/windows/config.yaml.example",
     "deploy/windows/install.ps1",
     "deploy/windows/uninstall.ps1",
     "dist/host",
@@ -97,6 +98,10 @@ FORBIDDEN_PATHS = [
 
 # 旧字样：出现在当前有效文件里即失败（说明注释/用法/CI 没跟着搬）。
 LEGACY_TOKENS = [
+    "build/macos",
+    "build/windows",
+    "build/icons",
+    "build/quickstart",
     "dist/host",
     "dist/stage/",
     "dist/out/",
@@ -115,16 +120,16 @@ LEGACY_TOKENS = [
     "dist/ci-report.json",
     "dist/migration-check.json",
     "tests/ui",
-    "build/windows/install.ps1",
-    "build/windows/uninstall.ps1",
-    "build/windows/config.yaml.example",
+    "packaging/windows/install.ps1",
+    "packaging/windows/uninstall.ps1",
+    "packaging/windows/config.yaml.example",
     "docs/assets/build-matrix.md",
     "docs/assets/ci-report.md",
     "docs/assets/platform-parity.md",
     "docs/assets/uc-coverage.md",
 ]
 
-SCAN_DIRS = ["scripts", "build", "deploy", "tests", ".github"]
+SCAN_DIRS = ["scripts", "packaging", "deploy", "tests", ".github"]
 SCAN_EXTS = {".py", ".sh", ".ps1", ".yml", ".yaml", ".mjs", ".js", ".json", ".md", ".cmd"}
 SCAN_FILES = [
     "Makefile",

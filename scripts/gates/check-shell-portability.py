@@ -26,7 +26,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 只扫"会在 macOS 上被真跑"的脚本；测试夹具里的 Windows 专用片段不在其中。
-SCAN_DIRS = ("scripts", "tests", "build")
+SCAN_DIRS = ("scripts", "tests", "packaging")
 SCAN_FILES = ("docs/assets/baseline/setup.sh",)
 
 VAR_THEN_MULTIBYTE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)([^\x00-\x7f])")

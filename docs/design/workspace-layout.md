@@ -17,13 +17,13 @@
 |---|---|---|
 | P1 | **单一代码库、双平台产物** | 一个 Go module，`GOOS/GOARCH` 决定产物；不建 `-mac`/`-win` 分叉 |
 | P2 | **源码集中一个目录** | 全部 Go 源码与前端源码在 `src/`；根目录只留文档、构建、部署、脚本、测试、产物 |
-| P3 | **平台差异只允许三处** | ① `src/cmd/server/*_windows.go`、`*_darwin.go`（构建标签）；② `src/internal/platform/`；③ `build/`、`deploy/`、Makefile |
+| P3 | **平台差异只允许三处** | ① `src/cmd/server/*_windows.go`、`*_darwin.go`（构建标签）；② `src/internal/platform/`；③ `packaging/`、`deploy/`、Makefile |
 | P4 | **核心逻辑零平台依赖** | `src/internal/{api,model,store,upstream,config}` 禁止 import Windows/Cocoa 相关包 |
 | P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
 | P6 | **前端无独立构建链** | `src/web/console/` 纯静态 + `go:embed`，无 npm/打包器 |
 | P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
 | P8 | **产物只有一个根、四个桶** | `dist/{bin,stage,report,out}`，见 §3；`dist/` 整体入库忽略 |
-| P9 | **"目标机执行的东西"与"本机构建的东西"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本在 `build/` |
+| P9 | **"目标机执行的东西"与"打包脚本"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本与随包资源在 `packaging/` |
 
 ---
 
@@ -62,7 +62,7 @@ codefree2api/
 │   ├── setup/                      # 安装器功能测试 + sh/ps1 双胞胎对拍
 │   └── coverage/                   # uc-coverage.json（128 条 UC 的判据与归属）
 │
-├── build/                          # ── 本机构建与打包 ──────────────────────
+├── packaging/                      # ── 打包脚本与随包资源（不是构建产物）──
 │   ├── icons/                      # 图标真源与生成物（gen-icons.py 产出 .ico/.icns/png）
 │   ├── macos/                      # bundle.sh（.app 装配 + 签名 + DMG）、dmg-background.png
 │   ├── windows/                    # package.ps1（-tags desktop + -H windowsgui + zip 回读校验）
@@ -74,7 +74,7 @@ codefree2api/
 │   ├── macos/                      # install-autostart.sh / uninstall-autostart.sh（launchd）
 │   └── windows/                    # install-autostart.ps1
 │                                   # config.yaml.example（随包发布的配置样例）
-│                                   # （安装/卸载由 build/windows/installer.iss 的 setup.exe 承担）
+│                                   # （安装/卸载由 packaging/windows/installer.iss 的 setup.exe 承担）
 │
 ├── scripts/                        # ── 开发辅助与门禁（按职责分目录）──────────
 │   ├── ci.py                       # 一键门禁（静态检查→单测→构建→打包→冒烟）
@@ -88,9 +88,9 @@ codefree2api/
 │
 ├── dist/                           # ── 产物（.gitignore，四桶，见 §3）────────
 │   ├── bin/<goos>-<goarch>/        # 编译产物
-│   ├── stage/                      # 中间物（.app 装配、迁移夹具、win-package 暂存、desktop 试编）
-│   ├── report/                     # 机器可读结果（+ parity/ 子目录）
-│   └── out/                        # 唯一可交付目录（zip / dmg / checksums.txt / manifest.json）
+│   ├── staging/                    # 中间物（.app 装配、迁移夹具、win-package 暂存、desktop 试编）
+│   ├── reports/                    # 机器可读结果（+ parity/ 子目录）
+│   └── release/                    # 唯一可交付目录（zip / dmg / checksums.txt / manifest.json）
 │
 └── .github/workflows/ci.yml        # CI：guard / build / migration / coverage / parity / release / …
 ```
@@ -130,16 +130,20 @@ DMG 按 arch 各出一个，`.app` 里装的是本机架构的二进制；跨架
 
 ---
 
-## 4. `build/` 与 `deploy/` 的分工
+## 4. `packaging/` 与 `deploy/` 的分工
 
-一句话：**`build/` 在这台开发机上跑，`deploy/` 在用户机器上跑。**
+一句话：**`packaging/` 在这台开发机上跑（打包），`deploy/` 在用户机器上跑。**
+
+> 这个目录原名 `build/`，但它装的是**打包脚本与随包资源**（bundle.sh、package.ps1、
+> installer.iss、图标源、快速开始文本），不是构建中间产物——中间产物在 `dist/staging/`。
+> 叫 `build/` 会让人以为里面是编译输出，所以改名 `packaging/`。
 
 | 目录 | 判定标准 | 例子 |
 |---|---|---|
-| `build/` | 产出交付件；依赖 Go/Node/PowerShell 开发环境 | `package.ps1`、`bundle.sh`、图标源与生成物、随包快速开始 |
+| `packaging/` | 产出交付件；依赖 Go/Node/PowerShell 开发环境 | `package.ps1`、`bundle.sh`、图标源与生成物、随包快速开始 |
 | `deploy/` | 自启/配置样例；目标机上执行，尽量只依赖系统自带工具 | `install-autostart.sh/ps1`、`config.yaml.example`（Windows 装/卸由 Inno 安装包承担） |
 
-`build/windows/package.ps1` 只负责**打包**（zip 是绿色版，不再带安装脚本）；配置样例从
+`packaging/windows/package.ps1` 只负责**打包**（zip 是绿色版，不再带安装脚本）；配置样例从
 `deploy/windows/` 读取（`$DeployDir`），键覆盖率由 `src/internal/config/example_test.go` 守着，
 所以它必须留在能被 Go 测试读到的 `deploy/windows/config.yaml.example`
 （相对 `src/internal/config` 是 `../../../deploy/windows/config.yaml.example`）。
@@ -204,10 +208,10 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 `python3 scripts/gates/check-layout.py` 检查四件事（并自带正向/负向对照 `--self-test`）：
 
 1. **必备路径**存在：`deploy/windows/{install-autostart.ps1,config.yaml.example}`、
-   `build/windows/{package.ps1,installer.iss,build-installer.ps1}`、`docs/reports/*`、`tests/console/*`、
+   `packaging/windows/{package.ps1,installer.iss,build-installer.ps1}`、`docs/reports/*`、`tests/console/*`、
    `scripts/layout.py`、`scripts/build/hostbin.py`、`go.work`、`go.work.sum`、本文件；
 2. **禁用路径**不存在：`deploy/linux`、`tests/ui`、`tests/go.mod`、旧 `dist/` 分桶、 <!-- layout-guard:ok -->
-   `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}`、`docs/assets/*.md` 四份报告；
+   `packaging/windows/{install.ps1,uninstall.ps1,config.yaml.example}`、`docs/assets/*.md` 四份报告；
 3. **旧字样**不再出现于当前有效文件（scripts / build / deploy / tests / .github / Makefile /
    README / 本文件 / 设计文档 / 安装指南）；历史快照（`docs/analysis/`、
    `docs/design/document-audit.md`、`docs/requirements/rtm-ir-sr-ar.md` 的变更记录）不扫；
@@ -246,7 +250,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 | 旧位置 | 新位置 | 理由 |
 |---|---|---|
-| `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9）；其中两个安装脚本已在 v1.31.5 废弃 |
+| `packaging/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9）；其中两个安装脚本已在 v1.31.5 废弃 |
 | `tests/ui/` | 并入 `tests/console/` | 同一件事两套依赖 | <!-- layout-guard:ok -->
 | `docs/assets/{build-matrix,ci-report,platform-parity,uc-coverage}.md` | `docs/reports/` | 生成物与静态素材分家 |
 | `dist/<平台>/`、`dist/host/`、`dist/assemble/`、`dist/release/`、`dist/parity/`、`dist/migration/`、根下 `dist/*.json` | `dist/{bin,stage,report,out}` | 五种语义平铺 → 四桶（P8） | <!-- layout-guard:ok -->

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """PE 导入表检查：证明「解压即用」不依赖 VC 运行库。
 
-为什么值得单独一个脚本：`build/windows/package.ps1` 能证明包结构对、`check-exe-icon.py`
+为什么值得单独一个脚本：`packaging/windows/package.ps1` 能证明包结构对、`check-exe-icon.py`
 能证明图标进去了，但都证明不了「这台干净机器上能不能跑」——Go 静态链接理论上不依赖
 MSVC 运行库，可一旦有人加了 cgo、或用 `-linkmode=external` 链接了带 CRT 的库，
 产物就会在没装 VC++ Redistributable 的机器上直接报「缺少 VCRUNTIME140.dll」。

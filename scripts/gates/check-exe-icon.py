@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""核对 Windows exe 里真的带上了图标资源，而且与 build/icons/app.ico 逐字节一致。
+"""核对 Windows exe 里真的带上了图标资源，而且与 packaging/icons/app.ico 逐字节一致。
 
 为什么要独立解析 PE 而不是"看一眼有没有图标"：`.syso` 里的资源目录是手拼的，最容易
 出错的地方恰恰是"资源目录能解析、但数据项偏移错位"——资源管理器可能仍然显示图标
@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ICO = os.path.join(ROOT, "build", "icons", "app.ico")
+ICO = os.path.join(ROOT, "packaging", "icons", "app.ico")
 
 RT_ICON = 3
 RT_GROUP_ICON = 14

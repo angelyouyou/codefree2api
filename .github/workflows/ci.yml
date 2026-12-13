@@ -502,7 +502,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./build/windows/package.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/release
+          ./packaging/windows/package.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/release
 
       # Inno Setup 7.1.1 钉版本 + 钉 SHA256：从 GitHub Releases 取官方安装器（7.1.1 是 7.1 的
       # 补丁版；7.1 系列修了 MAX_PATH 与若干安全项）。装到 RUNNER_TEMP，不污染 runner。
@@ -534,7 +534,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./build/windows/build-installer.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/release -InnoSetupDir "$env:RUNNER_TEMP\InnoSetup7"
+          ./packaging/windows/build-installer.ps1 -Version "ci-${{ github.run_number }}" -OutDir dist/release -InnoSetupDir "$env:RUNNER_TEMP\InnoSetup7"
 
       # 编译成功证明不了"装对了、卸干净"：静默装到临时目录，查文件/开始菜单/卸载项，
       # 再静默卸载，确认目录、快捷方式、注册表键都没了，而 %APPDATA%\codefree2api 没被动过。
@@ -548,7 +548,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          bash build/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/release --stage dist/staging/macos
+          bash packaging/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/release --stage dist/staging/macos
 
       # 布局也要回读：Finder 写 .DS_Store 失败时 osascript 常仍返回 0，
       # "打包脚本没报错"证明不了 DMG 打开后是拖动安装的样子。

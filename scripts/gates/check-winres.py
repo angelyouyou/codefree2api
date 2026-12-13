@@ -4,7 +4,7 @@
 
 两件事，缺一不可：
   1. **生成物与源图同步**：`go run ./cmd/winres -check` 重新生成一遍 .syso，与仓库里提交的
-     逐字节比对。人改了 `build/icons/app.ico` 却忘了重新生成时，这里立刻失败——否则要等到
+     逐字节比对。人改了 `packaging/icons/app.ico` 却忘了重新生成时，这里立刻失败——否则要等到
      用户看见旧图标才发现。
   2. **链接后真的进去了**：拿构建矩阵产出的 exe，按 PE 规范走一遍资源目录，把每张 RT_ICON
      的字节与源 .ico 对比。`.syso` 里布局对、但链接器把段放错位置这类问题只有这一步能抓到。
@@ -58,7 +58,7 @@ def check_syso(go):
     sys.stdout.write(proc.stdout)
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
-        raise SystemExit("✗ .syso 与 build/icons/app.ico 不同步：请重新运行 go run ./cmd/winres")
+        raise SystemExit("✗ .syso 与 packaging/icons/app.ico 不同步：请重新运行 go run ./cmd/winres")
     return 2  # 两个架构各一条
 
 
