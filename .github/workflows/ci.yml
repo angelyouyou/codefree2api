@@ -34,9 +34,9 @@ jobs:
       - name: 需求追踪（UC 双向闭合 / 编号零填充 / §15.N 连续）
         shell: bash
         run: python scripts/gates/check-traceability.py
-      - name: 脚本语法（scripts/ 与 build/ 的 python 全部可编译）
+      - name: 脚本语法（scripts/ 与 packaging/ 的 python 全部可编译）
         shell: bash
-        run: python -m compileall -q scripts build
+        run: python -m compileall -q scripts packaging
       - name: 仓库布局（dist 四桶 / 目录归属 / 旧路径；含负向对照）
         shell: bash
         run: |
