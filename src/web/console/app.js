@@ -614,7 +614,7 @@
   // ── 模型目录与别名 ───────────────────────────────────────
   function fillModelSelects() {
     const opts = state.models.map((m) => '<option value="' + escapeHTML(m.id) + '">' +
-      escapeHTML(m.name ? m.name + "（" + m.id + "）" : m.id) + "</option>").join("");
+      escapeHTML((m.display_name || m.name) ? (m.display_name || m.name) + "（" + m.id + "）" : m.id) + "</option>").join("");
     ["#chatModel", "#responseModel", "#integrationModel"].forEach((sel) => {
       const el = $(sel);
       if (!el) return;
@@ -625,7 +625,7 @@
     const inv = $("#codexModelInventory");
     if (inv) {
       inv.textContent = state.models.length
-        ? state.models.map((m) => m.id + (m.context_length ? "  # ctx " + m.context_length : "")).join("\n")
+        ? state.models.map((m) => m.id + ((m.context_window || m.context_length) ? "  # ctx " + (m.context_window || m.context_length) : "")).join("\n")
         : "（暂无模型，请先同步目录）";
     }
     const dl = $("#modelList");
@@ -648,7 +648,7 @@
       return "<tr>" +
         '<td class="mono">' + escapeHTML(m.id) + "</td>" +
         "<td>" + escapeHTML(m.name || "-") + "</td>" +
-        "<td>" + (m.context_length || "--") + "</td>" +
+        "<td>" + (m.context_window || m.context_length || "--") + "</td>" +
         "<td>" + (m.max_input_tokens || "--") + "</td>" +
         "<td>" + (m.max_output_tokens || "--") + "</td>" +
         "<td>" + escapeHTML(tags) + "</td>" +
