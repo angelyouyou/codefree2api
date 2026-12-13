@@ -6,7 +6,7 @@
 卸载能删干净、数据不被误删"。所以分两层：
 
   * **静态（任意平台）**：把 `installer.iss` 与 `build-installer.ps1` 里那些"一改就变味"
-    的语义钉住——按用户装（不要管理员）、与 install.ps1 同一个安装目录、卸载前关自启、
+    的语义钉住——按用户装（不要管理员）、沿用旧安装的同一目录（升级/迁移不搬家）、卸载前关自启、
     自启默认不勾、版本/源目录由参数传入、编译器必须是 7.1.x。`--self-test` 用三类坏样本
     证明这些断言真的会报错。
   * **端到端（仅 Windows）**：把 setup.exe 静默装到临时目录，逐项查文件/开始菜单/卸载项，
@@ -39,7 +39,7 @@ PS = shutil.which("powershell") or shutil.which("pwsh")
 SCRIPT_RULES = [
     ("INNO-01", "AppId 固定（升级识别键）", "AppId={{", "AppId 里没有固定的 GUID"),
     ("INNO-02", "按当前用户安装（不要管理员）", "PrivilegesRequired=lowest", "PrivilegesRequired 不是 lowest"),
-    ("INNO-03", "安装目录与 install.ps1 一致", "DefaultDirName={localappdata}\\Programs\\codefree2api", "安装目录不是 %LOCALAPPDATA%\\Programs\\codefree2api"),
+    ("INNO-03", "安装目录沿用旧安装（升级不搬家）", "DefaultDirName={localappdata}\\Programs\\codefree2api", "安装目录不是 %LOCALAPPDATA%\\Programs\\codefree2api"),
     ("INNO-04", "带桌面版 exe", "{#SourceDir}\\codefree2api-server.exe", "[Files] 里没有 codefree2api-server.exe"),
     ("INNO-05", "带快速开始", "{#SourceDir}\\快速开始.txt", "[Files] 里没有 快速开始.txt"),
     ("INNO-06", "带配置示例", "{#SourceDir}\\config.yaml.example", "[Files] 里没有 config.yaml.example"),

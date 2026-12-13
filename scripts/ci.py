@@ -417,17 +417,8 @@ def build_steps(args, go, bash, py):
             note="需要上一步先导出",
         )
     )
-    # —— 安装/卸载脚本：真装一次、逐项查、卸干净 ——
-    # "写了安装脚本"和"能装上"是两件事；这里用临时安装目录 + 临时注册表键跑完整往返，
-    # 不碰用户真实的"应用和功能"。
-    add(
-        Step(
-            "installer",
-            "安装/卸载脚本（临时目录真装真卸，不污染注册表）",
-            [py, "scripts/check-installer.py", "--go", go],
-            platforms="win",
-        )
-    )
+    # 旧的 PowerShell 安装（install.ps1 / uninstall.ps1 + check-installer.py）已废弃：
+    # Windows 安装改由 Inno Setup 安装包承担，装/卸往返见下面的 inno-setup / inno-installer。
     # —— 打包：两边各有各的工具链，缺一边就跳过并写明原因 ——
     # 两个架构都打：arm64 桌面包能在 amd64 机器上交叉编译出来（PE 头断言机器类型），
     # 只是跑不了——所以打包做两份，冒烟只做本机能跑的那份。

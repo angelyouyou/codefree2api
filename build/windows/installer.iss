@@ -110,7 +110,7 @@ begin
   begin
     if not WizardSilent then
     begin
-      if MsgBox('检测到已用 install.ps1 安装的「' + existing + '」。' + #13#10 +
+      if MsgBox('检测到旧版 PowerShell 安装（已废弃）「' + existing + '」。' + #13#10 +
                 '建议先卸载它再继续，否则「设置 → 应用」会出现两条卸载项。' + #13#10#13#10 +
                 '仍要继续安装吗？', mbConfirmation, MB_YESNO) = IDNO then
         Result := False;

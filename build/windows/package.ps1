@@ -154,10 +154,9 @@ CodeFree 2API 网关（Windows $Arch，版本 $Version）
 ================================================
 
 $($archNote)0. 安装（可选，推荐）
-   右键 install.ps1 →"使用 PowerShell 运行"，或在本目录执行：
-       powershell -ExecutionPolicy Bypass -File install.ps1
-   装到 %LOCALAPPDATA%\Programs\codefree2api，开始菜单出现"CodeFree2API 网关"，
-   并在"设置 → 应用 → 已安装的应用"里登记卸载项（卸载不删数据，要删加 -PurgeData）。
+   运行发布包里的 codefree2api-$Version-windows-$Arch-desktop-setup.exe（Inno Setup 安装包）：
+   按当前用户装到 %LOCALAPPDATA%\Programs\codefree2api，开始菜单出现"CodeFree 2API 网关"，
+   "设置 → 应用"里能卸载（卸载不删数据）。不需要管理员。
    不想安装也可以直接双击 exe（绿色版，行为完全一样）。
 
 1. 启动（后台托盘）
@@ -261,19 +260,11 @@ $configExample = Get-Content -Path $configExamplePath -Raw -Encoding UTF8
 if ([string]::IsNullOrWhiteSpace($configExample)) { throw "config.yaml.example 是空的：$configExamplePath" }
 Write-TextFile -Path (Join-Path $StageDir "config.yaml.example") -Text $configExample
 
-# 安装/卸载脚本：**必须带 BOM 落盘**。PowerShell 5.1 会把无 BOM 的脚本按 ANSI(cp936) 解码，
-# 中文注释与提示会变乱码，甚至因为引号被解成别的字符而语法报错。仓库里这两份文件本身带 BOM；
-# 这里统一用 UTF8Encoding($true) 重写一遍，保证 zip 解压出来的字节也是对的。
-$psBomEncoding = New-Object System.Text.UTF8Encoding($true)
-foreach ($scriptName in @("install.ps1", "uninstall.ps1")) {
-    $scriptPath = Join-Path $DeployDir $scriptName
-    if (-not (Test-Path $scriptPath)) { throw "缺少 $scriptName：$scriptPath" }
-    $scriptText = [System.IO.File]::ReadAllText($scriptPath)
-    if ([string]::IsNullOrWhiteSpace($scriptText)) { throw "$scriptName 是空的：$scriptPath" }
-    [System.IO.File]::WriteAllText((Join-Path $StageDir $scriptName), $scriptText, $psBomEncoding)
-}
+# 安装/卸载脚本不再随 zip 交付：Windows 安装已由 Inno Setup 安装包
+# （build/windows/installer.iss + build-installer.ps1）承担，旧的 PowerShell 安装
+# （deploy/windows/install.ps1）已废弃。zip 保留"绿色版"语义：解压双击即可用。
 
-# VERSION.txt：桌面版 exe 是 GUI 子系统（-H windowsgui），从控制台调 `-version` 拿不到 stdout，
+VERSION.txt：桌面版 exe 是 GUI 子系统（-H windowsgui），从控制台调 `-version` 拿不到 stdout，
 # 安装器就没有可靠的版本来源可以写进"应用和功能"。于是打包时把版本落成一个文件。
 Write-TextFile -Path (Join-Path $StageDir "VERSION.txt") -Text "$Version`n"
 
@@ -315,7 +306,7 @@ finally {
     $zip.Dispose()
 }
 # 逐个确认必备条目：只查 exe 会漏掉"安装脚本没打进去"这类错（用户在解压目录里找不到 install.ps1）。
-$required = @($ExeName, "install.ps1", "uninstall.ps1", "VERSION.txt", "快速开始.txt", "config.yaml.example")
+$required = @($ExeName, "VERSION.txt", "快速开始.txt", "config.yaml.example")
 $missing = @($required | Where-Object { -not ($entries -contains $_) })
 if ($missing.Count -gt 0) {
     throw "zip 里缺少：$($missing -join ', ')；实际条目：$($entries -join ', ')"

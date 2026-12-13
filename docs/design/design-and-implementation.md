@@ -1822,7 +1822,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 托盘构建可编译 | `go build -tags desktop ./cmd/server` | 成功；`go vet -tags desktop ./...` 无告警 |
 | 形态 A 仍可编译 | `go build ./cmd/server`（无标签） | 成功，落到 `desktop_stub.go` |
 | 运行时共存 | 桌面版二进制 + `-listen-addr 127.0.0.1:7391` | 进程存活，`/healthz` → 200，日志出现 `桌面外壳已启动`，stderr 无警告 |
-| PE 子系统 | `build/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 8 个条目、带 `.sha256` |
+| PE 子系统 | `build/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 6 个条目、带 `.sha256` |
 | 安装包（Inno Setup 7.1） | `build/windows/build-installer.ps1` + `scripts/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 16 条 + 4 个负向对照通过；真编译与静默装/卸（文件/开始菜单/卸载项/数据保留）由 Windows CI 的 Inno Setup 7.1.1 步骤实测 |
 | 自启（真实创建） | `-apply-autostart on` → `off` | 计划任务被拒（Access denied）→ 写 `启动\codefree2api.cmd`；`off` 后文件消失；`status` 报"未开启" |
 | 菜单模型/plist/参数 | `go test ./internal/desktop ./cmd/server` | 8 例全通过（含 `TestLaunchdPlist_UC_MAC_03`、`TestScheduledTaskArgs_UC_WIN_03`） |
@@ -2048,20 +2048,22 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
 实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 静态检查与单测全过约 15 s；
-默认全量 **40 步**（本机 31 通过 / 0 失败 / 9 跳过，72 s；跳过项按平台与宿主能力判定，见下），
-加 `--with-coverage` 变 **41 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
-"> **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 40**，新增「安装包脚本语义自检」「安装包脚本语义」
-> （任意平台）与「Windows 安装包（Inno Setup 7.1）」「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」
-> （Windows）。直接原因是用户要求 Windows 交付 Inno Setup 7.1 安装包：zip 是绿色版，装完在
-> 「设置 → 应用」里找不到；install.ps1 能补，但要先解压再开 PowerShell。新增
-> `build/windows/installer.iss`（按用户装、与 install.ps1 同目录、卸载前后自启、自启默认不勾）、
-> `build/windows/build-installer.ps1`（断言 ISCC 7.1.x → 编译 → 回读 PE 头 + `.sha256`）、
-> `scripts/check-inno-installer.py`（静态 16 条 + 4 个负向对照；Windows 上静默装到临时目录、
-> 查文件/开始菜单/卸载项，再静默卸载并确认 `%APPDATA%\codefree2api` 没被动过）。
-> 升级通道由固定 `AppId` 保证（换掉会出现两份卸载项）；与 `install.ps1` 二选一，安装包开始前
-> 检测旧键并提示。**诚实边界**：安装向导正文英文（官方发行版不含简体中文 `.isl`，本轮不引第三方
-> 语言包）；未代码签名（SmartScreen 提示）；本机 macOS 没有 `ISCC.exe`，真编译与真装/卸只在
-> Windows CI 上跑，本机只做静态语义与负向对照。
+默认全量 **39 步**（本机 31 通过 / 0 失败 / 8 跳过，64 s；跳过项按平台与宿主能力判定，见下），
+加 `--with-coverage` 变 **40 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+"> **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 39**（新增 4 步、删掉旧的「安装/卸载脚本」1 步），
+> 新增「安装包脚本语义自检」「安装包脚本语义」（任意平台）与「Windows 安装包（Inno Setup 7.1）」
+> 「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」（Windows）。直接原因是用户要求 Windows 交付
+> Inno Setup 7.1 安装包：zip 是绿色版，装完在「设置 → 应用」里找不到；PowerShell 安装脚本能补，
+> 但要先解压再开窗口。新增 `build/windows/installer.iss`（按用户装、与旧安装同目录、
+> 卸载前关自启、自启默认不勾）、`build/windows/build-installer.ps1`（断言 ISCC 7.1.x → 编译 →
+> 回读 PE 头 + `.sha256`）、`scripts/check-inno-installer.py`（静态 16 条 + 4 个负向对照；
+> Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载并确认
+> `%APPDATA%\codefree2api` 没被动过）。升级通道由固定 `AppId` 保证（换掉会出现两份卸载项）。
+> **同轮废弃 PowerShell 安装**：`deploy/windows/{install,uninstall}.ps1` 与
+> `scripts/check-installer.py` 删除，zip 由 8 条降到 6 条；老用户用手里旧 zip 的脚本卸掉旧安装后
+> 再装 setup.exe（安装包会检测旧卸载项并提示）。**诚实边界**：安装向导正文英文（官方发行版不含
+> 简体中文 `.isl`，本轮不引第三方语言包）；未代码签名（SmartScreen 提示）；本机 macOS 没有
+> `ISCC.exe`，真编译与真装/卸只在 Windows CI 上跑，本机只做静态语义与负向对照。
 > **v1.31.3 变化（2026-12-13）**：默认步数 **34 → 36**，新增「DMG 布局校验自检（坏样本必须被
 > 报出来）」（任意平台可跑）与「DMG 布局回读（.DS_Store 坐标 / 背景 / 窗口）」（macOS 打包后）。
 > 直接原因是用户打开交付的 DMG 发现布局不对：图标堆在左上角、没有背景与箭头。查下来**设计本身
@@ -2214,7 +2216,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 
 | 脚本 | 做什么 | 内建校验 |
 | --- | --- | --- |
-| `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / install.ps1 / uninstall.ps1 / VERSION.txt，共 8 条，exe 在根层与原版一致） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
+| `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建 → 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
 | `build/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前关自启；版本/架构/源目录/输出目录全由 `/D` 传入 | `check-inno-installer.py --script` 钉住 16 条语义（按用户装 / 目录与 install.ps1 一致 / 卸载关自启 / 自启默认不勾 / 7.1.x 断言），4 个负向对照证明断言真会报错 |
 | `build/windows/build-installer.ps1` | 定位 ISCC 并断言 7.1.x → 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
 | `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |

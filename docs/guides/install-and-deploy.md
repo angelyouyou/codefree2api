@@ -38,7 +38,7 @@
 
 | 归档 | 包内文件 |
 |---|---|
-| Windows 桌面版 zip | `codefree2api-server.exe`、`install.ps1` / `uninstall.ps1`（按用户安装+卸载）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt` |
+| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…-desktop-setup.exe`，见 §2.1.0） |
 | Windows 命令行版 zip | `codefree2api-server.exe`、`README.md`、`快速开始.txt` |
 | macOS 命令行版 tar.gz | `codefree2api-server`、`README.md`、`快速开始.txt`、`install-autostart.sh`、`uninstall-autostart.sh` |
 
@@ -73,8 +73,8 @@
 ### 2.1.0 安装包（Inno Setup 7.1）
 
 安装包是 `codefree2api-<ver>-windows-<arch>-desktop-setup.exe`，由 Windows CI 用
-**Inno Setup 7.1.1** 编译（本机 macOS 没有 `ISCC.exe`，只能编 zip）。它能做的事与
-`install.ps1` 等价，但不需要用户先解压、再开 PowerShell：
+**Inno Setup 7.1.1** 编译（本机 macOS 没有 `ISCC.exe`，只能编 zip）。它替代了已废弃的
+`install.ps1`（v1.31.4 起 zip 不再带安装脚本），不需要用户先解压、再开 PowerShell：
 
 | 你看到的 | 实际落到哪儿 | 卸载时 |
 | --- | --- | --- |
@@ -91,8 +91,9 @@
   摘要用同目录的 `.sha256`（`certutil -hashfile <文件> SHA256` 或 PowerShell 的 `Get-FileHash`）。
 - **卸载默认不删数据**：授权、留档、日志仍在 `%APPDATA%\codefree2api`；要连数据一起清，
   卸载后手动删这个目录。
-- **与 `install.ps1` 二选一**：两条路都会登记卸载项，同时用会在「设置 → 应用」里出现两条。
-  安装包在开始前会检测 `install.ps1` 的注册表键并提示（静默安装不弹框）。
+- **旧版 `install.ps1` 已废弃**：曾用它装过的话，先在「设置 → 应用」里卸掉旧的（或按 §2.1.1
+  用旧脚本卸），再装本安装包；同时存在会在「设置 → 应用」里出现两条卸载项。安装包在开始前会
+  检测旧卸载项并提示（静默安装不弹框）。
 - 静默安装（批量部署用）：
   `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。
 
@@ -108,35 +109,20 @@ python scripts/check-inno-installer.py --exe dist/out/codefree2api-1.9.0-windows
 `check-inno-installer.py` 在 Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载
 并确认数据目录没被动过（非 Windows 只跑 `--script` 静态语义）。
 
-### 2.1.1 用安装脚本装成"正规程序"（可选）
+### 2.1.1 从旧的 PowerShell 安装迁移（该路径已废弃）
 
-解压后直接双击 exe 就是**绿色版**，功能完全一样。想要"开始菜单有图标、设置里能卸载"就跑一次
-安装脚本（**不需要管理员**，只写当前用户）：
+v1.31.4 起 Windows 安装统一由 `…-desktop-setup.exe`（§2.1.0）承担，`install.ps1` /
+`uninstall.ps1` 已从交付件移除；zip 现在是纯绿色版。手里还留着旧 zip 的老用户，可以先用旧脚本
+把旧安装卸干净，再装新包：
 
 ```powershell
-cd <解压目录>
-powershell -ExecutionPolicy Bypass -File install.ps1
-# 想顺手打开开机自启：加 -Autostart
+cd <旧解压目录>
+powershell -ExecutionPolicy Bypass -File uninstall.ps1            # 关自启 → 停进程 → 删快捷方式/卸载项/安装目录
+powershell -ExecutionPolicy Bypass -File uninstall.ps1 -PurgeData # 连 %APPDATA%\codefree2api 一起删
 ```
 
-它会做四件事：
-
-| 动作 | 落到哪儿 | 卸载时 |
-| --- | --- | --- |
-| 复制程序与说明 | `%LOCALAPPDATA%\Programs\codefree2api` | 整个目录删除 |
-| 开始菜单快捷方式 | `…\Start Menu\Programs\CodeFree2API 网关.lnk` | 删除 |
-| 登记卸载项（"设置 → 应用"里可见） | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\codefree2api` | 删除 |
-| 可选开机自启 | 走程序自己的 `-apply-autostart`（计划任务或"启动"文件夹） | 先关掉再删 |
-
-卸载：设置 → 应用 → 已安装的应用 → 「CodeFree2API 网关」→ 卸载，
-或运行安装目录里的 `uninstall.ps1`。**卸载默认不删数据**（授权、留档、日志都在
-`%APPDATA%\codefree2api`）；要连数据一起清，加 `-PurgeData`。
-
-> 安装包（§2.1.0）与 `install.ps1` 是两条等价的路：前者面向"下载双击"的用户，后者面向
-> "已经解压了 zip、想就地装一下"的用户。两者都按当前用户安装、都不删数据，**不要同时用**
-> （会出现两条卸载项）。`install.ps1` 这条路由 `scripts/check-installer.py` 真装真卸；
-> 安装包由 Windows CI 用 Inno Setup 7.1.1 真编译，再由 `scripts/check-inno-installer.py`
-> 静默装/卸一遍。
+数据目录不用搬：新旧都读 `%APPDATA%\codefree2api`，授权与留档原地保留。新的安装包开始前会检测
+旧卸载项并提示（静默安装不弹框）。
 
 ### 2.2 Windows 命令行版
 
@@ -317,14 +303,11 @@ schtasks /Delete /TN codefree2api /F        # 取消
 `gateway.log` 里能看到「授权文件权限已收紧」。**但令牌本身不跨用户有效**：上游把刷新令牌
 与设备/会话绑定，换人使用仍应重新登录一次。
 
-**卸载**（用安装脚本装过的，一条命令即可）：
+**卸载**（用安装包装的）：设置 → 应用 → 已安装的应用 → 「CodeFree 2API 网关」→ 卸载。
+卸载器会先关自启、停进程，再删安装目录、开始菜单快捷方式与卸载项；**默认不删数据**
+（授权、留档、日志仍在 `%APPDATA%\codefree2api`），要连数据一起清就卸载后手动删它。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File uninstall.ps1            # 关自启 → 停进程 → 删快捷方式/卸载项/安装目录
-powershell -ExecutionPolicy Bypass -File uninstall.ps1 -PurgeData # 连 %APPDATA%\codefree2api 一起删
-```
-
-绿色版（没跑过 install.ps1）手工三步：
+绿色版（解压即用的 zip）手工三步：
 
 ```powershell
 .\codefree2api-server.exe -apply-autostart off     # 1) 先关自启

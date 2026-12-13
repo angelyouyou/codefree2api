@@ -596,14 +596,13 @@ def main():
             return rep.finish()
         data_dir = os.path.join(tmp, "data")
 
-        # 包内文本文件分两类，规则相反，不能一条断言通吃：
-        # 1) 无 BOM：config.yaml.example 会被用户直接复制成 config.yaml 交给 Go 解析，BOM 会让
-        #    严格键校验报一句看不懂的 YAML 错误；「快速开始.txt」带 BOM 首行会多出幽灵字符。
-        # 2) **必须带 BOM**：*.ps1。PowerShell 5.1 对无 BOM 脚本按 ANSI(cp936) 解码，中文注释与
-        #    提示变乱码，严重时引号被解错直接语法报错——用户双击安装就失败。
+        # 包内文本文件必须无 BOM：config.yaml.example 会被用户直接复制成 config.yaml 交给 Go 解析，
+        # BOM 会让严格键校验报一句看不懂的 YAML 错误；「快速开始.txt」带 BOM 首行会多出幽灵字符。
+        # v1.31.5 起 zip 不再带 PowerShell 安装脚本（安装改由 Inno Setup 安装包承担），
+        # 原先"ps1 必须带 BOM"的那一半断言随之删除。
         no_bom = ("config.yaml.example", "快速开始.txt", "install-autostart.cmd",
                   "uninstall-autostart.cmd", "VERSION.txt")
-        need_bom = ("install.ps1", "uninstall.ps1")
+        need_bom = ()
         for name in no_bom + need_bom:
             path = os.path.join(tmp, name)
             if not os.path.exists(path):

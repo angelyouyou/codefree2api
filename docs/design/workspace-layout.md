@@ -2,7 +2,8 @@
 
 > 本文件是**目录结构的唯一权威说明**。`README.md` 与《设计与实现文档》只放三行摘要 + 链接，
 > 不再各自抄一棵树——抄一份就会过期一份（v1.1 的树里 `tests/fixtures`、`scripts/lint.sh`、
-> `deploy/windows/install.ps1` 三处都已不存在）。
+> `deploy/windows/install.ps1` 三处都已不存在；其中最后一项在 v1.31.5 随 PowerShell 安装路径
+> 一并废弃）。
 > 机器可执行的版本是 `scripts/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
 >
 > 版本：v1.2（2026-12-13，dist 四桶 / 安装器归位 / 报告分树 / 测试并包）
@@ -65,13 +66,15 @@ codefree2api/
 │   ├── icons/                      # 图标真源与生成物（gen-icons.py 产出 .ico/.icns/png）
 │   ├── macos/                      # bundle.sh（.app 装配 + 签名 + DMG）、dmg-background.png
 │   ├── windows/                    # package.ps1（-tags desktop + -H windowsgui + zip 回读校验）
+│   │                               # installer.iss / build-installer.ps1（Inno Setup 7.1 安装包）
 │   └── quickstart/                 # 随包"快速开始"文本（cli-windows / cli-macos）
 │
 ├── deploy/                         # ── 目标机部署（在用户机器上执行）──────────
 │   ├── README.md                   # 两种形态怎么选 + 为什么脚本都很薄
 │   ├── macos/                      # install-autostart.sh / uninstall-autostart.sh（launchd）
-│   └── windows/                    # install.ps1 / uninstall.ps1 / install-autostart.ps1
+│   └── windows/                    # install-autostart.ps1
 │                                   # config.yaml.example（随包发布的配置样例）
+│                                   # （安装/卸载由 build/windows/installer.iss 的 setup.exe 承担）
 │
 ├── scripts/                        # ── 开发辅助与门禁 ──────────────────────
 │   ├── dev.{sh,ps1}                # 本机热启（构建到 dist/bin + 自动开控制台）
@@ -129,10 +132,10 @@ DMG 按 arch 各出一个，`.app` 里装的是本机架构的二进制；跨架
 | 目录 | 判定标准 | 例子 |
 |---|---|---|
 | `build/` | 产出交付件；依赖 Go/Node/PowerShell 开发环境 | `package.ps1`、`bundle.sh`、图标源与生成物、随包快速开始 |
-| `deploy/` | 装/卸/自启；目标机上执行，尽量只依赖系统自带工具 | `install.ps1`、`uninstall.ps1`、`install-autostart.sh/ps1`、`config.yaml.example` |
+| `deploy/` | 自启/配置样例；目标机上执行，尽量只依赖系统自带工具 | `install-autostart.sh/ps1`、`config.yaml.example`（Windows 装/卸由 Inno 安装包承担） |
 
-`build/windows/package.ps1` 只负责**打包**，安装脚本从 `deploy/windows/` 读取并原样装入 zip
-（`$DeployDir`）；配置样例的键覆盖率由 `src/internal/config/example_test.go` 守着，
+`build/windows/package.ps1` 只负责**打包**（zip 是绿色版，不再带安装脚本）；配置样例从
+`deploy/windows/` 读取（`$DeployDir`），键覆盖率由 `src/internal/config/example_test.go` 守着，
 所以它必须留在能被 Go 测试读到的 `deploy/windows/config.yaml.example`
 （相对 `src/internal/config` 是 `../../../deploy/windows/config.yaml.example`）。
 
@@ -195,7 +198,8 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 `python3 scripts/check-layout.py` 检查四件事（并自带正向/负向对照 `--self-test`）：
 
-1. **必备路径**存在：`deploy/windows/*`、`docs/reports/*`、`tests/console/*`、
+1. **必备路径**存在：`deploy/windows/{install-autostart.ps1,config.yaml.example}`、
+   `build/windows/{package.ps1,installer.iss,build-installer.ps1}`、`docs/reports/*`、`tests/console/*`、
    `scripts/layout.py`、`scripts/hostbin.py`、`go.work`、`go.work.sum`、本文件；
 2. **禁用路径**不存在：`deploy/linux`、`tests/ui`、`tests/go.mod`、旧 `dist/` 分桶、 <!-- layout-guard:ok -->
    `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}`、`docs/assets/*.md` 四份报告；
@@ -237,7 +241,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 | 旧位置 | 新位置 | 理由 |
 |---|---|---|
-| `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9） |
+| `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9）；其中两个安装脚本已在 v1.31.5 废弃 |
 | `tests/ui/` | 并入 `tests/console/` | 同一件事两套依赖 | <!-- layout-guard:ok -->
 | `docs/assets/{build-matrix,ci-report,platform-parity,uc-coverage}.md` | `docs/reports/` | 生成物与静态素材分家 |
 | `dist/<平台>/`、`dist/host/`、`dist/assemble/`、`dist/release/`、`dist/parity/`、`dist/migration/`、根下 `dist/*.json` | `dist/{bin,stage,report,out}` | 五种语义平铺 → 四桶（P8） | <!-- layout-guard:ok -->

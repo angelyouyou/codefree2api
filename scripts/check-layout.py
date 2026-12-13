@@ -8,7 +8,8 @@
 
 1. **四桶存在性**：`dist/` 下只允许 `bin/ stage/ report/ out/` 四个目录（产物树在
    仓库里不存在，所以这一条只在跑过构建时有约束力）；
-2. **必备路径**：安装器在 `deploy/windows/`、报告在 `docs/reports/`、前端测试只有
+2. **必备路径**：Windows 安装包脚本在 `build/windows/`、目标机自启/配置在
+   `deploy/windows/`、报告在 `docs/reports/`、前端测试只有
    `tests/console`、`go.work.sum` 入库等；
 3. **禁用路径**：旧分桶与已搬走的文件不得重新出现（`deploy/linux`、`tests/ui`、
    `dist/host`、`dist/release`、`build/windows/install.ps1` …）；
@@ -38,11 +39,13 @@ DIST_BUCKETS = ("bin", "stage", "report", "out")
 # 必备路径：相对仓库根。
 REQUIRED = [
     # —— 安装/部署与打包脚本：目标机执行的东西在 deploy/，打包在 build/ ——
-    "deploy/windows/install.ps1",
-    "deploy/windows/uninstall.ps1",
+    # Windows 安装已改为 Inno Setup 安装包（build/windows/installer.iss），
+    # 旧的 PowerShell 安装（deploy/windows/install.ps1）已废弃并从交付件移除。
     "deploy/windows/install-autostart.ps1",
     "deploy/windows/config.yaml.example",
     "build/windows/package.ps1",
+    "build/windows/installer.iss",
+    "build/windows/build-installer.ps1",
     "build/macos/bundle.sh",
     # —— 生成报告：机器结果住在 docs/reports/，与静态素材 docs/assets/ 分开 ——
     "docs/reports/build-matrix.md",
@@ -72,6 +75,8 @@ FORBIDDEN_PATHS = [
     "build/windows/install.ps1",
     "build/windows/uninstall.ps1",
     "build/windows/config.yaml.example",
+    "deploy/windows/install.ps1",
+    "deploy/windows/uninstall.ps1",
     "dist/host",
     "dist/release",
     "dist/assemble",
