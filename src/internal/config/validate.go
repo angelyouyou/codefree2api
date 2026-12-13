@@ -119,7 +119,7 @@ func (c *Config) validateListenAddr() error {
 	if err != nil {
 		return fmt.Errorf("listen_addr 需为 host:port 形式（如 127.0.0.1:7864）: %w", err)
 	}
-	// 非回环暴露 + 无密钥 = 把上游额度敞开给局域网，必须显著提示（UC-CFG-02）。
+	// 非回环暴露 + 无密钥 = 把上游额度敞开给局域网，必须显著提示（TC-CFG-02）。
 	c.appendExposureWarning(host)
 	return nil
 }
@@ -180,7 +180,7 @@ func isLoopbackHost(host string) bool {
 	return false
 }
 
-// ExposedToNetwork 报告监听地址是否超出回环，并返回宿主名与端口（UC-SEC-04 的判据）。
+// ExposedToNetwork 报告监听地址是否超出回环，并返回宿主名与端口（TC-SEC-04 的判据）。
 //
 // 为什么把这件事做成方法而不是让调用方自己切字符串：`ListenAddr` 解析与"什么算回环"
 // 的口径必须和 `Validate` 里那条告警、`validateBaseURL` 的放行判断完全一致。

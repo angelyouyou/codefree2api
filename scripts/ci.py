@@ -2,7 +2,7 @@
 """一键构建与测试（Windows / macOS 两个交付平台，能做哪些事按平台自动裁剪）。
 
 为什么要有这个脚本：Makefile 里每个目标只解决一件事（`build`/`test`/`lint`/`matrix`/
-`release`/`uc-coverage`），"发版前该跑的全都跑一遍"一直靠人按顺序敲命令——顺序错
+`release`/`coverage`），"发版前该跑的全都跑一遍"一直靠人按顺序敲命令——顺序错
 （先打包后改代码）、漏一步（忘了 `trace-check`）、或者把交叉编译当成了"macOS 也测过"，
 都不会当场报错。这里把**顺序**、**依赖**（先构建再冒烟）、**失败即停**、以及**结论落在
 哪台机器上有效**固化成一条命令。
@@ -30,7 +30,7 @@ macOS 的运行时行为（菜单栏交互、`open`、真实安装）只能在 m
 用法：
     python3 scripts/ci.py                  # 本机全量：静态检查 + 单测 + 四平台构建 + 打包 + 冒烟
     python3 scripts/ci.py --quick          # 只跑静态检查与单测（改文档/小改动时用，约 1 分钟）
-    python3 scripts/ci.py --with-coverage  # 追加 128 条 UC 逐条执行（约 20 分钟）
+    python3 scripts/ci.py --with-coverage  # 追加 128 条 TC 逐条执行（约 20 分钟）
     python3 scripts/ci.py --with-release   # 追加四平台发布归档 + checksums + 篡改自检
     python3 scripts/ci.py --version 1.9.0  # 显式版本号（默认 dev）
 
@@ -210,7 +210,7 @@ def build_steps(args, go, bash, py):
              [py, "scripts/gates/check-shell-portability.py", "--self-test"]))
     add(Step("shell-scan", "shell 可移植性（全仓库扫描）",
              [py, "scripts/gates/check-shell-portability.py"]))
-    add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/gates/check-traceability.py"]))
+    add(Step("trace", "需求追踪闭合（128 条 TC 双向）", [py, "scripts/gates/check-traceability.py"]))
     # 布局守卫：dist 只有 bin/stage/report/out 四桶，目录归属固定，旧路径不得复活。
     # 先跑负向对照：坏样本（旧分桶目录 + 旧字样）必须被报出来，否则这条门禁是摆设。
     add(Step("layout-selftest", "布局守卫负向对照（坏样本必须被报出来）",
@@ -404,7 +404,7 @@ def build_steps(args, go, bash, py):
         )
     )
 
-    # UC-SEC-04：真建一次入站规则再删掉。非 Windows 一律退出码 3（pf/ufw 没有可回读的
+    # TC-SEC-04：真建一次入站规则再删掉。非 Windows 一律退出码 3（pf/ufw 没有可回读的
     # 规则接口，硬"验证"只能验字符串，那已由单元测试覆盖）；Windows 上没提权也记 3，
     # 但 CI 的 windows-latest 是提权的，所以那边必然真跑。
     add(
@@ -606,9 +606,9 @@ def build_steps(args, go, bash, py):
     if args.with_coverage:
         add(
             Step(
-                "uc-coverage",
-                "UC 覆盖（128 条逐条执行，约 20 分钟）",
-                [py, "scripts/ops/uc-coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "reports", "uc-coverage.md")],
+                "coverage",
+                "测试用例覆盖（TC，128 条逐条执行，约 20 分钟）",
+                [py, "scripts/ops/coverage.py", "--run", "--write", os.path.join(ROOT, "docs", "reports", "coverage.md")],
             )
         )
     if args.with_release:
@@ -640,7 +640,7 @@ def platform_notes():
                  "（`CGO_ENABLED=1 go build -tags desktop` + `-desktop-selftest`）。"
                  "本机能验的只有 `CGO_ENABLED=0` 的回退构建（stub）与 `.app` 结构样本。"
                  "真机人眼项（图标观感、深浅色反相、点击后浏览器前置、注销重登自启）仍未验，"
-                 "见 RTM 的 UC-MAC-01/02/03/06/07。")
+                 "见 RTM 的 TC-MAC-01/02/03/06/07。")
     lines.append("macOS 的 `.app` 图标已接线（`packaging/icons/Icon.icns` → `Contents/Resources/AppIcon.icns` + "
                  "`CFBundleIconFile`），结构由「.app 结构校验（7 项 + 4 个负向对照）」这一步保证；"
                  "但\"Finder 里看起来对不对\"只能人眼看，且 DMG 外观需 macOS。")
@@ -659,7 +659,7 @@ def main():
     parser.add_argument("--quick", action="store_true", help="只跑静态检查与单测")
     parser.add_argument("--race", action="store_true", help="单测加 -race（需要 cgo 与 C 编译器）")
     parser.add_argument("--skip-smoke", action="store_true", help="构建矩阵不起服务（CI 无端口权限时用）")
-    parser.add_argument("--with-coverage", action="store_true", help="追加 128 条 UC 逐条执行")
+    parser.add_argument("--with-coverage", action="store_true", help="追加 128 条 TC 逐条执行")
     parser.add_argument("--with-release", action="store_true", help="追加四平台发布归档")
     parser.add_argument("--json", default=os.path.join(layout.REPORT, "ci-report.json"), help="结果 JSON 路径")
     parser.add_argument("--markdown", help="把结果写成 Markdown（如 docs/reports/ci-report.md）")

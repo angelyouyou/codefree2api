@@ -1,21 +1,21 @@
 # -*- coding: utf-8 -*-
-"""UC 覆盖报告：把《设计文档》§15 的每条用例对到"能跑 / 要真凭据 / 要真机 / 要 GUI"。
+"""测试用例覆盖报告（TC）：把《设计文档》§15 的每条用例对到"能跑 / 要真凭据 / 要真机 / 要 GUI"。
 
-为什么需要它：`go test ./...` 全绿只证明"测试都过了"，不证明 **128 条 UC 里有多少条真的被这些测试证明过**。
+为什么需要它：`go test ./...` 全绿只证明"测试都过了"，不证明 **128 条 TC 里有多少条真的被这些测试证明过**。
 中间那层常常是空的——用例写在文档里、测试写了别的断言，两者谁也不管谁。这个脚本把映射写成一份可审的
-登记表（`tests/coverage/uc-coverage.json`），再做三件事：
+登记表（`tests/coverage/registry.json`），再做三件事：
 
 1. **闭合校验**：§15 的用例与登记表必须一一对应（少一条、多一条、ID 拼错都报错）；
 2. **引用校验**：每条 `auto`/`partial` 指向的测试函数或脚本必须**真的存在**（防止测试改名后映射变成空话）；
 3. **真跑一遍**（`--run`）：把可执行的检查逐条跑掉，`auto` 必须绿，`partial` 允许红但会单列。
 
-输出 `docs/reports/uc-coverage.md`，并给出"未自动化原因"的分布——这才是补测试的优先级依据。
+输出 `docs/reports/coverage.md`，并给出"未自动化原因"的分布——这才是补测试的优先级依据。
 
 用法：
-    python scripts/ops/uc-coverage.py                      # 只做结构与引用校验
-    python scripts/ops/uc-coverage.py --run                # 校验 + 执行全部可跑检查
-    python scripts/ops/uc-coverage.py --run --only auto    # 只跑 auto
-    python scripts/ops/uc-coverage.py --write docs/reports/uc-coverage.md
+    python scripts/ops/coverage.py                      # 只做结构与引用校验
+    python scripts/ops/coverage.py --run                # 校验 + 执行全部可跑检查
+    python scripts/ops/coverage.py --run --only auto    # 只跑 auto
+    python scripts/ops/coverage.py --write docs/reports/coverage.md
 """
 import argparse
 import json
@@ -34,7 +34,7 @@ import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本
 
 ROOT = layout.ROOT
 DESIGN = os.path.join(ROOT, "docs", "design", "design-and-implementation.md")
-REGISTRY = os.path.join(ROOT, "tests", "coverage", "uc-coverage.json")
+REGISTRY = os.path.join(ROOT, "tests", "coverage", "registry.json")
 SRC = os.path.join(ROOT, "src")
 KINDS = ["auto", "partial", "creds", "os", "gui", "blocked"]
 KIND_LABEL = {
@@ -45,7 +45,7 @@ KIND_LABEL = {
     "gui": "需要真实界面/浏览器",
     "blocked": "依赖未实现功能",
 }
-UC_ROW = re.compile(r"^\|\s*\**\s*(UC-[A-Z]+-\d{2})\s*\**\s*\|\s*(P\d)\s*\|", re.M)
+TC_ROW = re.compile(r"^\|\s*\**\s*(TC-[A-Z]+-\d{2})\s*\**\s*\|\s*(P\d)\s*\|", re.M)
 TEST_FUNC = re.compile(r"^func (Test\w+|Fuzz\w+|Benchmark\w+)", re.M)
 
 
@@ -58,7 +58,7 @@ def read_design_cases():
     if start < 0 or end < 0:
         raise SystemExit("找不到 §15 / §16 边界，文档结构已变")
     cases = {}
-    for match in UC_ROW.finditer(text[start:end]):
+    for match in TC_ROW.finditer(text[start:end]):
         cases[match.group(1)] = match.group(2)
     return cases
 
@@ -199,7 +199,7 @@ def _is_transient_cleanup_failure(stdout, stderr):
 
     本机（Windows + 实时防护）偶发 `go: unlinkat …\\pkg.test.exe: Access is denied.`：
     go 已经打印了 `ok  <pkg>`（测试确实执行并通过），退出码却是 1，因为它在清理
-    `%TEMP%\\go-build…` 里的测试二进制时被杀软占用。这种失败如果直接记成"UC 未通过"，
+    `%TEMP%\\go-build…` 里的测试二进制时被杀软占用。这种失败如果直接记成"TC 未通过"，
     报告就会撒谎（测试明明跑了、也绿了）。判据收得很窄：**必须同时**满足
     ① stdout 有 `ok` 行 ② 没有任何 `FAIL`/`panic:` ③ stderr 只抱怨 unlinkat 权限，
     只要有一条不符就照常判失败——宁可误报失败，也不能把真失败当噪声吞掉。
@@ -248,7 +248,7 @@ def run_command(cmd, cwd, timeout, env=None):
 
 
 def execute(go_groups, scripts, timeout):
-    """跑批次，返回 {uc_id: (ok, 摘要, 秒)}。同一包失败的再逐条重跑以定位。"""
+    """跑批次，返回 {tc_id: (ok, 摘要, 秒)}。同一包失败的再逐条重跑以定位。"""
     results = {}
     go_bin = os.environ.get("GO", "go")
     for (package, pattern), ids in go_groups.items():
@@ -258,7 +258,7 @@ def execute(go_groups, scripts, timeout):
             for uid in ids:
                 results[uid] = (True, summary, elapsed / max(len(ids), 1))
             continue
-        # 整包批量失败：逐条重跑，把失败归到具体 UC 上，而不是一锅端。
+        # 整包批量失败：逐条重跑，把失败归到具体 TC 上，而不是一锅端。
         for uid in ids:
             single = [go_bin, "test", package, "-run", pattern, "-count=1"]
             ok_one, summary_one, elapsed_one = run_command(single, SRC, timeout)
@@ -277,7 +277,7 @@ def execute(go_groups, scripts, timeout):
 
 
 def snapshot_payload(entries, results):
-    """把"每条 UC 在本平台的执行结果"打成机器可读快照，供跨平台对拍使用。
+    """把"每条 TC 在本平台的执行结果"打成机器可读快照，供跨平台对拍使用。
 
     为什么不能让别人去解析那份 Markdown：报告里混着耗时、中文备注、⏭/❌ 前缀，
     对拍脚本一旦按文本切分，改个措辞就会误判。快照只保留"这条在本机过没过 + 为什么"，
@@ -318,9 +318,9 @@ def render(entries, cases, problems, results, elapsed_total):
     for item in entries:
         modules[item["id"].split("-")[1]][item["kind"]] += 1
     lines = []
-    lines.append("# UC 覆盖报告（§15 全量 128 条）\n")
+    lines.append("# 测试用例覆盖报告（TC，§15 全量 128 条）\n")
     lines.append(
-        "> 由 `scripts/ops/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。"
+        "> 由 `scripts/ops/coverage.py` 生成，登记表在 `tests/coverage/registry.json`。"
         f"生成时间：{time.strftime('%Y-%m-%d %H:%M')}，耗时 {elapsed_total:.1f}s。\n"
     )
     lines.append(
@@ -347,7 +347,7 @@ def render(entries, cases, problems, results, elapsed_total):
                      + f" | {sum(cells)} |")
     lines.append("")
     lines.append("## 3. 逐条明细\n")
-    lines.append("| UC | 优先级 | 归属 | 依据（测试 / 脚本） | 本次执行 | 备注 |")
+    lines.append("| TC | 优先级 | 归属 | 依据（测试 / 脚本） | 本次执行 | 备注 |")
     lines.append("|---|---|---|---|---|---|")
     for item in entries:
         uid = item["id"]
@@ -385,7 +385,7 @@ def render(entries, cases, problems, results, elapsed_total):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="UC 覆盖报告")
+    parser = argparse.ArgumentParser(description="测试用例覆盖报告（TC）")
     parser.add_argument("--run", action="store_true", help="执行全部可跑检查")
     parser.add_argument("--only", choices=KINDS, help="只执行某一类（配合 --run）")
     parser.add_argument("--write", help="把 Markdown 报告写到该路径")
@@ -456,7 +456,7 @@ def main():
 
     if results and any(ok is False for ok, _, _ in results.values()):
         return 1
-    print("✓ UC 覆盖校验完成")
+    print("✓ 测试用例覆盖校验完成")
     return 0
 
 

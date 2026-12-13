@@ -17,10 +17,10 @@ import (
 	"codefree2api/internal/desktop"
 )
 
-// TestInitActions_UC_WIN_01 断言：不弹菜单也能拿到覆盖全部可执行动作（含只读的授权状态行）的命令表，且编号与
+// TestInitActions_TC_WIN_01 断言：不弹菜单也能拿到覆盖全部可执行动作（含只读的授权状态行）的命令表，且编号与
 // 真正构造 HMENU 时完全一致（两份编号若漂移，投递的命令 ID 就会落到空档上）。
 // 注意：这里只压 initActions 本身；"Run 真的调用了它"由冒烟脚本覆盖，见文件头。
-func TestInitActions_UC_WIN_01(t *testing.T) {
+func TestInitActions_TC_WIN_01(t *testing.T) {
 	cfg := desktopConfig{
 		ConsoleURL: "http://127.0.0.1:7864/console/",
 		DataDir:    t.TempDir(),

@@ -268,7 +268,7 @@ func fetchResponsePage(t *testing.T, baseURL, cursor string, pageNo, maxPerPage 
 }
 
 // TestRestartCursorWalksAllPages 验证：跨重启后分页游标仍能从第一条走到最后一条，
-// 且不重不漏（120 条、每页 2 条、60 页）。UC-STO-01 的「120 条规模未压测」就在这里闭合。
+// 且不重不漏（120 条、每页 2 条、60 页）。TC-STO-01 的「120 条规模未压测」就在这里闭合。
 func TestRestartCursorWalksAllPages(t *testing.T) {
 	useFakeSingleton(t)
 	dataDir := t.TempDir()

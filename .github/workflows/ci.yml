@@ -31,7 +31,7 @@ jobs:
         run: |
           python scripts/gates/check-shell-portability.py --self-test
           python scripts/gates/check-shell-portability.py
-      - name: 需求追踪（UC 双向闭合 / 编号零填充 / §15.N 连续）
+      - name: 需求追踪（TC 双向闭合 / 编号零填充 / §15.N 连续）
         shell: bash
         run: python scripts/gates/check-traceability.py
       - name: 脚本语法（scripts/ 与 packaging/ 的 python 全部可编译）
@@ -131,7 +131,7 @@ jobs:
           path: dist/reports/parity/probe-*.json
           if-no-files-found: error
 
-      # UC-SEC-04：把 `-print-firewall-command` 打印的那一行**原样执行**，回读五项属性，
+      # TC-SEC-04：把 `-print-firewall-command` 打印的那一行**原样执行**，回读五项属性，
       # 再删干净。只在 Windows 上做：macOS 的 pf 没有可回读的规则接口，
       # 在那两台上"验证"只能验证字符串，而那本来就由单元测试覆盖（见 §18.10）。
       # windows-latest 的 runner 进程是提权的，所以这里必须真跑，不允许以
@@ -179,7 +179,7 @@ jobs:
           fi
           exit "$code"
 
-  # IR-014 / SR-014-01 / A-32 / UC-MIG-01,03：Windows 造的数据目录，macOS 上直接启动。
+  # IR-014 / SR-014-01 / A-32 / TC-MIG-01,03：Windows 造的数据目录，macOS 上直接启动。
   #
   # 为什么必须是两个 job 而不是一个 job 里拷目录：同机拷贝只能证明"数据里没有绝对路径绑定"，
   # 证明不了"换个操作系统还能读"。这里的数据目录是真的从 Windows runner 传过来的：
@@ -258,7 +258,7 @@ jobs:
             --import "dist/staging/migration/fixture-macos-latest.tar.gz"
 
   coverage:
-    name: UC 覆盖报告（128 条逐条归属 + 真跑）
+    name: 测试用例覆盖报告（TC，128 条逐条归属 + 真跑）
     # 这台 job 跑的是仓库里的 86 批 go test + 15 个脚本检查，其中不少检查是本机
     # Windows 环境写成的（sh/ps1 对等、计划任务、DACL 等）。放在 macOS 上会有两类
     # 噪音：缺 powershell 被当成"用例失败"，以及根本验不了 Windows 侧的用例。
@@ -285,22 +285,22 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（auto 必须全绿）
         shell: bash
-        run: python scripts/ops/uc-coverage.py --run --write docs/reports/uc-coverage.md --json dist/reports/parity/uc-windows.json
+        run: python scripts/ops/coverage.py --run --write docs/reports/coverage.md --json dist/reports/parity/coverage-windows.json
       - uses: actions/upload-artifact@v4
         with:
-          name: uc-coverage
-          path: docs/reports/uc-coverage.md
+          name: coverage
+          path: docs/reports/coverage.md
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: uc-windows
-          path: dist/reports/parity/uc-windows.json
+          name: coverage-windows
+          path: dist/reports/parity/coverage-windows.json
           if-no-files-found: error
 
-  # 同一份 128 条 UC 在 macOS 上再跑一遍。它与 windows 侧的快照由 parity 作业相减——
+  # 同一份 128 条 TC 在 macOS 上再跑一遍。它与 windows 侧的快照由 parity 作业相减——
   # IR-019 过去卡在"macOS 侧从未执行"，而 CI 里一直有 macOS runner，缺的只是这一步。
   coverage-macos:
-    name: UC 覆盖（macOS 侧，供双平台对拍）
+    name: 测试用例覆盖（macOS 侧，供双平台对拍）
     runs-on: macos-latest
     needs: [guard]
     steps:
@@ -320,14 +320,14 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: 全量覆盖校验并真跑（macOS）
         shell: bash
-        run: python scripts/ops/uc-coverage.py --run --json dist/reports/parity/uc-macos.json
+        run: python scripts/ops/coverage.py --run --json dist/reports/parity/coverage-macos.json
       - uses: actions/upload-artifact@v4
         with:
-          name: uc-macos
-          path: dist/reports/parity/uc-macos.json
+          name: coverage-macos
+          path: dist/reports/parity/coverage-macos.json
           if-no-files-found: error
 
-  # IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44：把两侧结果真正相减的那一步。
+  # IR-019 / SR-019-01,02 / TC-DIFF-06 / A-44：把两侧结果真正相减的那一步。
   # 判定口径见 scripts/gates/check-platform-parity.py 的文档字符串：只在两端物理存在的检查
   # 才参与对拍，一侧环境缺失记"未对拍"，不冒充一致。
   parity:
@@ -347,12 +347,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist/reports/parity
-          pattern: uc-windows
+          pattern: coverage-windows
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           path: dist/reports/parity
-          pattern: uc-macos
+          pattern: coverage-macos
           merge-multiple: true
       - name: 逐条对拍并出报告
         shell: bash

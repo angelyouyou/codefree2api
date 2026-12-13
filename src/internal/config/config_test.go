@@ -1,4 +1,4 @@
-// config_test.go 覆盖配置的四级合并、稀疏语义与校验规则（UC-CFG-01~10 逐条对应）。
+// config_test.go 覆盖配置的四级合并、稀疏语义与校验规则（TC-CFG-01~10 逐条对应）。
 //
 // 测试全部走 LoadWith 注入（env / 数据目录 / 创建函数），不读写真实 %APPDATA%，
 // 因此可在 CI 的三平台上无副作用地重复运行。
@@ -74,8 +74,8 @@ func mustContain(t *testing.T, got, sub, what string) {
 	}
 }
 
-// UC-CFG-01：无任何配置启动 → 默认值 + 数据目录自动创建。
-func TestLoadDefaults_UC_CFG_01(t *testing.T) {
+// TC-CFG-01：无任何配置启动 → 默认值 + 数据目录自动创建。
+func TestLoadDefaults_TC_CFG_01(t *testing.T) {
 	t.Run("标量默认值与派生路径", testLoadDefaultsValues)
 	t.Run("数据目录创建与回环告警", testLoadDefaultsSideEffects)
 }
@@ -135,8 +135,8 @@ func testLoadDefaultsSideEffects(t *testing.T) {
 	assertNoWarning(t, cfg.Warnings(), "无鉴权暴露", "回环监听不应告警")
 }
 
-// UC-CFG-02：非回环监听 → 生效并告警"无鉴权暴露"。
-func TestNonLoopbackWarning_UC_CFG_02(t *testing.T) {
+// TC-CFG-02：非回环监听 → 生效并告警"无鉴权暴露"。
+func TestNonLoopbackWarning_TC_CFG_02(t *testing.T) {
 	h := newHarness(t, nil)
 	cfg := h.mustLoad("--listen-addr", "0.0.0.0:8080")
 	if cfg.ListenAddr != "0.0.0.0:8080" {
@@ -164,8 +164,8 @@ func TestNonLoopbackWarning_UC_CFG_02(t *testing.T) {
 	}
 }
 
-// UC-CFG-03：flag 与 env 同名冲突 → flag 胜出。
-func TestFlagBeatsEnv_UC_CFG_03(t *testing.T) {
+// TC-CFG-03：flag 与 env 同名冲突 → flag 胜出。
+func TestFlagBeatsEnv_TC_CFG_03(t *testing.T) {
 	h := newHarness(t, map[string]string{"LISTEN_ADDR": "127.0.0.1:1111"})
 	cfg := h.mustLoad("--listen-addr", "127.0.0.1:2222")
 	if cfg.ListenAddr != "127.0.0.1:2222" {
@@ -176,8 +176,8 @@ func TestFlagBeatsEnv_UC_CFG_03(t *testing.T) {
 	}
 }
 
-// UC-CFG-04：仅 config.yaml 设置 listen_addr → yaml 生效。
-func TestFileOnly_UC_CFG_04(t *testing.T) {
+// TC-CFG-04：仅 config.yaml 设置 listen_addr → yaml 生效。
+func TestFileOnly_TC_CFG_04(t *testing.T) {
 	h := newHarness(t, nil)
 	path := writeConfig(t, h.dataRoot, "config.yaml", "listen_addr: 127.0.0.1:7865\n")
 	cfg := h.mustLoad("--config", path)
@@ -189,8 +189,8 @@ func TestFileOnly_UC_CFG_04(t *testing.T) {
 	}
 }
 
-// UC-CFG-05：yaml 与 env 同名 → env 胜出。
-func TestEnvBeatsFile_UC_CFG_05(t *testing.T) {
+// TC-CFG-05：yaml 与 env 同名 → env 胜出。
+func TestEnvBeatsFile_TC_CFG_05(t *testing.T) {
 	h := newHarness(t, map[string]string{"LISTEN_ADDR": "127.0.0.1:7866"})
 	path := writeConfig(t, h.dataRoot, "config.yaml", "listen_addr: 127.0.0.1:7865\n")
 	cfg := h.mustLoad("--config", path)
@@ -202,8 +202,8 @@ func TestEnvBeatsFile_UC_CFG_05(t *testing.T) {
 	}
 }
 
-// UC-CFG-06：稀疏合并 —— 只写 auth_mode，其他仍为默认。
-func TestSparseMerge_UC_CFG_06(t *testing.T) {
+// TC-CFG-06：稀疏合并 —— 只写 auth_mode，其他仍为默认。
+func TestSparseMerge_TC_CFG_06(t *testing.T) {
 	h := newHarness(t, nil)
 	path := writeConfig(t, h.dataRoot, "config.yaml", "auth_mode: oauth\n")
 	cfg := h.mustLoad("--config", path)
@@ -221,8 +221,8 @@ func TestSparseMerge_UC_CFG_06(t *testing.T) {
 	}
 }
 
-// UC-CFG-07：http + 非回环 → 启动失败。
-func TestBaseURLRequiresHTTPS_UC_CFG_07(t *testing.T) {
+// TC-CFG-07：http + 非回环 → 启动失败。
+func TestBaseURLRequiresHTTPS_TC_CFG_07(t *testing.T) {
 	h := newHarness(t, nil)
 	_, err := h.load("--base-url", "http://example.com")
 	if err == nil {
@@ -231,8 +231,8 @@ func TestBaseURLRequiresHTTPS_UC_CFG_07(t *testing.T) {
 	mustContain(t, err.Error(), "must use https://", "错误信息")
 }
 
-// UC-CFG-08：http + 回环 → 允许（本地联调例外）。
-func TestBaseURLLoopbackAllowed_UC_CFG_08(t *testing.T) {
+// TC-CFG-08：http + 回环 → 允许（本地联调例外）。
+func TestBaseURLLoopbackAllowed_TC_CFG_08(t *testing.T) {
 	for _, base := range []string{
 		"http://127.0.0.1:9999",
 		"http://localhost:9999",
@@ -256,8 +256,8 @@ func TestBaseURLLoopbackAllowed_UC_CFG_08(t *testing.T) {
 	}
 }
 
-// UC-CFG-09：无效 YAML → 报错含文件与行号。
-func TestInvalidYAML_UC_CFG_09(t *testing.T) {
+// TC-CFG-09：无效 YAML → 报错含文件与行号。
+func TestInvalidYAML_TC_CFG_09(t *testing.T) {
 	h := newHarness(t, nil)
 	path := writeConfig(t, h.dataRoot, "config.yaml", "listen_addr: \"127.0.0.1:7864\"\n  auth_mode: oauth\n")
 	_, err := h.load("--config", path)
@@ -268,8 +268,8 @@ func TestInvalidYAML_UC_CFG_09(t *testing.T) {
 	mustContain(t, err.Error(), "line", "错误信息应含行号")
 }
 
-// UC-CFG-10：--config 指向不存在文件 → 明确报错；env 同样处理。
-func TestMissingExplicitConfig_UC_CFG_10(t *testing.T) {
+// TC-CFG-10：--config 指向不存在文件 → 明确报错；env 同样处理。
+func TestMissingExplicitConfig_TC_CFG_10(t *testing.T) {
 	h := newHarness(t, nil)
 	missing := filepath.Join(h.dataRoot, "nope.yaml")
 	_, err := h.load("--config", missing)
@@ -498,7 +498,7 @@ func TestUnknownFlagRejected(t *testing.T) {
 	}
 }
 
-// 平台默认数据目录回退时，必须提示用户数据落在 exe 旁边（UC-OPS-05 的可观测面）。
+// 平台默认数据目录回退时，必须提示用户数据落在 exe 旁边（TC-OPS-05 的可观测面）。
 func TestFallbackDataDirWarns(t *testing.T) {
 	h := newHarness(t, nil)
 	fallbackDir := filepath.Join(t.TempDir(), "exe", "data")
@@ -814,9 +814,9 @@ func TestValidateWarnsImportLocalAuthConsumesToken(t *testing.T) {
 	}
 }
 
-// ExposedToNetwork 是 UC-SEC-04 的判据：它错了，横幅要么漏报暴露面，要么对只看回环的
+// ExposedToNetwork 是 TC-SEC-04 的判据：它错了，横幅要么漏报暴露面，要么对只看回环的
 // 用户刷无意义的防火墙提示。这里把几种写法逐一定死，包括"空主机名 = 所有网卡"。
-func TestExposedToNetwork_UC_SEC_04(t *testing.T) {
+func TestExposedToNetwork_TC_SEC_04(t *testing.T) {
 	cases := []struct {
 		addr    string
 		exposed bool

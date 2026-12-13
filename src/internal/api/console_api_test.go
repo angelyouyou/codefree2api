@@ -1,5 +1,5 @@
 // console_api_test.go 覆盖控制台后端端点（§16.2）：别名读写、响应历史分页、
-// 模型用量、请求分布分桶。用例编号对齐《设计文档》§15（UC-MDL-03/06、UC-UI-07、UC-STO-05）。
+// 模型用量、请求分布分桶。用例编号对齐《设计文档》§15（TC-MDL-03/06、TC-UI-07、TC-STO-05）。
 package api
 
 import (
@@ -143,7 +143,7 @@ func assertAliasesNormalizedWrite(t *testing.T, srv *Server, cat *model.Catalog,
 		t.Fatal("目录里不应存在大写键")
 	}
 
-	// 解析验证：别名能解析到 canonical 模型（UC-MDL-03 的核心要求）。
+	// 解析验证：别名能解析到 canonical 模型（TC-MDL-03 的核心要求）。
 	m, err := cat.Resolve("GLM")
 	if err != nil || m.ID != target {
 		t.Fatalf("别名解析失败：%v / %v", m.ID, err)
@@ -245,7 +245,7 @@ func assertHistoryBuckets(t *testing.T, items []any) float64 {
 	return total
 }
 
-// TestConsoleAliasesRoundTrip 验证"写入即生效、读取即所见"，并覆盖大小写归一化（UC-MDL-06）。
+// TestConsoleAliasesRoundTrip 验证"写入即生效、读取即所见"，并覆盖大小写归一化（TC-MDL-06）。
 func TestConsoleAliasesRoundTrip(t *testing.T) {
 	srv, cat := newConsoleServer(t, nil)
 	target := modelsFirstID(t)
@@ -402,7 +402,7 @@ func TestConsoleRequestHistoryBuckets(t *testing.T) {
 	}
 }
 
-// UC-OPS-02：留档库读失败是服务端错误（500），不是客户端参数错（400）；
+// TC-OPS-02：留档库读失败是服务端错误（500），不是客户端参数错（400）；
 // 响应里也不能带内部错误原文（可能含表名/路径）。
 func TestConsoleDataFailures(t *testing.T) {
 	boom := fmt.Errorf("db down: /var/lib/codefree/db.sqlite")

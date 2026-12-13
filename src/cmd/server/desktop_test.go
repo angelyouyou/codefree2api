@@ -16,7 +16,7 @@ import (
 )
 
 // 控制台地址推导：通配监听地址必须换成回环地址，端口取实际监听值。
-func TestConsoleURL_UC_WIN_01(t *testing.T) {
+func TestConsoleURL_TC_WIN_01(t *testing.T) {
 	cases := []struct {
 		name       string
 		listenAddr string
@@ -39,7 +39,7 @@ func TestConsoleURL_UC_WIN_01(t *testing.T) {
 }
 
 // 菜单内容来自 internal/desktop，cmd 层只负责把它和运行时状态拼起来。
-func TestMenuFor_UC_MAC_01(t *testing.T) {
+func TestMenuFor_TC_MAC_01(t *testing.T) {
 	cfg := desktopConfig{ConsoleURL: "http://127.0.0.1:8787/console/", Version: "1.2.3"}
 	menu := menuFor(cfg, "authorized", true)
 	if len(menu.Items) == 0 {
@@ -71,7 +71,7 @@ func TestMenuFor_UC_MAC_01(t *testing.T) {
 }
 
 // 无 GUI 构建里 Run 必须立即返回；带 GUI 的构建则跳过（它会阻塞跑消息循环）。
-func TestStubDesktopRunReturnsImmediately_UC_BLD_04(t *testing.T) {
+func TestStubDesktopRunReturnsImmediately_TC_BLD_04(t *testing.T) {
 	shell := newDesktop(desktopConfig{Version: "test"})
 	// 先判 Enabled 再动 setter：带桌面外壳的构建里 SetAuthStatus/SetAutostart 会去碰窗口系统
 	// （macOS 上是 dispatch 到主线程改 NSMenu），从测试 goroutine 里调用属于越界使用。
@@ -103,7 +103,7 @@ type autostartPrintCase struct {
 	wantErr     []string
 }
 
-// autostartPrintCases 是 TestPrintAutostartIfRequested_UC_MAC_03 的用例表。
+// autostartPrintCases 是 TestPrintAutostartIfRequested_TC_MAC_03 的用例表。
 // 放到包级是为了让用例函数只表达"逐项断言"，不被几十行数据淹没。
 var autostartPrintCases = []autostartPrintCase{
 	{
@@ -147,7 +147,7 @@ var autostartPrintCases = []autostartPrintCase{
 
 // -print-autostart 的输出就是部署脚本写进系统的内容，因此必须逐项断言：
 // 包脚本一旦拿到空配置，用户看到的是"开机自启已开启"但系统里什么都没有。
-func TestPrintAutostartIfRequested_UC_MAC_03(t *testing.T) {
+func TestPrintAutostartIfRequested_TC_MAC_03(t *testing.T) {
 	for _, tc := range autostartPrintCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer

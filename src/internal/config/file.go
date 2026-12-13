@@ -43,7 +43,7 @@ type fileConfig struct {
 // loadFile 读取并稀疏合并配置文件。
 //
 // explicit=false 时文件缺失属正常（默认路径可能尚未创建）；explicit=true 时必须存在，
-// 否则返回 ErrConfigNotFound，避免"以为加载了配置其实没加载"（UC-CFG-10）。
+// 否则返回 ErrConfigNotFound，避免"以为加载了配置其实没加载"（TC-CFG-10）。
 func (c *Config) loadFile(path string, explicit bool) error {
 	raw, missing, err := readConfigFile(path, explicit)
 	if err != nil {
@@ -93,7 +93,7 @@ func decodeFileConfig(path string, raw []byte) (*fileConfig, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, nil
 		}
-		// yaml.v3 的错误信息自带 "line N"，与文件路径一起给出定位（UC-CFG-09）
+		// yaml.v3 的错误信息自带 "line N"，与文件路径一起给出定位（TC-CFG-09）
 		return nil, fmt.Errorf("解析配置文件 %s 失败: %w", path, err)
 	}
 	return &fc, nil

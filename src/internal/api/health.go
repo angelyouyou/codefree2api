@@ -4,7 +4,7 @@
 //   - 不返回任何 token、也不返回提示词内容；
 //   - 字段集与前端 app.js 的消费点一一对应（status/database/auth_*/concurrency/
 //     response_retention），少一个字段前端就显示 "--"；
-//   - gateway_auth_required 只在开启网关鉴权时出现（UC-AUT-01/03 的硬性要求），
+//   - gateway_auth_required 只在开启网关鉴权时出现（TC-AUT-01/03 的硬性要求），
 //     未开启时该键**必须缺席**而不是 false；
 //   - 未就绪返回 503（§6.2 "未就绪 503"），让客户端与探针能区分"进程活着"与"能用"。
 

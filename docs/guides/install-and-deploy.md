@@ -376,7 +376,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 
 | 项 | Windows | macOS |
 |---|---|---|
-| 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、UC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
+| 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、TC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 计划任务/启动文件夹，已验 | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
 | 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<ver>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |

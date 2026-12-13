@@ -48,7 +48,7 @@ done < <(find . \( -type d \( "${prune_args[@]}" \) \) -prune -o -type f \( "${n
 # 1b) *.ps1 的 BOM 不是"可选"：Windows PowerShell 5.1 没有 BOM 就按 ANSI(cp936) 解码，
 #     含中文注释的脚本会乱码到"引号/大括号被吃掉"，报 "Missing closing '}'"。
 #     本轮就真踩了：批量改路径时用 Python 重写 package.ps1，BOM 被静默丢掉，本机全绿、
-#     Windows 上 UC-BLD-03/UC-WIN-02 连片红。判据：含非 ASCII 字节就必须带 BOM。
+#     Windows 上 TC-BLD-03/TC-WIN-02 连片红。判据：含非 ASCII 字节就必须带 BOM。
 while IFS= read -r -d '' f; do
   if [ "$(head -c 3 "$f" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
     continue

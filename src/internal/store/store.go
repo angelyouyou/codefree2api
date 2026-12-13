@@ -7,7 +7,7 @@
 // 并发模型：WAL 模式 + `busy_timeout`。读不阻塞写、写之间靠 busy_timeout 排队，
 // 对"本机 ≤8 并发请求"这种负载足够；不引入连接池调优，也不做应用层写锁。
 //
-// 错误处理原则（UC-OPS-02）：库文件损坏/不可写时**返回可操作的中文错误**，
+// 错误处理原则（TC-OPS-02）：库文件损坏/不可写时**返回可操作的中文错误**，
 // 明确告诉用户"改名后重启会重建"，绝不 panic、不进入重启循环。
 
 package store
@@ -30,7 +30,7 @@ import (
 
 // 分页与清理的默认参数。
 const (
-	// DefaultPageSize 是分页默认条数（UC-STO-01 用 50 一页）。
+	// DefaultPageSize 是分页默认条数（TC-STO-01 用 50 一页）。
 	DefaultPageSize = 50
 	// MaxPageSize 是单页上限，防止一次导出把库读爆。
 	MaxPageSize = 200
@@ -411,7 +411,7 @@ func dsn(path string) string {
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "busy_timeout("+strconv.FormatInt(busyTimeout.Milliseconds(), 10)+")")
-	// 外键必须显式打开：SQLite 默认关闭，否则 ON DELETE CASCADE 形同虚设（UC-STO-02）。
+	// 外键必须显式打开：SQLite 默认关闭，否则 ON DELETE CASCADE 形同虚设（TC-STO-02）。
 	q.Add("_pragma", "foreign_keys(1)")
 	// 必须补上前导斜杠：Windows 的绝对路径是 "C:/…"，直接塞进 url.URL 会生成
 	// "file://C:/…"，驱动会把 "C:" 当成 host 报 "invalid uri authority: C:"。
@@ -634,7 +634,7 @@ func (s *Store) Chain(id string) ([]StoredResponse, error) {
 	return out, nil
 }
 
-// Delete 删除一条留档；子记录由外键 ON DELETE CASCADE 一并删除（UC-STO-02）。
+// Delete 删除一条留档；子记录由外键 ON DELETE CASCADE 一并删除（TC-STO-02）。
 func (s *Store) Delete(id string) error {
 	if _, err := s.db.Exec(sqlDeleteResponse, id); err != nil {
 		return fmt.Errorf("删除留档失败：%w", err)
@@ -649,7 +649,7 @@ var ErrInvalidCursor = errors.New("分页游标无效")
 // ListResponses 按时间倒序分页；cursor 为空表示第一页。
 //
 // 采用 keyset 分页（(created_at, id) 严格小于游标），而不是 OFFSET：
-// 分页过程中有新留档写入时，OFFSET 会出现重复/漏项，keyset 不会（UC-STO-01）。
+// 分页过程中有新留档写入时，OFFSET 会出现重复/漏项，keyset 不会（TC-STO-01）。
 func (s *Store) ListResponses(limit int, cursor string) ([]StoredResponse, string, error) {
 	limit = clampPageLimit(limit)
 	bound, err := parseResponsePageBound(cursor)

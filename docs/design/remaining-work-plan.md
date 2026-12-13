@@ -23,53 +23,53 @@
 | 编号 | 内容 | 为什么本轮不做 | 关闭条件 |
 |---|---|---|---|
 | IR-005 / SR-005-02 / AR-005-02 / A-13 / T-M1-02 | codefree-o 自动导入（读 `codefree.json`、解密 refresh token、无则降级 oauth） | — | ✅ 已实现（v1.30）：密钥从混淆包解出（`SHA-256("codefree-o-refresh-token-local-encryption-key-v1")` + AES-256-GCM），真实样本解出令牌并向上游换回 200；`import_local_auth` 默认仍为 false（导入会消耗 codefree-o 的刷新令牌）。详见《设计文档》§5.5.6 |
-| IR-013 / SR-013-02 / AR-013-02 / A-31 / UC-MAC-01/02/03 / T-M5-01 | macOS 菜单栏 `NSStatusItem`（无 Dock、模板图标、`open` 控制台） | 需要 macOS SDK + cgo，Windows 上连编译都做不到（R-12 已定「有 Mac 时再做」） | ✅ 已实现（v1.29.7）：`desktop_darwin.go/.m/.h` + `desktop_selftest_darwin.go`；macOS CI 上 `CGO_ENABLED=1` 构建 + 8 项自检。剩余只有真机人眼项 |
+| IR-013 / SR-013-02 / AR-013-02 / A-31 / TC-MAC-01/02/03 / T-M5-01 | macOS 菜单栏 `NSStatusItem`（无 Dock、模板图标、`open` 控制台） | 需要 macOS SDK + cgo，Windows 上连编译都做不到（R-12 已定「有 Mac 时再做」） | ✅ 已实现（v1.29.7）：`desktop_darwin.go/.m/.h` + `desktop_selftest_darwin.go`；macOS CI 上 `CGO_ENABLED=1` 构建 + 8 项自检。剩余只有真机人眼项 |
 
 ### 1.2 能在本机/CI 验证的（本轮实现，4 项）
 
 | # | 欠账 | 本轮做法 | 关闭的 RTM 条目 |
 |---|---|---|---|
-| 1 | 「控制台只在 jsdom 里测过，真实浏览器没跑」 | 新增 `scripts/gates/check-console-browser.py`：起真服务，用本机 Edge/Chrome 无头加载 `/console/`，断言「JS 真跑完了」（加载占位被替换掉、活动列表有内容） | SR-007-01、A-17 的「真实浏览器未测」；UC-UI-08 的 Edge 侧 |
-| 2 | 「干净机器上解压即跑」只差复验 | 新增 `scripts/gates/check-pe-imports.py`：解析 PE 导入表，断言**只依赖系统 DLL**（没有 `vcruntime*`、`msvcp*`、`api-ms-win-crt*`） | UC-BLD-03 / A-45 的「无 VC 运行库」一半 |
-| 3 | 链式回填「跨进程重启未测」、清理「跨重启未验」、留档「120 条未压测」 | 新增 `scripts/gates/check-restart.py`：同一数据目录起→停→起，断言 `previous_response_id` 链仍在、过期留档被清、120 条分页逐页走完 | SR-002-02、SR-010-02、A-27、UC-STO-01 |
-| 4 | 「`-race` 跑不了（本机无 C 编译器）」 | 核查 CI 配置后发现 `build` job 的**三平台矩阵早在跑 `go test ./... -race -count=1`**，所以本轮不是新增 job，而是把这条事实写进台账；本机确实没有 gcc，如实标「只有 CI 验」 | IR-016、A-35、UC-OPS-03 |
+| 1 | 「控制台只在 jsdom 里测过，真实浏览器没跑」 | 新增 `scripts/gates/check-console-browser.py`：起真服务，用本机 Edge/Chrome 无头加载 `/console/`，断言「JS 真跑完了」（加载占位被替换掉、活动列表有内容） | SR-007-01、A-17 的「真实浏览器未测」；TC-UI-08 的 Edge 侧 |
+| 2 | 「干净机器上解压即跑」只差复验 | 新增 `scripts/gates/check-pe-imports.py`：解析 PE 导入表，断言**只依赖系统 DLL**（没有 `vcruntime*`、`msvcp*`、`api-ms-win-crt*`） | TC-BLD-03 / A-45 的「无 VC 运行库」一半 |
+| 3 | 链式回填「跨进程重启未测」、清理「跨重启未验」、留档「120 条未压测」 | 新增 `scripts/gates/check-restart.py`：同一数据目录起→停→起，断言 `previous_response_id` 链仍在、过期留档被清、120 条分页逐页走完 | SR-002-02、SR-010-02、A-27、TC-STO-01 |
+| 4 | 「`-race` 跑不了（本机无 C 编译器）」 | 核查 CI 配置后发现 `build` job 的**三平台矩阵早在跑 `go test ./... -race -count=1`**，所以本轮不是新增 job，而是把这条事实写进台账；本机确实没有 gcc，如实标「只有 CI 验」 | IR-016、A-35、TC-OPS-03 |
 
 ### 1.3 只能等机器的（7 项，本轮只更新台账）
 
-UC-MAC-04（`.app` 的 stop 脚本）、UC-MAC-05 + SR-018-03 + A-43（`launchctl` 真加载）、
-UC-MAC-06/07（DMG 出包与离线降级）、SR-007-02 + A-18 + UC-UI-08 的 Safari 侧。
+TC-MAC-04（`.app` 的 stop 脚本）、TC-MAC-05 + SR-018-03 + A-43（`launchctl` 真加载）、
+TC-MAC-06/07（DMG 出包与离线降级）、SR-007-02 + A-18 + TC-UI-08 的 Safari 侧。
 
-> **v1.31.2 已关闭（首次双平台真跑，run `49071100389`）**：SR-019-01/02 + UC-DIFF-06 + A-44 + IR-019
+> **v1.31.2 已关闭（首次双平台真跑，run `49071100389`）**：SR-019-01/02 + TC-DIFF-06 + A-44 + IR-019
 > （两侧各跑同一份 128 条登记表，**一致 104 / 不一致 0**；三平台 32 例黑盒矩阵**一致 64 项比较 / 不一致 0**）、
-> SR-013-01 + A-30 + UC-BLD-02（darwin/amd64 产物在 arm64 runner 上经 Rosetta 2 真跑通过）、
-> SR-014-01 + A-32 + UC-MIG-01/03（Windows↔macOS 交换数据目录，两个方向都过）。
+> SR-013-01 + A-30 + TC-BLD-02（darwin/amd64 产物在 arm64 runner 上经 Rosetta 2 真跑通过）、
+> SR-014-01 + A-32 + TC-MIG-01/03（Windows↔macOS 交换数据目录，两个方向都过）。
 >
-> v1.31 移出：SR-019-01/02 + UC-DIFF-06 + A-44 + IR-019（双平台 128 条一致）、
-> SR-013-01 + A-30 + UC-BLD-02（另外三个产物的运行时）、**SR-014-01 + A-32 + UC-MIG-01/03
+> v1.31 移出：SR-019-01/02 + TC-DIFF-06 + A-44 + IR-019（双平台 128 条一致）、
+> SR-013-01 + A-30 + TC-BLD-02（另外三个产物的运行时）、**SR-014-01 + A-32 + TC-MIG-01/03
 > （Windows↔macOS 互拷）**——它们不再是"等机器"，而是"等一次真跑"：GitHub Actions 上就有
 > macOS runner，缺的是流水线而不是机器。迁移那项的做法是**两台 runner 交换数据目录**
 > （Windows 导出 → macOS 解包启动，反向再来一遍），不是"等一台 Mac 放在手边"，见《设计文档》§18.12。
 >
-> 仍在表里的一项：UC-MIG-03 的「ACL 自动修正」（迁过来的目录权限不对时自动修好）。
+> 仍在表里的一项：TC-MIG-03 的「ACL 自动修正」（迁过来的目录权限不对时自动修好）。
 > 迁移能跑通不等于权限能自动修好，这条属 R-12/§19.5，**不随 SR-014-01 关闭**。
 
 **处置**：不写「进行中」这种假状态；保持 `⏸ 等待环境` 并在本文件登记「要什么机器」。
 CI 的 `desktop-macos-latest` job 现在会**真的**在 macOS 上 `CGO_ENABLED=1` 构建菜单栏并跑 8 项自检（v1.29.7 落地）——
-它就能顺手验掉 UC-MAC-01/02/03，这是本轮之后最省力的路径。
+它就能顺手验掉 TC-MAC-01/02/03，这是本轮之后最省力的路径。
 
 ### 1.4 等人眼 / 等资质的（5 项，本轮只更新台账）
 
 | 项 | 为什么机器替不了 |
 |---|---|
 | Windows §9.6 四步（图标观感、菜单观感、点击效果、注销重登） | 「好看不好看」「点了有没有反应」是人眼判断；机器只能验到「句柄非默认、菜单项一致」 |
-| A-45 / UC-BLD-03 干净机器整包跑 | CI runner 是干净机器，但它不会双击；本轮把「依赖」这一半机器化（见 1.2-#2） |
-| UC-MAC-06 DMG 外观、Finder 图标观感 | 需要 macOS + 人眼 |
+| A-45 / TC-BLD-03 干净机器整包跑 | CI runner 是干净机器，但它不会双击；本轮把「依赖」这一半机器化（见 1.2-#2） |
+| TC-MAC-06 DMG 外观、Finder 图标观感 | 需要 macOS + 人眼 |
 | Windows Authenticode 签名 | 需要代码签名证书（要买/要企业资质） |
 | macOS `codesign` + notarization | 需要 Apple Developer 账号（$99/年） |
 
-**本轮从本表移出的三项**：`IR-015 / UC-SEC-04 防火墙入站规则`、`IR-010 / SR-010-02 / A-27
+**本轮从本表移出的三项**：`IR-015 / TC-SEC-04 防火墙入站规则`、`IR-010 / SR-010-02 / A-27
 长跑与留档清理`（v1.31 的 `scripts/gates/check-soak.py`：限速压 20 s、808 次请求 0 失败、168h/1s 双对照，
-见《设计文档》§18.11）、`IR-014 / SR-014-01 / A-32 / UC-MIG-01,03 跨平台迁移`
+见《设计文档》§18.11）、`IR-014 / SR-014-01 / A-32 / TC-MIG-01,03 跨平台迁移`
 （两台 runner 交换数据目录，见 §18.12）。第一项原判断是「要管理员、进程内做不了」——
 前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了原判断是「要管理员、进程内做不了」——
 前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了
@@ -81,16 +81,16 @@ Linux 的 ufw 文案已随 Linux 支持一并删除（ADR-0005）。
 
 ### 1.5 一条曾被误当「已通过」的项——现已真跑关闭
 
-**IR-019 曾是 `❌ 未达成`，不是「差不多」**：128 条 UC 只在 windows/amd64 上跑满过（107 条可执行
-检查全过、`blocked` 清零），macOS 侧的 `UC-DIFF-06` 从未执行。
+**IR-019 曾是 `❌ 未达成`，不是「差不多」**：128 条 TC 只在 windows/amd64 上跑满过（107 条可执行
+检查全过、`blocked` 清零），macOS 侧的 `TC-DIFF-06` 从未执行。
 
-**v1.31.2 结果**（run `49071100389`，14 个 job 全绿）：UC 逐条对拍 **一致 104 / 不一致 0 /
+**v1.31.2 结果**（run `49071100389`，14 个 job 全绿）：TC 逐条对拍 **一致 104 / 不一致 0 /
 未对拍 5 / 仅单平台 6**；黑盒响应矩阵 **一致 64 项字段比较 / 不一致 0 / 缺用例 0**。
-"未对拍 5 条"（`UC-BLD-02`、`UC-MAC-07`、`UC-MIG-01,02,03`）在登记表里标的是"不可自动化"，
+"未对拍 5 条"（`TC-BLD-02`、`TC-MAC-07`、`TC-MIG-01,02,03`）在登记表里标的是"不可自动化"，
 两侧都没执行，所以记未对拍而**不折算成一致**——这正是这条判据的意义。
 
 v1.31 核对后发现，卡住它的不是"没有 macOS 机器"——CI 里一直有 macOS runner——而是**没有任何一步
-把两台机器的结果放在一起相减**。于是补齐三段流水线（`uc-coverage.py --run --json` 采集两侧快照、
+把两台机器的结果放在一起相减**。于是补齐三段流水线（`coverage.py --run --json` 采集两侧快照、
 CI 新增 `coverage-macos` 作业、`parity` 作业相减），并把同一份 32 例黑盒矩阵在三个平台上各跑一遍
 再比。详见《设计文档》§18.9 与 `docs/reports/platform-parity.md`。本机只能出「未对拍」分支
 （退出码 3），这不是漏跑。

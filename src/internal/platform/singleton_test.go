@@ -33,7 +33,7 @@ func TestSingletonRejectsSecondAcquire(t *testing.T) {
 	if !errors.Is(err, ErrAlreadyRunning) {
 		t.Fatalf("应为 ErrAlreadyRunning，实际 %v", err)
 	}
-	// 错误文案要能指导用户（UC-OPS-07 要求"可读中文原因"）。
+	// 错误文案要能指导用户（TC-OPS-07 要求"可读中文原因"）。
 	for _, want := range []string{"实例", "数据目录"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("错误文案缺少 %q：%v", want, err)

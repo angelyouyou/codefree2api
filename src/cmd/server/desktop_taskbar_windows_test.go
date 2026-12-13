@@ -13,10 +13,10 @@ import (
 	"testing"
 )
 
-// TestResolveTaskbarCreatedMessage_UC_WIN_01 断言：RegisterWindowMessageW("TaskbarCreated") 真的返回了
+// TestResolveTaskbarCreatedMessage_TC_WIN_01 断言：RegisterWindowMessageW("TaskbarCreated") 真的返回了
 // 非零编号，且重复调用拿到同一个值（注册消息编号是系统分配的，写死常量会错）。
 // 若这里拿到 0，任务栏重建的处理分支就是死代码——那正是修复前的状态。
-func TestResolveTaskbarCreatedMessage_UC_WIN_01(t *testing.T) {
+func TestResolveTaskbarCreatedMessage_TC_WIN_01(t *testing.T) {
 	first := resolveTaskbarCreatedMessage()
 	if first == 0 {
 		t.Fatal("RegisterWindowMessageW(\"TaskbarCreated\") 返回 0：任务栏重建后图标不会自动恢复")
@@ -29,9 +29,9 @@ func TestResolveTaskbarCreatedMessage_UC_WIN_01(t *testing.T) {
 	}
 }
 
-// TestReAddIcon_NoWindowIsNoop_UC_WIN_01 断言：窗口还没建起来（hwnd==0）时 reAddIcon 直接返回，
+// TestReAddIcon_NoWindowIsNoop_TC_WIN_01 断言：窗口还没建起来（hwnd==0）时 reAddIcon 直接返回，
 // 不调 Shell_NotifyIcon、不 panic。窗口过程可能在 Run 建窗口前收到广播，这条路径必须安全。
-func TestReAddIcon_NoWindowIsNoop_UC_WIN_01(t *testing.T) {
+func TestReAddIcon_NoWindowIsNoop_TC_WIN_01(t *testing.T) {
 	tray := &windowsTray{cfg: desktopConfig{Version: version, AuthStatus: "test"}, auth: "test"}
 	tray.reAddIcon() // 不该 panic；没有窗口就没有可登记的对象
 }

@@ -3,8 +3,8 @@
 > 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建产物与桌面集成层**。
-> 文档版本：v2.6（2026-12-13，文档结构轮：补附录 A 修订记录 / 附录 B 术语表 / 附录 C 文档地图，
-> 并把正文路径与步数校准到当前布局——`dist/{bin,staging,reports,release}` 四桶、`packaging/` 命名、门禁 43 步）
+> 文档版本：v2.7（2026-12-13，用例编号 `UC-*` → `TC-*`（Test Case）；§9.6 记录 macOS 菜单栏图标
+> 已由用户真机确认；覆盖报告命令与产物名去掉编号前缀（`make coverage` / `coverage.py`））
 > 历史版本见[附录 A](#附录-a修订记录)；逐轮项目变更（v1.x）的权威记录在
 > [需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
 
@@ -26,7 +26,7 @@
 
 - **语言中立**：核心代码（api/model/store/upstream/config）100% 平台无关，禁用任何平台 API；
 - **差异收敛到三处**：① 桌面集成（`desktop_*.go` / 通知，构建标签隔离）；② 数据目录解析（§4.3 按平台默认值）；③ 构建与打包（§11 产物矩阵）；
-- **行为对齐**：两平台的 API 行为、配置语义、控制台、setup.sh 完全一致——同一份 UC 用例双平台执行。
+- **行为对齐**：两平台的 API 行为、配置语义、控制台、setup.sh 完全一致——同一份 TC 用例双平台执行。
 
 ### 1.3 不在本版范围
 
@@ -185,10 +185,10 @@ codefree2api/
 | `src/internal/platform/datadir.go` | `DataDir()` 三级探测（返回 `(dir, fallback, err)`）、`ExecutableDir()`（EvalSymlinks 解软链）、`EnsureDir()`（`MkdirAll 0700`，空路径返回 `ErrNoDataDir`） | 4 个用例（默认目录绝对性/回退目录名/0700 权限/幂等/空路径错误/可执行目录真实性） | 已实现 |
 | `datadir_windows.go` / `_darwin.go` / `_other.go` | Windows `%APPDATA%\codefree2api`；macOS `~/Library/Application Support/codefree2api`；**其他平台（含 Linux）`platformSupported()=false`，`DataDir()` 返回 `ErrUnsupportedPlatform`**（`_linux.go` 已于 ADR-0005 删除） | 两平台真跑；`TestPlatformSupportedOnlyDeliveredOS` 钉住交付范围；其他平台只验可编译——**拒绝启动那条分支没有机器执行**（Linux 已退出 CI），属代码审查保证 | 已实现 |
 | `src/internal/config/config.go` | `AuthMode` 三态、11 个默认常量、`Config` 全字段 + `sources`/`notes`/`warnings`、`Load/LoadWith` 七步流水线、`GatewayAuthRequired()` | 25 个用例；语句覆盖率 **84.9%** | 已实现 |
-| `src/internal/config/file.go` | 指针字段稀疏视图（**不含任何 token 字段**）、`KnownFields(true)` 拒绝未知键、相对路径按配置文件目录解析 | UC-CFG-04/06/09 + 未知键/相对路径用例 | 已实现 |
-| `src/internal/config/env.go` | 11 个环境变量，空串视作未设置，`MAX_CONCURRENT` 强制整数 | UC-CFG-03/05 + 优先级矩阵用例 | 已实现 |
-| `src/internal/config/flags.go` | 14 个 flag（含仅作显式声明的 `-desktop`），`isSet` 语义保证"只有显式给出的 flag 才覆盖"，`response-retention` 接受 `168h` 或裸小时数 | UC-CFG-03 + flag 解析/未知 flag 用例 | 已实现 |
-| `src/internal/config/validate.go` | 枚举、https（loopback 例外）、`net.SplitHostPort`、非回环无 `api_key` 的"无鉴权暴露"告警；`Validate` **幂等**（每次由 `notes` 重建 `warnings`） | UC-CFG-01/02/07/08 + 幂等用例 | 已实现 |
+| `src/internal/config/file.go` | 指针字段稀疏视图（**不含任何 token 字段**）、`KnownFields(true)` 拒绝未知键、相对路径按配置文件目录解析 | TC-CFG-04/06/09 + 未知键/相对路径用例 | 已实现 |
+| `src/internal/config/env.go` | 11 个环境变量，空串视作未设置，`MAX_CONCURRENT` 强制整数 | TC-CFG-03/05 + 优先级矩阵用例 | 已实现 |
+| `src/internal/config/flags.go` | 14 个 flag（含仅作显式声明的 `-desktop`），`isSet` 语义保证"只有显式给出的 flag 才覆盖"，`response-retention` 接受 `168h` 或裸小时数 | TC-CFG-03 + flag 解析/未知 flag 用例 | 已实现 |
+| `src/internal/config/validate.go` | 枚举、https（loopback 例外）、`net.SplitHostPort`、非回环无 `api_key` 的"无鉴权暴露"告警；`Validate` **幂等**（每次由 `notes` 重建 `warnings`） | TC-CFG-01/02/07/08 + 幂等用例 | 已实现 |
 
 **分层修正（重要）**：初版 `config` 直接 `import "codefree2api/internal/platform"`，违反 §14.2 "核心包不得依赖平台实现"（CI 的 `platform-isolation` job 会红）。已改为：
 - `Options.DataDirFunc` 注入平台探测（默认回落为包内 `fallbackDataDir()`，用 `os.UserConfigDir()`，**不 import platform**）；
@@ -204,7 +204,7 @@ codefree2api/
 | 包/文件 | 内容 | 验证方式 | 状态 |
 |---|---|---|---|
 | `src/cmd/server/main.go` | 极薄入口：`version` 变量（供 `-X main.version` 注入）、`os.Exit(run(...))`；退出码 0/1/2 约定 | 用例覆盖 `run` 的各分支 | 已实现 |
-| `src/cmd/server/run.go` | 装配流水线：preflight → `config.LoadWith`（注入 `platform.DataDir`/`EnsureDir`）→ 横幅 → `api.New` → **先 `net.Listen` 再 `Serve`**（把端口冲突变成可读提示，UC-OPS-04）→ `signal.NotifyContext` → `Shutdown`（10s 上限） | `TestRunLifecycle`：进程内起真实监听 → 请求 → 取消 context → 断言退出码 0 且端口已释放；`TestRunReleasesListenerAfterStop`；`TestRunReportsPortInUse`（Windows 上真实撞 WSAEADDRINUSE） | 已实现 |
+| `src/cmd/server/run.go` | 装配流水线：preflight → `config.LoadWith`（注入 `platform.DataDir`/`EnsureDir`）→ 横幅 → `api.New` → **先 `net.Listen` 再 `Serve`**（把端口冲突变成可读提示，TC-OPS-04）→ `signal.NotifyContext` → `Shutdown`（10s 上限） | `TestRunLifecycle`：进程内起真实监听 → 请求 → 取消 context → 断言退出码 0 且端口已释放；`TestRunReleasesListenerAfterStop`；`TestRunReportsPortInUse`（Windows 上真实撞 WSAEADDRINUSE） | 已实现 |
 | `src/cmd/server/banner.go` | 启动横幅：版本/平台、监听地址、控制台 URL（`0.0.0.0` 自动换 `127.0.0.1`）、**数据目录及其来源**、配置文件是否真读到、授权模式、并发上限、留档保留期、网关鉴权状态；末尾原样输出 `Config.Warnings()` | `TestBannerReportsSourcesAndWarnings` 用真实 `LoadWith` 生成配置后断言每一项 | 已实现 |
 | `src/cmd/server/addrinuse_{windows,unix}.go` | 端口占用判定 + **占用者 PID**：Windows 用 `WSAEADDRINUSE(10048)`（`syscall.EADDRINUSE` 在 Windows 上与 WSA 错误码不等价）并以 `iphlpapi.GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` 查 PID；Unix 用 `errors.Is(err, syscall.EADDRINUSE)` 并以 `lsof -nP -iTCP:<port> -sTCP:LISTEN -t` 查 PID | Windows：`TestListenerPID_FindsSelf/WildcardAddr/NoListener/RejectsBadAddr/TestNTOHS` 5 例 + `TestRunReportsPortInUse` 断言 stderr 里 PID 等于真实占用进程；Unix 的 lsof 分支**本机未实测**（仅交叉编译） | 已实现 |
 | `src/internal/api/server.go` | `Options`（Config/Console/DatabaseStatus/AuthInfo/ActiveRequests/Now 全部可注入）、`New` 校验、`routes()` 用 Go 1.22 方法路由；`/{$}` 精确匹配根路径 | 13 个用例 | 已实现 |
@@ -237,7 +237,7 @@ codefree2api/
 
 **日志实测（2026-12-09，`-log-level debug` + `-api-key`）**：`gateway.log` 生成 6 行、**逐行合法 JSON**，`sk-gateway-SECRET-test` 未出现；`/healthz` 记 `debug`（503，bytes 219），`/console/` 200、`/` 302 记 `info`，`/nope` 404 记 `warn`；每行都带 16 位 `request_id` 与 `duration_ms`。写入 `%TEMP%` 的日志文件权限在 Windows 上无法体现 0600（继承 `%APPDATA%` 的按用户 ACL），Unix 上由 `os.OpenFile(..., 0600)` 保证，用例按平台断言。
 
-**留档库实测（2026-12-09，真实二进制）**：`/healthz` 返回 `200` + `"database":"ok"`；数据目录生成 `codefree2api.db`（4 KiB）+ `codefree2api.db-wal`（52 KiB）+ `codefree2api.db-shm`；`gateway.log` 出现 `留档库已就绪 schema_version=1`。故意把库文件写成垃圾文本后启动：**退出码 2**，stderr 为「留档库文件损坏或不是 SQLite 数据库：file is not a database (26)；可将其改名为 codefree2api.db.bak 后重启，网关会重建空库（历史留档会丢失）」——满足 UC-OPS-02「给出明确修复指引、不 panic 循环」。四平台交叉编译（`CGO_ENABLED=0`）：windows/amd64 11.03 MB、darwin/arm64 10.35 MB、darwin/amd64 10.94 MB、linux/amd64 10.93 MB。
+**留档库实测（2026-12-09，真实二进制）**：`/healthz` 返回 `200` + `"database":"ok"`；数据目录生成 `codefree2api.db`（4 KiB）+ `codefree2api.db-wal`（52 KiB）+ `codefree2api.db-shm`；`gateway.log` 出现 `留档库已就绪 schema_version=1`。故意把库文件写成垃圾文本后启动：**退出码 2**，stderr 为「留档库文件损坏或不是 SQLite 数据库：file is not a database (26)；可将其改名为 codefree2api.db.bak 后重启，网关会重建空库（历史留档会丢失）」——满足 TC-OPS-02「给出明确修复指引、不 panic 循环」。四平台交叉编译（`CGO_ENABLED=0`）：windows/amd64 11.03 MB、darwin/arm64 10.35 MB、darwin/amd64 10.94 MB、linux/amd64 10.93 MB。
 
 **与「原版留档库」共存（R-18，v1.21）**：原版的 `codefree2api.db` 是 `responses` / `model_aliases` / `supported_models` / `request_stats` 四表、`user_version=0`；我们的是 `schema_migrations` + `requests`（主键 `id`）。同名同路径的两种库**不能互相迁移**，覆盖安装时把我们的 exe 放进原版文件夹，旧库会被当成"版本超前/结构不符"，最坏情况直接启动失败。做法是**先辨认、再让路**：打开时检查 schema，命中原版结构就
 
@@ -376,7 +376,7 @@ codefree2api/
 | N-06 | 无 `system_fingerprint`；`usage.prompt_tokens_details.audio_tokens` 恒 0 | 对外 API 不输出这两个字段，避免假值 |
 | N-07 | `id` 形如 `chatcmpl-<16hex>`；`object` 为 `chat.completion` / `chat.completion.chunk` | 三协议对外 id 自行生成前缀（`resp_` / `msg_`），见 §6.3/§6.4 |
 
-**由此产生的验收用例**：N-01/N-02 → **UC-CHAT-10**（思维链透传与三别名去重）、N-04 → **UC-CHAT-11**（空 `finish_reason` 结束判定）、N-05 → **UC-CHAT-12**（独立 usage 分片与 `[DONE]`），定义见 §15.4。
+**由此产生的验收用例**：N-01/N-02 → **TC-CHAT-10**（思维链透传与三别名去重）、N-04 → **TC-CHAT-11**（空 `finish_reason` 结束判定）、N-05 → **TC-CHAT-12**（独立 usage 分片与 `[DONE]`），定义见 §15.4。
 
 ### 5.2 请求头（`Client.setHeaders`，v1.3 定稿——两端二进制交叉验证）
 
@@ -648,10 +648,10 @@ data: [DONE]
 **真实账号成功对话（2026-12-12，v1.24）**：修复 cf 令牌链（§5.5.2）后，用真实账号 373814 经本网关
 `POST /v1/chat/completions` 实测**两次 200**：非流式（`max_tokens=16` → `finish_reason=length`，
 `usage.total_tokens=49`，`model=DeepSeek-V4.1-Flash-1017-TokenPlan`）与流式（`stream:true`，2801 B 分片）。
-这条同时把 **UC-CHAT-06**（`max_tokens` 截断由上游决定）从"未验证"变成"已实测"——
+这条同时把 **TC-CHAT-06**（`max_tokens` 截断由上游决定）从"未验证"变成"已实测"——
 截断不是网关造的，是上游按 `max_tokens` 返回 `finish_reason=length`。
 
-> UC-CHAT-05/08/09 已于 2026-12-09 落地并实测，见 §5.6.1。
+> TC-CHAT-05/08/09 已于 2026-12-09 落地并实测，见 §5.6.1。
 
 
 ### 5.5 凭据生命周期
@@ -832,7 +832,7 @@ OAuthCredential {
 "重新登录后复验"）。也就是说"cf 链作废 ⇒ 重登 ⇒ 立即可用"这条唯一恢复路径是**实测走通**的，
 不是推测。
 
-### 5.5.5 凭据文件权限：POSIX `chmod` + Windows DACL（v1.29 闭合 R-18 / UC-OPS-06）
+### 5.5.5 凭据文件权限：POSIX `chmod` + Windows DACL（v1.29 闭合 R-18 / TC-OPS-06）
 
 **要回答的问题**：`codefree-auth.json` 里是 access/refresh/cf 三套令牌，同机的**其他账号**能不能读？
 
@@ -1251,7 +1251,7 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
 
 **仍未验证**：真实 OpenAI SDK 客户端（`openai` npm/pip 的 `responses.create`）直连；`previous_response_id` 跨进程重启（当前由 SQLite 保证，但未做重启后实测）。
 
-> 流式 `function_call` 增量已于 2026-12-09 补齐并实测（UC-RSP-12，事件序见 §5.6.1 末表）。
+> 流式 `function_call` 增量已于 2026-12-09 补齐并实测（TC-RSP-12，事件序见 §5.6.1 末表）。
 
 ### 6.5 错误体双格式
 
@@ -1286,13 +1286,13 @@ type Model struct {
 | 主题 | 决定 | 理由 |
 |---|---|---|
 | 目录来源 | 启动时从 `supported_models` 恢复；库空则用编译期兜底 4 条 | 客户端启动第一件事就是探测模型，此时可能未授权/断网；空列表会被判定"网关不可用" |
-| 兜底内容 | `GLM-5.3-TokenPlan`、`DeepSeek-V4.1-Flash-1017-TokenPlan`、`Qwen3.8-27B-TokenPlan`、`TeleXing4.0-29B-A4B`（逆向实测的 canonical ID 原样） | 与 Windows 版目录一致（UC-MDL-01） |
+| 兜底内容 | `GLM-5.3-TokenPlan`、`DeepSeek-V4.1-Flash-1017-TokenPlan`、`Qwen3.8-27B-TokenPlan`、`TeleXing4.0-29B-A4B`（逆向实测的 canonical ID 原样） | 与 Windows 版目录一致（TC-MDL-01） |
 | 窗口/上限数值 | 上游未同步时**省略**（`omitempty`），不写 0 也不猜 | 错误的 `context_window` 会让客户端提前截断上下文，比缺失更糟 |
 | 存储形态 | `supported_models.model_json` 存**上游原始条目 JSON**，只把 `model_id` 当键 | 上游字段随版本增删（`api_capabilities`/`modalities`…），拆列意味着每次变更都要迁移 |
 | 全量替换 | `Sync` 单事务删旧写新，并写 `__all__` 汇总行（值为 ID 数组） | 残留已下架模型会让客户端拿到上游 404，比缺模型更难排查 |
 | 空目录 | 拒绝同步并保留现有目录 | 上游抖动返回空 `data` 时不能把客户端打成"无模型" |
 | 别名 | 键统一 `lower(trim)`；目标必须在目录内；先落库后改内存 | 死链别名（指向已下架模型）会让错误延后到上游，难以定位 |
-| 解析顺序 | 别名 → canonical；都不中返回 `unknown model` | 与上游错误文本兼容（UC-MDL-04）；未知模型不"原样透传" |
+| 解析顺序 | 别名 → canonical；都不中返回 `unknown model` | 与上游错误文本兼容（TC-MDL-04）；未知模型不"原样透传" |
 | 坏数据 | 单条坏 JSON 跳过并 `Warn`；全部坏才报错 | 一条脏数据不该让整个目录不可用 |
 
 **`GET /v1/models` 响应形状**（对齐 OpenAI + 本项目扩展）：
@@ -1306,7 +1306,7 @@ type Model struct {
 
 **网关鉴权**（§6.1 的落地点）在 `internal/api/models.go`：配置 `api_key` 后 `/v1/*` 要求 `Authorization: Bearer` 或 `x-api-key`，用 `subtle.ConstantTimeCompare` 比较；失败返回 401 与 `{"error":{"message":…,"code":"invalid_api_key"}}`。未配置时放行（本机单用户模式，启动横幅已警告）。
 
-**鉴权覆盖面（有意为之，勿"顺手补上"）**：`requireGatewayAuth` 只挂在 7 个 `/v1/*` 路由处理器上（models、chat/completions、messages、messages/count_tokens、responses 的 POST/GET/DELETE）；`/healthz`、`/console/` 静态资源、`/console/api/*`（含别名写入）、`/auth/codefree/*` **不校验密钥**；`/setup.sh`、`/setup.ps1` 另按 Host 只放行本机来源（通配监听时非回环一律 403，见 `setup_http.go`）。原因：控制台是内嵌的本机调试界面、页面请求不带 `Authorization`，给它加校验等于把入口锁死；上游登录端点则必须能在"还没有密钥"时先联通。代价是：**开了 `api_key` 也不等于可以安全暴露 `/console`**——远程使用请走 SSH 隧道或自建反向代理认证。这条现状由 `TestConsoleStaysOpenWithGatewayAuth` 固定（UC-AUT-04）。
+**鉴权覆盖面（有意为之，勿"顺手补上"）**：`requireGatewayAuth` 只挂在 7 个 `/v1/*` 路由处理器上（models、chat/completions、messages、messages/count_tokens、responses 的 POST/GET/DELETE）；`/healthz`、`/console/` 静态资源、`/console/api/*`（含别名写入）、`/auth/codefree/*` **不校验密钥**；`/setup.sh`、`/setup.ps1` 另按 Host 只放行本机来源（通配监听时非回环一律 403，见 `setup_http.go`）。原因：控制台是内嵌的本机调试界面、页面请求不带 `Authorization`，给它加校验等于把入口锁死；上游登录端点则必须能在"还没有密钥"时先联通。代价是：**开了 `api_key` 也不等于可以安全暴露 `/console`**——远程使用请走 SSH 隧道或自建反向代理认证。这条现状由 `TestConsoleStaysOpenWithGatewayAuth` 固定（TC-AUT-04）。
 
 **未落地**：`/v1/models` 的每小时自动刷新与手动刷新端点（要等 auth + upstream，M1/M3）；`api_capabilities.anthropic_messages` 目前原样留在 `Raw` 里未解析（§6.3 转换层需要时再取）。
 
@@ -1592,7 +1592,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 
 **v1.26 补「任务栏重建后图标自己回来」**：`explorer.exe` 重启（任务管理器结束进程再启动、系统更新、会话解锁）之后，通知区域里所有第三方图标都会消失，因为它们只是 Shell 侧的登记项，不在进程里。Win32 对此的正解是监听系统注册消息 `RegisterWindowMessageW("TaskbarCreated")`——Explorer 重建任务栏时会向所有顶层窗口广播，收到后重新 `Shell_NotifyIconW(NIM_ADD)` 即可。修复前本实现没有订阅这条消息（`grep TaskbarCreated` 为空），所以图标一旦消失只能重启程序。
 
-实现要点三条：① 注册消息编号是**运行期分配**的（`0xC000–0xFFFF` 区段），必须 `RegisterWindowMessageW` 现取，不能写死常量，因此它只能放在 `switch` 之前用 `if` 比对（`case` 只吃编译期常量）；② 重加之前先 `NIM_DELETE`，因为同一个 `hWnd+uID` 重复 `NIM_ADD` 会失败，而删一条不存在的登记只是返回失败、无害；③ 失败一律静默——图标不显示是体验问题，不值得在窗口过程里弹错或让托盘线程崩掉。两条新单测（`-tags desktop`）：`TestResolveTaskbarCreatedMessage_UC_WIN_01` 断言编号非零、落在注册消息区段、重复调用不漂移（拿到 0 就等于这条修复是死代码），`TestReAddIcon_NoWindowIsNoop_UC_WIN_01` 断言窗口未建时是空操作。**边界**：本用例证明不了"Explorer 真的重启后图标回来了"，那要真去结束 `explorer.exe`——留给 §9.6 的人工清单。
+实现要点三条：① 注册消息编号是**运行期分配**的（`0xC000–0xFFFF` 区段），必须 `RegisterWindowMessageW` 现取，不能写死常量，因此它只能放在 `switch` 之前用 `if` 比对（`case` 只吃编译期常量）；② 重加之前先 `NIM_DELETE`，因为同一个 `hWnd+uID` 重复 `NIM_ADD` 会失败，而删一条不存在的登记只是返回失败、无害；③ 失败一律静默——图标不显示是体验问题，不值得在窗口过程里弹错或让托盘线程崩掉。两条新单测（`-tags desktop`）：`TestResolveTaskbarCreatedMessage_TC_WIN_01` 断言编号非零、落在注册消息区段、重复调用不漂移（拿到 0 就等于这条修复是死代码），`TestReAddIcon_NoWindowIsNoop_TC_WIN_01` 断言窗口未建时是空操作。**边界**：本用例证明不了"Explorer 真的重启后图标回来了"，那要真去结束 `explorer.exe`——留给 §9.6 的人工清单。
 
 **哪个产物带托盘，必须分清（v1.26 踩过的坑）**：`dist/bin/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 产物，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/staging/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面外壳已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
 
@@ -1825,7 +1825,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | PE 子系统 | `packaging/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 6 个条目、带 `.sha256` |
 | 安装包（Inno Setup 7.1） | `packaging/windows/build-installer.ps1` + `scripts/gates/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 17 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程；`-Arch amd64/arm64` 各出一份，arm64 包按 `ArchitecturesAllowed=arm64` 只许原生 ARM64 安装，端到端装/卸仍只验 amd64 |
 | 自启（真实创建） | `-apply-autostart on` → `off` | 计划任务被拒（Access denied）→ 写 `启动\codefree2api.cmd`；`off` 后文件消失；`status` 报"未开启" |
-| 菜单模型/plist/参数 | `go test ./internal/desktop ./cmd/server` | 8 例全通过（含 `TestLaunchdPlist_UC_MAC_03`、`TestScheduledTaskArgs_UC_WIN_03`） |
+| 菜单模型/plist/参数 | `go test ./internal/desktop ./cmd/server` | 8 例全通过（含 `TestLaunchdPlist_TC_MAC_03`、`TestScheduledTaskArgs_TC_WIN_03`） |
 | macOS 打包脚本 | `bash packaging/macos/bundle.sh --dry-run` | 输出应用包结构与 Info.plist；非 macOS 真跑时明确报错退出（退出码 2） |
 | macOS 自启逻辑 | `go test ./internal/autostart`（Windows 上跑） | 8 例全过：写 plist/命令顺序 `unload→load -w`/加载失败保留文件并带路径/幂等关闭/状态需文件+launchctl 双确认 |
 | **托盘自检（机器可判定）** | 打包版 `codefree2api-server.exe -desktop-selftest` | **9/9 通过**：`Shell_NotifyIconGetRect` 返回 S_OK 且给出屏幕坐标（某一轮实测 `(3142,1736)-(3222,1832)`，句柄与坐标每轮都不同，故只作样例）；`hIcon`（实测 `0x1b9065d`）与系统默认图标 `0x1002b` 不同（证明用的是自带 `.ico`）；提示文字 31/128 个 UTF-16 单元；`GetMenuItemCount=8` 与模型一致（v1.21 新增「打开日志」）；`GetMenuStringW`+`GetMenuState` 逐项比对文案/置灰/勾选/分隔符全一致；全部 6 个动作 ID（含置灰的只读状态行）在派发表里齐全——期望集合**从菜单模型推导**而非手抄（手抄会在加项时漏掉，v1.21 加「打开日志」时就差点让这条变成假通过）；命令表在弹菜单前已就绪且与弹菜单那份完全一致（`DeepEqual`）；`NIM_DELETE` 后同一接口查不到（**负向对照**，证明第 1 条不是恒真） |
@@ -1849,11 +1849,11 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 - macOS 侧的一切运行时行为：`.app` 双击、`launchctl load`、DMG 挂载、codesign、菜单栏；
 - Windows ARM64 与 macOS 二进制运行、`-race` 下的托盘代码。
 
-### 9.6 桌面外壳人工验收清单（尚未勾选）
+### 9.6 桌面外壳人工验收清单（Windows 待勾选；macOS 菜单栏图标 2026-12-13 已确认）
 
 在 Windows 桌面上按顺序做一遍。**"机器已验"不等于"人已验"**：右列标 ✅ 的项由
 `-desktop-selftest` 或冒烟脚本证明过机制，但"看起来对不对/点了有没有反应"仍需人做一遍；
-全部做完才能把 `UC-WIN-01` 从 `partial` 改成 `auto`。
+全部做完才能把 `TC-WIN-01` 从 `partial` 改成 `auto`。
 
 | # | 步骤 | 机器已验部分 | 仍需人工 |
 | --- | --- | --- | --- |
@@ -1862,7 +1862,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 3 | 右键：菜单八项、顺序与置灰与 §9.2 一致；"授权状态"不可点 | ✅ 读回真 HMENU 逐项比对（8 项、文案、`MF_GRAYED`、`MF_CHECKED`、分隔符） | 弹出的观感与点击命中 |
 | 4 | 点"打开控制台"：默认浏览器打开 `http://127.0.0.1:7864/console/` | ✅ 动作已映射到命令 ID、"命令进来就会走到 dispatch"已由投递实验证明（§9.5）；✅ `TestDispatchOpenActions_SendExactTargets` 证明交给 Shell 的就是 `…/console/` 这个串；控制台 URL 由 `/healthz` 同端口的 `/console/` 实测 200 | `ShellExecuteW` 是否把浏览器唤到前台 |
 | 5 | 点"打开数据目录"：资源管理器打开数据目录 | ✅ 同上；✅ 同一个用例同时断言数据目录（含空格/中文）被原样交给 Shell | 资源管理器是否真的打开该目录 |
-| 6 | 点"打开日志"：系统默认程序打开日志文件（与原版托盘同名项对齐） | ✅ 动作在派发表里；✅ 同一个用例断言送出的是**日志文件路径本身**（不是目录）；✅ 未配置日志文件时该项置灰（`TestBuildMenuLogItemDisabledWithoutPath_UC_WIN_01`） | 默认程序是否真的打开、内容是否最新 |
+| 6 | 点"打开日志"：系统默认程序打开日志文件（与原版托盘同名项对齐） | ✅ 动作在派发表里；✅ 同一个用例断言送出的是**日志文件路径本身**（不是目录）；✅ 未配置日志文件时该项置灰（`TestBuildMenuLogItemDisabledWithoutPath_TC_WIN_01`） | 默认程序是否真的打开、内容是否最新 |
 | 7 | 点"开机自动启动"：勾选变化，重开菜单仍保持；注销重登后服务自动起来 | ✅ 勾选位读回一致；✅ 冒烟**投递 toggle 命令**后另一个进程读到状态真的翻转并复原；✅ 冒烟执行"启动"文件夹里的 `.cmd` 后服务真起来 | 注销→重登这个动作本身；菜单弹出时手点的观感 |
 | 8 | 点"退出"：进程结束，日志末行是"从桌面菜单退出"，端口释放 | ✅ 冒烟**投递 quit 命令**后进程自己退出、`exit=0`、端口释放、日志含该行 | 用鼠标从菜单里点这一下 |
 | 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `packaging/icons/app.ico` 逐字节一致（`scripts/gates/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
@@ -1874,6 +1874,10 @@ macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判
 图片背景与 600×400 背景图、`/Applications` 链接。真机上仍需人做的只剩视觉两类：Finder 里的图标观感、
 双击启动后的控制台是否自己打开（DMG 背景图与文字的观感同样只能人眼，但"背景挂没挂上、图标在不在
 指定位置"已经是数值断言）。
+
+**2026-12-13 用户确认**：菜单栏图标在真机上显示正常（此前只有"图标按 `attributedTitle` 挂上"的
+机制证据，见 §9.3）。这勾掉的是"图标看不看得见"，深浅色反相、点击后浏览器是否前置、注销重登自启
+仍属人工项。
 
 ---
 
@@ -1962,7 +1966,7 @@ CREATE TABLE requests(            -- recordRequest
 | 主题 | 实现决定 | 理由 / 用例 |
 |---|---|---|
 | DSN | `file:///<abs>?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)`，路径先 `filepath.ToSlash` 再补前导 `/` | Windows 盘符直接进 `url.URL` 会生成 `file://C:/…`，驱动报 `invalid uri authority: C:`——这是双平台最容易踩的坑，`TestDSNIsUsableOnThisPlatform` 用含空格路径兜住 |
-| 外键 | 显式 `foreign_keys(1)`（SQLite 默认关闭） | 否则 `ON DELETE CASCADE` 形同虚设，删父留孤儿子（UC-STO-02） |
+| 外键 | 显式 `foreign_keys(1)`（SQLite 默认关闭） | 否则 `ON DELETE CASCADE` 形同虚设，删父留孤儿子（TC-STO-02） |
 | 时间戳 | `INTEGER` 存 Unix **毫秒** | 同秒内多条留档的排序仍稳定（分页正确性依赖它） |
 | 分页 | keyset：`(created_at, id)` 严格小于游标，游标为 `base64url("<ms>|<id>")` | OFFSET 在"边翻页边写入"时会重复/漏项；`TestListResponsesPagination` 用 120 条 + 4 条同毫秒数据验证 50/50/20 无重复无漏项 |
 | 迁移 | `schema_migrations` + 版本号顺序执行，整体一个事务；库版本高于程序时拒绝启动 | 单机单进程无需迁移框架；`TestMigrateRejectsNewerSchema` 防止新版库被旧程序写坏 |
@@ -1996,7 +2000,7 @@ test:           # cd src && go test ./... -race
 diff-test:      # 与原版逐字段对拍（REF 指向原版可执行文件，§18.7）
 setup-test / setup-test-ps1 / setup-parity   # 安装器功能测试与两脚本等价性对拍（§8.3）
 lint:           # 编码守卫 + 追踪矩阵守卫 + 布局守卫 + vet + 注释守卫 + staticcheck + gofmt
-trace-check:    # scripts/gates/check-traceability.py：UC 双向闭合 / 编号零填充 / §15.N 连续
+trace-check:    # scripts/gates/check-traceability.py：TC 双向闭合 / 编号零填充 / §15.N 连续
 tidy / clean / help
 ```
 
@@ -2026,7 +2030,7 @@ tidy / clean / help
 ```bash
 python3 scripts/ci.py                  # 静态检查 → 单测 → 四平台构建 → 本机打包 → 冒烟
 python3 scripts/ci.py --quick          # 只跑静态检查与单测（改文档/小改动，约 2 分钟）
-python3 scripts/ci.py --with-coverage  # 追加 128 条 UC 逐条执行（约 20 分钟）
+python3 scripts/ci.py --with-coverage  # 追加 128 条 TC 逐条执行（约 20 分钟）
 python3 scripts/ci.py --with-release   # 追加四平台发布归档 + checksums + 篡改自检
 python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译器）
 ```
@@ -2049,7 +2053,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 
 实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 22 步、静态检查与单测全过约 15 s；
 默认全量 **43 步**（本机 34 通过 / 0 失败 / 9 跳过，85 s；跳过项按平台与宿主能力判定，见下），
-加 `--with-coverage` 变 **44 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+加 `--with-coverage` 变 **44 步**、约 1200 s（TC 覆盖那一步独占 980 s 左右）。
 "> **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 39**（新增 4 步、删掉旧的「安装/卸载脚本」1 步），
 > 新增「安装包脚本语义自检」「安装包脚本语义」（任意平台）与「Windows 安装包（Inno Setup 7.1）」
 > 「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」（Windows）。直接原因是用户要求 Windows 交付
@@ -2138,7 +2142,7 @@ Windows 上 `go test ./...` 会在收尾报 `go: unlinkat … Access is denied` 
 **已知边界**：本机无 `make`，`make matrix` 的 recipe 以等价命令直接执行；`docs/reports/build-matrix.md`
 每次运行覆盖，不带时间戳字段，历史结果只能从 `dist/reports/build-matrix.json` 的变更里追溯。**边界要说清**：这三行
 "未执行"是"这台机器跑不了"，不是"通过"；darwin 产物的运行时行为、`-race`（需 C 编译器，本机无
-gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时部分）。
+gcc/clang）都仍属未验证项（TC-OPS-03、TC-BLD-02 的跨平台运行时部分）。
 
 ### 11.1.1 编码与换行约定（可执行守卫）
 
@@ -2153,7 +2157,7 @@ gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时�
 - 入口：`make lint` 首步执行守卫；CI `build` job 第一步执行 `bash scripts/gates/check-encoding.sh`（三个 runner 都跑）。
 - 本轮守卫首次运行即抓出**真实缺陷 7 处**：4 篇 ADR + `workspace-layout.md` + `README.md` 带 BOM，`scripts/dev/dev.sh` 为 CRLF（在 macOS/Linux 上根本起不来）。已全部修复。
 
-### 11.1.2 发布打包与摘要校验（UC-BLD-05）
+### 11.1.2 发布打包与摘要校验（TC-BLD-05）
 
 `make release VERSION=1.9.0`（或 `python3 scripts/release/make-release.py --version 1.9.0`）把四平台二进制打成
 用户能直接下载的归档，并生成可校验的摘要：
@@ -2203,7 +2207,7 @@ gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时�
 
 另用**独立实现**复核了一遍摘要（PowerShell `Get-FileHash` 对 `checksums.txt` 四行全 `OK`），并把
 `windows-amd64` 归档解压到全新目录直接运行：`-version` 输出 `1.9.0 (windows/amd64, go1.26.12)`、
-`/healthz` 200、`/v1/models` 4 条——说明产物静态链接、不依赖 VC 运行库或 Go 环境（`UC-BLD-03` 的
+`/healthz` 200、`/v1/models` 4 条——说明产物静态链接、不依赖 VC 运行库或 Go 环境（`TC-BLD-03` 的
 "解压即用"部分：无控制台窗口已验（PE 子系统），托盘图标已内嵌（自检证明非默认句柄），**exe 文件图标本轮也进了 PE `.rsrc` 段**（`RT_GROUP_ICON` 1 组 + `RT_ICON` 7 张，`scripts/gates/check-exe-icon.py` 逐字节比对源图，见 §11.1.4），但"长什么样/点了有没有反应"仍属人工，见 R-12）。
 
 **边界**：归档**未签名、未公证**（Windows 无 Authenticode，macOS 无 codesign/notarization），
@@ -2356,37 +2360,37 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 1. **单元**（`cd src && go test ./...`）：转换层纯函数表驱动（anthropicMessagesToChat / itemsToChatMessages / stop_reason 映射 / 别名解析 / sseReader 含 `[DONE]`、半包、CRLF）；
 2. **与原版对拍（`tests/diff/`，`make diff-test`）**：同一份请求矩阵分别打原版与重写版，逐项比较
    状态码、媒体类型、响应体类别、JSON 键路径、点名字段（详见 §18）；不比较文案与数组元素个数；
-3. **双平台一致（`UC-DIFF-06`）**：同一 UC 在 Windows 与 macOS 各执行一次，按 §11.2-3 归一化后
+3. **双平台一致（`TC-DIFF-06`）**：同一 TC 在 Windows 与 macOS 各执行一次，按 §11.2-3 归一化后
    结果应一致；平台专属差异（数据目录、权限位、单实例机制）显式列入白名单；
 4. **OAuth**：真实账号走完 网页授权 / codefree-o 导入（两平台各装一次并登录）/ 环境变量 三模式，验证刷新与登出；**网页授权已于 2026-12-12 用真实账号在 Edge 里点完一整遍（§5.5.2 末段），导入与登出仍未在真实账号上验收**；
 5. **平台特有**：
    - Windows：托盘菜单、`-H windowsgui` 无控制台窗口、开机自启（计划任务或"启动"文件夹脚本）、`%APPDATA%` 数据目录、单实例互斥体；
    - macOS：菜单栏、launchd 自启、深浅模式图标、`open` 路径、`~/Library/Application Support` 权限、bundle 签名与 Gatekeeper 首次放行。
-6. **脚本层守卫**：`scripts/gates/check-encoding.sh`（编码/换行）、`scripts/gates/check-traceability.py`（UC 双向
+6. **脚本层守卫**：`scripts/gates/check-encoding.sh`（编码/换行）、`scripts/gates/check-traceability.py`（TC 双向
    闭合与编号规范）、`scripts/gates/check-shell-portability.py`（shell 脚本的 BSD/macOS 可移植性，见 §18.9）、
    `scripts/build/build-matrix.py`（四平台产物元数据与本机冒烟）、
    `scripts/gates/check-package-smoke.py`（发布 zip 解压后真跑），前三个接入 `make lint`/`scripts/ci.py`/
    CI 的 `guard` 作业，最后一个接入 CI 的 Windows 桌面作业；
 7. **注释规范守卫**（`cd src && go test ./internal/docaudit/ -run TestCommentRules`）：R1 文件头、R2 导出符号与结构体字段、R3 常量组、R4 测试函数四条硬规则；守卫自带负向用例（合成源码必须报出 4 处违规），避免"检查器永远通过"。详见《代码注释审计》。
-8. **UC 覆盖报告**（`python scripts/ops/uc-coverage.py --run`，`make uc-coverage`）：把 §15 的 128 条用例逐条标注"自动可跑 / 部分自动化 / 需真凭据 / 需真机 / 需界面 / 依赖未实现功能"，并**真的把可执行的那些跑一遍**，详见 §11.2.1。
+8. **TC 覆盖报告**（`python scripts/ops/coverage.py --run`，`make coverage`）：把 §15 的 128 条用例逐条标注"自动可跑 / 部分自动化 / 需真凭据 / 需真机 / 需界面 / 依赖未实现功能"，并**真的把可执行的那些跑一遍**，详见 §11.2.1。
 
-### 11.2.1 UC 覆盖报告（T-M4-05）
+### 11.2.1 TC 覆盖报告（T-M4-05）
 
-`go test ./...` 全绿只说明"测试都过了"，不说明 **128 条 UC 里有多少条真被这些测试证明过**。这一层过去是空的：
-用例写在 §15，测试写的是别的断言，两者靠人脑维系。`scripts/ops/uc-coverage.py` 把它变成可审的机器数据：
+`go test ./...` 全绿只说明"测试都过了"，不说明 **128 条 TC 里有多少条真被这些测试证明过**。这一层过去是空的：
+用例写在 §15，测试写的是别的断言，两者靠人脑维系。`scripts/ops/coverage.py` 把它变成可审的机器数据：
 
 | 组成 | 文件 | 作用 |
 |---|---|---|
-| 登记表 | `tests/coverage/uc-coverage.json` | 128 条逐条声明归属类别 + 指向的测试函数/脚本 |
-| 校验器 | `scripts/ops/uc-coverage.py` | 闭合校验 + 引用校验 + 真跑（`--run`）+ 生成 Markdown |
-| 报告 | `docs/reports/uc-coverage.md` | 总览、按模块分布、128 条明细、未自动化原因汇总 |
+| 登记表 | `tests/coverage/registry.json` | 128 条逐条声明归属类别 + 指向的测试函数/脚本 |
+| 校验器 | `scripts/ops/coverage.py` | 闭合校验 + 引用校验 + 真跑（`--run`）+ 生成 Markdown |
+| 报告 | `docs/reports/coverage.md` | 总览、按模块分布、128 条明细、未自动化原因汇总 |
 
 三重校验，缺一条这层就会退化成"文档里写着有测试"：
 
 1. **闭合**：§15 定义的用例集合与登记表必须相等——少一条（漏登记）、多一条（ID 拼错或已删除）都报错；
 2. **引用**：`go test` 的 `-run` 正则在目标包内**必须匹配到至少一个真实测试函数**，脚本路径必须存在——
    测试改名后映射立刻变红，而不是静默失效；
-3. **真跑**：`--run` 把 100 条可执行检查逐条执行，同一包的用例合并成一批（失败再逐条定位到具体 UC）。
+3. **真跑**：`--run` 把 100 条可执行检查逐条执行，同一包的用例合并成一批（失败再逐条定位到具体 TC）。
 
 实测（2026-12-10，windows/amd64，`--run` 全量）：
 
@@ -2394,7 +2398,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |---|---|---|
 | 自动可跑 `auto` | 82 | 全部通过 |
 | 部分自动化 `partial` | 30 | 其中 23 条可执行且通过；其余 7 条依赖真机/真实凭据，仅登记 |
-| 需要真实凭据 `creds` | 4 | 未执行（`UC-DIFF-01~03` + 真实成功面） |
+| 需要真实凭据 `creds` | 4 | 未执行（`TC-DIFF-01~03` + 真实成功面） |
 | 需要目标平台真机 `os` | 10 | 未执行（macOS 界面/launchd/flock、`-race`、双向迁移） |
 | 需要真实界面 `gui` | 2 | 未执行（浏览器流式渲染、Safari/Edge 回归） |
 | 依赖未实现功能 `blocked` | 0 | —— 桌面外壳落地后本类清零（R-12 剩余项转 `partial`） |
@@ -2402,9 +2406,9 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 
 两个反直觉的读数，比"全绿"有用：
 
-- `partial` 有 25 条，说明**主干断言≠用例全兑现**。例如 `UC-CHAT-06`（`max_tokens` 截断）只测了本地截断分支，
-  上游真截断需要凭据；`UC-MDL-03`（别名→canonical）只证明"我们发的是 canonical"，"上游确实收到"要抓包。
-- `os` 10 条里 5 条是 `UC-MAC-*` 的界面/渲染项，压在 macOS 菜单栏上——**菜单栏一天不实现，这几条一天不动**；
+- `partial` 有 25 条，说明**主干断言≠用例全兑现**。例如 `TC-CHAT-06`（`max_tokens` 截断）只测了本地截断分支，
+  上游真截断需要凭据；`TC-MDL-03`（别名→canonical）只证明"我们发的是 canonical"，"上游确实收到"要抓包。
+- `os` 10 条里 5 条是 `TC-MAC-*` 的界面/渲染项，压在 macOS 菜单栏上——**菜单栏一天不实现，这几条一天不动**；
   这比在里程碑里写"待开发"更能说明阻塞点在哪。桌面外壳本轮落地后，`blocked` 从 3 条清零，
   代价是 `partial` 从 25 涨到 30：**菜单模型、plist、schtasks 参数都能单测，但"图标真的出现、点击真的生效"
   单测证明不了**，只能靠 §9.6 的人工清单。把这类项从 `blocked` 改成 `auto` 才是真正的自欺。
@@ -2438,33 +2442,33 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | 阶段 | 任务编号 | 内容 | 产出 | 状态 |
 |---|---|---|---|---|
 | M0（2–3d） | T-M0-01 | 模型目录：内置兜底表 + 发现 + 别名 | `/v1/models` 可用 | ✅ 关闭（内置 4 模型 + E-02 发现 + 别名落库；§15.3 用例全绿） |
-|  | T-M0-02 | 配置：四级合并 + 校验 | `config.Load` 通过 UC-CFG-* | ✅ 关闭（27 用例） |
-|  | T-M0-03 | 日志（自研 JSON 行 + 大小轮转 + 脱敏）+ `/healthz` | UC-SEC-01 / UC-OPS-02 | ✅ 关闭（日志 10 + api 20 用例，二进制实测） |
-|  | T-M0-04 | 优雅退出 + 端口冲突报错 | UC-OPS-01 / UC-OPS-04 | ✅ 关闭（9 用例，含真实端口冲突） |
-|  | T-M0-05 | 平台层：数据目录探测 + 单实例锁 | UC-OPS-05 / UC-OPS-07 | ✅ 关闭（三级探测 + 双平台单实例锁；6 用例 + 真实双实例实测） |
-| M1（3–4d） | T-M1-01 | OAuth PKCE 弹窗 + 轮询 | UC-AUTH-01~04 | ✅ 关闭（后端 + 回调页 + 控制台按钮/2s×180 轮询；jsdom 16/16） |
-|  | T-M1-02 | codefree-o 本地导入（AES 未定则降级，🔶 延后） | UC-AUTH-05/06/13 | 待开发 |
-|  | T-M1-03 | environment 模式 | UC-AUTH-10/11 | ✅ 关闭（2026-12-09：`internal/auth` + 3 用例） |
-|  | T-M1-04 | token 单飞刷新 + 私有权限原子写 | UC-AUTH-07~09 / UC-OPS-06 | ✅ 关闭（单飞 + 原子写 + 0600 + JWT exp 兜底；11 用例） |
-|  | T-M1-05 | 上游签名客户端 + 目录同步（§5.4.1） | UC-MDL-01/02, UC-DIFF-01 | ✅ 关闭（`sign/client/discover` + 每小时刷新 + `POST /console/api/models/refresh`；45+15 例；真实上游 406 实测） |
-| M2（4–6d） | T-M2-01 | Chat 适配器（流/非流） | UC-CHAT-01~09 | ✅ 关闭（流/非流 + 三别名 reasoning + usage 终片；真实二进制对 mock 上游实测） |
-|  | T-M2-02 | Responses 适配器 + 链式存储 | UC-RSP-01~11 | ✅ 关闭（含流式 function_call 事件序实测；§6.4.1） |
-|  | T-M2-03 | Anthropic 适配器 + count_tokens | UC-ANT-01~11 | ✅ 关闭（10 事件序 + tool_use 往返 + 估算器） |
-|  | T-M2-04 | 存储：留档 / 分页 / 清理 / 级联 | UC-STO-01/02 | ✅ 关闭（留档/游标/清理/级联 + 摘要记录 + 三个查询方法；§16.10） |
-|  | T-M2-05 | 并发闸、追踪 ID 与 429 退避 | UC-CHAT-05/08/09 | ✅ 关闭（§5.6.1） |
-| M3（3–4d） | T-M3-01 | 别名与目录管理 API | UC-MDL-* / UC-UI-07 | ✅ 关闭（5 个控制台端点 + 摘要落库；§16.10，真实二进制实测） |
-|  | T-M3-02 | 控制台前端（embed，§16 全规格） | UC-UI-01~03/08 | 联调（前端 48/48 + 异常 18/18 jsdom 通过、后端端点已补齐；真实浏览器未测） |
-|  | T-M3-03 | `/setup.sh` 接入器 | UC-SET-01~05 / UC-UI-03~06 / UC-SEC-03 | ✅ 关闭（embed + `Render` 改写 origin + 回环 Host 白名单；Go 测试 12 条 + 脚本功能测试 75 断言 + 真实二进制 serve→run 串通；§8.3） |
-|  | T-M3-04 | 网关可选鉴权 | UC-AUT-01~04 | ✅ 关闭（`requireGatewayAuth` 覆盖 7 个 `/v1` 处理器；UC-AUT-01~04 用例全绿，控制台免鉴权的取舍见 §6.1） |
-|  | T-M3-05 | `/setup.ps1`（与 sh 动作集等价） | UC-SET-06 / UC-SET-01 / UC-SET-03 / UC-SET-04 / SR-008-05 | ✅ 关闭（ps1 修 9 处缺陷后全动作集实测 80 断言；与 sh 对拍 31 断言；`parity.py` 归一化比较 TOML/JSON/env/清单/恢复；§8.3） |
-| M4（3–4d） | T-M4-01 | 与原版逐字段对拍 | UC-DIFF-01~04 | 待开发 |
-|  | T-M4-02 | `make build/build-all` + `make matrix`（四平台产物元数据与本机冒烟） | UC-BLD-01, UC-BLD-02 | 联调（四产物构建/元数据/格式已实测，宿主冒烟通过；跨平台运行时与 `-race` 待目标平台） |
-|  | T-M4-03 | 双平台数据迁移 + 覆盖升级（`scripts/gates/check-migration.py`） | UC-MIG-01~03 | 联调（11 项同机异路径+换二进制检查全通过，§19；真实 macOS 双向与 ACL 待目标平台） |
-|  | T-M4-04 | 产物矩阵 + checksums + CI 矩阵（`make release`、`.github/workflows/ci.yml` 七作业） | UC-BLD-02/04/05 | ✅ 关闭（§11.1/§11.1.2：四归档 + `checksums.txt` 三重校验 + 解压即用；CI 七作业；v1.19 起 `desktop_stub` 已落地，本行原先的保留条件消失） |
-|  | T-M4-05 | UC 覆盖报告：128 条逐条归属 + 可执行检查真跑 + 双平台归一化对拍 | UC-DIFF-06 | 联调（§11.2.1：单平台 **107/107 可执行检查通过**，128 条全部登记、`blocked` 清零；v1.31 补上采集/相减两段流水线，见 §18.9。`UC-DIFF-01~03` 仍需真实凭据与 mitmproxy） |
-| M5（4–5d） | T-M5-01 | macOS 菜单栏 + bundle + DMG | UC-MAC-01~07 | 验收（§9.3/§11.1.3：`.app`/DMG/`stop`/LaunchAgent 模板与 macOS CI 出包均已跑；**菜单栏（AppKit）已实现**并在 macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项；剩余为真机人眼四项） |
-|  | T-M5-02 | Windows 托盘 + `-H windowsgui`（Toast 取消） | UC-WIN-01/02 | 验收（§9.1/§9.2/§9.5：托盘 + 菜单 + 消息循环实测；`-desktop-selftest` 9/9 机器判定「图标已注册（真实屏幕坐标）／菜单读回与模型一致／自带图标句柄／命令表早于弹菜单就绪／负向对照」；冒烟 48/48（含**投递 `WM_COMMAND`：自启状态真翻转、`quit` 后进程自己退出**）。**剩 §9.6 的人眼/人手**：图标外观、菜单观感、鼠标命中的那一下、浏览器/资源管理器是否到前台、注销重登） |
-|  | T-M5-03 | 双平台自启（launchd / 计划任务）与部署脚本 | UC-WIN-03 / UC-MAC-03 / UC-OPS-08 | 验收（§9.4/§11.1.3：`-print-autostart`/`-apply-autostart` 单份逻辑；Windows 实测「计划任务被拒→启动文件夹脚本」、开/关/查全通过；**冒烟脚本原样执行「启动」文件夹里的 `.cmd` 后服务真起来**；`-desktop` 参数缺失（R-14）已修并有用例；macOS 侧脚本就绪未运行、注销重登未做） |
+|  | T-M0-02 | 配置：四级合并 + 校验 | `config.Load` 通过 TC-CFG-* | ✅ 关闭（27 用例） |
+|  | T-M0-03 | 日志（自研 JSON 行 + 大小轮转 + 脱敏）+ `/healthz` | TC-SEC-01 / TC-OPS-02 | ✅ 关闭（日志 10 + api 20 用例，二进制实测） |
+|  | T-M0-04 | 优雅退出 + 端口冲突报错 | TC-OPS-01 / TC-OPS-04 | ✅ 关闭（9 用例，含真实端口冲突） |
+|  | T-M0-05 | 平台层：数据目录探测 + 单实例锁 | TC-OPS-05 / TC-OPS-07 | ✅ 关闭（三级探测 + 双平台单实例锁；6 用例 + 真实双实例实测） |
+| M1（3–4d） | T-M1-01 | OAuth PKCE 弹窗 + 轮询 | TC-AUTH-01~04 | ✅ 关闭（后端 + 回调页 + 控制台按钮/2s×180 轮询；jsdom 16/16） |
+|  | T-M1-02 | codefree-o 本地导入（AES 未定则降级，🔶 延后） | TC-AUTH-05/06/13 | 待开发 |
+|  | T-M1-03 | environment 模式 | TC-AUTH-10/11 | ✅ 关闭（2026-12-09：`internal/auth` + 3 用例） |
+|  | T-M1-04 | token 单飞刷新 + 私有权限原子写 | TC-AUTH-07~09 / TC-OPS-06 | ✅ 关闭（单飞 + 原子写 + 0600 + JWT exp 兜底；11 用例） |
+|  | T-M1-05 | 上游签名客户端 + 目录同步（§5.4.1） | TC-MDL-01/02, TC-DIFF-01 | ✅ 关闭（`sign/client/discover` + 每小时刷新 + `POST /console/api/models/refresh`；45+15 例；真实上游 406 实测） |
+| M2（4–6d） | T-M2-01 | Chat 适配器（流/非流） | TC-CHAT-01~09 | ✅ 关闭（流/非流 + 三别名 reasoning + usage 终片；真实二进制对 mock 上游实测） |
+|  | T-M2-02 | Responses 适配器 + 链式存储 | TC-RSP-01~11 | ✅ 关闭（含流式 function_call 事件序实测；§6.4.1） |
+|  | T-M2-03 | Anthropic 适配器 + count_tokens | TC-ANT-01~11 | ✅ 关闭（10 事件序 + tool_use 往返 + 估算器） |
+|  | T-M2-04 | 存储：留档 / 分页 / 清理 / 级联 | TC-STO-01/02 | ✅ 关闭（留档/游标/清理/级联 + 摘要记录 + 三个查询方法；§16.10） |
+|  | T-M2-05 | 并发闸、追踪 ID 与 429 退避 | TC-CHAT-05/08/09 | ✅ 关闭（§5.6.1） |
+| M3（3–4d） | T-M3-01 | 别名与目录管理 API | TC-MDL-* / TC-UI-07 | ✅ 关闭（5 个控制台端点 + 摘要落库；§16.10，真实二进制实测） |
+|  | T-M3-02 | 控制台前端（embed，§16 全规格） | TC-UI-01~03/08 | 联调（前端 48/48 + 异常 18/18 jsdom 通过、后端端点已补齐；真实浏览器未测） |
+|  | T-M3-03 | `/setup.sh` 接入器 | TC-SET-01~05 / TC-UI-03~06 / TC-SEC-03 | ✅ 关闭（embed + `Render` 改写 origin + 回环 Host 白名单；Go 测试 12 条 + 脚本功能测试 75 断言 + 真实二进制 serve→run 串通；§8.3） |
+|  | T-M3-04 | 网关可选鉴权 | TC-AUT-01~04 | ✅ 关闭（`requireGatewayAuth` 覆盖 7 个 `/v1` 处理器；TC-AUT-01~04 用例全绿，控制台免鉴权的取舍见 §6.1） |
+|  | T-M3-05 | `/setup.ps1`（与 sh 动作集等价） | TC-SET-06 / TC-SET-01 / TC-SET-03 / TC-SET-04 / SR-008-05 | ✅ 关闭（ps1 修 9 处缺陷后全动作集实测 80 断言；与 sh 对拍 31 断言；`parity.py` 归一化比较 TOML/JSON/env/清单/恢复；§8.3） |
+| M4（3–4d） | T-M4-01 | 与原版逐字段对拍 | TC-DIFF-01~04 | 待开发 |
+|  | T-M4-02 | `make build/build-all` + `make matrix`（四平台产物元数据与本机冒烟） | TC-BLD-01, TC-BLD-02 | 联调（四产物构建/元数据/格式已实测，宿主冒烟通过；跨平台运行时与 `-race` 待目标平台） |
+|  | T-M4-03 | 双平台数据迁移 + 覆盖升级（`scripts/gates/check-migration.py`） | TC-MIG-01~03 | 联调（11 项同机异路径+换二进制检查全通过，§19；真实 macOS 双向与 ACL 待目标平台） |
+|  | T-M4-04 | 产物矩阵 + checksums + CI 矩阵（`make release`、`.github/workflows/ci.yml` 七作业） | TC-BLD-02/04/05 | ✅ 关闭（§11.1/§11.1.2：四归档 + `checksums.txt` 三重校验 + 解压即用；CI 七作业；v1.19 起 `desktop_stub` 已落地，本行原先的保留条件消失） |
+|  | T-M4-05 | TC 覆盖报告：128 条逐条归属 + 可执行检查真跑 + 双平台归一化对拍 | TC-DIFF-06 | 联调（§11.2.1：单平台 **107/107 可执行检查通过**，128 条全部登记、`blocked` 清零；v1.31 补上采集/相减两段流水线，见 §18.9。`TC-DIFF-01~03` 仍需真实凭据与 mitmproxy） |
+| M5（4–5d） | T-M5-01 | macOS 菜单栏 + bundle + DMG | TC-MAC-01~07 | 验收（§9.3/§11.1.3：`.app`/DMG/`stop`/LaunchAgent 模板与 macOS CI 出包均已跑；**菜单栏（AppKit）已实现**并在 macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项；剩余为真机人眼四项） |
+|  | T-M5-02 | Windows 托盘 + `-H windowsgui`（Toast 取消） | TC-WIN-01/02 | 验收（§9.1/§9.2/§9.5：托盘 + 菜单 + 消息循环实测；`-desktop-selftest` 9/9 机器判定「图标已注册（真实屏幕坐标）／菜单读回与模型一致／自带图标句柄／命令表早于弹菜单就绪／负向对照」；冒烟 48/48（含**投递 `WM_COMMAND`：自启状态真翻转、`quit` 后进程自己退出**）。**剩 §9.6 的人眼/人手**：图标外观、菜单观感、鼠标命中的那一下、浏览器/资源管理器是否到前台、注销重登） |
+|  | T-M5-03 | 双平台自启（launchd / 计划任务）与部署脚本 | TC-WIN-03 / TC-MAC-03 / TC-OPS-08 | 验收（§9.4/§11.1.3：`-print-autostart`/`-apply-autostart` 单份逻辑；Windows 实测「计划任务被拒→启动文件夹脚本」、开/关/查全通过；**冒烟脚本原样执行「启动」文件夹里的 `.cmd` 后服务真起来**；`-desktop` 参数缺失（R-14）已修并有用例；macOS 侧脚本就绪未运行、注销重登未做） |
 
 **开工前**：T-PE-01~03（黑盒闭合，已全部关闭，见《逆向分析报告》§17.3）。
 
@@ -2486,10 +2490,10 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-09 | 两平台路径/编码差异（大小写敏感、GBK 控制台、长路径） | 文件/日志异常 | 路径一律走 `filepath` 且支持 `\\?\` 长路径；日志固定 UTF-8；控制台输出避免依赖代码页 | 已缓解 |
 | R-10 | Windows 命名互斥体跨会话（`Global\` 需权限） | 单实例失效 | 默认用 `Local\` 作用域；仅当配置为跨用户单实例时用 `Global\` 并处理权限失败 | 已缓解 |
 | R-11 | 法律/授权 | — | 仅分析自有授权账号，遵循上游服务条款；网关不提供破解或绕过付费能力 | — |
-| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`packaging/windows/package.ps1`、`packaging/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
+| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`packaging/windows/package.ps1`、`packaging/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`TC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
 | R-13 | ~~库结构没有按 `user_version` 递增的迁移函数~~ | — | **已撤销（v1.19）：这条判断本身是错的**。`internal/store/schema.go` 一直有 `schema_migrations` 表 + `migrations []string` 顺序迁移 + 事务化 `migrate()` + "版本超前则拒绝启动"；本轮补了 `TestMigrateForwardAppliesNewVersion`（注入 v2 迁移：加列、保数据、二次启动不重跑）与 `TestMigrateFailureRollsBack`（坏 SQL 整体回滚、版本不前进、不留半截列），并把 `currentSchemaVersion` 从 `const` 改成 `var` **仅供测试注入**（生产代码只读，注释里写明）。教训：写风险清单前要先读代码，否则会把"我没看到"写成"不存在"，让真正该做的事被一条假风险挡住。 | **已关闭（v1.19，原判断有误）** |
 | R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包产物冒烟（`scripts/gates/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面外壳的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面外壳，已按无界面方式运行" | **已关闭（v1.20）** |
-| R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_UC_WIN_01` 守住契约 | **已关闭（v1.20）** |
+| R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_TC_WIN_01` 守住契约 | **已关闭（v1.20）** |
 | R-16 | **授权文件里的过期时间单位与原版不同**：原版 `codefree-auth.json` 的 `access_token_expires_at` / `refresh_token_expires_at` 是 **Unix 毫秒整数**（如 `1796893570952`），我们最初按 Go 的 `time.Time`（RFC3339 字符串）读写。两边共用同一个 `data` 目录时，原版读到我们的字符串会解析失败并判"未授权"，我们读到原版的整数会当成零值 `1970-01-01` 瞬间过期——**表现为"刚登录完就过期"，且两边互相覆盖** | 与原版交替启动时反复掉登录态；用户被迫每次重新登录 | 改 `internal/auth/store.go`：**写出用 Unix 毫秒**（与原版逐字节同形），读取**同时接受**毫秒整数、秒整数、RFC3339 字符串（历史文件不废）；`MarshalJSON` 输出裸整数。`store_interop_test.go` 用原版真实值 `1796893570952` ↔ `2026-12-10T09:06:10.952Z` 双向断言 | **已关闭（v1.21）** |
 | R-17 | **数据目录与配置文件的定位假设与原版不同**：我们按"用户数据目录"（`%LOCALAPPDATA%`）读写，原版是**可执行文件同目录**（绿色解压即用）。用户把我们的 exe 放进原版的文件夹、或把文件夹整体搬到 U 盘/另一台机器时，程序会去用户目录找配置与库，**看不到就在身边的 `config.json`/`data`**，表现为"配置改了不生效""日志和历史记录全空" | 便携使用（U 盘、覆盖升级、多份并存）直接失效；用户以为是"配置丢了" | 改为**三级**定位：① 显式 `-data-dir` ② 用户数据目录 ③ **exe 同目录 `<exe>\\data`**（存在才用）；配置缺失时同样探测 `<exe>\\config.yaml` 并在启动日志写明「配置文件取自可执行文件同目录：…」。`internal/platform/datadir_test.go` 用可替换的 `userDataDir`/`exeDirOf`/`isDir` 三道缝覆盖"用户目录可用/不可用/两处都没有（`ErrNoDataDir`）" | **已关闭（v1.21）** |
 | R-18 | **原版留档库的结构与我们不兼容**：原版 `codefree2api.db` 是 `responses` / `model_aliases` / `supported_models` / `request_stats` 四表且 `user_version=0`；我们是 `schema_migrations` + `requests` 且主键 `id`。把我们的 exe 放进原版文件夹后，同一路径的库会被当成"已存在但版本超前/结构不符"，迁移直接报错，用户看到的是**启动失败**（最坏情况）或历史记录被写进不认识的表 | 覆盖升级即启动失败；用户不敢换回来 | `internal/store` 加**留档库识别**：打开时先判 schema（`isLegacySchema()`），命中则**原文件一个字节都不动**，改用同目录 `<base>-v2.db`，并 Warn「检测到原版留档库…已保留原文件不动，改用新库」；`LegacyDBPath()` 供控制台显示路径。`store_test.go` 用真实原版 schema 建库后断言"原文件哈希不变 + 新库可用" | **已关闭（v1.21）** |
@@ -2721,266 +2725,266 @@ Client        api/App         upstream.Client      srdcloud
 - 配置：`--config` → `$CODEFREE_CONFIG_FILE` → `<data_dir>/config.yaml` → exe 同目录 `config.yaml`；
 - 数据目录：`--data-dir` → `$CODEFREE2API_DATA_DIR` → 平台用户目录 → exe 同目录 `data/`（回退时打印提示）。
 
-> 目录内**不再有** `data/`、`logs/` 子层（与原版 exe 同目录布局区分）：用户目录即数据根，文件平铺，便于备份与迁移（UC-MIG-01/03）。
+> 目录内**不再有** `data/`、`logs/` 子层（与原版 exe 同目录布局区分）：用户目录即数据根，文件平铺，便于备份与迁移（TC-MIG-01/03）。
 
 ---
 
 ## 15. 测试用例
 
-下表的 `UC-<模块>-<序号>` 就是**测试用例**（UC = Use Case），每条是一次可执行的验收检查；
+下表的 `TC-<模块>-<序号>` 就是**测试用例**（TC = Test Case），每条是一次可执行的验收检查；
 编号规则与状态机见[需求追踪矩阵 §0](../requirements/rtm-ir-sr-ar.md)，本节是定义的权威出处。
 
-编号规则：`UC-<模块>-<序号>`；优先级 P0=阻塞发布，P1=重要，P2=一般。
+编号规则：`TC-<模块>-<序号>`；优先级 P0=阻塞发布，P1=重要，P2=一般。
 通用前置：macOS 13+/arm64；已登录 codefree 或有环境凭据；网关监听 127.0.0.1:7864。
 
 ### 15.1 配置层（config）
 
-> **已实现为可执行测试**（2026-12-09）：UC-CFG-01~10 逐条对应 `src/internal/config/config_test.go` 中的 `Test<行为>_UC_CFG_<NN>`，用 `go test ./src/internal/config/ -v` 可直接看到用例名。另有 15 个补充用例（优先级矩阵、枚举/端口/并发/retention 非法值、未知 YAML 键、相对路径、`--data-dir` 派生路径、`Validate` 幂等、未知 flag、数据目录回退告警、目录创建失败中止、探测错误上抛），合计 **25 个用例、语句覆盖率 84.9%**。
+> **已实现为可执行测试**（2026-12-09）：TC-CFG-01~10 逐条对应 `src/internal/config/config_test.go` 中的 `Test<行为>_TC_CFG_<NN>`，用 `go test ./src/internal/config/ -v` 可直接看到用例名。另有 15 个补充用例（优先级矩阵、枚举/端口/并发/retention 非法值、未知 YAML 键、相对路径、`--data-dir` 派生路径、`Validate` 幂等、未知 flag、数据目录回退告警、目录创建失败中止、探测错误上抛），合计 **25 个用例、语句覆盖率 84.9%**。
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-CFG-01 | P0 | 无任何配置启动 | listen=127.0.0.1:7864，data 目录自动创建 |
-| UC-CFG-02 | P0 | `--listen-addr 0.0.0.0:8080` | 生效，且日志出现"无鉴权暴露"告警 |
-| UC-CFG-03 | P0 | flag 与 env 同名冲突 | flag 胜出（优先级验证） |
-| UC-CFG-04 | P1 | config.yaml 设 listen_addr，无 env/flag | yaml 生效 |
-| UC-CFG-05 | P1 | config.yaml 设 listen_addr 且 env 同名 | env 胜出 |
-| UC-CFG-06 | P1 | yaml 稀疏合并：仅写 auth_mode | listen_addr 等仍为默认 |
-| UC-CFG-07 | P0 | base_url=http://非回环 | 启动失败："must use https://" |
-| UC-CFG-08 | P2 | base_url=http://127.0.0.1:9999 | 允许（回环例外） |
-| UC-CFG-09 | P1 | 无效 yaml（缩进错） | 启动失败并指明文件与行号 |
-| UC-CFG-10 | P2 | `--config` 指向不存在文件 | 明确报错（若 CODEFREE_CONFIG_FILE 同样处理） |
+| TC-CFG-01 | P0 | 无任何配置启动 | listen=127.0.0.1:7864，data 目录自动创建 |
+| TC-CFG-02 | P0 | `--listen-addr 0.0.0.0:8080` | 生效，且日志出现"无鉴权暴露"告警 |
+| TC-CFG-03 | P0 | flag 与 env 同名冲突 | flag 胜出（优先级验证） |
+| TC-CFG-04 | P1 | config.yaml 设 listen_addr，无 env/flag | yaml 生效 |
+| TC-CFG-05 | P1 | config.yaml 设 listen_addr 且 env 同名 | env 胜出 |
+| TC-CFG-06 | P1 | yaml 稀疏合并：仅写 auth_mode | listen_addr 等仍为默认 |
+| TC-CFG-07 | P0 | base_url=http://非回环 | 启动失败："must use https://" |
+| TC-CFG-08 | P2 | base_url=http://127.0.0.1:9999 | 允许（回环例外） |
+| TC-CFG-09 | P1 | 无效 yaml（缩进错） | 启动失败并指明文件与行号 |
+| TC-CFG-10 | P2 | `--config` 指向不存在文件 | 明确报错（若 CODEFREE_CONFIG_FILE 同样处理） |
 
 ### 15.2 认证（upstream/auth）
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-AUTH-01 | P0 | oauth 模式：控制台点"登录 CodeFree" | 浏览器打开 srdcloud 授权页，URL 含 S256 challenge |
-| UC-AUTH-02 | P0 | 授权后回调（**实测：上游回调不带 state**，只带 `from`/`randomCode`/`code`） | `randomCode` 反查到会话 → 换取令牌 → oauth-done 页 → 控制台显示"已授权"+过期时间（粘贴路径仍校验 `state`） |
-| UC-AUTH-03 | P0 | 回调带篡改 state | 拒绝："CodeFree OAuth state mismatch" |
-| UC-AUTH-04 | P0 | 授权成功后检查 auth 文件 | JSON 完整（`access_token`/`refresh_token`/**`cf_token`/`cf_refresh_token`** + 四个 `*_expires_at` 毫秒时间），权限 0600 |
-| UC-AUTH-05 | P0 | auto 模式：本机 codefree-o 已登录 | ~60s 内自动导入，状态"已授权" |
-| UC-AUTH-06 | P1 | auto 模式：本机无 codefree-o | 自动降级为 oauth 流（等待用户登录） |
-| UC-AUTH-07 | P0 | 手动将 `cf_token_expires_at` 改成已过期（实测：改文件后重启） | 下一次请求前用 `refresh_x_cf_token` 自动续期，**cf 与 cf_refresh 两个令牌都轮换并落盘**，请求成功、无 401 |
-| UC-AUTH-08 | P0 | 并发 10 请求且 token 同时过期 | 仅 1 次 refresh 请求（singleflight），10 请求全部成功 |
-| UC-AUTH-09 | P1 | 刷新失败（refresh token 作废） | 请求返回 auth_expired 401；控制台提示重新登录；不 panic |
-| UC-AUTH-10 | P1 | environment 模式：填对凭据 | 请求成功；Status 显示 environment |
-| UC-AUTH-11 | P1 | environment 模式：缺 user_id | 启动或首次请求报配置错误 |
-| UC-AUTH-12 | P2 | 控制台"退出登录" | **上游没有撤销接口**（§5.5.3：14 条候选路径全 501）→ 撤销只在上报了 `CODEFREE_REVOKE_URL` 时尽力而为；硬保证是**零覆盖后删除**本地文件 + 状态变"未授权"；刷新在飞时结果作废（`ErrLoggedOut`） |
-| UC-AUTH-13 | P2 | auth 文件被外部篡改为非法 JSON | 网关不 crash：置为未授权，等待重新授权 |
+| TC-AUTH-01 | P0 | oauth 模式：控制台点"登录 CodeFree" | 浏览器打开 srdcloud 授权页，URL 含 S256 challenge |
+| TC-AUTH-02 | P0 | 授权后回调（**实测：上游回调不带 state**，只带 `from`/`randomCode`/`code`） | `randomCode` 反查到会话 → 换取令牌 → oauth-done 页 → 控制台显示"已授权"+过期时间（粘贴路径仍校验 `state`） |
+| TC-AUTH-03 | P0 | 回调带篡改 state | 拒绝："CodeFree OAuth state mismatch" |
+| TC-AUTH-04 | P0 | 授权成功后检查 auth 文件 | JSON 完整（`access_token`/`refresh_token`/**`cf_token`/`cf_refresh_token`** + 四个 `*_expires_at` 毫秒时间），权限 0600 |
+| TC-AUTH-05 | P0 | auto 模式：本机 codefree-o 已登录 | ~60s 内自动导入，状态"已授权" |
+| TC-AUTH-06 | P1 | auto 模式：本机无 codefree-o | 自动降级为 oauth 流（等待用户登录） |
+| TC-AUTH-07 | P0 | 手动将 `cf_token_expires_at` 改成已过期（实测：改文件后重启） | 下一次请求前用 `refresh_x_cf_token` 自动续期，**cf 与 cf_refresh 两个令牌都轮换并落盘**，请求成功、无 401 |
+| TC-AUTH-08 | P0 | 并发 10 请求且 token 同时过期 | 仅 1 次 refresh 请求（singleflight），10 请求全部成功 |
+| TC-AUTH-09 | P1 | 刷新失败（refresh token 作废） | 请求返回 auth_expired 401；控制台提示重新登录；不 panic |
+| TC-AUTH-10 | P1 | environment 模式：填对凭据 | 请求成功；Status 显示 environment |
+| TC-AUTH-11 | P1 | environment 模式：缺 user_id | 启动或首次请求报配置错误 |
+| TC-AUTH-12 | P2 | 控制台"退出登录" | **上游没有撤销接口**（§5.5.3：14 条候选路径全 501）→ 撤销只在上报了 `CODEFREE_REVOKE_URL` 时尽力而为；硬保证是**零覆盖后删除**本地文件 + 状态变"未授权"；刷新在飞时结果作废（`ErrLoggedOut`） |
+| TC-AUTH-13 | P2 | auth 文件被外部篡改为非法 JSON | 网关不 crash：置为未授权，等待重新授权 |
 
 ### 15.3 模型目录（model）
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-MDL-01 | P0 | GET /v1/models | 返回 data[]，每项含 id/上下文/输入/输出 tokens；与 Windows 版目录一致 |
-| UC-MDL-02 | P0 | 控制台"同步模型" | 成功提示，modelSyncChip 显示同步时间 |
-| UC-MDL-03 | P0 | 别名 "glm" → GLM-5.3，请求 model=glm | 上游收到 canonical ID（抓包验证），响应 model 字段为 canonical |
-| UC-MDL-04 | P1 | 未知 model=foo | unknown model 错误（404/400 按协议族） |
-| UC-MDL-05 | P1 | 上游目录接口 500 | 兜底内置列表可用，日志记 catalog_error |
-| UC-MDL-06 | P2 | 别名大小写混合（GLM/glm） | normalizeKey 命中同一模型 |
-| UC-MDL-07 | P2 | 并发同步 + 请求 Resolve | 无数据竞争（-race 通过） |
-| UC-MDL-08 | P1 | `PUT /console/api/aliases` 整体替换（先删后建） | 返回 `data` 为新全量；被移除的别名立即失效；键归一化为小写 |
-| UC-MDL-09 | P1 | 非法别名：目标未知 / 别名与 canonical 同名 / 非 ASCII / 空目标 / 超过 200 条 | 全部 400，错误文案指明原因；目录不被改动 |
+| TC-MDL-01 | P0 | GET /v1/models | 返回 data[]，每项含 id/上下文/输入/输出 tokens；与 Windows 版目录一致 |
+| TC-MDL-02 | P0 | 控制台"同步模型" | 成功提示，modelSyncChip 显示同步时间 |
+| TC-MDL-03 | P0 | 别名 "glm" → GLM-5.3，请求 model=glm | 上游收到 canonical ID（抓包验证），响应 model 字段为 canonical |
+| TC-MDL-04 | P1 | 未知 model=foo | unknown model 错误（404/400 按协议族） |
+| TC-MDL-05 | P1 | 上游目录接口 500 | 兜底内置列表可用，日志记 catalog_error |
+| TC-MDL-06 | P2 | 别名大小写混合（GLM/glm） | normalizeKey 命中同一模型 |
+| TC-MDL-07 | P2 | 并发同步 + 请求 Resolve | 无数据竞争（-race 通过） |
+| TC-MDL-08 | P1 | `PUT /console/api/aliases` 整体替换（先删后建） | 返回 `data` 为新全量；被移除的别名立即失效；键归一化为小写 |
+| TC-MDL-09 | P1 | 非法别名：目标未知 / 别名与 canonical 同名 / 非 ASCII / 空目标 / 超过 200 条 | 全部 400，错误文案指明原因；目录不被改动 |
 
 ### 15.4 Chat API（/v1/chat/completions）
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-CHAT-01 | P0 | 非流式单轮对话 | 200，choices[0].message.content 非空，usage 正确 |
-| UC-CHAT-02 | P0 | stream=true | 逐 chunk SSE，结尾 data: [DONE]；无半行/粘包 |
-| UC-CHAT-03 | P0 | 多轮 messages（system+user+assistant） | 上下文完整传上游（抓包 body 对拍） |
-| UC-CHAT-04 | P1 | tools 定义 + tool_choice=auto | 上游返回 tool_calls 时正确透传给客户端 |
-| UC-CHAT-05 | P0 | 客户端中途断开 | 网关关闭上游连接、handler 返回、并发名额归还（单元测试断言 `Close()` 与 `active==0`；`-race` 未跑） |
-| UC-CHAT-06 | P1 | max_tokens=10 | 响应被截断，finish_reason=length |
-| UC-CHAT-07 | P1 | 空 messages | 400 invalid_request |
-| UC-CHAT-08 | P2 | 上游 429 | 429 rate_limit_exceeded + Retry-After |
-| UC-CHAT-09 | P2 | 超出 max_concurrent 的并发（实测用 1 限制 + 3 请求） | 全部成功、严格串行（9.12s ≈ 3×3s），`healthz.concurrency.active` 峰值 = limit；排队者受 `ctx` 约束，超时才 503 |
-| UC-CHAT-10 | P0 | 上游返回 `reasoning_content`；流式 `delta` 同时含 `reasoning_content`/`reasoning`/`reason_content` 三别名 | OpenAI 族：`content` 为 `null` 时补 `""`，思维链只出现**一次**；Anthropic 族：转 `thinking` 块；Responses 族：转 `reasoning` item；三者均不得重复三倍（§5.1.1 N-01/N-02） |
-| UC-CHAT-11 | P0 | 上游中间分片 `finish_reason` 为空串 `""` | 不得判定为结束；仅当其为非空串（`stop`/`length`/`tool_calls`）才结束；误判会导致"只收到首片"回归（§5.1.1 N-04） |
-| UC-CHAT-12 | P0 | 上游终帧为 `choices: []` + `usage` 的独立分片 | usage 正确取得（含 `prompt_tokens_details.cached_tokens`）；`len(choices)==0` 不 panic；随后输出 `data: [DONE]`（§5.1.1 N-05） |
+| TC-CHAT-01 | P0 | 非流式单轮对话 | 200，choices[0].message.content 非空，usage 正确 |
+| TC-CHAT-02 | P0 | stream=true | 逐 chunk SSE，结尾 data: [DONE]；无半行/粘包 |
+| TC-CHAT-03 | P0 | 多轮 messages（system+user+assistant） | 上下文完整传上游（抓包 body 对拍） |
+| TC-CHAT-04 | P1 | tools 定义 + tool_choice=auto | 上游返回 tool_calls 时正确透传给客户端 |
+| TC-CHAT-05 | P0 | 客户端中途断开 | 网关关闭上游连接、handler 返回、并发名额归还（单元测试断言 `Close()` 与 `active==0`；`-race` 未跑） |
+| TC-CHAT-06 | P1 | max_tokens=10 | 响应被截断，finish_reason=length |
+| TC-CHAT-07 | P1 | 空 messages | 400 invalid_request |
+| TC-CHAT-08 | P2 | 上游 429 | 429 rate_limit_exceeded + Retry-After |
+| TC-CHAT-09 | P2 | 超出 max_concurrent 的并发（实测用 1 限制 + 3 请求） | 全部成功、严格串行（9.12s ≈ 3×3s），`healthz.concurrency.active` 峰值 = limit；排队者受 `ctx` 约束，超时才 503 |
+| TC-CHAT-10 | P0 | 上游返回 `reasoning_content`；流式 `delta` 同时含 `reasoning_content`/`reasoning`/`reason_content` 三别名 | OpenAI 族：`content` 为 `null` 时补 `""`，思维链只出现**一次**；Anthropic 族：转 `thinking` 块；Responses 族：转 `reasoning` item；三者均不得重复三倍（§5.1.1 N-01/N-02） |
+| TC-CHAT-11 | P0 | 上游中间分片 `finish_reason` 为空串 `""` | 不得判定为结束；仅当其为非空串（`stop`/`length`/`tool_calls`）才结束；误判会导致"只收到首片"回归（§5.1.1 N-04） |
+| TC-CHAT-12 | P0 | 上游终帧为 `choices: []` + `usage` 的独立分片 | usage 正确取得（含 `prompt_tokens_details.cached_tokens`）；`len(choices)==0` 不 panic；随后输出 `data: [DONE]`（§5.1.1 N-05） |
 
-**验证状态**：UC-CHAT-01/02/03/04/07/10/11/12 已在单元测试与 mock 上游跃过；
-UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**UC-CHAT-06 于 2026-12-12
+**验证状态**：TC-CHAT-01/02/03/04/07/10/11/12 已在单元测试与 mock 上游跃过；
+TC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**TC-CHAT-06 于 2026-12-12
 用真实账号实测**（`max_tokens=16` → 上游 `finish_reason=length`，网关原样透传；证据见 §5.4.2 末段）。
 
 ### 15.5 Responses API（/v1/responses）
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-RSP-01 | P0 | 非流式 create（input=字符串） | 200，含 id/status=completed（截断时 `incomplete`+`max_output_tokens`）/output[]/usage；**2026-12-12 真实账号已实测** |
-| UC-RSP-02 | P0 | 流式 create | 每帧 `event: <type>` 与 `data.type` 一致（双写兼容）：`response.created` → `response.reasoning_text.delta`* → `response.output_item.added` → `response.output_text.delta`* → `response.output_item.done` → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 42 个事件**（2026-12-12 第二轮；v1.24 首轮是 15 个事件，因为当时推理段吃满预算、没有正文增量，`output_item.added/done` 只在真有正文块时才发） |
-| UC-RSP-03 | P0 | store=true 记录 id → GET /v1/responses/{id} | 取回与 create 响应一致；**真实账号实测**（200 → DELETE 200 → 再 GET 404 `response_not_found`） |
-| UC-RSP-04 | P0 | DELETE /v1/responses/{id} → 再 GET | 删除成功（204/200），再取 404 |
-| UC-RSP-05 | P0 | create 带 previous_response_id | Chain 拼接历史，上游 body 含上下文（对拍）；**真实账号实测**：`store:true` 建立父响应后追问"我刚才让你说的是哪两个字"，回答 `收到`（响应回填父 id）；父响应是 `store:false` 时返回 400 `previous_response_id "…" 不存在` |
-| UC-RSP-06 | P0 | previous_response_id 指向已删除/不存在 | 明确 invalid_input 错误，不静默丢上下文 |
-| UC-RSP-07 | P1 | input=items 数列（message/reasoning/function_call/function_call_output 混合） | 全部正确转为 Chat messages（单元对拍固定样本） |
-| UC-RSP-08 | P1 | instructions 顶层字段 | 并入 system 消息且顺序正确 |
-| UC-RSP-09 | P1 | reasoning 输出 | 出现 response.reasoning_text.delta 事件 |
-| UC-RSP-10 | P2 | store=false + GET | 404（不落库） |
-| UC-RSP-11 | P2 | response_retention 到期 | 后台 Cleanup 删除，GET 404 |
-| UC-RSP-12 | P1 | 流式且上游返回 tool_calls 增量 | `function_call` 先 `output_item.added`，再 `function_call_arguments.delta`（可多片），最后 `output_item.done` 带**拼接完整**的 arguments；`completed.output[0]` 为同一 item（id 一致） |
+| TC-RSP-01 | P0 | 非流式 create（input=字符串） | 200，含 id/status=completed（截断时 `incomplete`+`max_output_tokens`）/output[]/usage；**2026-12-12 真实账号已实测** |
+| TC-RSP-02 | P0 | 流式 create | 每帧 `event: <type>` 与 `data.type` 一致（双写兼容）：`response.created` → `response.reasoning_text.delta`* → `response.output_item.added` → `response.output_text.delta`* → `response.output_item.done` → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 42 个事件**（2026-12-12 第二轮；v1.24 首轮是 15 个事件，因为当时推理段吃满预算、没有正文增量，`output_item.added/done` 只在真有正文块时才发） |
+| TC-RSP-03 | P0 | store=true 记录 id → GET /v1/responses/{id} | 取回与 create 响应一致；**真实账号实测**（200 → DELETE 200 → 再 GET 404 `response_not_found`） |
+| TC-RSP-04 | P0 | DELETE /v1/responses/{id} → 再 GET | 删除成功（204/200），再取 404 |
+| TC-RSP-05 | P0 | create 带 previous_response_id | Chain 拼接历史，上游 body 含上下文（对拍）；**真实账号实测**：`store:true` 建立父响应后追问"我刚才让你说的是哪两个字"，回答 `收到`（响应回填父 id）；父响应是 `store:false` 时返回 400 `previous_response_id "…" 不存在` |
+| TC-RSP-06 | P0 | previous_response_id 指向已删除/不存在 | 明确 invalid_input 错误，不静默丢上下文 |
+| TC-RSP-07 | P1 | input=items 数列（message/reasoning/function_call/function_call_output 混合） | 全部正确转为 Chat messages（单元对拍固定样本） |
+| TC-RSP-08 | P1 | instructions 顶层字段 | 并入 system 消息且顺序正确 |
+| TC-RSP-09 | P1 | reasoning 输出 | 出现 response.reasoning_text.delta 事件 |
+| TC-RSP-10 | P2 | store=false + GET | 404（不落库） |
+| TC-RSP-11 | P2 | response_retention 到期 | 后台 Cleanup 删除，GET 404 |
+| TC-RSP-12 | P1 | 流式且上游返回 tool_calls 增量 | `function_call` 先 `output_item.added`，再 `function_call_arguments.delta`（可多片），最后 `output_item.done` 带**拼接完整**的 arguments；`completed.output[0]` 为同一 item（id 一致） |
 
 ### 15.6 Anthropic API（/v1/messages）
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-ANT-01 | P0 | 非流式单轮 | message{role:assistant,content:[text],usage{input/output_tokens}} |
-| UC-ANT-02 | P0 | stream=true | message_start → content_block_start → content_block_delta* → content_block_stop → message_delta(stop_reason,usage) → message_stop，事件序完整无乱序 |
-| UC-ANT-03 | P0 | 缺 max_tokens | 400 invalid_request_error（Anthropic 规范要求必填） |
-| UC-ANT-04 | P0 | system 顶层字段 | 转为 system 消息（coalesce 多条） |
-| UC-ANT-05 | P0 | tools + tool_use 往返 | assistant 返回 tool_use 块（id/name/input JSON 正确）；下一轮 tool_result 块正确转 role:tool |
-| UC-ANT-06 | P1 | image 块（base64 与 url 两种 source） | 正确转 image_url；detail 缺省取 auto |
-| UC-ANT-07 | P1 | 上游 finish_reason=stop/tool_calls/length | stop_reason 分别映射 end_turn/tool_use/max_tokens |
-| UC-ANT-08 | P1 | POST /v1/messages/count_tokens | 返回 input_tokens（近似估算），不调上游 |
-| UC-ANT-09 | P1 | 上游返回 tool_calls 时非流式 | content 为 [text?, tool_use] 多块，顺序稳定 |
-| UC-ANT-10 | P2 | 流式中途上游 5xx | 已发 message_start 后发 error 事件并终止，连接正常关闭 |
-| UC-ANT-11 | P2 | 429 | Anthropic 格式 rate_limit_error 错误体 |
+| TC-ANT-01 | P0 | 非流式单轮 | message{role:assistant,content:[text],usage{input/output_tokens}} |
+| TC-ANT-02 | P0 | stream=true | message_start → content_block_start → content_block_delta* → content_block_stop → message_delta(stop_reason,usage) → message_stop，事件序完整无乱序 |
+| TC-ANT-03 | P0 | 缺 max_tokens | 400 invalid_request_error（Anthropic 规范要求必填） |
+| TC-ANT-04 | P0 | system 顶层字段 | 转为 system 消息（coalesce 多条） |
+| TC-ANT-05 | P0 | tools + tool_use 往返 | assistant 返回 tool_use 块（id/name/input JSON 正确）；下一轮 tool_result 块正确转 role:tool |
+| TC-ANT-06 | P1 | image 块（base64 与 url 两种 source） | 正确转 image_url；detail 缺省取 auto |
+| TC-ANT-07 | P1 | 上游 finish_reason=stop/tool_calls/length | stop_reason 分别映射 end_turn/tool_use/max_tokens |
+| TC-ANT-08 | P1 | POST /v1/messages/count_tokens | 返回 input_tokens（近似估算），不调上游 |
+| TC-ANT-09 | P1 | 上游返回 tool_calls 时非流式 | content 为 [text?, tool_use] 多块，顺序稳定 |
+| TC-ANT-10 | P2 | 流式中途上游 5xx | 已发 message_start 后发 error 事件并终止，连接正常关闭 |
+| TC-ANT-11 | P2 | 429 | Anthropic 格式 rate_limit_error 错误体 |
 
 ### 15.7 对拍（与 Windows 版）
 
 > 实测证据见 §18：未登录路径 32 用例已对拍（28 一致 / 4 已登记差异 / 0 意外），
-> harness 为 `tests/diff/`（`make diff-test`）。`UC-DIFF-01/02/03` 需真实凭据 + mitmproxy，
+> harness 为 `tests/diff/`（`make diff-test`）。`TC-DIFF-01/02/03` 需真实凭据 + mitmproxy，
 > 属人工黑盒（§18.6），未关闭前不声称"逐字节等价"。
 
 | 用例 | 优先级 | 步骤 | 预期 | 状态 |
 |---|---|---|---|---|
-| UC-DIFF-01 | P0 | 同提示词双版本非流式 Chat | 响应 JSON 结构逐字段一致（内容允许模型随机差异） | ⏸ 等待黑盒（需真实上游凭据） |
-| UC-DIFF-02 | P0 | 同请求双版本流式 | 事件类型序列完全一致 | ⏸ 等待黑盒（需真实上游凭据） |
-| UC-DIFF-03 | P0 | mitmproxy 抓双版本上游请求 | 头/体除 nonce、时间戳、签名外一致 | ⏸ 等待黑盒（需 mitmproxy + 凭据） |
-| UC-DIFF-04 | P1 | 双版本 /v1/models | 模型集合一致 | 🔶 已对拍形状：原版目录不可用时 503，我们用内置兜底回 200（有意差异 §18.4-2）；集合本身因目录不同不逐项相同 |
-| UC-DIFF-05 | P1 | 双版本控制台 API（aliases/responses/history） | 字段结构一致 | ✅ 关闭（`GET aliases` 为 `{aliases,supported}`、`GET responses` 为 `{object,data,next_cursor}`、`PUT aliases` 错误码 `invalid_target`/`param=aliases` 均与原版一致；`next_cursor` 取值为不透明串，§18.4-8） |
-| UC-DIFF-06 | P0 | 双平台全 UC 回归 + 归一化对拍（§11.2-3、§18.9） | 除 `UC-WIN-*`/`UC-MAC-*` 外全部通过且结果一致 | 联调（本机 windows/amd64：107 条可执行检查全通、128 条全登记；v1.31 起 macOS 侧由 CI `coverage-macos` 真跑、`parity` 作业相减并出《双平台一致性对拍》，本机只出「未对拍」分支） |
+| TC-DIFF-01 | P0 | 同提示词双版本非流式 Chat | 响应 JSON 结构逐字段一致（内容允许模型随机差异） | ⏸ 等待黑盒（需真实上游凭据） |
+| TC-DIFF-02 | P0 | 同请求双版本流式 | 事件类型序列完全一致 | ⏸ 等待黑盒（需真实上游凭据） |
+| TC-DIFF-03 | P0 | mitmproxy 抓双版本上游请求 | 头/体除 nonce、时间戳、签名外一致 | ⏸ 等待黑盒（需 mitmproxy + 凭据） |
+| TC-DIFF-04 | P1 | 双版本 /v1/models | 模型集合一致 | 🔶 已对拍形状：原版目录不可用时 503，我们用内置兜底回 200（有意差异 §18.4-2）；集合本身因目录不同不逐项相同 |
+| TC-DIFF-05 | P1 | 双版本控制台 API（aliases/responses/history） | 字段结构一致 | ✅ 关闭（`GET aliases` 为 `{aliases,supported}`、`GET responses` 为 `{object,data,next_cursor}`、`PUT aliases` 错误码 `invalid_target`/`param=aliases` 均与原版一致；`next_cursor` 取值为不透明串，§18.4-8） |
+| TC-DIFF-06 | P0 | 双平台全 TC 回归 + 归一化对拍（§11.2-3、§18.9） | 除 `TC-WIN-*`/`TC-MAC-*` 外全部通过且结果一致 | 联调（本机 windows/amd64：107 条可执行检查全通、128 条全登记；v1.31 起 macOS 侧由 CI `coverage-macos` 真跑、`parity` 作业相减并出《双平台一致性对拍》，本机只出「未对拍」分支） |
 
 ### 15.8 控制台与 setup
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-UI-01 | P0 | 打开 /console | 完整渲染（css/js/favicon 均可加载，无 404） |
-| UC-UI-02 | P0 | 控制台试聊（流式） | 增量渲染，reasoning 灰字展示 |
-| UC-UI-03 | P0 | curl setup.sh 管道执行 | 脚本按当前 Host 生成；健康检查失败时给出中文排障提示 |
-| UC-UI-04 | P0 | setup.sh 中 Claude Code 段执行 | 环境变量导出正确；接入后 Claude Code 可对话 |
-| UC-UI-05 | P1 | setup.sh 中 Codex 段执行 | ~/.codex/config.toml 与 models.json 生成正确 |
-| UC-UI-06 | P1 | 伪 Host 头（validSetupHost） | 拒绝/忽略非法 Host，脚本不注入 |
-| UC-UI-07 | P2 | 别名页面增删改 | 立即生效于 /v1 请求 |
+| TC-UI-01 | P0 | 打开 /console | 完整渲染（css/js/favicon 均可加载，无 404） |
+| TC-UI-02 | P0 | 控制台试聊（流式） | 增量渲染，reasoning 灰字展示 |
+| TC-UI-03 | P0 | curl setup.sh 管道执行 | 脚本按当前 Host 生成；健康检查失败时给出中文排障提示 |
+| TC-UI-04 | P0 | setup.sh 中 Claude Code 段执行 | 环境变量导出正确；接入后 Claude Code 可对话 |
+| TC-UI-05 | P1 | setup.sh 中 Codex 段执行 | ~/.codex/config.toml 与 models.json 生成正确 |
+| TC-UI-06 | P1 | 伪 Host 头（validSetupHost） | 拒绝/忽略非法 Host，脚本不注入 |
+| TC-UI-07 | P2 | 别名页面增删改 | 立即生效于 /v1 请求 |
 
 ### 15.9 macOS 桌面（形态 B）
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-MAC-01 | P0 | 启动 app | 菜单栏出现图标，无 Dock 图标（LSUIElement） |
-| UC-MAC-02 | P0 | 菜单"打开控制台" | 默认浏览器打开 /console |
-| UC-MAC-03 | P1 | 深/浅色模式切换 + LaunchAgent 配置生成 | 模板图标自动适配；`-print-autostart plist` 输出可被 `launchctl` 直接加载 |
-| UC-MAC-04 | P1 | 菜单"退出" | 优雅关闭（in-flight 完成、SQLite 落盘），进程退出 |
-| UC-MAC-05 | P1 | 勾选"开机自启" | plist 生成且 launchctl 加载；重启后自动常驻 |
-| UC-MAC-06 | P2 | DMG 安装后首次运行 Gatekeeper | ad-hoc 签名 + 右键打开流程可用；文档写明 |
-| UC-MAC-07 | P2 | 断网启动 | 网关仍监听（本地可用），授权状态显示上游不可达 |
+| TC-MAC-01 | P0 | 启动 app | 菜单栏出现图标，无 Dock 图标（LSUIElement） |
+| TC-MAC-02 | P0 | 菜单"打开控制台" | 默认浏览器打开 /console |
+| TC-MAC-03 | P1 | 深/浅色模式切换 + LaunchAgent 配置生成 | 模板图标自动适配；`-print-autostart plist` 输出可被 `launchctl` 直接加载 |
+| TC-MAC-04 | P1 | 菜单"退出" | 优雅关闭（in-flight 完成、SQLite 落盘），进程退出 |
+| TC-MAC-05 | P1 | 勾选"开机自启" | plist 生成且 launchctl 加载；重启后自动常驻 |
+| TC-MAC-06 | P2 | DMG 安装后首次运行 Gatekeeper | ad-hoc 签名 + 右键打开流程可用；文档写明 |
+| TC-MAC-07 | P2 | 断网启动 | 网关仍监听（本地可用），授权状态显示上游不可达 |
 
 ### 15.10 安全与运维
 
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
-| UC-SEC-01 | P0 | 全量检查 gateway.log 与 /health | 不含任何 token、提示词、响应内容 |
-| UC-SEC-02 | P0 | auth 文件权限 | 0600；目录 0700 |
-| UC-SEC-03 | P0 | 非 loopback Host 头访问 /setup.sh | 拒绝生成（validSetupHost） |
-| UC-SEC-04 | P1 | /console/api/* 从外网访问（绑定 0.0.0.0 时） | 功能可用但告警提示；文档明示需防火墙/反代 |
-| UC-OPS-01 | P0 | kill -TERM | 优雅退出：10s 内停监听、关库、日志 flush |
-| UC-OPS-02 | P1 | SQLite 删除（模拟损坏） | 启动失败给出明确修复指引，不 panic 循环 |
-| UC-OPS-03 | P2 | go test -race ./... | 无竞争 |
+| TC-SEC-01 | P0 | 全量检查 gateway.log 与 /health | 不含任何 token、提示词、响应内容 |
+| TC-SEC-02 | P0 | auth 文件权限 | 0600；目录 0700 |
+| TC-SEC-03 | P0 | 非 loopback Host 头访问 /setup.sh | 拒绝生成（validSetupHost） |
+| TC-SEC-04 | P1 | /console/api/* 从外网访问（绑定 0.0.0.0 时） | 功能可用但告警提示；文档明示需防火墙/反代 |
+| TC-OPS-01 | P0 | kill -TERM | 优雅退出：10s 内停监听、关库、日志 flush |
+| TC-OPS-02 | P1 | SQLite 删除（模拟损坏） | 启动失败给出明确修复指引，不 panic 循环 |
+| TC-OPS-03 | P2 | go test -race ./... | 无竞争 |
 
 ### 15.11 自动化测试组织
 
 ```
 internal/
-├── config/   config_test.go        UC-CFG-*（纯函数）
-├── upstream/ auth_test.go          UC-AUTH-07/08（httptest 假 srdcloud + singleflight 计数）
+├── config/   config_test.go        TC-CFG-*（纯函数）
+├── upstream/ auth_test.go          TC-AUTH-07/08（httptest 假 srdcloud + singleflight 计数）
 ├── api/      convert_test.go       固定样本对拍（Anthropic/Responses 边界样本表）
 │             sse_test.go           半包/CRLF/[DONE]/粘包解析
 │             stream_test.go        httptest 模拟上游 SSE 回放 → 断言事件序列
 ├── model/    catalog_test.go       别名/normalize/兜底
 └── store/    store_test.go         tempdir SQLite：Put/Get/Chain/Delete/Cleanup
-e2e/          e2e_test.go           build tag e2e：起真进程 + 真凭据（本地手动跑，UC-DIFF-*/UC-AUTH 真流）
+e2e/          e2e_test.go           build tag e2e：起真进程 + 真凭据（本地手动跑，TC-DIFF-*/TC-AUTH 真流）
 tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 codex/claude/omo + mock 网关
               run.ps1               setup.ps1 功能测试：隔离 USERPROFILE/HOME/PROFILE，同一批分组 A~G
-              parity.py             sh/ps1 等价性对拍：双胞胎 HOME + 归一化比较，UC-SET-06
-              mock_gateway.py       /healthz + /v1/models，可切换"要求鉴权"，UC-SET-01~05 / UC-SEC-03
+              parity.py             sh/ps1 等价性对拍：双胞胎 HOME + 归一化比较，TC-SET-06
+              mock_gateway.py       /healthz + /v1/models，可切换"要求鉴权"，TC-SET-01~05 / TC-SEC-03
 ```
 
 单测覆盖目标：转换层 ≥90%（对拍表）；命令 `make test`（-race）+ `make lint`（vet+staticcheck）为 CI 门禁。
-### 15.12 平台集成与跨平台构建用例（UC-WIN / UC-OPS / UC-BLD / UC-MIG / UC-SET / UC-AUT / UC-STO / UC-UI）
+### 15.12 平台集成与跨平台构建用例（TC-WIN / TC-OPS / TC-BLD / TC-MIG / TC-SET / TC-AUT / TC-STO / TC-UI）
 
-> §15.1~15.11 为协议与功能基线（94 条，v1.14 实测复核：10+13+9+12+12+11+6+7+7+7）；本节为平台集成、构建打包、迁移、鉴权与统计补充用例（34 条）。全库 UC 合计 **128 条**，机器校验见 `scripts/gates/check-traceability.py`。
+> §15.1~15.11 为协议与功能基线（94 条，v1.14 实测复核：10+13+9+12+12+11+6+7+7+7）；本节为平台集成、构建打包、迁移、鉴权与统计补充用例（34 条）。全库 TC 合计 **128 条**，机器校验见 `scripts/gates/check-traceability.py`。
 > 除标注 **[Win]** / **[mac]** 外，**每条须在两平台各执行一次**（SR-019-01）；归一化对拍规则见 §11.2-3。
 
 **安装器等价性**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-SET-06 | P0 | `setup.ps1` 与 `setup.sh` 同动作集对拍：`-Action 1..5` 逐项、`-Action 9` 恢复 | 两脚本产出的配置文件归一化后相同；备份清单格式一致（已实现 `tests/setup/parity.py`，31 条断言，§8.3） |
-| UC-SET-01 | P0 | setup.sh 备份 → 配置 → 动作 9 恢复 | 恢复后逐字节一致；安装前不存在的文件被删除 |
-| UC-SET-02 | P0 | Codex daemon 运行中执行配置 | daemon 重启后 `codex debug models` 与 `/v1/models` 一致 |
-| UC-SET-03 | P0 | claude-codefree 启动器生成与执行 | 权限 0755；`CLAUDE_BIN` 覆盖生效；env 导出完整 |
-| UC-SET-04 | P0 | OmO 占位 key 写入 shell rc | marker 防重复；重复运行只追加一次 |
-| UC-SET-05 | P1 | `omo auth check` + `omo --print "reply pong"` | 双验证通过；失败给中文提示 |
+| TC-SET-06 | P0 | `setup.ps1` 与 `setup.sh` 同动作集对拍：`-Action 1..5` 逐项、`-Action 9` 恢复 | 两脚本产出的配置文件归一化后相同；备份清单格式一致（已实现 `tests/setup/parity.py`，31 条断言，§8.3） |
+| TC-SET-01 | P0 | setup.sh 备份 → 配置 → 动作 9 恢复 | 恢复后逐字节一致；安装前不存在的文件被删除 |
+| TC-SET-02 | P0 | Codex daemon 运行中执行配置 | daemon 重启后 `codex debug models` 与 `/v1/models` 一致 |
+| TC-SET-03 | P0 | claude-codefree 启动器生成与执行 | 权限 0755；`CLAUDE_BIN` 覆盖生效；env 导出完整 |
+| TC-SET-04 | P0 | OmO 占位 key 写入 shell rc | marker 防重复；重复运行只追加一次 |
+| TC-SET-05 | P1 | `omo auth check` + `omo --print "reply pong"` | 双验证通过；失败给中文提示 |
 
 **网关鉴权**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-AUT-01 | P0 | 未配置 api-key，任意 Bearer | 全部放行；`/healthz` 不输出 `gateway_auth_required` |
-| UC-AUT-02 | P0 | 配置 api-key，错误 key | 401/403，错误体符合对应 API 格式 |
-| UC-AUT-03 | P0 | 配置 api-key，正确 key | 放行；`/healthz` 输出 `gateway_auth_required:true` |
-| UC-AUT-04 | P1 | 开鉴权后访问 `/console` | 按"可选鉴权"设计（#4 定论：原版服务端未实现） |
+| TC-AUT-01 | P0 | 未配置 api-key，任意 Bearer | 全部放行；`/healthz` 不输出 `gateway_auth_required` |
+| TC-AUT-02 | P0 | 配置 api-key，错误 key | 401/403，错误体符合对应 API 格式 |
+| TC-AUT-03 | P0 | 配置 api-key，正确 key | 放行；`/healthz` 输出 `gateway_auth_required:true` |
+| TC-AUT-04 | P1 | 开鉴权后访问 `/console` | 按"可选鉴权"设计（#4 定论：原版服务端未实现） |
 
 **存储与分页**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-STO-01 | P1 | 120 条 responses 的 cursor 翻页 | 3 页（50/50/20）；`next_cursor` 链正确，无重复/漏项 |
-| UC-STO-02 | P0 | 父 + 子 + 孙三级，DELETE 父 | 级联全消失 |
-| UC-STO-03 | P1 | 任意协议成功请求一次 | 落一条摘要：`id=trace_id`、api、model、status、耗时、token |
-| UC-STO-04 | P1 | 上游失败（401/429/网络）一次 | 摘要带真实状态码与截断后的错误文案；客户端响应不变 |
-| UC-STO-05 | P2 | 摘要写库失败（磁盘满） | 客户端仍收 200，日志一条 Warn（统计是旁路） |
-| UC-STO-06 | P1 | `GET /console/api/request-history` | 固定 12 个 5 分钟桶、升序、空桶补 0、窗口外不计 |
-| UC-STO-07 | P1 | 留档库未启用时访问三个查询端点 | 统一 503 `storage_unavailable`，不返回空数组冒充“无数据” |
+| TC-STO-01 | P1 | 120 条 responses 的 cursor 翻页 | 3 页（50/50/20）；`next_cursor` 链正确，无重复/漏项 |
+| TC-STO-02 | P0 | 父 + 子 + 孙三级，DELETE 父 | 级联全消失 |
+| TC-STO-03 | P1 | 任意协议成功请求一次 | 落一条摘要：`id=trace_id`、api、model、status、耗时、token |
+| TC-STO-04 | P1 | 上游失败（401/429/网络）一次 | 摘要带真实状态码与截断后的错误文案；客户端响应不变 |
+| TC-STO-05 | P2 | 摘要写库失败（磁盘满） | 客户端仍收 200，日志一条 Warn（统计是旁路） |
+| TC-STO-06 | P1 | `GET /console/api/request-history` | 固定 12 个 5 分钟桶、升序、空桶补 0、窗口外不计 |
+| TC-STO-07 | P1 | 留档库未启用时访问三个查询端点 | 统一 503 `storage_unavailable`，不返回空数组冒充“无数据” |
 
 **构建与产物**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-BLD-01 | P0 | `make build` 本平台产物冒烟 | `--help` 正常、启动成功、`/healthz` 200 |
-| UC-BLD-02 | P0 | `make build-all` 四平台产物冒烟 | 4 个产物（win/darwin × amd64/arm64）均启动成功、`/healthz` 200、`/v1/models` 非空 |
-| UC-BLD-03 | P0 | `make win-package` 产物解压到新目录直接运行 | 无 VC 运行库 / 无 Go 环境可运行；图标正确；形态 B 无控制台窗口 |
-| UC-BLD-04 | P0 | `CGO_ENABLED=0` 在无 GUI / 无 Xcode 环境构建两平台 | 构建成功，链接到 `desktop_stub`，功能等同形态 A |
-| UC-BLD-05 | P1 | release 的 `checksums.txt` 校验 | sha256 与产物一致；四平台条目齐全 |
+| TC-BLD-01 | P0 | `make build` 本平台产物冒烟 | `--help` 正常、启动成功、`/healthz` 200 |
+| TC-BLD-02 | P0 | `make build-all` 四平台产物冒烟 | 4 个产物（win/darwin × amd64/arm64）均启动成功、`/healthz` 200、`/v1/models` 非空 |
+| TC-BLD-03 | P0 | `make win-package` 产物解压到新目录直接运行 | 无 VC 运行库 / 无 Go 环境可运行；图标正确；形态 B 无控制台窗口 |
+| TC-BLD-04 | P0 | `CGO_ENABLED=0` 在无 GUI / 无 Xcode 环境构建两平台 | 构建成功，链接到 `desktop_stub`，功能等同形态 A |
+| TC-BLD-05 | P1 | release 的 `checksums.txt` 校验 | sha256 与产物一致；四平台条目齐全 |
 
 **Windows 专属 [Win]**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-WIN-01 | P0 | 托盘菜单交互（打开控制台/打开数据目录/打开日志/授权状态/开机自启/退出） | 六项均可用；授权状态实时刷新；未配日志时"打开日志"置灰 |
-| UC-WIN-02 | P0 | `-H windowsgui` 无控制台窗口 + 单实例互斥体 | 双击无黑框；二次启动激活已有实例并以 0 退出 |
-| UC-WIN-03 | P0 | 开机自启开关 + 卸载 | 开启后重新登录自启；关闭后无残留（计划任务与"启动"脚本都不留）；卸载不删 `data` |
+| TC-WIN-01 | P0 | 托盘菜单交互（打开控制台/打开数据目录/打开日志/授权状态/开机自启/退出） | 六项均可用；授权状态实时刷新；未配日志时"打开日志"置灰 |
+| TC-WIN-02 | P0 | `-H windowsgui` 无控制台窗口 + 单实例互斥体 | 双击无黑框；二次启动激活已有实例并以 0 退出 |
+| TC-WIN-03 | P0 | 开机自启开关 + 卸载 | 开启后重新登录自启；关闭后无残留（计划任务与"启动"脚本都不留）；卸载不删 `data` |
 
 **平台运行时（两平台）**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-OPS-04 | P1 | 同端口启动第二实例 | 启动失败，报错含端口与占用 PID 指引 |
-| UC-OPS-05 | P0 | 数据目录三级探测（显式 → 平台目录 → exe 同目录） | 三级均正确落位；回退时打印提示；路径符合平台规范 |
-| UC-OPS-06 | P1 | 凭据文件私有权限 | macOS `0600`；Windows `icacls` 校验仅当前用户可读写 |
-| UC-OPS-07 | P1 | 单实例锁（macOS flock） | 二次启动提示并退出 0，不产生第二份日志写入 |
-| UC-OPS-08 | P1 | `SetAutostart` 失败路径（无权限/被策略禁止） | 返回可读中文原因；不得静默失败（能自动降级到无权限路径更好） |
+| TC-OPS-04 | P1 | 同端口启动第二实例 | 启动失败，报错含端口与占用 PID 指引 |
+| TC-OPS-05 | P0 | 数据目录三级探测（显式 → 平台目录 → exe 同目录） | 三级均正确落位；回退时打印提示；路径符合平台规范 |
+| TC-OPS-06 | P1 | 凭据文件私有权限 | macOS `0600`；Windows `icacls` 校验仅当前用户可读写 |
+| TC-OPS-07 | P1 | 单实例锁（macOS flock） | 二次启动提示并退出 0，不产生第二份日志写入 |
+| TC-OPS-08 | P1 | `SetAutostart` 失败路径（无权限/被策略禁止） | 返回可读中文原因；不得静默失败（能自动降级到无权限路径更好） |
 
 **迁移与浏览器兼容**
 
 | 编号 | 优先级 | 用例 | 预期 |
 |---|---|---|---|
-| UC-MIG-01 | P0 | Windows `data` 拷入 macOS 后启动 | 授权保留、历史可见、请求正常 | 联调（§19：数据内无绝对路径绑定、异路径搬移后授权/别名/历史均可用；**未在 macOS 实机验证**） |
-| UC-MIG-02 | P1 | 覆盖升级：替换二进制 | `data` 保留，无迁移报错，配置兼容 | ✅ 关闭（§19.3 第 4~11 项：二进制换目录后别名/历史/模型目录全部保持，日志无迁移告警） |
-| UC-MIG-03 | P1 | macOS `data` 拷入 Windows 后启动 | 同 UC-MIG-01 反向成立；ACL 自动修正 | 联调（§19：数据可读、服务可起、无路径绑定；**ACL 自动修正未逐项断言**，见 §19.5） |
-| UC-UI-08 | P1 | Safari 16（macOS）/ Edge（Windows）控制台全功能回归 | 主题、SSE 渲染、Markdown、别名编辑与 Chrome 一致 |
+| TC-MIG-01 | P0 | Windows `data` 拷入 macOS 后启动 | 授权保留、历史可见、请求正常 | 联调（§19：数据内无绝对路径绑定、异路径搬移后授权/别名/历史均可用；**未在 macOS 实机验证**） |
+| TC-MIG-02 | P1 | 覆盖升级：替换二进制 | `data` 保留，无迁移报错，配置兼容 | ✅ 关闭（§19.3 第 4~11 项：二进制换目录后别名/历史/模型目录全部保持，日志无迁移告警） |
+| TC-MIG-03 | P1 | macOS `data` 拷入 Windows 后启动 | 同 TC-MIG-01 反向成立；ACL 自动修正 | 联调（§19：数据可读、服务可起、无路径绑定；**ACL 自动修正未逐项断言**，见 §19.5） |
+| TC-UI-08 | P1 | Safari 16（macOS）/ Edge（Windows）控制台全功能回归 | 主题、SSE 渲染、Markdown、别名编辑与 Chrome 一致 |
 
-**用例总数**：§15.1~15.11 共 90 条 + 本节 29 条 = **119 条**；其中平台专属 10 条（UC-WIN-01~03、UC-MAC-01~07），其余 109 条双平台执行。
+**用例总数**：§15.1~15.11 共 90 条 + 本节 29 条 = **119 条**；其中平台专属 10 条（TC-WIN-01~03、TC-MAC-01~07），其余 109 条双平台执行。
 
 ---
 
@@ -3157,7 +3161,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 5. Markdown 按 §16.6 复刻（先转义后解析 + 私用区占位符）；
 6. `origin()` 归一化：`localhost` → `127.0.0.1`（setup 命令展示用）；
 7. 路由用 `#<view>` 形式（**不是** `#/<view>`），`replaceState` 回写时保持同形；
-8. 验收：UC-UI-01~07 逐条通过。
+8. 验收：TC-UI-01~07 逐条通过。
 
 ### 16.8 基线资产与对齐方式（本章的依据可复核）
 
@@ -3175,7 +3179,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 | 层 | 对齐口径 | 验收 |
 |---|---|---|
 | 结构 | 7 个视图 id、三段 `nav-group`、七个 `data-view`、dialog/toast 容器数量一致 | 逐项对照存档 HTML，缺一即不合格 |
-| 行为 | 11 个端点（§16.2）、SSE 分帧与中止、Markdown 占位符策略、授权"先开窗再请求 + 2s 轮询" | UC-UI-01~07 |
+| 行为 | 11 个端点（§16.2）、SSE 分帧与中止、Markdown 占位符策略、授权"先开窗再请求 + 2s 轮询" | TC-UI-01~07 |
 | 视觉 | 类名与 CSS 自定义属性命名一致（`--bg/--panel/--ink/--brand/--ok/--err/--line/--radius`…），本实现可换配色但**不改结构类名** | 手工比对 + 截图 |
 
 **边界（重要）**：存档资产只用于**基线与行为对等**，不作为发布物直接分发——本实现前端为独立重写（Go `go:embed` 内嵌、文案 zh-CN、契约指向本网关实现），结构/交互一致但代码自有版权。若需与原版像素级一致，需另行确认授权（对应 G6 许可证结论）。
@@ -3200,20 +3204,20 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 **自测（可复跑）**：`tests/console/`（jsdom，无浏览器）**48/48 通过**，另 `error-paths.mjs` **18/18**（异常路径），覆盖：
 
-| 组 | 关键断言 | UC |
+| 组 | 关键断言 | TC |
 |---|---|---|
-| 壳与路由 | 初始视图、`#<view>` 归一化、导航高亮、切换后 hash 同步 | UC-UI-01 |
-| 概览 | `/healthz` 全字段、chip、用户 id 脱敏、并发/保留期、最近请求、模型用量、柱状图峰值 | UC-UI-01 |
-| Chat | SSE 增量聚合、**只消费 `reasoning_content`**（三别名去重）、usage 分片、耗时、`stream:true` 载荷 | UC-UI-02 / UC-CHAT-10 |
-| Responses | `response.created` 取 ID、`output_text.delta` 聚合、事件计数、`store:true` 载荷 | UC-UI-02 |
-| 历史 | cursor 列表、搜索筛选、详情 `<dialog>`、删除级联提示 | UC-UI-01 |
-| 别名 | `PUT /console/api/aliases` 载荷形状、增删改即时渲染 | UC-UI-07 |
-| 主题/工具 | `body.theme-dark` + `console-theme` cookie、命令含 `origin()` 归一化基址 | UC-UI-01 |
+| 壳与路由 | 初始视图、`#<view>` 归一化、导航高亮、切换后 hash 同步 | TC-UI-01 |
+| 概览 | `/healthz` 全字段、chip、用户 id 脱敏、并发/保留期、最近请求、模型用量、柱状图峰值 | TC-UI-01 |
+| Chat | SSE 增量聚合、**只消费 `reasoning_content`**（三别名去重）、usage 分片、耗时、`stream:true` 载荷 | TC-UI-02 / TC-CHAT-10 |
+| Responses | `response.created` 取 ID、`output_text.delta` 聚合、事件计数、`store:true` 载荷 | TC-UI-02 |
+| 历史 | cursor 列表、搜索筛选、详情 `<dialog>`、删除级联提示 | TC-UI-01 |
+| 别名 | `PUT /console/api/aliases` 载荷形状、增删改即时渲染 | TC-UI-07 |
+| 主题/工具 | `body.theme-dark` + `console-theme` cookie、命令含 `origin()` 归一化基址 | TC-UI-01 |
 | 健壮性 | 全程零 `console.error`，桩数据按 §5.1.1 上游怪癖构造 | — |
 
-**验收对照**：UC-UI-01（渲染与资源）✅、UC-UI-02（流式试聊 + reasoning）✅、UC-UI-07（别名）✅（前端侧）；UC-UI-03~06 的服务端依赖（`/setup.sh`、`/setup.ps1` 端点 + origin 改写 + 回环 Host 白名单）已实现并联测通过（§8.3），前端展示的命令模板与真实端点一致 —— 三项服务端侧闭合，**真实浏览器点击/渲染仍属 T-M3-02**，分别计数，不合并宣称完成。
+**验收对照**：TC-UI-01（渲染与资源）✅、TC-UI-02（流式试聊 + reasoning）✅、TC-UI-07（别名）✅（前端侧）；TC-UI-03~06 的服务端依赖（`/setup.sh`、`/setup.ps1` 端点 + origin 改写 + 回环 Host 白名单）已实现并联测通过（§8.3），前端展示的命令模板与真实端点一致 —— 三项服务端侧闭合，**真实浏览器点击/渲染仍属 T-M3-02**，分别计数，不合并宣称完成。
 
-**UC-SET 验收对照**：UC-SET-01（备份→配置→恢复）✅ `run.sh` C / `run.ps1` C / `parity` F~G；UC-SET-03（启动器生成与执行）✅ `run.sh` A / `run.ps1` A21~A23（Windows 权限位除外，见 §8.3 跳过说明）；UC-SET-04（rc 占位 key 防重复）✅ `run.sh` A/B / `run.ps1` A29~A30/B2；UC-SET-06（两脚本对拍）✅ `parity.py` 31 条。UC-SET-02（真实 Codex daemon 重启）、UC-SET-05（`omo auth check` + `omo --print` 真实调用）仍为 ⚠ 未验证：替身只覆盖调用契约。
+**TC-SET 验收对照**：TC-SET-01（备份→配置→恢复）✅ `run.sh` C / `run.ps1` C / `parity` F~G；TC-SET-03（启动器生成与执行）✅ `run.sh` A / `run.ps1` A21~A23（Windows 权限位除外，见 §8.3 跳过说明）；TC-SET-04（rc 占位 key 防重复）✅ `run.sh` A/B / `run.ps1` A29~A30/B2；TC-SET-06（两脚本对拍）✅ `parity.py` 31 条。TC-SET-02（真实 Codex daemon 重启）、TC-SET-05（`omo auth check` + `omo --print` 真实调用）仍为 ⚠ 未验证：替身只覆盖调用契约。
 
 **已知差异（刻意为之，不影响契约）**：
 
@@ -3349,7 +3353,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 
 ---
 
-## 18. 与原版逐字段对拍（T-M4-01 / UC-DIFF-04、UC-DIFF-05）
+## 18. 与原版逐字段对拍（T-M4-01 / TC-DIFF-04、TC-DIFF-05）
 
 > 实测时间：2026-12-10，本机 Windows。原版：`codefree2api-windows-amd64\codefree2api-server.exe`
 > （sha256 `4cd099b8…7c245`）。重写版：`dist\windows-amd64\codefree2api-server.exe`（本轮构建）。
@@ -3379,7 +3383,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
   我们 `…-TokenPlan` 系列），所以 `{model}` 占位符在两侧各自替换成本方 canonical ID。
   这不是"放宽比较"：目录差异本身在 §18.4 单独登记。
 - **不复用登录态**：带真 token 跑会拿真凭据打上游，结果不可复现且有泄露风险；需要真实成功响应的
-  用例（`UC-DIFF-01/02/03`）走 §18.5 的人工黑盒流程。
+  用例（`TC-DIFF-01/02/03`）走 §18.5 的人工黑盒流程。
 
 ### 18.3 实测矩阵（32 用例）
 
@@ -3475,7 +3479,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 | 7 | `supported` 列表内容 | 4 个公开名 | 真实目录（`…-TokenPlan` 系列） | 展示"当前确实能用的模型"，与实际请求一致 | 无 |
 | 8 | `next_cursor` 取值 | 整数偏移（`0` 表示末页） | 不透明串（`""` 表示末页） | 游标是服务端实现细节，客户端只该"原样回传"；不透明化后改分页策略不破坏契约 | 有客户端把 `next_cursor` 当数字比较/自增的会坏（已在前端按"是否为空"判断） |
 | 9 | 控制台端点集合 | 11 个 | 13 个（多 `model-usage`、`request-history`） | §15.11 的统计需求 | 纯增量，不影响既有端点 |
-| 10 | 前端资源 | 原版四文件（≈24.6 KB HTML） | 自研控制台（≈22.1 KB HTML） | 按 §16 设计重写，视图/交互对齐、体积更小 | 视觉与文案不完全相同；`/console` 的功能用例（UC-UI-*）单独覆盖 |
+| 10 | 前端资源 | 原版四文件（≈24.6 KB HTML） | 自研控制台（≈22.1 KB HTML） | 按 §16 设计重写，视图/交互对齐、体积更小 | 视觉与文案不完全相同；`/console` 的功能用例（TC-UI-*）单独覆盖 |
 | 11 | `/v1/models` 条目字段 | `api_capabilities`（Anthropic 面能力）、`input_modalities`/`output_modalities`、`max_input_tokens` 等 | 窗口与能力字段齐全（`context_window`/`max_input_tokens`/`max_output_tokens`/`capabilities`），另有原版没有的 `display_name`（配了别名时还有 `aliases`）；但**没有** `api_capabilities` 与 `input_modalities`/`output_modalities` 三组 | 窗口与能力位按原版口径输出（2026-12-10 对拍 5 个模型逐项相等）；Anthropic 面的 `system_prompt_update`/`tool_update` 语义尚未实现，故不输出 `api_capabilities`，避免报一个我们不遵守的承诺 | 依赖 `api_capabilities` 判断 Anthropic 缓存行为的客户端拿不到键；按 `context_window`/`max_input_tokens` 做预算的客户端两边一致 |
 | 12 | CLI 参数集合 | 11 项：`-auth-file` `-auth-mode` `-base-url` `-client-version` `-config` `-import-local-auth` `-listen-addr` `-max-concurrent` `-response-retention` `-sqlite-path`（**无** `-data-dir`/`-log-file`/`-log-level`/`-api-key`/`-desktop`/`-version`） | 17 项：原版 11 项 + `-data-dir`/`-log-file`/`-log-level`/`-api-key`/`-desktop`/`-version`/`-v` + `-h, --help` | 测试隔离（每个用例一个临时目录）、同机多实例、把库放到同步盘；日志级别与网关密钥需要可配置；桌面形态需要显式声明 | 只增不减：原版能用的调用方式我们都接受。**反过来的风险**是有人写脚本调 `-data-dir` 再拿去跑原版会失败 |
 | 13 | 版本查询 | 无 `-version`/`-v`，且 `-help`/`--help` 以**退出码 1** 结束 | `-version`/`-v` 打印 `1.9.0 (windows/amd64, go1.26.12)` 并退出 0 | 打包冒烟、用户报障、`/healthz` 对不上时都要先确认"跑的是哪个二进制" | 用 `--help` 退出码判断"能不能启动"的脚本会得到不同结论 |
@@ -3518,9 +3522,9 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 
 | 未覆盖 | 原因 | 后续 |
 |---|---|---|
-| `UC-DIFF-01` 非流式成功响应逐字段 | 需要真实上游凭据；未登录只能验证错误面 | 人工黑盒：登录后同提示词双跑，按 §15.3 字段表核对（含 `usage`、`output_text`、`incomplete_details`） |
-| `UC-DIFF-02` 流式事件序列 | 同上 | 人工黑盒：`sse` 抓两路事件流，比对 `data:` 事件类型序列与 `[DONE]` 收尾 |
-| `UC-DIFF-03` 上游请求头/体 | 需要 mitmproxy 抓包 | 人工黑盒：固定 nonce 重放，diff 出签名输入与头全集（§5.2 H-01~H-16） |
+| `TC-DIFF-01` 非流式成功响应逐字段 | 需要真实上游凭据；未登录只能验证错误面 | 人工黑盒：登录后同提示词双跑，按 §15.3 字段表核对（含 `usage`、`output_text`、`incomplete_details`） |
+| `TC-DIFF-02` 流式事件序列 | 同上 | 人工黑盒：`sse` 抓两路事件流，比对 `data:` 事件类型序列与 `[DONE]` 收尾 |
+| `TC-DIFF-03` 上游请求头/体 | 需要 mitmproxy 抓包 | 人工黑盒：固定 nonce 重放，diff 出签名输入与头全集（§5.2 H-01~H-16） |
 | 上游 429 | 需要故障注入上游 | 已有单测（`upstream_rate_limited` + `Retry-After`），未与真上游对拍 |
 | 网关 Bearer 鉴权 | 原版未实现该开关（§17.2-4） | 只对比"未开启"路径；开启路径是我们新增能力 |
 | macOS 运行时 | 本机只有 Windows | v1.31 起不再"待 macOS 机器"：macOS 运行由 CI 的 macOS runner 跑一份 `probe-platform.py` 快照，再由 `parity` 作业与 Windows 侧相减（§18.9）；本机仍只能出 windows 侧那一份。Linux 不再参与（ADR-0005） |
@@ -3539,17 +3543,17 @@ harness 细节（32 个用例怎么加、白名单怎么写、比较规则）见
 判据一句话：**差异是否改变客户端行为**——只改文案的要求一致，改了"重试/换模型/弹登录"的
 要么对齐代码，要么进白名单并写明理由。
 
-对拍同时暴露了一类**文档缺陷**：RTM 把"双平台全 UC 回归"写成 `UC-DIFF-05`，与 §15.7 的
-控制台对拍撞号；`UC-RSP-12`（流式 `function_call` 增量）则是"定义了却没人引用"。撞号和漏引用
+对拍同时暴露了一类**文档缺陷**：RTM 把"双平台全 TC 回归"写成 `TC-DIFF-05`，与 §15.7 的
+控制台对拍撞号；`TC-RSP-12`（流式 `function_call` 增量）则是"定义了却没人引用"。撞号和漏引用
 都不会让测试变红，只会让人对着同一行问"到底测哪个"。因此新增守卫：
 
 ```bash
 python3 scripts/gates/check-traceability.py    # make trace-check，已并入 make lint
 ```
 
-它做三件事：UC 双向闭合（§15 定义的每一条都被 RTM 引用、RTM 引用的每一条都有定义，
-`UC-CHAT-01~06` 这类范围写法会展开后再比）、编号零填充（`UC-<模块>-<两位>`、`IR-<三位>`、
-`SR/AR-<三位>-<两位>`）、§15.N 章节号不跳号不重复。当前实测：**128 条 UC 双向闭合**
+它做三件事：TC 双向闭合（§15 定义的每一条都被 RTM 引用、RTM 引用的每一条都有定义，
+`TC-CHAT-01~06` 这类范围写法会展开后再比）、编号零填充（`TC-<模块>-<两位>`、`IR-<三位>`、
+`SR/AR-<三位>-<两位>`）、§15.N 章节号不跳号不重复。当前实测：**128 条 TC 双向闭合**
 （§15.1~15.11 94 条 + §15.12 34 条）。
 
 ### 18.8 结论
@@ -3560,30 +3564,30 @@ python3 scripts/gates/check-traceability.py    # make trace-check，已并入 ma
   回 SPA；
 - 原版的两处**缺陷**没有复刻：`/setup.sh` 的 DNS rebinding 洞、`/healthz` 把"上游未登录"当"进程
   未就绪"；
-- 成功响应与流式事件序列仍属人工黑盒（§18.6），在 `UC-DIFF-01/02/03` 关闭前，文档只声称
+- 成功响应与流式事件序列仍属人工黑盒（§18.6），在 `TC-DIFF-01/02/03` 关闭前，文档只声称
   "错误面等价 + 形状等价"，不声称"逐字节等价"。
 
-**任务状态**：`T-M4-01` 记 **联调**，不记关闭——错误面（32 用例）已全绿，但 `UC-DIFF-01/02/03`
-需要真实凭据与 mitmproxy，按状态机只能停在"联调"。`UC-DIFF-04` 因目录来源属有意差异，同步停在
-"联调（形状已对拍）"；`UC-DIFF-05`（控制台 JSON 形状）可关闭。台账见 RTM v1.14 主矩阵与 §5 索引。
+**任务状态**：`T-M4-01` 记 **联调**，不记关闭——错误面（32 用例）已全绿，但 `TC-DIFF-01/02/03`
+需要真实凭据与 mitmproxy，按状态机只能停在"联调"。`TC-DIFF-04` 因目录来源属有意差异，同步停在
+"联调（形状已对拍）"；`TC-DIFF-05`（控制台 JSON 形状）可关闭。台账见 RTM v1.14 主矩阵与 §5 索引。
 
-### 18.9 双平台一致性对拍（IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44，v1.31）
+### 18.9 双平台一致性对拍（IR-019 / SR-019-01,02 / TC-DIFF-06 / A-44，v1.31）
 
 §18.1~18.8 对拍的是"**原版 vs 重写版**"（同一台机器）。IR-019 要的是另一种对拍：
 "**同一份重写版，在 Windows 与 macOS 上各跑一次，结果必须一致**"。这条从 v1.2 立项起一直
 是 `❌`，理由写的是"没有 macOS 机器"——但真正的缺口不是机器（CI 里一直有 macOS runner），
 而是**没有任何一步把两台机器的结果放在一起相减**：windows 作业跑完出报告，macOS 上
-`UC-DIFF-06` 从未被执行，两份结果从来没见面。
+`TC-DIFF-06` 从未被执行，两份结果从来没见面。
 
 v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口：
 
 | 段 | 命令 | 产物 | 缺口时怎么办 |
 |---|---|---|---|
-| 采集（Windows） | `python3 scripts/ops/uc-coverage.py --run --json dist/reports/parity/uc-windows.json` | 逐条 UC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
-| 采集（macOS） | 同上，CI 的 `coverage-macos` 作业 | `uc-macos.json` | 同上 |
+| 采集（Windows） | `python3 scripts/ops/coverage.py --run --json dist/reports/parity/coverage-windows.json` | 逐条 TC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
+| 采集（macOS） | 同上，CI 的 `coverage-macos` 作业 | `coverage-macos.json` | 同上 |
 | 相减 | `python3 scripts/gates/check-platform-parity.py --dir dist/reports/parity --write docs/reports/platform-parity.md` | 《双平台一致性对拍》 | 少于两份快照退出码 **3**（"本机验不了"），门禁记跳过 |
 
-除 UC 结果，还要比**响应本身**：`scripts/ops/probe-platform.py` 在每台 runner 上用同一个二进制、
+除 TC 结果，还要比**响应本身**：`scripts/ops/probe-platform.py` 在每台 runner 上用同一个二进制、
 同一份临时数据目录起一次服务，跑 `tests/diff/probe.py` 的 32 例矩阵，产出
 `probe-<平台>.json`；`check-platform-parity.py` 用 §18.3 里那套 `compare_case`（**同一份实现，
 不另写一套归一化**）比：状态码、媒体类型、响应体类别、JSON 键集合，外加
@@ -3592,8 +3596,8 @@ v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口
 
 判定口径（这是"差异项零白名单"的落法）：
 
-1. **只在两端物理存在的检查才参与对拍**。`tests/coverage/uc-coverage.json` 新增 `platforms`
-   字段，只标 4 条：`UC-DIFF-04/05`（要 Windows 原版 exe）、`UC-BLD-03`/`UC-WIN-02`（要
+1. **只在两端物理存在的检查才参与对拍**。`tests/coverage/registry.json` 新增 `platforms`
+   字段，只标 4 条：`TC-DIFF-04/05`（要 Windows 原版 exe）、`TC-BLD-03`/`TC-WIN-02`（要
    powershell 跑 `package.ps1`）。这是**检查的物理属性**，不是"结果不一样但先放过"。
 2. 两端都跑了同一条：通过/失败必须一致，一侧失败即判"不一致"并退出码 1。
 3. 一侧因环境缺失（runner 上没有 Chromium、没有图形会话）没跑：记"**未对拍**"并写明原因，
@@ -3602,17 +3606,17 @@ v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口
 
 本地只能跑采集与"未对拍"分支：`scripts/ci.py` 里 `parity` 步骤在本机恒为跳过（退出码 3），
 这是设计如此，不是漏跑。真正的相减发生在 CI 的 `parity` 作业（`needs: build, coverage,
-coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为 `platform-parity` 产物上传）。
+coverage-macos`，三平台 probe 快照 + 两份 TC 快照相减，报告作为 `platform-parity` 产物上传）。
 
 **首次真跑结论（run `49071100389`，commit `7a575d0`，14 个 job 全绿）**：
 
 | 项 | 结果 |
 |---|---|
-| UC 逐条对拍（Windows vs macOS，同一份 128 条登记表） | 一致 **104** / 不一致 **0** / 未对拍 **5** / 仅单平台 **6** |
+| TC 逐条对拍（Windows vs macOS，同一份 128 条登记表） | 一致 **104** / 不一致 **0** / 未对拍 **5** / 仅单平台 **6** |
 | 黑盒响应矩阵（同 32 例，三平台各跑一遍） | 一致字段比较 **64** / 不一致 **0** / 缺用例 **0** |
 | 报告 | `docs/reports/platform-parity.md`（由脚本生成，**不手改**） |
 
-"未对拍 5 条"是 `UC-BLD-02`、`UC-MAC-07`、`UC-MIG-01,02,03`——它们在登记表里标"不可自动化"，
+"未对拍 5 条"是 `TC-BLD-02`、`TC-MAC-07`、`TC-MIG-01,02,03`——它们在登记表里标"不可自动化"，
 两侧都没执行，所以如实记未对拍而不是"一致"。"仅单平台 6 条"是 `platforms` 声明的物理独占
 （要 Windows 原版 exe、要 powershell 跑 `package.ps1`）。两者都不参与相减，这是口径，不是白名单。
 
@@ -3622,21 +3626,21 @@ arm64 runner 上通过**（`arch -x86_64`，Rosetta 2），与原生 darwin/arm6
 
 #### 第一次在 macOS 上跑，红出来的是**测试自己**的三个可移植性缺陷（v1.31.1）
 
-第一次接上 `coverage-macos` 作业时，macOS 侧 9 条 UC 失败（`UC-SET-01..06`、`UC-UI-03/04/05`）。
+第一次接上 `coverage-macos` 作业时，macOS 侧 9 条 TC 失败（`TC-SET-01..06`、`TC-UI-03/04/05`）。
 逐条查下去，没有一条是产品缺陷，全是"只在 Windows 上跑过"留下的假设：
 
 | 症状 | 真实原因 | 修法 |
 |---|---|---|
 | `go test ./cmd/server -run Firewall` 在 macOS 红 5 例：`输出含占位符` | 占位符判据写成"出现 `<` 就算"，而 macOS 的 pf 命令用 heredoc（`<<'EOF'`）装锚点 | 先去掉 `<<` 再查剩余 `<`；同时把同一条判据补进 `FirewallAdviceFor` 的三平台单测，Windows 上也能提前拦住 |
-| 设置用例 `UC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
+| 设置用例 `TC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
 | 同上（安装器侧） | `cp -p -- "$target" "$backup"` 在 macOS 上被当成非法选项 | 去掉 `--`（路径都是绝对路径，不会以 `-` 开头） |
-| `UC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
+| `TC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
 | 设置用例仍报「mock 网关未启动」，`gw.log` 一个字都没有 | `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn()` 做反向 DNS；这台 runner 的反向解析被黑洞，进程卡在 bind 里既不写端口文件也不打印（Windows/Linux 上秒过） | 自建 `LoopbackHTTPServer` 覆盖 `server_bind`，跳过 `getfqdn`；`scripts/gates/check-soak.py` 的假上游同样处理 |
 | 设置用例改完仍红，报 `port_file…: unbound variable` | `echo "…（port-file=$port_file）…"`：变量名后面紧跟全角括号，**macOS 的 bash 3.2 把 UTF-8 高位字节算进变量名**（Git Bash 的 bash 5 不算） | 统一写成 `${port_file}`；同类写法在 `setup.sh` 里还有 4 处，一并改掉 |
 
 这四处的共同点：**检查本身是"机器无关"的写法，但只在一种机器上被执行过**。所以
 
-- `uc-coverage.py --run` 现在会把每条失败的最后 6 行输出压成一行摘要（原先只列 ID，
+- `coverage.py --run` 现在会把每条失败的最后 6 行输出压成一行摘要（原先只列 ID，
   CI 日志里只能靠猜；只留"最后一行"又被 bash 的 `Terminated: 15` 作业通知顶掉过一次）；
 - 新增 `scripts/gates/check-shell-portability.py`，把这三类静态钉住：**变量紧跟非 ASCII**、
   `stat -c`（GNU）、`cp -p --`（GNU）、`readlink -f`、`sed -i '…'`。它自带负向对照
@@ -3644,9 +3648,9 @@ arm64 runner 上通过**（`arch -x86_64`，Rosetta 2），与原生 darwin/arm6
   确实需要 GNU 写法的地方用行尾 `# noqa: shell-portability` 显式豁免（`run.sh` 的
   `stat -c || stat -f` 回退就是这种）。
 
-### 18.10 防火墙入站规则的"命令即真相"（IR-015 / UC-SEC-04 / A-34，v1.31）
+### 18.10 防火墙入站规则的"命令即真相"（IR-015 / TC-SEC-04 / A-34，v1.31）
 
-UC-SEC-04 的验收口径是「绑定 `0.0.0.0` 时功能可用但**告警提示**；文档明示需防火墙/反代」。
+TC-SEC-04 的验收口径是「绑定 `0.0.0.0` 时功能可用但**告警提示**；文档明示需防火墙/反代」。
 这条从 v1.6 起一直挂在 `❌`/`🔶` 上，理由写的是"安装层动作，进程内做不了"。缺口其实是
 **没有人给出那条命令**：用户看到的是一句「请用防火墙限制来源」，于是要么忽略，要么从网上
 抄一条 `-RemoteAddress Any` 把端口对全世界放行——比没有提示更糟。
@@ -3733,11 +3737,11 @@ macOS 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewal
 要再等一小时才回收空间。现在启动先清一次（失败只告警），ticker 照旧。这一改动**由 1s 保留期
 的重启断言直接验证**——没有启动清理，那条断言必然红。
 
-### 18.12 跨平台迁移要两台 runner，不是一台机器拷两次（IR-014 / SR-014-01 / A-32 / UC-MIG-01,03，v1.31）
+### 18.12 跨平台迁移要两台 runner，不是一台机器拷两次（IR-014 / SR-014-01 / A-32 / TC-MIG-01,03，v1.31）
 
 §19 / T-M4-03 验的是"同一台机器上把 data 目录拷到另一个路径、换一份二进制副本"。它能证明
-「数据里没有绝对路径绑定」，**证明不了**「换个操作系统还能读」。UC-MIG-01（Windows→macOS）
-与 UC-MIG-03（macOS→Windows）就卡在这句话上，理由一直写"需 macOS 真机"。
+「数据里没有绝对路径绑定」，**证明不了**「换个操作系统还能读」。TC-MIG-01（Windows→macOS）
+与 TC-MIG-03（macOS→Windows）就卡在这句话上，理由一直写"需 macOS 真机"。
 
 实际需要的是**一次跨 runner 的文件交换**，CI 里可以做：
 
@@ -3758,11 +3762,11 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 
 本地 `scripts/ci.py` 只跑 `migexport` + `migimport`（同机），它证明"打包/解包/清单/回读"这条
 链路是通的；**跨平台那一半只在 CI 的两个不同 runner 上成立**，文档不得用本机结果替代。
-仍未闭合的是 UC-MIG-03 里的「ACL 自动修正」（R-12/§19.5）——迁移能跑通不等于权限能自动修好。
+仍未闭合的是 TC-MIG-03 里的「ACL 自动修正」（R-12/§19.5）——迁移能跑通不等于权限能自动修好。
 
 ---
 
-## 19. 数据迁移与覆盖升级实测（T-M4-03 / UC-MIG-01、UC-MIG-02、UC-MIG-03）
+## 19. 数据迁移与覆盖升级实测（T-M4-03 / TC-MIG-01、TC-MIG-02、TC-MIG-03）
 
 > 入口：`python3 scripts/gates/check-migration.py --bin <网关二进制>`（Windows 无 `make` 时直接用这条命令；
 > 有 `make` 时 `make migrate-test`）。脚本产物：`dist/reports/migration-check.json`。
@@ -3778,7 +3782,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 因此检查不靠"看一眼代码觉得没问题"，而是**真的搬一次、真的换一次二进制**，最后把库当字节流扫
 一遍确认没有旧路径。
 
-> **v1.31 补充**：本节只覆盖"同一台机器换路径/换二进制"。真正的跨操作系统搬迁（UC-MIG-01/03）
+> **v1.31 补充**：本节只覆盖"同一台机器换路径/换二进制"。真正的跨操作系统搬迁（TC-MIG-01/03）
 > 由 CI 的 `migration-win-to-mac` / `migration-mac-to-win` 两个作业完成——Windows runner 导出、
 > macOS runner 解包启动（反向亦然），判据与负向对照见 §18.12。本节结论不得用来代替它。
 
@@ -3825,9 +3829,9 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 
 ### 19.5 未验证项（不要读成已通过）
 
-- **真实 macOS ↔ Windows 双向迁移**：本机只有 Windows，`UC-MIG-01/03` 只能说"数据无路径绑定 + 同机
+- **真实 macOS ↔ Windows 双向迁移**：本机只有 Windows，`TC-MIG-01/03` 只能说"数据无路径绑定 + 同机
   异路径搬移可用"，不能说"mac 上验证过"。真正的跨平台验证需要 mac 机器（或 CI 的 macOS runner）各跑一遍。
-- **Windows ACL 自动修正**：`UC-MIG-03` 要求"mac 数据拷入 Windows 后 ACL 自动修正"，本轮只验证了
+- **Windows ACL 自动修正**：`TC-MIG-03` 要求"mac 数据拷入 Windows 后 ACL 自动修正"，本轮只验证了
   文件可读、服务可起。**v1.29 起"ACL 自动修正"不再是空话**：启动流程会对数据目录
   （`platform.EnsureDir`）与已存在的 auth 文件（`run.go` 5.2.1 步）各跑一次
   `HardenDir`/`HardenFile`，把源机器带过来的宽 DACL 换成"仅当前用户 + SYSTEM + 管理员"，
@@ -3852,7 +3856,8 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.0 | 2026-12-09 | 从 macOS 单平台扩为 Windows + macOS 单代码库 |
 | v2.1 | 2026-12-09 | 新增 §14 架构分层、§15 测试用例、§16 前端设计、§17 黑盒审计 |
 | v2.2 | 2026-12-09 | §16.9 前端已实现文件与自测，§16 全规格进入可执行状态 |
-| v2.3 | 2026-12-09 | §4.5 已落地实现与验证记录、§11.1.1 编码与换行守卫 |
+| v2.7 | 2026-12-13 | 用例编号 `UC-*` → `TC-*`（TC = Test Case，全仓 1124 处编号与 68 个文件一致改名）；§9.6 记入 macOS 菜单栏图标的人眼确认；覆盖工具与报告去掉编号前缀 |
+| v2.6 | 2026-12-13 | 补附录 A/B/C；§3 目录树校准到 `packaging/` 与 dist 四桶；§15 解释 UC 含义 |
 | v2.4 | 2026-12-09 | §11.2 注释守卫，配套《代码注释审计》 |
 | v2.5 | 2026-12-09 | §4.6 服务装配与对外路由（含真实二进制冒烟） |
 | v2.6 | 2026-12-13 | 新增附录 A/B/C；正文校准：`dist/` 四桶正名、`build/` → `packaging/`、门禁 43 步、§11 步骤清单与脚本路径 |
@@ -3862,7 +3867,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | 术语 | 含义 | 出处 |
 |---|---|---|
 | **IR / SR / AR** | 产品需求 / 系统需求 / 模块-函数级分配，编号 `IR-001`、`SR-003-01`、`AR-013-02` | [RTM](../requirements/rtm-ir-sr-ar.md) §1~§3 |
-| **UC** | 测试用例，编号 `UC-CHAT-03`；定义权威在本文 §15，RTM §5 只是追溯索引 | §15 |
+| **TC** | 测试用例，编号 `TC-CHAT-03`；定义权威在本文 §15，RTM §5 只是追溯索引 | §15 |
 | **A-xx** | 验收点编号（附录 A 表），与 SR/AR 交叉引用 | RTM 附录 A |
 | **T-Mx-xx** | 里程碑任务编号（M0~M5），与 §12 阶段表对应 | §12 |
 | **R-xx** | 风险编号，状态列标明开放/已闭合 | §13 |
@@ -3870,7 +3875,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | **cf 令牌** | 发往上游的鉴权令牌（`Authorization: Bearer …`），非本机 API key | §5 |
 | **单飞（singleflight）** | 并发请求合并为一次上游调用，其余等同一结果 | §5.5 |
 | **幂等** | 同一请求重复发送结果一致（本项目的 `Idempotency-Key` 语义） | §6 |
-| **对拍** | 双平台同一 UC 的响应逐字段比对，比较前先归一化平台差异字段 | §18 |
+| **对拍** | 双平台同一 TC 的响应逐字段比对，比较前先归一化平台差异字段 | §18 |
 | **归一化** | 对拍前抹掉时间戳、随机 id、路径等不可比字段 | §18 |
 | **桶（bucket）** | `dist/` 下的四类产物目录：`bin`/`staging`/`reports`/`release` | [工程目录规划](workspace-layout.md) §3 |
 | **门禁（gate）** | `scripts/ci.py` 的一次完整检查（默认 43 步），CI 与本机跑同一份实现 | §11 |
@@ -3882,11 +3887,11 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | 文档 | 职责（唯一权威范围） | 什么时候读 |
 |---|---|---|
 | 本文 | 设计与实现：协议、转换、控制台、桌面、存储、构建、测试用例、前端 | 要改代码或判断"设计上该怎么做" |
-| [需求追踪矩阵](../requirements/rtm-ir-sr-ar.md) | IR→SR→AR→UC→任务 的编号与状态、逐轮变更记录 | 要查"这条需求做到哪了" |
+| [需求追踪矩阵](../requirements/rtm-ir-sr-ar.md) | IR→SR→AR→TC→任务 的编号与状态、逐轮变更记录 | 要查"这条需求做到哪了" |
 | [工程目录规划](workspace-layout.md) | 目录树、P1~P9 原则、布局守卫规则、迁移映射 | 要加文件/目录、怀疑路径放错 |
 | [安装部署与使用指南](../guides/install-and-deploy.md) | 交付物位置、安装/授权/接入/自启/升级/排障 | 拿到包要装、或用户报"装不上" |
 | [文档审计记录](document-audit.md) | 历史审计结论与遗留缺口（带时效声明，非当前状态） | 想知道某轮审计查过什么 |
 | [代码质量](code-quality.md) / [注释审计](code-comment-audit.md) | 复杂度口径与注释规范的可执行判定 | 改门禁阈值或写注释前 |
 | [ADR](../adr/) | 已定型的架构决策（单代码库、CGO 隔离、纯 Go SQLite、测试黑盒、弃 Linux） | 想推翻某个结构决定前 |
-| [生成报告](../reports/) | `ci`/`build-matrix`/`uc-coverage`/`platform-parity` 的最近一次机器结果 | 想看最近一次实测数据（勿手改） |
+| [生成报告](../reports/) | `ci`/`build-matrix`/`coverage`/`platform-parity` 的最近一次机器结果 | 想看最近一次实测数据（勿手改） |
 

@@ -2,7 +2,7 @@
 //
 // 这些端点与 /v1 协议面分离：它们只服务同源的前端页面，不做网关鉴权，
 // 也不出现在 OpenAI/Anthropic 兼容契约里。清单见 §16.2：
-//   - GET/PUT /console/api/aliases     别名读写（UC-UI-07、UC-MDL-03/06）
+//   - GET/PUT /console/api/aliases     别名读写（TC-UI-07、TC-MDL-03/06）
 //   - GET     /console/api/responses   响应历史（cursor 分页）
 //   - GET     /console/api/model-usage 近 24h 模型用量
 //   - GET     /console/api/request-history 近 1h 请求分布（5min 桶）

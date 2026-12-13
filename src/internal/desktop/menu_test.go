@@ -11,7 +11,7 @@ import (
 )
 
 // 菜单项与顺序固定：两端 GUI 代码各自实现绘制，内容必须来自同一份数据。
-func TestBuildMenu_UC_WIN_01(t *testing.T) {
+func TestBuildMenu_TC_WIN_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:8787/console/", "/tmp/data/gateway.log", "authorized", true)
 
 	assertMenuIDs(t, menu)
@@ -80,7 +80,7 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 
 // 没配日志文件时「打开日志」必须置灰：点了会弹"文件不存在"的系统错误框，
 // 比"看得见但点不动"更糟。这一条同时锁住"置灰而不是隐藏"的选择。
-func TestBuildMenuLogItemDisabledWithoutPath_UC_WIN_01(t *testing.T) {
+func TestBuildMenuLogItemDisabledWithoutPath_TC_WIN_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:1/", "  ", "missing", false)
 	if !menu.Items[2].Disabled {
 		t.Fatal("没有日志文件时「打开日志」应置灰")
@@ -91,7 +91,7 @@ func TestBuildMenuLogItemDisabledWithoutPath_UC_WIN_01(t *testing.T) {
 }
 
 // 自启勾选状态必须跟着入参走；未知授权状态要有可读兜底，不能出现空白。
-func TestBuildMenuState_UC_MAC_01(t *testing.T) {
+func TestBuildMenuState_TC_MAC_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:1/", "", "  ", false)
 	if menu.Items[5].Checked {
 		t.Fatal("自启关闭时不应显示勾选")
@@ -102,7 +102,7 @@ func TestBuildMenuState_UC_MAC_01(t *testing.T) {
 }
 
 // launchd plist 必须包含启动所需的键，且路径里的 XML 元字符要转义。
-func TestLaunchdPlist_UC_MAC_03(t *testing.T) {
+func TestLaunchdPlist_TC_MAC_03(t *testing.T) {
 	spec := AutostartSpec{
 		ProgramPath: `/Applications/CodeFree 2API.app/Contents/MacOS/&server`,
 		DataDir:     `/Users/x/Library/Application Support/codefree2api`,
@@ -140,7 +140,7 @@ func TestLaunchdPlist_UC_MAC_03(t *testing.T) {
 }
 
 // 计划任务：ONLOGON、当前用户权限、命令行整体带引号（路径含空格时不加必失败）。
-func TestScheduledTaskArgs_UC_WIN_03(t *testing.T) {
+func TestScheduledTaskArgs_TC_WIN_03(t *testing.T) {
 	spec := AutostartSpec{
 		ProgramPath: `C:\Program Files\CodeFree 2API\codefree2api-server.exe`,
 		DataDir:     `C:\Users\x\AppData\Roaming\codefree2api`,
@@ -173,7 +173,7 @@ func TestScheduledTaskArgs_UC_WIN_03(t *testing.T) {
 }
 
 // 缺必填项时必须报错而不是生成一份坏配置（坏配置会静默导致"自启了但起不来"）。
-func TestAutostartSpecValidation_UC_OPS_08(t *testing.T) {
+func TestAutostartSpecValidation_TC_OPS_08(t *testing.T) {
 	if _, err := LaunchdPlist(AutostartSpec{DataDir: "/tmp"}); err == nil {
 		t.Fatal("缺 ProgramPath 应报错")
 	}

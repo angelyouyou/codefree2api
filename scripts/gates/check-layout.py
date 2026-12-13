@@ -54,7 +54,7 @@ REQUIRED = [
     "docs/reports/build-matrix.md",
     "docs/reports/ci-report.md",
     "docs/reports/platform-parity.md",
-    "docs/reports/uc-coverage.md",
+    "docs/reports/coverage.md",
     # —— 前端测试：一个 package、两个脚本 ——
     "tests/console/package.json",
     "tests/console/package-lock.json",
@@ -96,7 +96,7 @@ FORBIDDEN_PATHS = [
     "docs/assets/build-matrix.md",
     "docs/assets/ci-report.md",
     "docs/assets/platform-parity.md",
-    "docs/assets/uc-coverage.md",
+    "docs/assets/coverage.md",
 ]
 
 # 旧字样：出现在当前有效文件里即失败（说明注释/用法/CI 没跟着搬）。
@@ -136,7 +136,7 @@ LEGACY_TOKENS = [
     "docs/assets/build-matrix.md",
     "docs/assets/ci-report.md",
     "docs/assets/platform-parity.md",
-    "docs/assets/uc-coverage.md",
+    "docs/assets/coverage.md",
 ]
 
 SCAN_DIRS = ["scripts", "packaging", "deploy", "tests", ".github"]

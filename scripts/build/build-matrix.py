@@ -96,7 +96,7 @@ def build_target(go, target_os, arch, name, version):
 
 
 def sha256_of(path):
-    """算产物摘要，用于发布校验（UC-BLD-05 同源）。"""
+    """算产物摘要，用于发布校验（TC-BLD-05 同源）。"""
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
@@ -271,7 +271,7 @@ def smoke(go, path, target_os, arch):
                 models = []
             result["models_count"] = len(models)
             result["models_ok"] = status == 200 and len(models) > 0
-        # 退出：POSIX 用 SIGTERM 验优雅退出（UC-OPS-01）；Windows 只能强杀，
+        # 退出：POSIX 用 SIGTERM 验优雅退出（TC-OPS-01）；Windows 只能强杀，
         # 平台没有可捕获的 SIGTERM，所以这里不把退出码当断言。
         if os.name == "nt":
             proc.terminate()

@@ -4,7 +4,7 @@
 //
 // 为什么需要这个文件：Go 的 `os.Chmod(0o600)` 在 Windows 上**几乎不做任何事**——
 // 它只能翻转只读位，读写权限仍由继承来的 DACL 决定。也就是说"凭据文件 0600"这句话
-// 在 Windows 上一直是**没兑现的**（见《设计文档》§9.1 的已知缺口与 RTM 的 UC-OPS-06）：
+// 在 Windows 上一直是**没兑现的**（见《设计文档》§9.1 的已知缺口与 RTM 的 TC-OPS-06）：
 // `%APPDATA%\codefree2api\codefree-auth.json` 默认继承用户目录的 ACE，
 // 同机其他账号、甚至某些以其他身份运行的服务，都可能读到 access/refresh/cf 令牌。
 //

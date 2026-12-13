@@ -1,4 +1,4 @@
-// setup_http_test.go 覆盖 `/setup.sh` `/setup.ps1` 的下载行为与来源限制（UC-UI-03、UC-SEC-03）。
+// setup_http_test.go 覆盖 `/setup.sh` `/setup.ps1` 的下载行为与来源限制（TC-UI-03、TC-SEC-03）。
 package api
 
 import (
@@ -75,7 +75,7 @@ func TestSetupScriptsAcceptLocalhostAndIPv6(t *testing.T) {
 	}
 }
 
-// TestSetupScriptsRejectForeignHost 是 UC-SEC-03：非本机 Host 必须拒绝生成。
+// TestSetupScriptsRejectForeignHost 是 TC-SEC-03：非本机 Host 必须拒绝生成。
 func TestSetupScriptsRejectForeignHost(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) {
 		o.Config = &config.Config{ListenAddr: "127.0.0.1:7864"}

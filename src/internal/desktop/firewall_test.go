@@ -1,4 +1,4 @@
-// firewall_test.go 锁死两个平台的限流命令文案（UC-SEC-04）。
+// firewall_test.go 锁死两个平台的限流命令文案（TC-SEC-04）。
 //
 // 为什么要逐平台断言：这些字符串会被用户**原样粘贴**到终端里。写错一个参数
 // （例如漏掉 -RemoteAddress 变成对全世界放行）不会让任何测试变红，只会让用户的
@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// TestFirewallAdvice_UC_SEC_04 逐平台断言命令内容与方向性。
-func TestFirewallAdvice_UC_SEC_04(t *testing.T) {
+// TestFirewallAdvice_TC_SEC_04 逐平台断言命令内容与方向性。
+func TestFirewallAdvice_TC_SEC_04(t *testing.T) {
 	cases := []struct {
 		goos        string
 		mustHave    []string

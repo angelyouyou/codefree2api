@@ -192,22 +192,22 @@ type upstreamChunk struct {
 //
 // 只读 choices[0]：上游只支持单候选（n=1）；多候选透传会引出我们未验证的语义。
 func decodeChunk(raw []byte) (*chatChunk, error) {
-	var uc upstreamChunk
-	if err := json.Unmarshal(raw, &uc); err != nil {
+	var tc upstreamChunk
+	if err := json.Unmarshal(raw, &tc); err != nil {
 		return nil, err
 	}
 	out := &chatChunk{
-		ID:         uc.ID,
-		Model:      uc.Model,
-		Created:    uc.Created,
-		Usage:      uc.Usage,
-		HasChoices: len(uc.Choices) > 0,
+		ID:         tc.ID,
+		Model:      tc.Model,
+		Created:    tc.Created,
+		Usage:      tc.Usage,
+		HasChoices: len(tc.Choices) > 0,
 	}
-	if len(uc.Choices) == 0 {
+	if len(tc.Choices) == 0 {
 		// N-05：只有 usage 的终片，Delta 保持零值。
 		return out, nil
 	}
-	c := uc.Choices[0]
+	c := tc.Choices[0]
 	if c.Delta.Content != nil {
 		out.Delta.Content = *c.Delta.Content
 	}

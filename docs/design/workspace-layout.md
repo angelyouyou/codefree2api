@@ -40,11 +40,11 @@ codefree2api/
 │
 ├── docs/                           # ── 文档区 ───────────────────────────────
 │   ├── analysis/                   # 逆向分析报告（历史快照，不改写）
-│   ├── requirements/               # rtm-ir-sr-ar.md：IR→SR→AR→UC 矩阵 + 状态
+│   ├── requirements/               # rtm-ir-sr-ar.md：IR→SR→AR→TC 矩阵 + 状态
 │   ├── design/                     # 设计与实现、本文件、注释审计、文档审计、剩余工作
 │   ├── guides/                     # install-and-deploy.md：用户安装与部署
 │   ├── adr/                        # 0001~0006；ADR 只增不改，废止在头部标注
-│   ├── reports/                    # 生成物：build-matrix / ci-report / platform-parity / uc-coverage
+│   ├── reports/                    # 生成物：build-matrix / ci-report / platform-parity / coverage
 │   └── assets/                     # 静态素材：baseline/（安装脚本基线等）；不放生成物
 │
 ├── src/                            # ══ 源码区（Go module 根）════════════════
@@ -60,7 +60,7 @@ codefree2api/
 │   ├── console/                    # 一个 package：smoke.mjs(44) + auth-flow.mjs(23) + lock
 │   ├── diff/                       # 与原版逐字段对拍（compare/probe/run + expected.json）
 │   ├── setup/                      # 安装器功能测试 + sh/ps1 双胞胎对拍
-│   └── coverage/                   # uc-coverage.json（128 条 UC 的判据与归属）
+│   └── coverage/                   # registry.json（128 条 TC 的判据与归属）
 │
 ├── packaging/                      # ── 打包脚本与随包资源（不是构建产物）──
 │   ├── icons/                      # 图标真源与生成物（gen-icons.py 产出 .ico/.icns/png）
@@ -83,7 +83,7 @@ codefree2api/
 │   ├── gates/                      # 只读断言：check-*.{py,sh,ps1}（编码/追踪/布局/…）
 │   ├── build/                      # build-matrix.py  hostbin.py  gen-icons.py
 │   ├── release/                    # make-release.py  tamper-manifest.py
-│   ├── ops/                        # probe-platform.py  uc-coverage.py
+│   ├── ops/                        # probe-platform.py  coverage.py
 │   └── dev/                        # dev.{sh,ps1}（本机热启）
 │
 ├── dist/                           # ── 产物（.gitignore，四桶，见 §3）────────
@@ -103,7 +103,7 @@ codefree2api/
 |---|---|---|---|---|
 | `dist/bin/<goos>-<goarch>/` | `codefree2api-server[.exe]`、`codefree2api-desktop.exe` | `make build`/`build-all`、`build-matrix.py`、`ci.py` 的 hostbin | 冒烟、迁移、探测、打包脚本 | 否 | <!-- layout-guard:ok -->
 | `dist/staging/` | `macos/`（.app 装配）、`migration/`（夹具 tar.gz + 清单）、`win-package-<arch>/`（打包暂存）、`desktop/`（CI 试编） | `bundle.sh --stage`、`check-migration.py --export`、`package.ps1`、CI desktop 作业 | 结构校验、跨平台迁移作业 | 否 | <!-- layout-guard:ok -->
-| `dist/reports/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,uc-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 产物上传、生成文档 | 否 | <!-- layout-guard:ok -->
+| `dist/reports/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,coverage-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 产物上传、生成文档 | 否 | <!-- layout-guard:ok -->
 | `dist/release/` | `codefree2api_<ver>_<os>_<arch>[.zip|.tar.gz]`、`codefree2api_<ver>_macos_<arch>.dmg`、`codefree2api_<ver>_windows_<arch>_desktop.zip`、`checksums.txt`、`manifest.json` | `make-release.py`、`bundle.sh`、`package.ps1` | 发布/交付，**人只从这里拿东西** | 否 | <!-- layout-guard:ok -->
 
 **命名规则（交付件必须一致）**：`<product>_<version>_<os>_<arch>[_<form>].<ext>`。
@@ -161,7 +161,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | `tests/console/` | Node + jsdom | `cd tests/console && npm install && npm run test:all`（48 + 24 + 18 项） |
 | `tests/diff/` | Python | `make diff-test REF=/路径/原版`（逐字段对拍） |
 | `tests/setup/` | Python + sh/ps1 | `make setup-test` / `make setup-parity` |
-| `tests/coverage/` | JSON 数据 | `make uc-coverage`（`uc-coverage.py` 读它） |
+| `tests/coverage/` | JSON 数据 | `make coverage`（`coverage.py` 读它） |
 
 `tests/console` 曾分成 `tests/console`（jsdom ^26）与另一个目录（jsdom ^27）两份 package，
 同一件事两套依赖；现已合并为一个 `package.json` + `package-lock.json`（lock 入库，CI 可复现）。
@@ -173,11 +173,11 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | 目录 | 内容性质 | 能否手改 |
 |---|---|---|
 | `docs/analysis/` | 逆向分析快照 | 不改写（历史证据） |
-| `docs/requirements/` | IR→SR→AR→UC 矩阵与状态 | 状态列随任务更新 |
+| `docs/requirements/` | IR→SR→AR→TC 矩阵与状态 | 状态列随任务更新 |
 | `docs/design/` | 设计与实现、本文件、注释/文档审计 | 可以，且必须与代码同 PR |
 | `docs/guides/` | 面向使用者的安装/部署说明 | 可以 |
 | `docs/adr/` | 决策记录，只增不改；废止在头部写"已废止 + 替代 ADR" | 不改正文 |
-| `docs/reports/` | **生成物**（matrix/ci/parity/uc 四份） | 不手改，由脚本生成 |
+| `docs/reports/` | **生成物**（matrix/ci/parity/tc 四份） | 不手改，由脚本生成 |
 | `docs/assets/` | 静态素材与基线（`baseline/`） | 可以 |
 
 生成物与静态素材分家的判据：**能否被一条命令重新生成**。能 → `docs/reports/`；
@@ -252,7 +252,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 |---|---|---|
 | `packaging/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9）；其中两个安装脚本已在 v1.31.5 废弃 |
 | `tests/ui/` | 并入 `tests/console/` | 同一件事两套依赖 | <!-- layout-guard:ok -->
-| `docs/assets/{build-matrix,ci-report,platform-parity,uc-coverage}.md` | `docs/reports/` | 生成物与静态素材分家 |
+| `docs/assets/{build-matrix,ci-report,platform-parity,coverage}.md` | `docs/reports/` | 生成物与静态素材分家 |
 | `dist/<平台>/`、`dist/host/`、`dist/assemble/`、`dist/release/`、`dist/parity/`、`dist/migration/`、根下 `dist/*.json` | `dist/{bin,staging,reports,release}` | 五种语义平铺 → 四桶（P8）；四桶先叫 stage/report/out，同日正名为 staging/reports/release | <!-- layout-guard:ok -->
 
 本文件旧版 §8「落地进度」快照已删除：它逐行列 2026-12-09 的文件状态，三个月内必然过期，

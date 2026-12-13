@@ -492,7 +492,7 @@ func (b *ctxBlockingBody) Close() error {
 	return nil
 }
 
-// UC-SEC-03：入站请求体超过 8 MiB 时必须在 handler 层拒绝，且不打到上游。
+// TC-SEC-03：入站请求体超过 8 MiB 时必须在 handler 层拒绝，且不打到上游。
 // 限制写在 decodeChatPayload 里，但以前只有 decode 的单测，没有 HTTP 用例，
 // 于是"限制被绕过/错误码变了"不会被发现。
 func TestChatRejectsOversizeBody(t *testing.T) {
@@ -512,7 +512,7 @@ func TestChatRejectsOversizeBody(t *testing.T) {
 	}
 }
 
-// UC-AUTH-01：本地没有可用凭据时先回 502 upstream_auth_required，不打上游。
+// TC-AUTH-01：本地没有可用凭据时先回 502 upstream_auth_required，不打上游。
 // 顺序很重要：上游只会回含糊的签名错误，用户需要的是"去登录"。
 func TestChatUpstreamAuthRequired(t *testing.T) {
 	fc := &fakeChat{body: `{}`}
@@ -533,7 +533,7 @@ func TestChatUpstreamAuthRequired(t *testing.T) {
 	}
 }
 
-// UC-OPS-03：并发闸门占满时回 503 server_busy + Retry-After，且不打上游。
+// TC-OPS-03：并发闸门占满时回 503 server_busy + Retry-After，且不打上游。
 func TestChatBusyReturns503(t *testing.T) {
 	fc := &fakeChat{body: `{}`}
 	lim := NewLimiter(1)

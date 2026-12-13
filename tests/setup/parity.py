@@ -313,7 +313,7 @@ def main():
         missing.append("powershell/pwsh")
     if missing:
         # 退出码 3 = "本环境跑不了"，与 check-package-smoke.py 同一约定；
-        # uc-coverage.py 会把 3 记成"环境跳过"而不是失败。
+        # coverage.py 会把 3 记成"环境跳过"而不是失败。
         print("跳过：本环境缺少 " + "、".join(missing) + "，无法做 sh/ps1 对等验证")
         raise SystemExit(3)
 

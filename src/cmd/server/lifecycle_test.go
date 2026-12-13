@@ -353,7 +353,7 @@ var _ io.Writer = (*syncBuffer)(nil)
 // 同一数据目录的第二个实例必须**干净退出**（exitOK + 可读提示），
 // 而不是抢端口失败、也不是带着半打开的库继续跑。
 //
-// UC-OPS-07 的要求包含"提示原因"与"不产生二次副作用"：因此这里除了断言退出码，
+// TC-OPS-07 的要求包含"提示原因"与"不产生二次副作用"：因此这里除了断言退出码，
 // 还断言提示里出现"已有实例在运行"，并确认第一个实例仍然健康（没被顶掉）。
 func TestSecondInstanceIsRejected(t *testing.T) {
 	addr := freeAddr(t)

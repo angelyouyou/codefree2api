@@ -1,4 +1,4 @@
-// firewall_test.go 覆盖 `-print-firewall-command` 的参数解析与输出（UC-SEC-04）。
+// firewall_test.go 覆盖 `-print-firewall-command` 的参数解析与输出（TC-SEC-04）。
 //
 // 这一层容易写"看起来对"而实际错：端口取自 `-listen-addr`，而 listen_addr 的写法有
 // host:port、:port、[::1]:port 三种。解析错一个，打印出来的命令就针对另一个端口生效——
@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// TestPrintFirewallCommand_UC_SEC_04 断言端口来源优先级与输出内容。
-func TestPrintFirewallCommand_UC_SEC_04(t *testing.T) {
+// TestPrintFirewallCommand_TC_SEC_04 断言端口来源优先级与输出内容。
+func TestPrintFirewallCommand_TC_SEC_04(t *testing.T) {
 	cases := []struct {
 		name     string
 		args     []string

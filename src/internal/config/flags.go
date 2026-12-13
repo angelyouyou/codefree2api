@@ -2,7 +2,7 @@
 //
 // 关键设计：flag 的默认值与 config 默认值保持一致，但**是否覆盖**由 fs.Visit 判定
 // （解析后回填 set 表）。否则未传的 flag 会用自己的默认值盖掉 env/file 的配置，
-// 使 UC-CFG-03/05 的优先级语义失效。
+// 使 TC-CFG-03/05 的优先级语义失效。
 
 package config
 
@@ -39,7 +39,7 @@ const (
 
 // flagValues 保存命令行层解析结果，并记录哪些 flag 被显式设置。
 //
-// 只有"用户真的传了"的 flag 才参与覆盖，否则会盖掉 env/file（UC-CFG-03/05）。
+// 只有"用户真的传了"的 flag 才参与覆盖，否则会盖掉 env/file（TC-CFG-03/05）。
 type flagValues struct {
 	listenAddr        string
 	authMode          string

@@ -34,4 +34,4 @@
 # 生成物：diff 里看它们没有意义
 docs/reports/ci-report.md linguist-generated=true
 docs/reports/build-matrix.md linguist-generated=true
-docs/reports/uc-coverage.md linguist-generated=true
+docs/reports/coverage.md linguist-generated=true

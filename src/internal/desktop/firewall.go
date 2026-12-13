@@ -1,8 +1,8 @@
-// firewall.go 生成"把监听端口限制在可信网络"的命令，服务于 UC-SEC-04。
+// firewall.go 生成"把监听端口限制在可信网络"的命令，服务于 TC-SEC-04。
 //
-// 设计依据：《设计与实现文档》§4.4 安全基线、§15.4 UC-SEC-04、RTM IR-015。
+// 设计依据：《设计与实现文档》§4.4 安全基线、§15.4 TC-SEC-04、RTM IR-015。
 //
-// 为什么不在进程里做 IP 过滤：UC-SEC-04 的验收口径是「功能可用但告警提示；文档明示需
+// 为什么不在进程里做 IP 过滤：TC-SEC-04 的验收口径是「功能可用但告警提示；文档明示需
 // 防火墙/反代」，不是「进程内拦包」。把「谁能访问」做成应用层开关有三个具体坏处：
 // 策略藏进配置项，用户在系统防火墙里看不到它；Windows 防火墙 / pf 的规则模型差得
 // 很远，同一语义要维护两套还要和用户既有规则打架；出问题时无法用系统工具排查。
@@ -49,7 +49,7 @@ func FirewallAdviceFor(goos string, port int) (FirewallCommand, error) {
 	switch goos {
 	case "windows":
 		// -Profile Private + -RemoteAddress LocalSubnet：只对"专用网络里的本子网"放行。
-		// 公网与"公用网络"都不在放行范围，这与 UC-CFG-02 的告警口径一致。
+		// 公网与"公用网络"都不在放行范围，这与 TC-CFG-02 的告警口径一致。
 		return FirewallCommand{
 			DisplayName: name,
 			Command: fmt.Sprintf(

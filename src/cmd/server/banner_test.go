@@ -97,7 +97,7 @@ func TestBannerReportsSourcesAndWarnings(t *testing.T) {
 	}
 }
 
-// 未设置 api_key 时横幅必须出现"仅建议本机使用"的提醒，而不是静默放过（UC-AUT-01）。
+// 未设置 api_key 时横幅必须出现"仅建议本机使用"的提醒，而不是静默放过（TC-AUT-01）。
 func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
 	cfg := &config.Config{ListenAddr: "127.0.0.1:7864", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
 	var buf bytes.Buffer
@@ -107,11 +107,11 @@ func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
 	}
 }
 
-// 非回环监听时横幅必须把"该跑哪条防火墙命令"印出来（UC-SEC-04）。
+// 非回环监听时横幅必须把"该跑哪条防火墙命令"印出来（TC-SEC-04）。
 //
 // 判据是「用户能直接照抄」：命令里要有真实端口、要有来源限制；并且**回环监听时不许出现**
 // ——对只听 127.0.0.1 的用户弹"请配防火墙"是纯噪音，会训练用户忽略告警。
-func TestBannerShowsFirewallAdviceOnNonLoopback_UC_SEC_04(t *testing.T) {
+func TestBannerShowsFirewallAdviceOnNonLoopback_TC_SEC_04(t *testing.T) {
 	exposed := &config.Config{ListenAddr: "0.0.0.0:9007", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
 	var buf bytes.Buffer
 	printBanner(&buf, exposed, "dev")
@@ -226,7 +226,7 @@ func TestRunRejectsBadConfig(t *testing.T) {
 	}
 }
 
-// 端口占用要给出可读提示，而不是把底层错误直接甩给用户（UC-OPS-04）。
+// 端口占用要给出可读提示，而不是把底层错误直接甩给用户（TC-OPS-04）。
 func TestRunReportsPortInUse(t *testing.T) {
 	useFakeSingleton(t) // 本机可能正跑着网关，会影响单实例锁；这里只测端口冲突
 	// 先用 0 端口拿到一个真实被占用的地址，再让 run 去监听同一端口。
@@ -240,7 +240,7 @@ func TestRunReportsPortInUse(t *testing.T) {
 	if !strings.Contains(combined, "监听") || !strings.Contains(combined, "端口已被占用") {
 		t.Fatalf("端口占用提示缺失：%s", combined)
 	}
-	// 光说"被占用"不够：需求要求给出占用者指引，能查到就必须打出来（UC-OPS-04）。
+	// 光说"被占用"不够：需求要求给出占用者指引，能查到就必须打出来（TC-OPS-04）。
 	// 占用者是本测试进程自己（occupiedAddr 就地开了监听），所以 PID 必须等于 os.Getpid()。
 	if runtime.GOOS == "windows" {
 		if want := "PID " + strconv.Itoa(os.Getpid()); !strings.Contains(combined, want) {

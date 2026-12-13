@@ -1,5 +1,5 @@
 // store_test.go 覆盖留档库的关键行为：建库与迁移、损坏库的可读报错、
-// 链式留档与级联删除（UC-STO-02）、keyset 分页（UC-STO-01）、
+// 链式留档与级联删除（TC-STO-02）、keyset 分页（TC-STO-01）、
 // 过期清理、请求摘要与用量聚合、并发写。
 //
 // 所有用例都在 t.TempDir() 内建库，互不干扰，也不碰真实数据目录。
@@ -75,7 +75,7 @@ func assertForeignKeysOn(t *testing.T, s *Store) {
 		t.Fatalf("读取 foreign_keys 失败: %v", err)
 	}
 	if fk != 1 {
-		t.Fatal("外键必须开启，否则级联删除失效（UC-STO-02）")
+		t.Fatal("外键必须开启，否则级联删除失效（TC-STO-02）")
 	}
 }
 
@@ -101,7 +101,7 @@ func TestOpenCreatesSchemaAndPragmas(t *testing.T) {
 	assertDatabaseFileUsable(t, s)
 }
 
-// 损坏的库必须给出可操作的中文错误，而不是 panic 或含糊的驱动报错（UC-OPS-02）。
+// 损坏的库必须给出可操作的中文错误，而不是 panic 或含糊的驱动报错（TC-OPS-02）。
 func TestOpenReportsCorruptDatabase(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "broken.db")
@@ -208,7 +208,7 @@ func assertCascadeDeleted(t *testing.T, s *Store) {
 	}
 }
 
-// 链式留档：Put/Get 往返、Chain 由老到新、删父级联删子孙（UC-STO-02）。
+// 链式留档：Put/Get 往返、Chain 由老到新、删父级联删子孙（TC-STO-02）。
 func TestChainAndCascadeDelete(t *testing.T) {
 	s := newStore(t, nil)
 	base := seedChain(t, s)
@@ -313,7 +313,7 @@ func assertNewestFirstAndCursorValidation(t *testing.T, s *Store) {
 	}
 }
 
-// keyset 分页：120 条 → 50/50/20 三页，无重复无漏项（UC-STO-01）。
+// keyset 分页：120 条 → 50/50/20 三页，无重复无漏项（TC-STO-01）。
 func TestListResponsesPagination(t *testing.T) {
 	s := newStore(t, nil)
 	const total = 120

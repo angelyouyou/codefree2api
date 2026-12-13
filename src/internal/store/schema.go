@@ -19,7 +19,7 @@ var currentSchemaVersion = 1
 //
 // 表说明（对齐《设计文档》§10）：
 //   - responses：Responses API 的留档，`previous_response_id` 支持链式追问；
-//     外键 ON DELETE CASCADE 让"删父即删子孙"由数据库保证（UC-STO-02），
+//     外键 ON DELETE CASCADE 让"删父即删子孙"由数据库保证（TC-STO-02），
 //     不依赖应用层递归，避免漏删造成孤儿行。
 //   - supported_models / model_aliases：模型目录缓存与别名（M1 的 model 包使用，
 //     此处先建表，避免后续再加一次迁移）。

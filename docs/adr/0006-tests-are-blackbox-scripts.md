@@ -32,7 +32,7 @@ ADR-0004 在做目录规划时，把 `tests/` 定为独立 Go module（`module c
      `smoke.mjs`（44 项契约）与 `auth-flow.mjs`（23 项授权交互）；
    - `tests/diff/`：Python，与原版二进制逐字段对拍；
    - `tests/setup/`：Python + sh/ps1，安装器功能测试与双胞胎对拍；
-   - `tests/coverage/uc-coverage.json`：128 条 UC 的判据与归属数据，由 `scripts/ops/uc-coverage.py` 消费；
+   - `tests/coverage/registry.json`：128 条 TC 的判据与归属数据，由 `scripts/ops/coverage.py` 消费；
 3. 新增黑盒验证**优先写脚本**，不为了"用 Go 写测试"而在 `tests/` 重新引入 module；
 4. 原本分散在两个目录的前端测试合并进 `tests/console/`（一套 jsdom 依赖、一份 lock），
    不再为同一件事维护两份 `package.json`。

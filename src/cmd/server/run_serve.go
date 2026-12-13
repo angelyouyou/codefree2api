@@ -25,7 +25,7 @@ import (
 // serve 启动 HTTP 层与后台任务，然后把主流程交给"等待退出原因"。
 //
 // 启动顺序是行为的一部分：先组装 api、再 Listen、最后才 Serve；
-// 只有先 Listen 才能把端口冲突变成带端口号的可读提示（UC-OPS-04）。
+// 只有先 Listen 才能把端口冲突变成带端口号的可读提示（TC-OPS-04）。
 func (a *application) serve() int {
 	// 6) 组装 HTTP 层。数据库状态由 store.Ping 实时决定，因此 /healthz 能如实返回 200。
 	srv, done, code := buildAPIServer(a)
@@ -79,7 +79,7 @@ func listenForService(cfg *config.Config, lg *logging.Logger, stderr io.Writer) 
 
 // reportListenerPID 打印占用端口的 PID；查不到（lsof 缺失、权限不足等）就少这一行，不编造。
 //
-// 只说"被占用"等于把定位工作丢回给用户（UC-OPS-04），所以能查到就一直说到 PID。
+// 只说"被占用"等于把定位工作丢回给用户（TC-OPS-04），所以能查到就一直说到 PID。
 func reportListenerPID(listenAddr string, stderr io.Writer) {
 	pid, pidErr := listenerPID(listenAddr)
 	if pidErr != nil {

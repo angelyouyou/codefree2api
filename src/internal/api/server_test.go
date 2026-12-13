@@ -1,5 +1,5 @@
 // server_test.go 覆盖 M0 已落地的三条对外契约：/healthz 字段集、/console 资源输出、
-// 根路径跳转。用例编号对齐《设计文档》§15（UC-OPS-02、UC-UI-01、UC-SEC-01）。
+// 根路径跳转。用例编号对齐《设计文档》§15（TC-OPS-02、TC-UI-01、TC-SEC-01）。
 
 package api
 
@@ -59,7 +59,7 @@ func decodeHealth(t *testing.T, body []byte) map[string]any {
 	return m
 }
 
-// UC-OPS-02：未接入留档库时必须如实报 degraded + 503，而不是假装健康。
+// TC-OPS-02：未接入留档库时必须如实报 degraded + 503，而不是假装健康。
 func TestHealthDegradedWhenDatabaseUninitialized(t *testing.T) {
 	srv := newTestServer(t, nil)
 	rr := do(t, srv, http.MethodGet, "/healthz")
@@ -79,7 +79,7 @@ func TestHealthDegradedWhenDatabaseUninitialized(t *testing.T) {
 	}
 }
 
-// UC-OPS-02：库就绪后 200 + status=ok；并发快照与保留期要带上。
+// TC-OPS-02：库就绪后 200 + status=ok；并发快照与保留期要带上。
 func TestHealthOKWhenDatabaseReady(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) {
 		o.DatabaseStatus = func(context.Context) string { return "ok" }
@@ -106,7 +106,7 @@ func TestHealthOKWhenDatabaseReady(t *testing.T) {
 	}
 }
 
-// UC-OPS-02 / UC-SEC-01：字段集必须覆盖前端消费点，且绝不回显 token。
+// TC-OPS-02 / TC-SEC-01：字段集必须覆盖前端消费点，且绝不回显 token。
 func TestHealthFieldSetAndNoToken(t *testing.T) {
 	const token = "SUPER-SECRET-TOKEN-FOR-TEST"
 	srv := newTestServer(t, func(o *Options) {
@@ -141,7 +141,7 @@ func TestHealthFieldSetAndNoToken(t *testing.T) {
 	}
 }
 
-// UC-AUT-01：未配置 api_key 时 gateway_auth_required 必须"缺席"，不能输出 false。
+// TC-AUT-01：未配置 api_key 时 gateway_auth_required 必须"缺席"，不能输出 false。
 func TestHealthOmitsGatewayAuthWhenDisabled(t *testing.T) {
 	srv := newTestServer(t, nil)
 	body := do(t, srv, http.MethodGet, "/healthz").Body.String()
@@ -150,7 +150,7 @@ func TestHealthOmitsGatewayAuthWhenDisabled(t *testing.T) {
 	}
 }
 
-// UC-AUT-03：配置 api_key 后必须输出 gateway_auth_required:true。
+// TC-AUT-03：配置 api_key 后必须输出 gateway_auth_required:true。
 func TestHealthReportsGatewayAuthWhenEnabled(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) { o.Config.APIKey = "k" })
 	body := do(t, srv, http.MethodGet, "/healthz").Body.String()
@@ -159,7 +159,7 @@ func TestHealthReportsGatewayAuthWhenEnabled(t *testing.T) {
 	}
 }
 
-// UC-OPS-02：授权快照由 auth 包注入时，时间按 RFC3339 输出、用户 ID 仍脱敏。
+// TC-OPS-02：授权快照由 auth 包注入时，时间按 RFC3339 输出、用户 ID 仍脱敏。
 func TestHealthAuthSnapshotFormatting(t *testing.T) {
 	exp := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	srv := newTestServer(t, func(o *Options) {
@@ -182,7 +182,7 @@ func TestHealthAuthSnapshotFormatting(t *testing.T) {
 	}
 }
 
-// UC-UI-01：控制台四个资源都必须能取到，且 MIME 与缓存头正确。
+// TC-UI-01：控制台四个资源都必须能取到，且 MIME 与缓存头正确。
 func TestConsoleAssetsServed(t *testing.T) {
 	srv := newTestServer(t, nil)
 	cases := []struct {
@@ -218,7 +218,7 @@ func TestConsoleAssetsServed(t *testing.T) {
 	}
 }
 
-// UC-SEC-04：带扩展名的静态资源未命中必须 404，不能回退 index.html。
+// TC-SEC-04：带扩展名的静态资源未命中必须 404，不能回退 index.html。
 // 回退成 index.html 会让浏览器把 HTML 当 JavaScript 执行（整页白屏，只有一条语法错误），
 // 比直接 404 难排查得多。
 func TestConsoleAssetMissReturns404(t *testing.T) {
@@ -243,7 +243,7 @@ func TestConsoleAssetMissReturns404(t *testing.T) {
 	}
 }
 
-// UC-SEC-04：只有"无扩展名的前端路由"按 SPA 回退到 index.html（§18.3）。
+// TC-SEC-04：只有"无扩展名的前端路由"按 SPA 回退到 index.html（§18.3）。
 func TestConsoleSPAFallbackOnlyForRoutes(t *testing.T) {
 	srv := newTestServer(t, nil)
 	rr := do(t, srv, http.MethodGet, "/console/models")
@@ -255,7 +255,7 @@ func TestConsoleSPAFallbackOnlyForRoutes(t *testing.T) {
 	}
 }
 
-// UC-SEC-04：目录穿越不能泄露包内文件。Clean 后落在 /console/ 之外：
+// TC-SEC-04：目录穿越不能泄露包内文件。Clean 后落在 /console/ 之外：
 // 要么被 mux 规整（3xx），要么 404，绝不能 200 且带 Go 源码。
 func TestConsoleRejectsTraversal(t *testing.T) {
 	srv := newTestServer(t, nil)
@@ -272,7 +272,7 @@ func TestConsoleRejectsTraversal(t *testing.T) {
 	}
 }
 
-// UC-UI-01：/ 与 /console 都要跳到 /console/，否则相对路径资源会 404。
+// TC-UI-01：/ 与 /console 都要跳到 /console/，否则相对路径资源会 404。
 func TestRedirects(t *testing.T) {
 	srv := newTestServer(t, nil)
 	for _, target := range []string{"/", "/console"} {
@@ -286,7 +286,7 @@ func TestRedirects(t *testing.T) {
 	}
 }
 
-// UC-SEC-01：/healthz 只接受 GET；方法不匹配统一回 JSON 404（§18.3，与原版一致）。
+// TC-SEC-01：/healthz 只接受 GET；方法不匹配统一回 JSON 404（§18.3，与原版一致）。
 func TestHealthMethodNotAllowed(t *testing.T) {
 	srv := newTestServer(t, nil)
 	rr := do(t, srv, http.MethodPost, "/healthz")

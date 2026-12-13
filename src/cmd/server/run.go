@@ -3,7 +3,7 @@
 //
 // 为什么先 net.Listen 再 http.Serve：端口被占用是双平台最常见的启动失败，
 // 只有先 Listen 才能把 "address already in use" 换成带端口的可读提示，
-// 而不是让 http.ListenAndServe 返回一个被包了一层的错误（UC-OPS-04）。
+// 而不是让 http.ListenAndServe 返回一个被包了一层的错误（TC-OPS-04）。
 //
 // 代码结构：run 只保留"早期查询开关 → 启动装配 → 服务循环"三步，装配在
 // run_startup.go、服务循环与收尾在 run_serve.go。拆分的目的是让每一段都能单独读懂：
@@ -31,7 +31,7 @@ import (
 
 // 进程级超时与退出码常量。
 const (
-	// shutdownGrace 是优雅关闭的等待上限；超出后强制关闭（UC-OPS-01 要求 ≤10s）。
+	// shutdownGrace 是优雅关闭的等待上限；超出后强制关闭（TC-OPS-01 要求 ≤10s）。
 	shutdownGrace = 10 * time.Second
 	// readHeaderTimeout 防止慢速请求头攻击（本机场景影响小，但默认值不应是无限制）。
 	readHeaderTimeout = 10 * time.Second
@@ -127,7 +127,7 @@ func handleEarlyExit(args []string, stdout, stderr io.Writer) (bool, int) {
 		return true, code
 	}
 
-	// 1.55) 防火墙命令导出：安装脚本与文档从这里取文本（UC-SEC-04），
+	// 1.55) 防火墙命令导出：安装脚本与文档从这里取文本（TC-SEC-04），
 	//       同样不需要配置——它只关心端口，而端口来自参数。
 	if handled, code := printFirewallCommandIfRequested(args, stdout, stderr); handled {
 		return true, code

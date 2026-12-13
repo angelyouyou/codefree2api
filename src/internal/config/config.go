@@ -71,7 +71,7 @@ const (
 	defaultDataDirName = "codefree2api"
 )
 
-// 字段来源标记，用于诊断与测试断言（UC-CFG-03/05）。
+// 字段来源标记，用于诊断与测试断言（TC-CFG-03/05）。
 const (
 	SourceDefault = "default"
 	SourceFile    = "file"
@@ -426,7 +426,7 @@ func resolveLoadDeps(o Options) loadDeps {
 // resolveConfigPath 按 flag > env > 数据目录默认位置的优先级定位配置文件。
 //
 // 返回 explicit=true 表示路径来自用户的显式指定（--config 或 CODEFREE_CONFIG_FILE），
-// 此时文件缺失必须报 ErrConfigNotFound 而不是静默跳过（UC-CFG-10）。
+// 此时文件缺失必须报 ErrConfigNotFound 而不是静默跳过（TC-CFG-10）。
 // ConfigFile 的来源也在这里记录，避免调用方再猜一次路径从哪来。
 func (c *Config) resolveConfigPath(fv *flagValues, deps loadDeps) (string, bool, error) {
 	if fv.isSet(flagConfig) {
@@ -566,5 +566,5 @@ func (c *Config) normalize() {
 	c.AuthMode = AuthMode(strings.ToLower(strings.TrimSpace(string(c.AuthMode))))
 }
 
-// ErrConfigNotFound 表示显式指定的配置文件不存在（UC-CFG-10）。
+// ErrConfigNotFound 表示显式指定的配置文件不存在（TC-CFG-10）。
 var ErrConfigNotFound = errors.New("配置文件不存在")

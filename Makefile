@@ -22,7 +22,7 @@ STAGE     := $(DIST)/staging
 REPORT    := $(DIST)/reports
 OUT       := $(DIST)/release
 
-.PHONY: all build build-all universal app win-package desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check uc-coverage ci fmt tidy clean help
+.PHONY: all build build-all universal app win-package desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
 
 all: build
 
@@ -112,9 +112,9 @@ setup-test-ps1:
 setup-parity:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/setup/parity.py
 
-## UC 覆盖报告：128 条 UC 逐条归属 + 真跑可执行检查 + 写 docs/reports/uc-coverage.md
-uc-coverage:
-	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ops/uc-coverage.py --run --write docs/reports/uc-coverage.md
+## 测试用例覆盖报告（TC）：128 条逐条归属 + 真跑可执行检查 + 写 docs/reports/coverage.md
+coverage:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ops/coverage.py --run --write docs/reports/coverage.md
 
 ## 图标：重画 .ico/.icns/预览图，并重新生成 Windows 资源段（.syso）
 icons:
@@ -122,10 +122,10 @@ icons:
 	cd src && go run ./cmd/winres
 	@echo "提示：改了图标记得一起提交 packaging/icons/ 与 src/cmd/server/rsrc_windows_*.syso"
 
-## 追踪矩阵守卫：UC 双向闭合 + 编号零填充 + §15.N 连续
+## 追踪矩阵守卫：TC 双向闭合 + 编号零填充 + §15.N 连续
 trace-check:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gates/check-traceability.py
-## 一键：静态检查 → 单测 → 四平台构建 → 打包 → 冒烟（本机平台全量；COVERAGE=1 追加 UC 覆盖，RELEASE=1 追加发布归档）
+## 一键：静态检查 → 单测 → 四平台构建 → 打包 → 冒烟（本机平台全量；COVERAGE=1 追加用例覆盖，RELEASE=1 追加发布归档）
 ci:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ci.py --version "$(VERSION)" \
 	  $(if $(COVERAGE),--with-coverage,) $(if $(RELEASE),--with-release,)

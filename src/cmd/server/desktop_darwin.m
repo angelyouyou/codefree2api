@@ -96,7 +96,7 @@ void *cf_macos_status_item_create(const char *tooltip, const char *fallback_titl
 				NSImage *image = [NSImage imageWithSystemSymbolName:@"bolt.horizontal.circle"
 				                           accessibilityDescription:@"CodeFree 2API"];
 				if (image != nil) {
-					// 模板图交给系统按深浅色反相，这就是 UC-MAC-03 的实现方式：
+					// 模板图交给系统按深浅色反相，这就是 TC-MAC-03 的实现方式：
 					// 不要自绘两套颜色（已知坑 4）。
 					[image setTemplate:YES];
 					[button setImage:image];

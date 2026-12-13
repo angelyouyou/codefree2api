@@ -26,5 +26,5 @@
 
 - 二进制体积增加约 3–5 MB；
 - 需在 `store` 层封装 DSN（`_pragma=journal_mode(WAL)`、`busy_timeout`），避免两驱动 DSN 语法差异外泄；
-- UC-STO-01/02 需额外验证并发写入下的 `SQLITE_BUSY` 重试策略；
+- TC-STO-01/02 需额外验证并发写入下的 `SQLITE_BUSY` 重试策略；
 - **禁止**在 `internal/store` 之外直接 import 驱动包。

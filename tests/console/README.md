@@ -18,9 +18,9 @@
 
 - 用例来源：§16.1（七视图/hash 路由）、§16.2（11 个端点）、§16.3（授权交互）、
   §16.4（SSE 分帧）、§16.5（试聊视图）、§16.6（Markdown 安全）、§16.7（落地清单）。
-- 覆盖 UC：UC-UI-01（控制台渲染与资源加载）、UC-UI-02（流式试聊 + reasoning 展示）、
-  UC-UI-07（别名增删改）。
-- 不覆盖：UC-UI-03~06（`/setup.sh` 生成与校验）——那部分属服务端 `internal/api` 与
+- 覆盖 TC：TC-UI-01（控制台渲染与资源加载）、TC-UI-02（流式试聊 + reasoning 展示）、
+  TC-UI-07（别名增删改）。
+- 不覆盖：TC-UI-03~06（`/setup.sh` 生成与校验）——那部分属服务端 `internal/api` 与
   `docs/assets/baseline/setup*`，需 Go 侧实现后另测。
 
 ## 为什么不用浏览器

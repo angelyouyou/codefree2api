@@ -1,5 +1,5 @@
-// limiter_test.go 覆盖并发闸门（UC-CHAT-09）、追踪 ID 贯通（UC-CHAT-05/§5.2 H-14）
-// 与 429 的 Retry-After（UC-CHAT-08）。
+// limiter_test.go 覆盖并发闸门（TC-CHAT-09）、追踪 ID 贯通（TC-CHAT-05/§5.2 H-14）
+// 与 429 的 Retry-After（TC-CHAT-08）。
 
 package api
 

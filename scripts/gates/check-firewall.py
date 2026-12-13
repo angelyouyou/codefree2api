@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""UC-SEC-04：在 Windows 上真建一次入站规则、逐项回读、再删干净。
+"""TC-SEC-04：在 Windows 上真建一次入站规则、逐项回读、再删干净。
 
 为什么值得真建一次：关于防火墙的一句话最容易变成"文档里写了、实际跑不通"。
 `New-NetFirewallRule` 的参数名、枚举取值、以及"普通用户会被拒绝"这三件事，只有真的
@@ -89,7 +89,7 @@ def rule_snapshot(display_name):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="UC-SEC-04 防火墙入站规则机器验证")
+    parser = argparse.ArgumentParser(description="TC-SEC-04 防火墙入站规则机器验证")
     parser.add_argument("--bin", help="网关产物路径（缺省 dist/bin/<本机平台> 下的产物）")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口")
     args = parser.parse_args()
@@ -174,11 +174,11 @@ def main():
         check(leftover is None, "删除后仍能查到规则 %r：%s" % (display_name, raw_left))
 
     if problems:
-        print("✗ UC-SEC-04 未通过：")
+        print("✗ TC-SEC-04 未通过：")
         for item in problems:
             print("   · %s" % item)
         return 1
-    print("✓ UC-SEC-04 通过：%d 项断言（真建规则 → 逐项回读 → 删干净，含 2 项负向对照）" % checks)
+    print("✓ TC-SEC-04 通过：%d 项断言（真建规则 → 逐项回读 → 删干净，含 2 项负向对照）" % checks)
     return 0
 
 

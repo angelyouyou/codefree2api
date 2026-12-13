@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""双平台一致性对拍（IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44）。
+"""双平台一致性对拍（IR-019 / SR-019-01,02 / TC-DIFF-06 / A-44）。
 
 为什么需要这个脚本：IR-019 要求"同一条用例在 Windows 与 macOS 上各跑一次、结果一致"。
 过去这条一直是 `❌`，理由写的是"没有 macOS 机器"——可真正卡住的不是机器，是没有
@@ -10,7 +10,7 @@
 
 输入（放在同一目录，文件名决定平台标签）：
 
-- `uc-<平台>.json`：`scripts/ops/uc-coverage.py --run --json` 产出的逐条执行结果；
+- `coverage-<平台>.json`：`scripts/ops/coverage.py --run --json` 产出的逐条执行结果；
 - `probe-<平台>.json`：`scripts/ops/probe-platform.py` 产出的同一份黑盒请求矩阵的响应。
 
 判定规则（对应 SR-019-02 的"差异项不得进白名单"）：
@@ -78,7 +78,7 @@ def describe_host(snapshot):
 
 
 def compare_uc(snapshots):
-    """逐条比对 UC 执行结果，返回 (行, 计数)。行 = (用例, 状态, 说明)。"""
+    """逐条比对 TC 执行结果，返回 (行, 计数)。行 = (用例, 状态, 说明)。"""
     rows = []
     counts = {"一致": 0, "未对拍": 0, "不一致": 0, "仅单平台": 0}
     labels = sorted(snapshots)
@@ -164,11 +164,11 @@ def compare_probes(probes):
     return rows, counts
 
 
-def render(snapshots, probes, uc_rows, uc_counts, probe_rows, probe_counts):
+def render(snapshots, probes, tc_rows, tc_counts, probe_rows, probe_counts):
     lines = ["# 双平台一致性对拍（IR-019）\n"]
     lines.append(
         "> 由 `scripts/gates/check-platform-parity.py` 生成。输入是各平台各自的"
-        " `uc-coverage.py --run --json` 快照与 `probe-platform.py` 黑盒响应，"
+        " `coverage.py --run --json` 快照与 `probe-platform.py` 黑盒响应，"
         "**不解析中文报告文本**，只比机器可读的结果。\n"
     )
     lines.append("## 1. 参与对拍的机器\n")
@@ -185,17 +185,17 @@ def render(snapshots, probes, uc_rows, uc_counts, probe_rows, probe_counts):
                 probes[label].get("_generated_at", "?")))
     lines.append("")
 
-    lines.append("## 2. UC 逐条对拍\n")
+    lines.append("## 2. TC 逐条对拍\n")
     lines.append("| 结论 | 条数 |")
     lines.append("|---|---|")
     for key in ("一致", "未对拍", "不一致", "仅单平台"):
-        lines.append("| %s | %d |" % (key, uc_counts[key]))
+        lines.append("| %s | %d |" % (key, tc_counts[key]))
     lines.append("")
-    if uc_rows:
+    if tc_rows:
         lines.append("### 2.1 未一致明细\n")
-        lines.append("| UC | 结论 | 说明 |")
+        lines.append("| TC | 结论 | 说明 |")
         lines.append("|---|---|---|")
-        for uid, status, note in uc_rows:
+        for uid, status, note in tc_rows:
             lines.append("| %s | %s | %s |" % (uid, status, note.replace("|", "\\|")))
         lines.append("")
     else:
@@ -231,38 +231,38 @@ def render(snapshots, probes, uc_rows, uc_counts, probe_rows, probe_counts):
 def main():
     parser = argparse.ArgumentParser(description="双平台一致性对拍（IR-019）")
     parser.add_argument("--dir", default=layout.parity_dir(),
-                        help="快照目录（含 uc-*.json 与 probe-*.json）")
+                        help="快照目录（含 coverage-*.json 与 probe-*.json）")
     parser.add_argument("--write", help="把 Markdown 报告写到该路径")
     args = parser.parse_args()
 
-    snapshots = load_dir(args.dir, "uc")
+    snapshots = load_dir(args.dir, "coverage")
     probes = load_dir(args.dir, "probe")
-    print(f"读到 {len(snapshots)} 份 UC 快照、{len(probes)} 份黑盒探测："
+    print(f"读到 {len(snapshots)} 份 TC 快照、{len(probes)} 份黑盒探测："
           f"{', '.join(sorted(snapshots)) or '（无）'} / {', '.join(sorted(probes)) or '（无）'}")
 
     if len(snapshots) < 2:
-        print("本机只有一份（或没有）UC 快照，跨平台对拍需要至少两个平台的产物——"
+        print("本机只有一份（或没有）TC 快照，跨平台对拍需要至少两个平台的产物——"
               "这是\"这台机器验不了\"，不是失败。")
         return 3
 
-    uc_rows, uc_counts = compare_uc(snapshots)
+    tc_rows, tc_counts = compare_uc(snapshots)
     probe_rows, probe_counts = compare_probes(probes)
     # 缺用例是硬错误：同一份请求矩阵在两端跑，集合必须相同。
-    hard = uc_counts["不一致"] + probe_counts["不一致"] + probe_counts["缺用例"]
+    hard = tc_counts["不一致"] + probe_counts["不一致"] + probe_counts["缺用例"]
 
-    report = render(snapshots, probes, uc_rows, uc_counts, probe_rows, probe_counts)
+    report = render(snapshots, probes, tc_rows, tc_counts, probe_rows, probe_counts)
     if args.write:
         os.makedirs(os.path.dirname(os.path.abspath(args.write)) or ".", exist_ok=True)
         with open(args.write, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(report)
         print(f"  报告已写入 {os.path.relpath(args.write, ROOT)}")
 
-    print("  UC：%d 一致 / %d 未对拍 / %d 不一致 / %d 仅单平台" % (
-        uc_counts["一致"], uc_counts["未对拍"], uc_counts["不一致"], uc_counts["仅单平台"]))
+    print("  TC：%d 一致 / %d 未对拍 / %d 不一致 / %d 仅单平台" % (
+        tc_counts["一致"], tc_counts["未对拍"], tc_counts["不一致"], tc_counts["仅单平台"]))
     if probes:
         print("  黑盒：%d 一致 / %d 不一致" % (probe_counts["一致"], probe_counts["不一致"]))
-    if uc_rows:
-        for uid, status, note in uc_rows[:20]:
+    if tc_rows:
+        for uid, status, note in tc_rows[:20]:
             print(f"   [{status}] {uid} {note}")
     if hard:
         print(f"共 {hard} 处不一致")

@@ -94,7 +94,7 @@
 | `datadir.go` | ✅ 包文档 + §4.3/§9.4 依据 | ✅ `ErrNoDataDir`、3 个导出函数、返回三元组语义 | ✅ 三级探测顺序、`EvalSymlinks` 为何必要、**0700 与 token 同目录的关系** | **合格** |
 | `datadir_{windows,darwin,other}.go` | ✅ 新增（置于 `//go:build` 之上） | ✅ `platformDataDir` / `platformSupported` 各一处 | ✅ 各自路径惯例与依据章节；非交付平台明确"能编译不等于支持" | **合格** |
 | `embed.go` | ✅ 包文档 + §16.7 依据 | ✅ `FS`/`Asset`/`Names` | ✅ `Names` 必须与 `//go:embed` 同步、缺失只会在运行时 404 | **合格** |
-| `config_test.go` | ✅ 新增 | ✅ `harness` 等辅助类型 | ✅ 每个 UC 用例标注"验证什么"，错误路径注明"为何必须失败" | **合格** |
+| `config_test.go` | ✅ 新增 | ✅ `harness` 等辅助类型 | ✅ 每个 TC 用例标注"验证什么"，错误路径注明"为何必须失败" | **合格** |
 | `datadir_test.go` | ✅ 新增 | — | ✅ 说明"只断言平台无关契约"以避免硬编码路径 | **合格** |
 | `embed_test.go` | ✅ 新增 | — | ✅ 说明"为什么这类项目必须测资产完整性" | **合格** |
 | `docaudit_test.go` | ✅ 新增 | — | ✅ 四条规则逐条说明 + 自证用例 | **合格** |
@@ -125,9 +125,9 @@ APIKey string
 | 流程 | 位置 | 注释是否讲清"为什么" | 核对结论 |
 |---|---|---|---|
 | 七步加载流水线 | `LoadWith` | 每步一行，且解释"为何先解析 flag 最后才落库""为何数据目录先于配置文件解析" | ✅ 与 §4.3 一致 |
-| 稀疏 YAML 合并 | `file.go` `loadFile` | 解释指针=未出现、空值=未设置、`KnownFields(true)` 防拼错、相对路径基准 | ✅ 与 UC-CFG-06 对应 |
+| 稀疏 YAML 合并 | `file.go` `loadFile` | 解释指针=未出现、空值=未设置、`KnownFields(true)` 防拼错、相对路径基准 | ✅ 与 TC-CFG-06 对应 |
 | 相对路径展开 | `isPathField` | 列出 5 个路径字段，说明只对这些字段展开 | ✅ 无遗漏（与 `fileConfig` 中路径字段逐一比对） |
-| 显式覆盖判定 | `flags.go` `parseFlags`/`applyFlags` | 解释 `fs.Visit` 的作用与"不做会怎样" | ✅ 与 UC-CFG-03/05 对应 |
+| 显式覆盖判定 | `flags.go` `parseFlags`/`applyFlags` | 解释 `fs.Visit` 的作用与"不做会怎样" | ✅ 与 TC-CFG-03/05 对应 |
 | 数据目录定序 | `resolveDataDir` | 解释"只有前面都没给才探测"、"不重复告警"、"先目录后派生路径" | ✅ 与 §4.5 的设计决策一致 |
 | 幂等校验 | `Validate` | 解释 `warnings` 每次由 `notes` 重建 | ✅ 与 `TestValidateIdempotentWarnings` 对应 |
 | 平台探测 | `DataDir`/`platformDataDir` | 解释三级顺序、回退标记用途 | ✅ 与 §4.3 一致 |

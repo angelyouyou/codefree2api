@@ -21,7 +21,7 @@ scripts/
 |---|---|
 | `check-encoding.sh` / `.ps1` | 无 BOM；源码 LF；含中文的 `.ps1` 必须带 BOM（PS 5.1 按 ANSI 解码） |
 | `check-layout.py` | `dist/` 只有 `bin/ stage/ report/ out/`；目录归属固定；旧路径不得复活 |
-| `check-traceability.py` | 128 条 UC 与需求/测试双向闭合 |
+| `check-traceability.py` | 128 条 TC 与需求/测试双向闭合 |
 | `check-complexity.py` | 函数圈复杂度 ≤10、NBNC ≤50（基线 1 + 判定点口径见 `src/cmd/complexity`） |
 | `check-duplication.py` | Go 源码重复片段 |
 | `check-gofmt.py` | gofmt -l 为空 |
@@ -38,7 +38,7 @@ scripts/
 | `check-macos-bundle.py` | `.app` 结构 7 项断言 + 负向对照 |
 | `check-package-smoke.py` | 打包产物启动冒烟 |
 | `check-pe-imports.py` | Windows exe 只依赖系统 DLL |
-| `check-platform-parity.py` | Windows/macOS 两侧 UC 快照逐条对拍 |
+| `check-platform-parity.py` | Windows/macOS 两侧 TC 快照逐条对拍 |
 | `check-soak.py` | 长跑/泄漏探针 |
 | `check-winres.py` | `.syso` 版本资源与图标 |
 | `check-layout.py --self-test` | 负向对照：坏样本必须被报出来 |
@@ -64,7 +64,7 @@ scripts/
 
 | 脚本 | 用途 |
 |---|---|
-| `uc-coverage.py` | 128 条 UC 逐条执行并生成 `docs/reports/uc-coverage.md` |
+| `coverage.py` | 128 条 TC 逐条执行并生成 `docs/reports/coverage.md` |
 | `probe-platform.py` | 黑盒探测各平台网关行为，供 parity 对拍 |
 
 ## dev/ —— 本机开发

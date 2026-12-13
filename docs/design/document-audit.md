@@ -16,9 +16,9 @@
 | # | 检查项 | 手段 | 判定标准 |
 |---|---|---|---|
 | M1 | 章节交叉引用有效性 | 正则提取全文 `§x.y`，与标题编号集合比对 | 无悬空引用 |
-| M2 | 编号规范与唯一性 | 正则抽取 IR/SR/AR/UC/任务全集 | 零填充、前缀绑定、无重复无跳号 |
+| M2 | 编号规范与唯一性 | 正则抽取 IR/SR/AR/TC/任务全集 | 零填充、前缀绑定、无重复无跳号 |
 | M3 | 区间写法可机读 | 展开 `01~06`、`01,02,04` 简写后求差集 | 引用集 = 定义集 |
-| M4 | 四向追溯闭合 | IR→SR→AR→任务→UC 双向差集 | 无孤儿、无缺挂 |
+| M4 | 四向追溯闭合 | IR→SR→AR→任务→TC 双向差集 | 无孤儿、无缺挂 |
 | M5 | 数量声明一致性 | 比对表头声明数与实际行数 | 完全相等 |
 | M6 | 路径/符号时效性 | 扫描旧目录名、旧文件名、旧章节号 | 与实际工作区一致 |
 | M7 | 可实施性 | 逐章确认"能否直接写出代码"：有无字段级规格、DDL、接口签名、状态机 | 有硬规格，非描述性语言 |
@@ -30,10 +30,10 @@
 | # | 级别 | 位置 | 问题 | 修复 |
 |---|---|---|---|---|
 | 1 | P0 | RTM §2/§3/§6 | 声明 44 SR / 45 AR，实际唯一编号 **43 / 43** | 全部改为 43，并在 v1.3 修订说明中记录 |
-| 2 | P0 | RTM §6 / README | 声明 **94 条 UC**，实际 = 《设计文档》87 + §15.12 新增 29 = **116** | 改为 116；README 同步 |
+| 2 | P0 | RTM §6 / README | 声明 **94 条 TC**，实际 = 《设计文档》87 + §15.12 新增 29 = **116** | 改为 116；README 同步 |
 | 3 | P0 | RTM §4 | `T-M5-01,02` 简写，导致 T-M5-02 无独立编号、任务统计漏 1 | 展开为 `T-M5-01, T-M5-02`；任务总数校正为 **30** |
-| 4 | P0 | RTM §4/附录A | `UC-ANT-01,02,04,10`、`UC-MDL-01,02,05` 等省略前缀简写，无法机器校验 | 24 行全部展开为完整编号（`UC-XXX-01, UC-XXX-02, …`） |
-| 5 | P0 | RTM ↔ 设计文档 | 6 条用例（UC-ANT-03、UC-ANT-06、UC-AUTH-12、UC-CHAT-07、UC-CHAT-08、UC-SEC-03）在《设计文档》有定义但无 SR 承接 → 孤立用例 | 分别挂到 SR-003-01、SR-003-01、SR-005-01、SR-001-01、SR-016-01、SR-015-01 |
+| 4 | P0 | RTM §4/附录A | `TC-ANT-01,02,04,10`、`TC-MDL-01,02,05` 等省略前缀简写，无法机器校验 | 24 行全部展开为完整编号（`TC-XXX-01, TC-XXX-02, …`） |
+| 5 | P0 | RTM ↔ 设计文档 | 6 条用例（TC-ANT-03、TC-ANT-06、TC-AUTH-12、TC-CHAT-07、TC-CHAT-08、TC-SEC-03）在《设计文档》有定义但无 SR 承接 → 孤立用例 | 分别挂到 SR-003-01、SR-003-01、SR-005-01、SR-001-01、SR-016-01、SR-015-01 |
 | 6 | P0 | 设计文档 §15 | 15 章只定义 87 条用例，平台集成/构建/迁移/鉴权类用例仅存在于矩阵，"文档不自包含" | 新增 **§15.12**（29 条，含预期结果），使设计文档自包含；RTM §5 降级为追溯索引，消除双份定义漂移 |
 | 7 | P1 | 设计文档 §4.2 vs §4.3 | §4.3 引入 `--data-dir`/`CODEFREE2API_DATA_DIR`，§4.2 字段清单却没有该行；且 auth/db/log 默认值仍写 `./data/`，与三级探测矛盾 | 补 `data_dir` 行；三个路径默认值统一为 `<data_dir>/…` |
 | 8 | P1 | 设计文档 §14.7 vs §4.3 | 部署视图把文件放在 `data/`、`logs/` 子目录，与 §4.3"用户目录即数据根、文件平铺"矛盾，且只画 macOS | 重写为双平台部署视图，目录结构对齐 §4.3，并注明"不再有 data//logs/ 子层" |
@@ -51,10 +51,10 @@
 | 检查 | 结果 |
 |---|---|
 | 章节交叉引用 | 《设计文档》全文 21 个 `§x.y` 引用**全部命中** ✅ |
-| IR / SR / AR / 任务 / UC | 19 / 43 / 43 / 30 / **119** ✅（v1.4 新增 UC-CHAT-10/11/12） |
+| IR / SR / AR / 任务 / TC | 19 / 43 / 43 / 30 / **119** ✅（v1.4 新增 TC-CHAT-10/11/12） |
 | IR→SR | 19 条 IR 均有 ≥1 SR ✅ |
 | SR→AR→任务 | 43 SR 全部进主矩阵；43 AR 全部进主矩阵；30 个任务均有承载行 ✅ |
-| UC↔SR 双向 | 定义 **119** = 引用 **119**；**零孤儿、零悬空** ✅（v1.4 复核） |
+| TC↔SR 双向 | 定义 **119** = 引用 **119**；**零孤儿、零悬空** ✅（v1.4 复核） |
 | 数量声明 | 表头、§6 审计、README、§15.12 汇总四处一致 ✅ |
 | 路径时效性 | 无 `tray_*.go`、无裸 `web/console/`、无 `§18` ✅ |
 | make 目标 | 文档引用的 9 个目标（build/build-all/universal/app/win-package/test/e2e/compat/lint）在 Makefile 中全部存在 ✅ |
@@ -73,7 +73,7 @@
 | G2c | 模型目录端点末段不确定 | **已确定**：主端点改用 `modelproviders/v1/providers`，`modelmgr/...` 降为次选 | 上游探针：`/modelproviders/v1/providers` 返回 **406 鉴权失败**（路由存在）；`/modelmgr/.../versions` 返回 **501 接口未定义**（证明末段必填，但末段字面量在 Go 字符串表中被相邻字面量截断，无法静态读全） | §5.1 E-02/E-03 + R-02b；`/v1/models` 不再依赖不确定路径 |
 | G3 | `setup.sh`/`setup.ps1` 无脚本全文 | **已闭合**：两个脚本的**真实全文**已从运行中的网关导出存档 | `GET /setup.sh` → 23.8 KB；`GET /setup.ps1` → 28 KB；落盘 `docs/assets/baseline/` | 不再是"复刻"，而是"以存档为基线逐动作重写"，M3 风险大幅下降 |
 | G4 | 控制台七视图无视觉基线 | **已闭合（更优方案）**：直接存档原版**真实前端资产**，代替截图 | `GET /console/{index.html,app.js,app.css,favicon.svg}` → 24 KB + 62.2 KB + 27.9 KB + 0.3 KB，落盘 `docs/assets/baseline/` | 可实现 1:1 结构对齐；视觉验收可用同资产 diff |
-| G5 | 未对 macOS 原版做静态逆向 | **缺口不成立**：原版**仅发布 Windows**，不存在 macOS 原版二进制 | 原版发布目录仅含 `codefree2api-server.exe`、`README-Windows.txt`、`tray_icon.ico`，无 `.app`/`.dmg`/darwin 产物 | 无需"逆向 macOS 版"；macOS 侧是**新增移植**，由 UC-DIFF-05 双平台对拍保证一致性 |
+| G5 | 未对 macOS 原版做静态逆向 | **缺口不成立**：原版**仅发布 Windows**，不存在 macOS 原版二进制 | 原版发布目录仅含 `codefree2api-server.exe`、`README-Windows.txt`、`tray_icon.ico`，无 `.app`/`.dmg`/darwin 产物 | 无需"逆向 macOS 版"；macOS 侧是**新增移植**，由 TC-DIFF-05 双平台对拍保证一致性 |
 | G7 | §17 证据链只覆盖 Windows 版 | **同 G5**：证据链覆盖"协议（服务端同源）"，与客户端 OS 无关 | 上游为 `www.srdcloud.cn` 服务端，协议与客户端平台无关；CLI 载体跨平台通用（Bun 明文 JS） | §17 结论对 macOS 同样有效，无需补证 |
 | G6 | 许可证未定 | **已确定（可逆）**：默认**不添加 LICENSE = 保留所有权利**，仅自用/内部使用 | ① 本项目是对第三方服务的互操作实现，公开发布可能触及上游服务条款；② 不声明许可即不授予他人分发权，法律上最保守；③ 若后续开源，推荐 **MIT**（与 Go 生态一致、义务最轻），需项目负责人书面确认后补 `LICENSE` | README 与目录树已注明"未定（默认保留所有权利）"；开源决策留待明确授权 |
 
@@ -85,9 +85,9 @@
 | 2 | 《设计文档》§5.2 | 头表重写为 H-01~H-16，逐条"必发/可选/取值/证据"；`subService=codefree_o_chat`、`clientType` 改可选 | G2/G2b 闭合 |
 | 3 | 《设计文档》§5.1.1（新增） | 请求体 14 组字段接受矩阵 + 响应完整样例 + 非标准点 N-01~N-07 | G1 闭合 |
 | 4 | 《设计文档》§13 | R-02 关闭；新增 R-02b（模型目录末段待联调） | 风险台账同步 |
-| 5 | 《设计文档》§15.4 | 新增 UC-CHAT-10/11/12（非标准流语义），用例总数 116 → 119 | 让 N-01/N-04/N-05 可验收 |
+| 5 | 《设计文档》§15.4 | 新增 TC-CHAT-10/11/12（非标准流语义），用例总数 116 → 119 | 让 N-01/N-04/N-05 可验收 |
 | 6 | 《设计文档》§17 行 5、§15.12 前置说明 | 去掉"mitmproxy 复核残余候选头"表述，改为"仅做双平台行为对拍" | 避免留"待办"口气 |
-| 7 | RTM | 版本 v1.3 → v1.4；SR-001-01 增挂 3 条 UC；总数 116 → 119；覆盖审计更新 | 追溯闭合 |
+| 7 | RTM | 版本 v1.3 → v1.4；SR-001-01 增挂 3 条 TC；总数 116 → 119；覆盖审计更新 | 追溯闭合 |
 | 8 | 本次事故修复 | 批量写入脚本误用字符级 `Replace`，把全文的竖线字符替换成空格；已按"列位置反演"算法从备份重建 374 行表格，并机器校验**全部表格列数一致** | 防止表格渲染失效 |
 **结论：原 7 项缺口全部有确定结论，其中 6 项以证据闭合、1 项（G6）以"默认保守 + 可逆"决策闭合。文档层面已无"待定/待复核/候选"字样残留于协议规格。**
 ---
@@ -100,7 +100,7 @@
 | §6 对外 API | ★★★★★ | 路由表 + 三套协议转换规则 + 错误体双格式，可直接编码 |
 | §10 存储 | ★★★★★ | 四张表 DDL + 索引 + 聚合语义齐备 |
 | §14 架构分层 | ★★★★☆ | 分层表、依赖规则、核心接口签名、时序图、并发模型、错误映射齐备（本次已补平台层） |
-| §15 测试 | ★★★★★ | **119** 条用例均含预期结果，可直接转测试代码（含上游非标准流语义 UC-CHAT-10/11/12） |
+| §15 测试 | ★★★★★ | **119** 条用例均含预期结果，可直接转测试代码（含上游非标准流语义 TC-CHAT-10/11/12） |
 | §16 前端 | ★★★★★ | 除原有规格外，原版真实前端资产（114 KB）已存档，可结构级 1:1 对齐（G4 闭合） |
 | §8 接入器 | ★★★★★ | 两平台脚本真实全文已存档为基线（G3 闭合），按动作集重写即可 |
 | §9 桌面集成 | ★★★★☆ | 两平台菜单项、生命周期、bundle/zip、自启接口齐备；签名/公证为发布期决策（R-06/R-07，已入风险台账） |
@@ -124,7 +124,7 @@
 | 5 | 上游怪癖落实（§5.1.1） | 桩数据按 N-01/N-02/N-04/N-05 构造后断言 | ✅ 只消费 `reasoning_content`；空 `finish_reason` 不提前结束；usage 独立分片与 `[DONE]` 正确处理 |
 | 6 | Markdown 安全（§16.6） | 注入 `<img onerror>`/`<script>`、行内代码含 `<b>` | ✅ 全量转义；占位符无泄漏；代码块/表格/列表/引用渲染正确 |
 | 7 | SSE 分帧（§16.4） | 跨 chunk 切断、CRLF、注释行、多行 `data`、缺尾随空行 | ✅ 5 类边界全部正确 |
-| 8 | 文档一致性 | 表格列数（全 docs）、UC 定义 119 / RTM 引用 119、双向孤儿 | ✅ 0 处列数不一致；0 孤儿（3 处 `UC-XXX-*` 为示例字面量） |
+| 8 | 文档一致性 | 表格列数（全 docs）、TC 定义 119 / RTM 引用 119、双向孤儿 | ✅ 0 处列数不一致；0 孤儿（3 处 `TC-XXX-*` 为示例字面量） |
 
 **复核中发现并已修复的实现缺陷（4 项，均属"会真出错"类）**：
 
@@ -137,7 +137,7 @@
 
 另修：`#chatTools` 与工具结果 `<pre>` 的 id 冲突（后者改 `chatToolsOutput`）；初始加载未回写 `#overview`；`switchView` 冗余参数。
 
-**未闭合项（如实记录，不虚报）**：UC-UI-03~06 依赖 `/setup.sh`/`setup.ps1` 的服务端生成（`internal/api` + 基线脚本参数化），前端只提供命令模板与展示位；UC-UI-08 的 Safari/Edge 实机验证需浏览器环境，jsdom 不能替代。
+**未闭合项（如实记录，不虚报）**：TC-UI-03~06 依赖 `/setup.sh`/`setup.ps1` 的服务端生成（`internal/api` + 基线脚本参数化），前端只提供命令模板与展示位；TC-UI-08 的 Safari/Edge 实机验证需浏览器环境，jsdom 不能替代。
 
 ---
 
@@ -173,7 +173,7 @@
 ### 7.3 未闭合项（如实记录）
 
 - `internal/config` 的 `Load()`（无注入入口）依赖 `os.UserConfigDir()`：Windows/macOS 与 `platform.DataDir` 结果一致，Linux 上 `platform` 用 `$XDG_DATA_HOME`/`~/.local/share` 而 `os.UserConfigDir` 用 `~/.config` —— 生产装配由 `cmd/server` 注入，故不影响交付，但**单独调用 `Load()` 时 Linux 路径语义不同**，已在 §4.5 注明。
-- 平台包的 4 个 `datadir_*.go` 仅 Windows 实现被本机执行覆盖（62.5%），macOS/Linux 分支只验证了**可编译**，未在真机执行；`UC-MAC-*` 仍需 macOS 实机（沿用 §11.3 验收清单）。
+- 平台包的 4 个 `datadir_*.go` 仅 Windows 实现被本机执行覆盖（62.5%），macOS/Linux 分支只验证了**可编译**，未在真机执行；`TC-MAC-*` 仍需 macOS 实机（沿用 §11.3 验收清单）。
 - `scripts/gates/check-encoding.sh` 在 CI 三 runner 上运行，但本机只用 Git bash 5.3（Cygwin）验证过；macOS 自带的 bash 3.2 兼容性已通过避免 `unset arr[-1]` 等 4.2+ 语法处理，未在 3.2 上实测。
 
 ---
@@ -256,8 +256,8 @@
 |---|---|---|---|
 | 1 | 建库与结构版本 | `TestOpenCreatesSchemaAndPragmas` | ✅ 5 张表齐全、版本=1、`journal_mode=wal`、`foreign_keys=1` |
 | 2 | 损坏库的可操作报错 | `TestOpenReportsCorruptDatabase` + 真实二进制 | ✅ `errors.Is(err, ErrCorrupt)`；错误文本给出「改名为 codefree2api.db.bak 后重启」；进程退出码 2、无 panic |
-| 3 | 删父即删子孙（UC-STO-02） | `TestChainAndCascadeDelete` | ✅ 三级链删 `r1` 后 `r1/r2/r3` 全部消失（外键级联，非应用层递归） |
-| 4 | 游标分页（UC-STO-01） | `TestListResponsesPagination` | ✅ 120 条 → 50/50/20，无重复无漏项，含 4 条同毫秒数据；非法游标报错 |
+| 3 | 删父即删子孙（TC-STO-02） | `TestChainAndCascadeDelete` | ✅ 三级链删 `r1` 后 `r1/r2/r3` 全部消失（外键级联，非应用层递归） |
+| 4 | 游标分页（TC-STO-01） | `TestListResponsesPagination` | ✅ 120 条 → 50/50/20，无重复无漏项，含 4 条同毫秒数据；非法游标报错 |
 | 5 | 写幂等 | `TestPutIsIdempotent` | ✅ 同 id 三次写入仅 1 行且取最后一次 |
 | 6 | 过期清理 | `TestCleanupRemovesOnlyExpired` | ✅ 只删 200h 前那条，1h 内保留；非正 retention 被拒 |
 | 7 | 摘要/历史/用量 | `TestRequestHistoryAndUsage` | ✅ 倒序取 2 条、同 id 覆盖生效、按模型聚合 tokens 正确 |
@@ -304,7 +304,7 @@
 | 3 | `catalog.go` 遗留自造的 `type usingBuiltinFlag = bool` 与未声明字段 | 编译不过 | 在 `Catalog` 上正式声明 `usingBuiltin` 字段 |
 | 4 | `store/models.go` 的 `ensureModelTables` + `var _ = sql.Result(nil)` 死代码 | 噪音，且掩盖"迁移已保证表存在"的事实 | 删除 |
 
-**一个刻意保留的"不完整"**：兜底目录不写 `context_window` 数值（省略字段）。UC-MDL-01 期望"每项含上下文/输入/输出 tokens"，在**未连接上游**时无法如实提供；写 0 或编造数值都会让客户端做出错误的截断决策。上游同步落地（M1）后自动补齐——这条记在此处以免后续被当成漏实现。
+**一个刻意保留的"不完整"**：兜底目录不写 `context_window` 数值（省略字段）。TC-MDL-01 期望"每项含上下文/输入/输出 tokens"，在**未连接上游**时无法如实提供；写 0 或编造数值都会让客户端做出错误的截断决策。上游同步落地（M1）后自动补齐——这条记在此处以免后续被当成漏实现。
 
 ---
 
@@ -511,7 +511,7 @@ gofmt 无差异、`go vet` 0、编码守卫通过、三平台交叉编译通过�
 | 12 | 自动续期 | ✅ 把 `cf_token_expires_at` 改成过期后重启，首个请求前自动续期（`refresh_x_cf_token`），chat 仍 200 |
 | 13 | 登录时 cf 令牌取不到怎么办 | ✅ 刻意**不**让登录失败（授权码已消费），cf 留空、chat 报上游原文；`/user` 兜底**不放进**刷新路径（老 JWT 必 401） |
 | 14 | 回归防线 | ✅ 新增 `internal/auth/cf_test.go` 7 例；改 `TestDoChatHeaders` 断言"chat 不发 Authorization"；全仓 `go test ./...` 全绿 |
-| 15 | 文档诚实性 | ✅ 更正 §5.2 表头 H-01/H-02、重写 §5.3 步骤 4~6 与 §5.5（双链）、新增 §5.5.2；UC-CHAT-06 由"未验证"改"已实测"；RE 报告回调 state 一句改正 |
+| 15 | 文档诚实性 | ✅ 更正 §5.2 表头 H-01/H-02、重写 §5.3 步骤 4~6 与 §5.5（双链）、新增 §5.5.2；TC-CHAT-06 由"未验证"改"已实测"；RE 报告回调 state 一句改正 |
 | 16 | 原版二进制佐证（用户建议用 REA 参考原版） | ✅ 直接扫描 `codefree2api-server.exe`（14,334,464 B）：`/api/usercenterbackend/user`、`refresh_x_cf_token`、`x_cf_token`×4、`x_cf_refresh_token`×3、`X-Cf-Token`、`codechat/v1/completions` 全部命中——原版与抓包得出的链路**同构**，不是我们独有的实现选择 |
 | 17 | 标准刷新是否顺带换发 cf 令牌 | ✅ **已实测澄清（2026-12-12，真实账号）**：标准刷新（`grant_type=refresh_token`）的响应顶层只有 `access_token/expires_in/refresh_token/refresh_token_expires_in/token_type/scope/id_token/info/ori_session_id/ori_token/uid/state`，**不含任何 cf 字段**——所以"标准刷新能顺带续 cf 链"不成立。代码仍保留解析（原版二进制里有 `refresh_cf_token_expires_in`，属防御性兼容）：真的换了新 cf 令牌才按自身有效期采纳，没换发就沿用旧值且**不推进过期时间**（`TestStandardRefreshAdoptsCfFieldsWhenRotated` 两情形 + `TestStandardRefreshCfTokensWinOverCfBranch` 保护"后发优先"） |
 
@@ -561,7 +561,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 3 | chat 流式 | ✅ 200、36 个分片、拼接 `content` = "我是由…助手。收到"（推理段在前，正文在后） | `v2-chat-s-out.txt` |
 | 4 | Responses 非流式 | ✅ 200、`status=completed`、`output=[message(output_text)]`、`usage{42,104,146}` | `v2-rsp-out.json` |
 | 5 | Responses 流式 | ✅ 200、42 个事件（`created → reasoning_text.delta×36 → output_item.added → output_text.delta×2 → output_item.done → completed`），`usage{42,155,197}` | `v2-rsp-s-out.txt` |
-| 6 | `output_item.added/done` 何时出现 | ✅ 只在真有正文增量时才发（`responses.go` 里 `chunk.Delta.Content != ""` 才开条目）；v1.24 那轮 15 个事件是因为推理段吃满预算、无正文——已在 UC-RSP-02 更正旧表述 | 代码 + 两轮实测对比 |
+| 6 | `output_item.added/done` 何时出现 | ✅ 只在真有正文增量时才发（`responses.go` 里 `chunk.Delta.Content != ""` 才开条目）；v1.24 那轮 15 个事件是因为推理段吃满预算、无正文——已在 TC-RSP-02 更正旧表述 | 代码 + 两轮实测对比 |
 | 7 | `store:true` + `previous_response_id` | ✅ 200，`id=resp_44ccf00668a48787`，`GET /v1/responses/{id}` 200；追问"我刚才让你说的是哪两个字"回答 `收到`（回填父 id） | `v3-rsp-*.json` |
 | 8 | `previous_response_id` 指向 `store:false` 的响应 | ✅ **400** `invalid_request_error`：`previous_response_id "resp_…" 不存在`（不静默丢上下文） | `v2-rsp-prev-out.json` |
 | 9 | `max_output_tokens` 太小 | ✅ `status=incomplete` + `incomplete_details.reason=max_output_tokens`，`usage{35,64,99}`（正确透传，不是缺陷） | `v-rsp.json` |
@@ -575,7 +575,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 17 | 不存在的模型 | ✅ **400** `model_not_found`（`param=model`），不落成 500 | `m-bogus-out.json` |
 | 18 | 各家 `usage` 形状差异 | ⚠️ `prompt_tokens_details` 只有 DeepSeek/GLM 有，Qwen/TeleXing 上游就没给——网关**原样透传不补齐** | §5.1 |
 
-**本批改判**：UC-RSP-02 的"实现不额外发 `output_item.added/done`"→ **改为"真有正文块时才发"**（旧表述把
+**本批改判**：TC-RSP-02 的"实现不额外发 `output_item.added/done`"→ **改为"真有正文块时才发"**（旧表述把
 "预算吃满、没正文"这一轮的特例当成了实现的固定行为）。
 **遗留**：`signature` 仍是确定性占位（`base64(sha256(thinking))`），能满足 schema 但上游不认；
 真实 Anthropic SDK 直连仍未验。
@@ -594,11 +594,11 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 5 | 负向对照（判据本身可信） | ✅ ① `icacls /grant *S-1-1-0:(R)` 把文件放开给 Everyone → 判据报「不该出现的 ACE」；② 未收紧的文件 → 判据报「存在继承来的 ACE」 | 2 例，故意先复现坏状态 |
 | 6 | 端到端而不是只测 helper | ✅ `TestSaveFileHardensACL` 走一遍真实 `SaveFile`，再用 `icacls` 读回**文件和目录**两条；另有失败路径用例（不可建目录时必须报错） | `internal/auth` |
 | 7 | 同轮新发现的缺口 | ⚠️ 配置告警只走 `printBanner`（stdout），桌面形态 `-H windowsgui` 没有控制台 ⇒「数据目录回退」「`import_local_auth=true` 不生效」这类告警**等于不存在**；已改为 `run.go` 4.1 步同时写结构化日志 | `TestRunLogsConfigWarnings` |
-| 8 | 文档同步 | ✅ §4.2 权限表改写成"两平台真实动作 + 断言方式"；新增 §5.5.5（含 DACL 五步、三处调用点、真实 `icacls` 前后对比、诚实边界）；RTM 的 IR-006/IR-015/SR-006-02/A-16/UC-OPS-06 + 变更日志 v1.29；安装指南 §3 加"自己核对 `icacls`"与"别放 FAT32" | 本文件 §22 |
+| 8 | 文档同步 | ✅ §4.2 权限表改写成"两平台真实动作 + 断言方式"；新增 §5.5.5（含 DACL 五步、三处调用点、真实 `icacls` 前后对比、诚实边界）；RTM 的 IR-006/IR-015/SR-006-02/A-16/TC-OPS-06 + 变更日志 v1.29；安装指南 §3 加"自己核对 `icacls`"与"别放 FAT32" | 本文件 §22 |
 | 9 | 诚实边界 | ⚠️ 只测单机单账号（"第二个 OS 账号读不到"未做真机验证）；FAT32/exFAT 无 ACL，此时**明确报错**而非假装成功；`Administrators`/root 永远可读（目标是同机普通账号隔离）；`codefree2api.db`/`gateway.log` 仍只靠目录 `0700` 的继承结果，未单独收紧 | §5.5.5 |
 
 **本批改判**：IR-006/IR-015 里「Windows ACL 收紧单列/未做」的措辞删除；IR-015 未闭合项收敛到
-**只剩 UC-SEC-04（防火墙/入站规则）**——那是安装层动作，不在进程内。
+**只剩 TC-SEC-04（防火墙/入站规则）**——那是安装层动作，不在进程内。
 **遗留**：第二账号真机验证、FAT32 卷上的行为（预期是启动即报错，未实测）、
 `codefree2api.db`/日志文件的显式 DACL。
 
@@ -633,15 +633,15 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 2 | `数据迁移与覆盖升级`（ubuntu） | ❌ 同一类：`服务未就绪` 也是 15 s 预算 | `scripts/gates/check-migration.py` 同步改；本机 11 项复跑通过 |
 | 3 | 形态 B 桌面集成（windows） | ❌ 自启只认"启动文件夹脚本"。GitHub Windows runner 上 schtasks **成功**（有权限），脚本不存在 ⇒ 假红 | 改为脚本存在性 + `schtasks /Query /TN codefree2api` 两条一起判；落在计划任务时跳过"原样执行登录脚本"；新增"关闭后计划任务已删除" |
 | 4 | 形态 B 桌面集成（macos） | ❌ `bundle.sh: line 146: VERSION）: unbound variable`——macOS 自带 bash 3.2 把紧跟的中文 `）` 当成变量名的一部分（`set -u` 直接退出）；Windows 的 Git Bash 同一行无事 | heredoc 里 `$VERSION` → `${VERSION}`；同文件另两处 `$ICON_SRC`/`$APP_DIR` 一起加花括号；`bash -n` + `--no-sign` 组装后 `快速开始.txt` 渲染为 `dev` |
-| 5 | UC 覆盖 job | ❌ 两个问题叠加：① `parity.py` 只探测 `powershell`，Linux runner 只有 `pwsh` ⇒ 直接非零退出，UC-SET-06 记成失败；② 这 128 条里的脚本检查多数按 Windows 环境写成，放 ubuntu 上本来也验不了 | `parity.py` 依次探测 `powershell→pwsh→powershell.exe`，都缺则 **exit 3**；`uc-coverage.py` 把 3 记"环境跳过"；job 改 `runs-on: windows-latest`（Linux 侧信号由三平台单测矩阵提供） |
+| 5 | TC 覆盖 job | ❌ 两个问题叠加：① `parity.py` 只探测 `powershell`，Linux runner 只有 `pwsh` ⇒ 直接非零退出，TC-SET-06 记成失败；② 这 128 条里的脚本检查多数按 Windows 环境写成，放 ubuntu 上本来也验不了 | `parity.py` 依次探测 `powershell→pwsh→powershell.exe`，都缺则 **exit 3**；`coverage.py` 把 3 记"环境跳过"；job 改 `runs-on: windows-latest`（Linux 侧信号由三平台单测矩阵提供） |
 | 6 | 清理与残留 | ⚠️ 上一轮失败留下的实例占着 7865/7393（`terminate` 之后仍在监听），把下一轮变成"起不来"的假红 | 冒烟改 `pick_free_port()` + `stop_process()`（terminate→kill→taskkill /T），并用"端口是否释放"做断言；本轮实测自动改用 7866，收尾断言通过 |
 | 7 | 本机复核 | ✅ 迁移检查 11 项 / 对等检查 31 项 / 结果矩阵四平台 + 本机冒烟 / 桌面包冒烟 **54 项 0 失败** | 见《设计文档》§11 第 10–13 条 |
 
 **本批改判**：把"CI 红 = 产品坏"这条默认假设改成"先分环境因素"。四处都是同一类错误——
 **预算/路径/工具名写成了本机的事实**。也说明"本机 17 步全绿"只能证明本机能跑通，
 跨平台信号必须靠 runner，而 runner 的第一次红几乎必然要花一轮去修"测试自身的可移植性"。
-**遗留**：macOS 真机上的菜单栏、DMG 外观、签名仍未验（R-12）；Ubuntu 上 UC 覆盖不再跑，
-"Linux 侧 UC 全绿"这件事**没有**被验证过（诚实地说是没测，不是通过）。
+**遗留**：macOS 真机上的菜单栏、DMG 外观、签名仍未验（R-12）；Ubuntu 上 TC 覆盖不再跑，
+"Linux 侧 TC 全绿"这件事**没有**被验证过（诚实地说是没测，不是通过）。
 
 ## 25. 第十八批复核（2026-12-12 第七轮：迁移检查红——一条真缺陷 + 检查自身的假绿）
 
@@ -649,7 +649,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 
 | # | 复核点 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | `数据内不含旧绝对路径`（ubuntu/macOS） | ❌ **产品侧真缺陷**：`store` 在"留档库已就绪"日志里写库文件绝对路径，而 `gateway.log` 本身就在数据目录里 ⇒ 目录搬走时旧机器路径被一起拷走，正是 UC-MIG-01/03 要防的 | `src/internal/store/store.go`：改为 `"file", filepath.Base(path)`；`gateway.log` 首行实测 `{"msg":"留档库已就绪","file":"codefree2api.db",...}` |
+| 1 | `数据内不含旧绝对路径`（ubuntu/macOS） | ❌ **产品侧真缺陷**：`store` 在"留档库已就绪"日志里写库文件绝对路径，而 `gateway.log` 本身就在数据目录里 ⇒ 目录搬走时旧机器路径被一起拷走，正是 TC-MIG-01/03 要防的 | `src/internal/store/store.go`：改为 `"file", filepath.Base(path)`；`gateway.log` 首行实测 `{"msg":"留档库已就绪","file":"codefree2api.db",...}` |
 | 2 | 为什么本机 / Windows runner 一直是绿的 | ⚠️ **检查自身假绿**：Windows 把 `C:\...\cf-migrate-xxxx` 解析成 8.3 短名（`CONSTA~1\...\CF864F~1`），检查按长路径扫字节扫不到 ⇒ 同一泄漏 Linux 红、Windows 绿，纯属运气 | 负向对照：造"用短名写出的泄漏文件"，旧写法扫不到、新写法命中；`windows_short_path()` 用 `GetShortPathNameW`，长名/短名/两种分隔符都当针 |
 | 3 | 同一泄漏会不会再回来 | ✅ 加了用例 | 新增 `src/internal/store/log_no_path_test.go`：`TestOpenLogsNoAbsolutePath` 断言日志不含数据目录绝对路径（含"为什么这条值得单独一条用例"的注释） |
 | 4 | 本机复核 | ✅ 迁移检查 11 项全过；`go test ./internal/store` ok；短名负向对照通过（命中 + 不误报） | 见上 |
@@ -668,14 +668,14 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 1 | run `48986093610`（`b9a0144`）结论 | ✅ 10/10 job success，含「发布打包与 checksums」 | 14:33:17Z→14:39:58Z，6 分 41 秒 |
 | 2 | 修复是否只让 CI 变绿（有没有放宽检查） | ✅ 没有：检查更严了（长名/短名/两种分隔符都扫），产品侧改的是"日志不写绝对路径" | `scripts/gates/check-migration.py`、`store.go`、`run.go` |
 | 3 | 单测是否覆盖了同类回归 | ✅ 两条断言：`TestOpenLogsNoAbsolutePath`（store）、`TestRunLifecycle` 的"日志不得含数据目录绝对路径" | 见上 |
-| 4 | 发布产物真的产出了吗 | ✅ 4 个 artifact：release（20.0 MB）、desktop-windows（16.2 MB）、desktop-macos（20.4 MB）、uc-coverage（6.9 KB） | run artifacts API |
+| 4 | 发布产物真的产出了吗 | ✅ 4 个 artifact：release（20.0 MB）、desktop-windows（16.2 MB）、desktop-macos（20.4 MB）、coverage（6.9 KB） | run artifacts API |
 
 **本批改判**：这轮的价值不在"变绿"，而在**绿的原因被查清楚了**——一处产品缺陷 + 一处检查自身
 的假绿，且两者都能用负向对照证明。四轮里每轮都只暴露一层，说明"本机 17 步全绿"对跨平台信号
 几乎没有预测力，之后凡是跨平台行为都应先在 runner 上跑一遍再断言。
 **遗留（比全绿更重要）**：macOS 真机运行时（菜单栏 R-12、Finder 图标观感、DMG 外观、
 launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做；Windows↔macOS 真机互拷未验；
-"Linux 侧 UC 覆盖真跑"未验（job 已固定在 windows-latest）。
+"Linux 侧 TC 覆盖真跑"未验（job 已固定在 windows-latest）。
 
 ## 27. 第二十批复核（2026-12-12 第九轮：RTM 状态清账）
 
@@ -686,14 +686,14 @@ launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做�
 | 1 | §3（AR 分配表）与附录 A 的「待开发」 | ❌ 22 条陈旧状态，与代码事实相反 | 逐条核对：控制台四文件注入、`/setup.sh`+`/setup.ps1` 全套动作、api-key 双模式、Makefile 目标、`HardenFile/HardenDir`、并发闸门、`Shutdown`、端口包装、CI 矩阵、`compare.py`、`tool_choice`、`previous_response_id`、environment 模式均已实现 |
 | 2 | 两处「原计划没照做」是否如实写了 | ✅ 写了 | AR-017-03：`versioninfo.json` 未采用，图标由 `cmd/winres` 注入 `.rsrc`；AR-019-01：未建 `tests/e2e`，改由 `scripts/ci.py` 等承担 |
 | 3 | SR-006-01（60s 提前刷新 + 并发只刷 1 次） | ✅ 实现且有用例 | `DefaultRefreshMargin = 60s`、`refreshMu` 单飞、`auth_test.go` 断言「并发刷新应合并为 1 次请求」 |
-| 4 | UC-UI-08（Safari/Edge 回归） | ⏸ 环境项，不是代码缺口 | 控制台只用 ES2020 + 标准 DOM，Chrome 侧自动化已覆盖；Safari 需要 Mac |
+| 4 | TC-UI-08（Safari/Edge 回归） | ⏸ 环境项，不是代码缺口 | 控制台只用 ES2020 + 标准 DOM，Chrome 侧自动化已覆盖；Safari 需要 Mac |
 | 5 | IR-018 括注「Windows ACL 待下一轮」 | ❌ 陈旧 | 已改为 v1.29.0 落地（纯 `syscall` DACL + `auth.SetHardener` 注入 + 9 项用例） |
 | 6 | 清账后真正未完成的项 | ✅ 只剩三类 | ① codefree-o 自动导入（延后 M1）；② macOS 菜单栏 NSStatusItem（R-12）；③ 只能真机/人工验的一批（DMG 外观、双击 `open`、launchctl 登录触发、Finder 图标观感、Safari/Edge 回归、Windows↔macOS 实机互拷、签名与公证） |
 
 **本批改判**：状态列长期不动的根因不是懒，而是**没有把"文档状态"纳入门禁**——代码有 CI 守着，
 文档只靠人记得改。这次的代价是「一提问就发现二十多条假待办」，比漏写更糟：它会让人误判进度。
 处置是给每条改写都挂可指认的证据（文件/函数/用例名），而不是把「待开发」一律改成「已关闭」。
-**遗留**：仍没有自动化手段把「UC 状态」和「真实测试结果」绑起来（`uc-coverage.py` 只做归属统计），
+**遗留**：仍没有自动化手段把「TC 状态」和「真实测试结果」绑起来（`coverage.py` 只做归属统计），
 文档状态的准确性依旧依赖复核自觉。
 
 ## 28. 第二十一批复核（2026-12-12 第十轮：把「只能机器验」的四类真跑掉）
