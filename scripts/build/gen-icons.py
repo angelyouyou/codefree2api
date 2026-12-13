@@ -208,6 +208,13 @@ def draw(size, template=False, app_icon=False, margin_ratio=0.0):
                (b_neck + head_back, bot_y + head_v // 2),
                (left_x, bot_y)], fill=arrow)
 
+    if app_icon:
+        # 实测：macOS 26 不会替第三方 icns 自动套圆角——Finder 的快速查看/信息面板里
+        # 就是一张直角方图。所以自己裁成系统超椭圆（四角透明），与 Icon Composer 的
+        # 产出一致；Dock/Launchpad 再把这张圆角图放进同一形状的底板上，不会多出一层。
+        img.putalpha(ImageChops.multiply(img.getchannel("A"),
+                                         _squircle_mask(s, (0, 0, s, s))))
+
     return img.resize((size, size), Image.LANCZOS)
 
 
