@@ -118,17 +118,33 @@ def self_test(iss_text, ps1_text):
 
 
 def ps(command, timeout=300):
-    """跑 PowerShell 并返回 (退出码, stdout, stderr)，统一按 UTF-8 解码。"""
+    """跑 PowerShell 并返回 (退出码, stdout, stderr)，统一按 UTF-8 解码。
+
+    走"带 BOM 的临时 .ps1 + -File"而不是 -Command：CI 上真踩过 `CreateShortcut` 读中文
+    快捷方式返回空 TargetPath，换成脚本文件（并且 Windows PowerShell 5.1 加 -Sta）后稳定。
+    """
     prefix = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; "
-    proc = subprocess.run(
-        [PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", prefix + command],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
-    return proc.returncode, proc.stdout, proc.stderr
+    fd, script = tempfile.mkstemp(suffix=".ps1")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8-sig", newline="\r\n") as handle:
+            handle.write(prefix + "\r\n" + command + "\r\n")
+        argv = [PS, "-NoProfile", "-ExecutionPolicy", "Bypass"]
+        if os.path.basename(PS).lower().startswith("powershell"):
+            argv.insert(1, "-Sta")
+        proc = subprocess.run(
+            argv + ["-File", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+    finally:
+        try:
+            os.unlink(script)
+        except OSError:
+            pass
 
 
 def find_setup(exe):
@@ -190,12 +206,45 @@ def wait_for(predicate, timeout=30.0):
     return predicate()
 
 
+def link_points_to(lnk, exe, install_dir):
+    """判断开始菜单快捷方式是否指向本次安装出来的 exe。
+
+    先让 PowerShell 读 TargetPath（Windows PowerShell 5.1 在 -Sta 下可靠）；读不到时
+    退化为扫 .lnk 二进制——LinkInfo/StringData 的目标路径以 UTF-16LE 存着，足以证明
+    它指向本次安装目录里的 codefree2api-server.exe，短名（RUNNER~1）与长名的差异也不影响。
+    """
+    script = (
+        "$ws = New-Object -ComObject WScript.Shell; "
+        "$s = $ws.CreateShortcut('%s'); Write-Output $s.TargetPath" % lnk.replace("'", "''")
+    )
+    code, out, _ = ps(script)
+    got = (out or "").strip().strip('"')
+    if code == 0 and got:
+        if os.path.normcase(got) == os.path.normcase(exe):
+            return True
+        if os.path.normcase(os.path.basename(got)) == os.path.normcase(os.path.basename(exe)) and os.path.isdir(os.path.dirname(got)):
+            return True
+    try:
+        with open(lnk, "rb") as handle:
+            raw = handle.read().lower()
+    except OSError:
+        return False
+
+    def has(text):
+        return text.encode("utf-16-le").lower() in raw
+
+    return has(os.path.basename(exe)) and has(os.path.basename(install_dir.rstrip("\\/")))
+
+
 def check_e2e(setup, version):
     """静默装到临时目录，逐项断言，再静默卸载。返回失败列表。"""
     fails = []
     target = tempfile.mkdtemp(prefix="inno-install-")
     # mkdtemp 自带目录；/DIR 可指向已存在目录（Inno 允许），这里保留它。
-    log_path = os.path.join(target, "install.log")
+    # 日志必须放在安装目录之外：Inno 卸载只删"自己装的文件"，目录里多一个 install.log
+    # 就会留下空壳目录（CI 上真踩过 INNO-E13 假红）。
+    log_dir = tempfile.mkdtemp(prefix="inno-log-")
+    log_path = os.path.join(log_dir, "install.log")
     data_dir = os.path.join(os.environ.get("APPDATA", ""), "codefree2api")
     created_marker = False
     if not os.path.isdir(data_dir):
@@ -232,21 +281,16 @@ def check_e2e(setup, version):
         if not os.path.isfile(lnk):
             fails.append(("INNO-E05", "开始菜单快捷方式不存在", lnk))
         else:
-            target_script = (
-                "$ws = New-Object -ComObject WScript.Shell; "
-                "$s = $ws.CreateShortcut('%s'); Write-Output $s.TargetPath" % lnk.replace("'", "''")
-            )
-            code, out, err = ps(target_script)
-            got = (out or "").strip()
-            if code != 0 or os.path.normcase(got) != os.path.normcase(exe):
-                fails.append(("INNO-E06", "快捷方式指向 %r，期望 %r" % (got or err, exe), lnk))
+            if not link_points_to(lnk, exe, target):
+                fails.append(("INNO-E06", "快捷方式没指向 %r" % exe, lnk))
 
         entries = uninstall_entries(DISPLAY_NAME)
         if not entries:
             fails.append(("INNO-E07", "HKCU 里没有「%s」卸载项" % DISPLAY_NAME, ""))
         else:
             entry = entries[0]
-            if entry.get("InstallLocation") and os.path.normcase(entry["InstallLocation"]) != os.path.normcase(target):
+            location = (entry.get("InstallLocation") or "").rstrip("\\/")
+            if location and os.path.normcase(location) != os.path.normcase(target.rstrip("\\/")):
                 fails.append(("INNO-E08", "卸载项 InstallLocation=%r，期望 %r" % (entry["InstallLocation"], target), entry.get("Key")))
             if version and entry.get("DisplayVersion") and entry["DisplayVersion"] != version:
                 fails.append(("INNO-E09", "卸载项 DisplayVersion=%r，期望 %r" % (entry["DisplayVersion"], version), entry.get("Key")))
@@ -281,6 +325,7 @@ def check_e2e(setup, version):
         if created_marker:
             shutil.rmtree(data_dir, ignore_errors=True)
         shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(log_dir, ignore_errors=True)
     return fails
 
 
