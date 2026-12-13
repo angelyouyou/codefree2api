@@ -1,3 +1,4 @@
+// refresh_parse_test.go 覆盖刷新响应解析的兼容面：info 形态、ID 兜底与过期字段。
 package auth
 
 import (
