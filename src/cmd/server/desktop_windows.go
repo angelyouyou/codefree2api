@@ -591,6 +591,12 @@ func handleTrayMessage(t *windowsTray, hwnd, message, wParam, lParam uintptr) (h
 		}
 		return true, 0
 	case wmClose:
+		// 外部关闭（系统注销、安装器 taskkill、任务管理器）也要走正常收尾：
+		// 只 DestroyWindow 的话消息循环退了、托盘图标没了，但服务进程还在跑——
+		// 卸载时就会出现"exe 被占用删不掉"的残目录（真机手工卸载踩过）。
+		if t != nil && t.quit != nil {
+			t.quit()
+		}
 		_, _, _ = procDestroyWindow.Call(hwnd)
 		return true, 0
 	case wmDestroy:

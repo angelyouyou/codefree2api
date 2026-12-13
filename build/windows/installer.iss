@@ -67,8 +67,9 @@ UninstallDisplayIcon={app}\codefree2api-server.exe
 UninstallDisplayName=CodeFree 2API 网关
 ; 64 位 Windows 上装 x64 版；ARM64 Windows 走 x64 模拟（与 zip 版一致）。
 ArchitecturesAllowed=x64compatible arm64
-; 安装/卸载前让 Restart Manager 尝试关闭占用文件的程序。
-CloseApplications=yes
+; 安装/卸载前让 Restart Manager 关闭占用文件的程序：yes 在静默模式下关不掉就直接失败
+; （真机手工卸载时踩过：程序在跑 → 卸载中止，目录/开始菜单/卸载项全留着），改成 force 强制关。
+CloseApplications=force
 RestartApplications=no
 AllowNoIcons=yes
 SetupIconFile=..\icons\app.ico
@@ -99,6 +100,10 @@ Filename: "{app}\codefree2api-server.exe"; Parameters: "-apply-autostart on"; Fl
 Filename: "{app}\codefree2api-server.exe"; Description: "启动 CodeFree 2API 网关（通知区域运行）"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+; 卸载前先让运行中的实例自己退出。taskkill 不带 /F 会给进程的顶层窗口发 WM_CLOSE，
+; 程序的隐藏窗口收到后走正常关闭流程（不是强杀）；不先关的话 exe 被占用删不掉，
+; 卸载会留下"只剩一个 exe"的残目录（真机手工卸载时踩过）。
+Filename: "{sys}\cmd.exe"; Parameters: "/c taskkill /IM codefree2api-server.exe >nul 2>&1 & ping -n 3 127.0.0.1 >nul"; Flags: runhidden waituntilterminated; RunOnceId: "StopRunningApp"
 ; 卸载前把自启关掉，否则"启动"文件夹/计划任务里会留下指向已删 exe 的残条。
 Filename: "{app}\codefree2api-server.exe"; Parameters: "-apply-autostart off"; Flags: runhidden; RunOnceId: "DisableAutostart"
 

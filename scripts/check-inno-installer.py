@@ -60,6 +60,7 @@ SCRIPT_RULES = [
     ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api-{#AppVersion}-windows-{#Arch}-desktop-setup", "OutputBaseFilename 不是 codefree2api-<ver>-windows-<arch>-desktop-setup"),
     ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
     ("INNO-20", "编译器版本守卫（7.1+）", "#if Ver < EncodeVer(7, 1, 0)", "installer.iss 没有 7.1+ 的编译期版本守卫"),
+    ("INNO-21", "卸载前关闭运行中的实例", "taskkill /IM codefree2api-server.exe", "installer.iss 卸载前没有先关闭运行中的实例（exe 被占用会留残目录）"),
 ]
 
 # INNO-10 要更精确：只认 autostart 那一行的 unchecked，别的任务也有 unchecked 不算。
@@ -240,7 +241,9 @@ def check_e2e(setup, version):
     """静默装到临时目录，逐项断言，再静默卸载。返回失败列表。"""
     fails = []
     target = tempfile.mkdtemp(prefix="inno-install-")
-    # mkdtemp 自带目录；/DIR 可指向已存在目录（Inno 允许），这里保留它。
+    # 先把 mkdtemp 建的空目录删掉，让 Inno 自己创建：卸载只删"安装时自己建的目录"，
+    # 预先存在的空目录会留下来（CI 上真踩过 INNO-E13 假红）。
+    os.rmdir(target)
     # 日志必须放在安装目录之外：Inno 卸载只删"自己装的文件"，目录里多一个 install.log
     # 就会留下空壳目录（CI 上真踩过 INNO-E13 假红）。
     log_dir = tempfile.mkdtemp(prefix="inno-log-")
@@ -311,7 +314,11 @@ def check_e2e(setup, version):
             if proc.returncode != 0:
                 fails.append(("INNO-E12", "静默卸载退出码 %d" % proc.returncode, (proc.stderr or "")[-400:]))
             if not wait_for(lambda: not os.path.isdir(target), 30):
-                fails.append(("INNO-E13", "卸载后安装目录还在", target))
+                leftover = []
+                for root, _, names in os.walk(target):
+                    for name in names:
+                        leftover.append(os.path.relpath(os.path.join(root, name), target))
+                fails.append(("INNO-E13", "卸载后安装目录还在", "%s 残留 %r" % (target, leftover[:20])))
             if not wait_for(lambda: not os.path.isfile(lnk), 30):
                 fails.append(("INNO-E14", "卸载后开始菜单快捷方式还在", lnk))
             if not wait_for(lambda: not uninstall_entries(DISPLAY_NAME), 30):

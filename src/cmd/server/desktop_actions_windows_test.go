@@ -58,3 +58,27 @@ func TestInitActions_UC_WIN_01(t *testing.T) {
 		t.Errorf("两份命令表不一致：初始化 %v，弹菜单 %v", tray.actions, fromMenu)
 	}
 }
+
+// TestHandleTrayMessage_CloseCallsQuit 守住"外部关闭也要收尾"：系统注销、安装器
+// taskkill、任务管理器都只会发 WM_CLOSE。早期实现只 DestroyWindow，消息循环退了、
+// 图标没了，但服务进程还在跑——安装包卸载时 exe 被占用，留下只剩一个 exe 的残目录。
+func TestHandleTrayMessage_CloseCallsQuit(t *testing.T) {
+	called := false
+	tray := &windowsTray{quit: func() { called = true }}
+	handled, _ := handleTrayMessage(tray, 0, wmClose, 0, 0)
+	if !handled {
+		t.Fatal("WM_CLOSE 没被托盘窗口过程接住：会落到 DefWindowProc，行为不可控")
+	}
+	if !called {
+		t.Fatal("WM_CLOSE 没有触发 quit：进程会带着服务继续跑，卸载删不掉 exe")
+	}
+}
+
+// TestHandleTrayMessage_CloseWithoutQuit 盯住初始化时序：窗口过程可能在 Run 设置
+// quit 之前收到消息（或测试里构造了裸 tray），此时不能空指针崩溃。
+func TestHandleTrayMessage_CloseWithoutQuit(t *testing.T) {
+	tray := &windowsTray{}
+	if handled, _ := handleTrayMessage(tray, 0, wmClose, 0, 0); !handled {
+		t.Fatal("WM_CLOSE 没被接住")
+	}
+}
