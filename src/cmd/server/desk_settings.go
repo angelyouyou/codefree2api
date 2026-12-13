@@ -30,7 +30,7 @@ func (d desktopSettingsStore) SavePortSettings(s desktop.Settings) error {
 // 命令行/服务形态不注入：它们的端口由 -listen-addr / config.yaml 决定，
 // 设置页保存一个"下次启动才生效、而且可能被参数覆盖"的值只会误导。
 func desktopSettingsFor(app *application) api.DesktopSettings {
-	if app == nil || app.cfg == nil || !desktopModeRequested(app.args) {
+	if app == nil || app.cfg == nil || !desktopShellEnabled {
 		return nil
 	}
 	return desktopSettingsStore{dataDir: app.cfg.DataDir}

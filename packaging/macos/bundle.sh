@@ -167,19 +167,25 @@ launcher_script() {
 # 由 packaging/macos/bundle.sh 生成。启动服务 → 等待健康检查 → 打开控制台 → 等退出。
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
-"$DIR/codefree2api-server" "$@" &
+# -desktop 显式声明桌面形态：自启项、安装器快捷方式与这里保持同一个约定。
+LOG="${TMPDIR:-/tmp}/codefree2api-launcher.log"
+"$DIR/codefree2api-server" -desktop "$@" >"$LOG" 2>&1 &
 pid=$!
 trap 'kill -TERM "$pid" 2>/dev/null || true' INT TERM
-# 最多等 10s（50 × 0.2s）；curl 不存在时直接打开浏览器，不阻塞启动。
+# 最多等 10s（50 × 0.2s）：服务启动后会打印一行 console_url=…，用它拿真实端口——
+# 设置页可以把端口改成固定值或自动，写死 7864 会打开错地址。
 i=0
+URL=""
 while [ "$i" -lt 50 ]; do
-    if command -v curl >/dev/null 2>&1 && curl -fsS http://127.0.0.1:7864/healthz >/dev/null 2>&1; then
+    URL="$(sed -n 's/^console_url=//p' "$LOG" 2>/dev/null | head -n 1)"
+    if [ -n "$URL" ]; then
         break
     fi
     sleep 0.2
     i=$((i + 1))
 done
-open http://127.0.0.1:7864/console/ >/dev/null 2>&1 || true
+[ -n "$URL" ] || URL="http://127.0.0.1:7864/console/"
+open "$URL" >/dev/null 2>&1 || true
 wait "$pid"
 LAUNCHER
 }

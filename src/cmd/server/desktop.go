@@ -21,6 +21,15 @@ import (
 // errDesktopUnavailable 表示当前构建不含桌面端，自启等 GUI 操作无法执行。
 var errDesktopUnavailable = errors.New("当前构建不含桌面端（Windows 需 -tags desktop）")
 
+// desktopShellEnabled 决定这次运行是否按桌面形态接管端口与设置页。
+//
+// 默认值来自 build tags（desktopShellBuilt），与"菜单栏/托盘是否真的存在"同一个判据；
+// 不能改用 -desktop 参数判断——双击 .app、安装器创建的快捷方式里该参数一旦漏写，
+// 菜单还在、设置页却说"不是桌面形态"，想改端口的人会直接卡住。
+//
+// 测试构建（不带 desktop 标签）把它临时置 true，覆盖纯逻辑分支，见 desk_settings_test.go。
+var desktopShellEnabled = desktopShellBuilt
+
 // desktopConfig 是外壳的启动参数，全部由 run 在监听成功后填充。
 type desktopConfig struct {
 	// ConsoleURL 是控制台首页地址，菜单里"打开控制台"用它。

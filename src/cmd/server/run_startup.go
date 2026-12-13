@@ -50,7 +50,7 @@ func loadStartupConfig(args []string, stderr io.Writer) (cfg *config.Config, don
 //
 // 显式 `-listen-addr` 永远优先：用户临时换端口排障时，不该被设置页里的值抢回去。
 func applyDesktopPortSettings(cfg *config.Config, args []string, stderr io.Writer) {
-	if !desktopModeRequested(args) {
+	if !desktopShellEnabled {
 		return
 	}
 	if listenAddrExplicit(args) {

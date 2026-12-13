@@ -32,6 +32,10 @@ import (
 	"codefree2api/internal/desktop"
 )
 
+// desktopShellBuilt 表示这个二进制是否真的带 GUI 外壳（菜单栏/托盘）。
+// 与 build tag 严格一致，是"桌面形态"的唯一判据。
+const desktopShellBuilt = true
+
 // Win32 常量（只列本文件用到的）。
 const (
 	wmDestroy = 0x0002

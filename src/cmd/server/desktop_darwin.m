@@ -93,7 +93,7 @@ void *cf_macos_status_item_create(const char *tooltip, const char *fallback_titl
 		if (button != nil) {
 			int icon_set = 0;
 			if (@available(macOS 11.0, *)) {
-				NSImage *image = [NSImage imageWithSystemSymbolName:@"bolt.horizontal.circle"
+				NSImage *image = [NSImage imageWithSystemSymbolName:@"arrow.left.arrow.right.circle"
 				                           accessibilityDescription:@"CodeFree 2API"];
 				if (image != nil) {
 					// 模板图交给系统按深浅色反相，这就是 TC-MAC-03 的实现方式：

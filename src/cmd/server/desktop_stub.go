@@ -18,6 +18,10 @@ package main
 
 import "context"
 
+// desktopShellBuilt 表示这个二进制是否真的带 GUI 外壳（菜单栏/托盘）。
+// 与上面的 build tag 严格一致，是"桌面形态"的唯一判据。
+const desktopShellBuilt = false
+
 // stubDesktop 是空实现：不建窗口、不占线程、不打印任何东西。
 type stubDesktop struct {
 	cfg desktopConfig

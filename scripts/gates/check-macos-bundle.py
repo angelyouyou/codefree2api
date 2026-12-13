@@ -16,7 +16,7 @@
 | MAC-APP-03 | `Resources/AppIcon.icns` 是合法 ICNS（魔数/length 自洽/含 ≥4 张图），字节与源文件逐字节一致 | 复制错路径时文件可能存在但内容不对 |
 | MAC-APP-04 | 包内二进制是 Mach-O，且 `go version -m` 显示 `GOOS=darwin`；`CGO_ENABLED` 按**宿主**断言（macOS → 1 真机出包含 AppKit，非 macOS → 0 结构样本） | 用错制品（把 Windows exe 打进 .app）在 Mac 上表现为"双击没反应"；把 CGO 期望值写死会两头错 |
 | MAC-APP-05 | LaunchAgent 模板可解析：Label、ProgramArguments 指向包内二进制、RunAtLoad、日志落在数据目录 | 模板由二进制生成，路径拼接错误极难在 Mac 之外发现 |
-| MAC-APP-06 | `launcher.sh` 会等 `/healthz` 再开控制台；`stop` 会发 SIGTERM | 少了等待会"打开控制台是空白页" |
+| MAC-APP-06 | `launcher.sh` 打开控制台前先确认就绪（等 `/healthz`，或读服务打印的 `console_url=` 行——它只在开始监听后才出现）；`stop` 会发 SIGTERM | 少了等待会"打开控制台是空白页"；端口可由设置页改成固定/自动，写死 7864 会打开错地址 |
 | MAC-APP-07 | `快速开始.txt` 同时写明「真机出包有菜单栏」与「离线结构样本没有菜单栏」 | 两头都会撒谎：漏写前者让用户找不到图形入口，漏写后者就是把没有说成有 |
 
 用法：
@@ -258,9 +258,12 @@ class Checker:
                 problems.append("%s 不存在" % os.path.basename(path))
         if os.path.exists(launcher):
             body = open(launcher, encoding="utf-8").read()
-            if "/healthz" not in body:
-                problems.append("launcher.sh 没有等 /healthz 就绪")
-            if "http://127.0.0.1:7864/console/" not in body:
+            # 就绪有两种等价实现：探 /healthz，或读服务在监听成功后打印的
+            # console_url= 行（自动端口时只有这条能拿到真实端口）。
+            ready = "/healthz" in body or ("console_url=" in body and "sed -n" in body)
+            if not ready:
+                problems.append("launcher.sh 没有等就绪（/healthz 或 console_url= 行）")
+            if "console/" not in body:
                 problems.append("launcher.sh 没有打开控制台")
             if "-TERM" not in body:
                 problems.append("launcher.sh 没有转发 SIGTERM")

@@ -34,6 +34,10 @@ import (
 	"codefree2api/internal/desktop"
 )
 
+// desktopShellBuilt 表示这个二进制是否真的带 GUI 外壳（菜单栏/托盘）。
+// 与 build tag 严格一致，是"桌面形态"的唯一判据。
+const desktopShellBuilt = true
+
 // macMenuBar 是 macOS 菜单栏外壳。字段读写都过 mutex：SetAuthStatus 来自服务 goroutine，
 // 而 rebuild 在主线程执行，两者会并发。
 type macMenuBar struct {

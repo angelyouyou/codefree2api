@@ -14,8 +14,18 @@ import (
 	"codefree2api/internal/desktop"
 )
 
+// useDesktopShell 让纯逻辑用例在无 desktop 标签的测试构建里也进入桌面分支。
+// 真实构建的默认值由 build tags 决定（desktopShellBuilt），这里只临时掀开关。
+func useDesktopShell(t *testing.T) {
+	t.Helper()
+	prev := desktopShellEnabled
+	desktopShellEnabled = true
+	t.Cleanup(func() { desktopShellEnabled = prev })
+}
+
 // 桌面形态 + auto：监听地址应折成 :0（内核挑空闲端口）。
 func TestApplyDesktopPortSettingsAuto(t *testing.T) {
+	useDesktopShell(t)
 	dir := t.TempDir()
 	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
 		t.Fatal(err)
@@ -33,6 +43,7 @@ func TestApplyDesktopPortSettingsAuto(t *testing.T) {
 
 // 桌面形态 + fixed：用文件里的端口。
 func TestApplyDesktopPortSettingsFixed(t *testing.T) {
+	useDesktopShell(t)
 	dir := t.TempDir()
 	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeFixed, Port: 18080}); err != nil {
 		t.Fatal(err)
@@ -46,6 +57,7 @@ func TestApplyDesktopPortSettingsFixed(t *testing.T) {
 
 // 没写过设置文件：保持 config 的默认端口，不硬塞 7864（用户可能在 config.yaml 里改过）。
 func TestApplyDesktopPortSettingsNoFileKeepsConfig(t *testing.T) {
+	useDesktopShell(t)
 	cfg := &config.Config{DataDir: t.TempDir(), ListenAddr: "127.0.0.1:19000"}
 	applyDesktopPortSettings(cfg, []string{"-desktop"}, &bytes.Buffer{})
 	if cfg.ListenAddr != "127.0.0.1:19000" {
@@ -55,6 +67,7 @@ func TestApplyDesktopPortSettingsNoFileKeepsConfig(t *testing.T) {
 
 // 显式 -listen-addr 优先（= 号写法与分开写法都算）。
 func TestApplyDesktopPortSettingsExplicitFlagWins(t *testing.T) {
+	useDesktopShell(t)
 	dir := t.TempDir()
 	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
 		t.Fatal(err)
@@ -71,8 +84,11 @@ func TestApplyDesktopPortSettingsExplicitFlagWins(t *testing.T) {
 	}
 }
 
-// 非桌面形态：设置文件存在也不生效（避免"设置了却不按它来"的困惑）。
+// 非桌面构建：设置文件存在也不生效（避免"设置了却不按它来"的困惑）。
 func TestApplyDesktopPortSettingsIgnoresNonDesktop(t *testing.T) {
+	if desktopShellEnabled {
+		t.Skip("本测试构建带 desktop 标签，跳过非桌面分支断言")
+	}
 	dir := t.TempDir()
 	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
 		t.Fatal(err)
@@ -86,6 +102,7 @@ func TestApplyDesktopPortSettingsIgnoresNonDesktop(t *testing.T) {
 
 // 坏文件：回默认端口 + 一句人话，不阻断启动。
 func TestApplyDesktopPortSettingsCorruptWarns(t *testing.T) {
+	useDesktopShell(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, desktop.SettingsFileName), []byte("{oops"), 0o600); err != nil {
 		t.Fatal(err)
@@ -101,14 +118,18 @@ func TestApplyDesktopPortSettingsCorruptWarns(t *testing.T) {
 	}
 }
 
-// 设置口只注入桌面形态。
+// 设置口只注入桌面形态；判据是"构建带 GUI"，不是命令行里有没有 -desktop。
 func TestDesktopSettingsForOnlyDesktop(t *testing.T) {
+	useDesktopShell(t)
 	app := &application{cfg: &config.Config{DataDir: t.TempDir()}, args: []string{"-listen-addr", "127.0.0.1:7864"}}
-	if got := desktopSettingsFor(app); got != nil {
-		t.Fatalf("命令行形态应返回 nil，实际 %T", got)
-	}
-	app.args = []string{"-desktop"}
 	if got := desktopSettingsFor(app); got == nil {
-		t.Fatal("桌面形态应注入设置读写口")
+		t.Fatal("桌面构建即使没写 -desktop（双击 .app / 快捷方式）也应注入设置读写口")
+	}
+
+	prev := desktopShellEnabled
+	desktopShellEnabled = false
+	t.Cleanup(func() { desktopShellEnabled = prev })
+	if got := desktopSettingsFor(app); got != nil {
+		t.Fatalf("非桌面构建应返回 nil，实际 %T", got)
 	}
 }

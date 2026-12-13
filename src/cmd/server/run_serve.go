@@ -54,6 +54,9 @@ func (a *application) serve() int {
 
 	logServiceStarted(a, ln)
 	fmt.Fprintf(a.stdout, "已开始监听 %s（Ctrl+C 停止）\n", ln.Addr().String())
+	// 机器可读的一行：打包后的 launcher 脚本据此打开真正在用的端口（自动端口时尤其重要），
+	// 而不是写死 7864。人类读的输出上一行已经有了，这一行是给脚本的。
+	fmt.Fprintf(a.stdout, "console_url=%s\n", consoleURL(ln.Addr().String(), ""))
 
 	// 8.3) 桌面端（形态 B）：只有带 GUI 的构建才会真的起托盘/菜单栏。
 	//      退出走独立 channel 而不是复用 ctx：托盘退出要让日志写明"是用户点的退出"，

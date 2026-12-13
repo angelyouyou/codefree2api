@@ -7,16 +7,22 @@ python scripts/build/gen-icons.py          # .ico / .icns / 预览图 / go:embed
 cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
 ```
 
-图形是**品牌蓝底（`#2563eb`，与控制台 `--brand` 同值）+ 白色穿越箭头 + 青绿节点**，
-16px 下仍能看出"方块 + 亮箭头"。
+图形统一为**亮蓝渐变 + 白色双箭头（⇄）**：
+
+- 渐变 `#72B2FF → #2868F6`，顶部一条白色柔光带、底部压暗，做出"上亮下暗"的球面感；
+- 符号是**一进一出两个反向箭头**——CodeFree 的请求进来、OpenAI 兼容的响应出去，
+  表达"转换/中转"，而不是单纯"转发"；
+- 两条箭头共用同一对端点（`0.195w` / `0.805w`），左右严格对齐；
+- 16/32px 单独放大杆宽与箭尖，避免缩小后糊成两条横线；
+- 应用图标**不画圆角**：macOS 26 会把图标放进系统圆角底板，自己再画一层就是"双层圆角"。
 
 | 文件 | 用途 | 状态 |
 | --- | --- | --- |
 | `tray.ico` | Windows 托盘图标（16/24/32/48 多尺寸） | 已生成，**已嵌入二进制并实测非默认句柄** |
 | `app.ico` | Windows **exe 文件图标**（16~256，含大图标视图用的 256） | 已生成，**已进 `.rsrc` 段并逐字节核对**（见下） |
 | `preview-128.png` | 预览图，方便人眼检查 + 供文档引用 | 已生成 |
-| `IconTemplate.png` / `IconTemplate@2x.png` | macOS 菜单栏模板图（纯黑 + alpha） | 已生成；**当前实现不用它们**——菜单栏图标走 SF Symbol + `setTemplate:YES`（矢量、随系统字号缩放）。留着是为了「SF Symbol 不可用/要换自定义造型」时能直接接上 |
-| `Icon.icns` | macOS `.app` 图标 | 已生成，**尚未接入 `bundle.sh`**（见下） |
+| `IconTemplate.png` / `IconTemplate@2x.png` | macOS 菜单栏模板图（纯黑 + alpha） | 已生成且与主图标同形；**当前实现仍走 SF Symbol + `setTemplate:YES`**，这两张是「要换自定义造型」时的备用件 |
+| `Icon.icns` | macOS `.app` 图标（8 个区块，最大 1024） | 已生成，**已接入 `bundle.sh`**（`Contents/Resources/AppIcon.icns` + `CFBundleIconFile`），并同时用作 DMG 卷图标（`.VolumeIcon.icns`） |
 
 ## Windows 侧是怎么接上的
 
@@ -64,12 +70,25 @@ RVA 要等链接才知道，所以那一格必须留 `ADDR32NB` 重定位（amd6
 **已证明的是**：资源树结构合法、七张图的字节与源 `.ico` 一致、两个架构都能链接、exe 仍能启动。
 **没证明的是**：Explorer 里的实际观感（缩放算法、深色主题下的观感）——这个只能人看。
 
-## macOS 侧还差什么（不在本轮范围）
+## macOS 侧接线现状
 
-- `bundle.sh` 目前**没有**把 `Icon.icns` 拷进 `Contents/Resources/`，也没有写
-  `CFBundleIconFile`。图标文件已就位，接线是两行的事，但因为无法在本机验证 `.app` 的
-  Finder/Dock 表现只能真机看，避免出现"文件在包里但界面不对"的半成品。
-- 菜单栏模板图要等 `NSStatusItem` 落地才有消费者。
+- `bundle.sh` 把 `Icon.icns` 拷进 `Contents/Resources/AppIcon.icns`，并写
+  `CFBundleIconFile=AppIcon`；DMG 里再复制成 `.VolumeIcon.icns` 并用 `SetFile -a C` 设卷图标位。
+- 结构由门禁 `scripts/gates/check-macos-bundle.py` 保证（8 个 icns 区块、四角不透明、
+  满画布无自绘圆角）；**Finder/Dock 里的观感只能人眼看**。
+- 菜单栏图标走 SF Symbol（`arrow.left.arrow.right.circle`），与图标里的双箭头同一语义，
+  但它是矢量、随系统字号缩放，不读 `IconTemplate.png`。
+
+## 网页图标
+
+控制台的两处图标与桌面图标用同一份几何：
+
+| 位置 | 文件 | 说明 |
+| --- | --- | --- |
+| 浏览器标签页 | `src/web/console/favicon.svg` | 32 网格：圆角 7.5、渐变底、双箭头 |
+| 侧栏品牌位 | `src/web/console/index.html` 的 `.brand-mark` | 内联 SVG，同一组坐标 |
+
+改几何时三处要一起改：`scripts/build/gen-icons.py`（位图）、`favicon.svg`、`index.html` 内联 SVG。
 
 ## 为什么用脚本画而不接受"设计稿"
 

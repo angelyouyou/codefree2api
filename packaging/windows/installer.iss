@@ -97,7 +97,7 @@ Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
-Name: "{autodesktop}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Tasks: desktopicon
+Name: "{autodesktop}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Parameters: "-desktop"; Tasks: desktopicon
 
 [Registry]
 ; 自启写 HKCU 的 Run 键，由 Inno 负责"安装时写、卸载时删"；值与程序内 -apply-autostart 同源
