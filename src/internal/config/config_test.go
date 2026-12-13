@@ -801,3 +801,33 @@ func TestValidateWarnsImportLocalAuthConsumesToken(t *testing.T) {
 		}
 	}
 }
+
+// ExposedToNetwork 是 UC-SEC-04 的判据：它错了，横幅要么漏报暴露面，要么对只看回环的
+// 用户刷无意义的防火墙提示。这里把几种写法逐一定死，包括"空主机名 = 所有网卡"。
+func TestExposedToNetwork_UC_SEC_04(t *testing.T) {
+	cases := []struct {
+		addr    string
+		exposed bool
+		port    int
+	}{
+		{"127.0.0.1:7864", false, 7864},
+		{"localhost:7864", false, 7864},
+		{"[::1]:7864", false, 7864},
+		{"0.0.0.0:9000", true, 9000},
+		{":7864", true, 7864},
+		{"192.168.1.5:7864", true, 7864},
+		// 解析不了时按"没有额外暴露"处理：Validate 早就因为格式错误拒绝启动，
+		// 这里再喊一次暴露没有意义。
+		{"not-an-address", false, 0},
+	}
+	for _, tc := range cases {
+		cfg := &Config{ListenAddr: tc.addr}
+		_, port, exposed := cfg.ExposedToNetwork()
+		if exposed != tc.exposed {
+			t.Errorf("%s 的 exposed 应为 %v，实际 %v", tc.addr, tc.exposed, exposed)
+		}
+		if tc.exposed && port != tc.port {
+			t.Errorf("%s 的端口应为 %d，实际 %d", tc.addr, tc.port, port)
+		}
+	}
+}

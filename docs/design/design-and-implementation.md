@@ -2407,7 +2407,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |  | T-M4-02 | `make build/build-all` + `make matrix`（四平台产物元数据与本机冒烟） | UC-BLD-01, UC-BLD-02 | 联调（四产物构建/元数据/格式已实测，宿主冒烟通过；跨平台运行时与 `-race` 待目标平台） |
 |  | T-M4-03 | 双平台数据迁移 + 覆盖升级（`scripts/check-migration.py`） | UC-MIG-01~03 | 联调（11 项同机异路径+换二进制检查全通过，§19；真实 macOS 双向与 ACL 待目标平台） |
 |  | T-M4-04 | 产物矩阵 + checksums + CI 矩阵（`make release`、`.github/workflows/ci.yml` 七作业） | UC-BLD-02/04/05 | ✅ 关闭（§11.1/§11.1.2：四归档 + `checksums.txt` 三重校验 + 解压即用；CI 七作业；v1.19 起 `desktop_stub` 已落地，本行原先的保留条件消失） |
-|  | T-M4-05 | UC 覆盖报告：128 条逐条归属 + 可执行检查真跑 + 双平台归一化对拍 | UC-DIFF-06 | 联调（§11.2.1：单平台 **107/107 可执行检查通过**，128 条全部登记、`blocked` 清零；macOS 侧与 `UC-DIFF-01~03` 仍未执行） |
+|  | T-M4-05 | UC 覆盖报告：128 条逐条归属 + 可执行检查真跑 + 双平台归一化对拍 | UC-DIFF-06 | 联调（§11.2.1：单平台 **107/107 可执行检查通过**，128 条全部登记、`blocked` 清零；v1.31 补上采集/相减两段流水线，见 §18.9。`UC-DIFF-01~03` 仍需真实凭据与 mitmproxy） |
 | M5（4–5d） | T-M5-01 | macOS 菜单栏 + bundle + DMG | UC-MAC-01~07 | 验收（§9.3/§11.1.3：`.app`/DMG/`stop`/LaunchAgent 模板与 macOS CI 出包均已跑；**菜单栏（AppKit）已实现**并在 macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项；剩余为真机人眼四项） |
 |  | T-M5-02 | Windows 托盘 + `-H windowsgui`（Toast 取消） | UC-WIN-01/02 | 验收（§9.1/§9.2/§9.5：托盘 + 菜单 + 消息循环实测；`-desktop-selftest` 9/9 机器判定「图标已注册（真实屏幕坐标）／菜单读回与模型一致／自带图标句柄／命令表早于弹菜单就绪／负向对照」；冒烟 48/48（含**投递 `WM_COMMAND`：自启状态真翻转、`quit` 后进程自己退出**）。**剩 §9.6 的人眼/人手**：图标外观、菜单观感、鼠标命中的那一下、浏览器/资源管理器是否到前台、注销重登） |
 |  | T-M5-03 | 双平台自启（launchd / 计划任务）与部署脚本 | UC-WIN-03 / UC-MAC-03 / UC-OPS-08 | 验收（§9.4/§11.1.3：`-print-autostart`/`-apply-autostart` 单份逻辑；Windows 实测「计划任务被拒→启动文件夹脚本」、开/关/查全通过；**冒烟脚本原样执行「启动」文件夹里的 `.cmd` 后服务真起来**；`-desktop` 参数缺失（R-14）已修并有用例；macOS 侧脚本就绪未运行、注销重登未做） |
@@ -2792,7 +2792,7 @@ UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**UC-CH
 | UC-DIFF-03 | P0 | mitmproxy 抓双版本上游请求 | 头/体除 nonce、时间戳、签名外一致 | ⏸ 等待黑盒（需 mitmproxy + 凭据） |
 | UC-DIFF-04 | P1 | 双版本 /v1/models | 模型集合一致 | 🔶 已对拍形状：原版目录不可用时 503，我们用内置兜底回 200（有意差异 §18.4-2）；集合本身因目录不同不逐项相同 |
 | UC-DIFF-05 | P1 | 双版本控制台 API（aliases/responses/history） | 字段结构一致 | ✅ 关闭（`GET aliases` 为 `{aliases,supported}`、`GET responses` 为 `{object,data,next_cursor}`、`PUT aliases` 错误码 `invalid_target`/`param=aliases` 均与原版一致；`next_cursor` 取值为不透明串，§18.4-8） |
-| UC-DIFF-06 | P0 | 双平台全 UC 回归 + 归一化对拍（§11.2-3） | 除 `UC-WIN-*`/`UC-MAC-*` 外全部通过且结果一致 | 联调（`scripts/uc-coverage.py --run` 在本机 windows/amd64 上把 107 条可执行检查跑通、128 条全登记；macOS 侧未执行，§11.2.1） |
+| UC-DIFF-06 | P0 | 双平台全 UC 回归 + 归一化对拍（§11.2-3、§18.9） | 除 `UC-WIN-*`/`UC-MAC-*` 外全部通过且结果一致 | 联调（本机 windows/amd64：107 条可执行检查全通、128 条全登记；v1.31 起 macOS 侧由 CI `coverage-macos` 真跑、`parity` 作业相减并出《双平台一致性对拍》，本机只出「未对拍」分支） |
 
 ### 15.8 控制台与 setup
 
@@ -3458,7 +3458,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 | `UC-DIFF-03` 上游请求头/体 | 需要 mitmproxy 抓包 | 人工黑盒：固定 nonce 重放，diff 出签名输入与头全集（§5.2 H-01~H-16） |
 | 上游 429 | 需要故障注入上游 | 已有单测（`upstream_rate_limited` + `Retry-After`），未与真上游对拍 |
 | 网关 Bearer 鉴权 | 原版未实现该开关（§17.2-4） | 只对比"未开启"路径；开启路径是我们新增能力 |
-| macOS/Linux 运行时 | 本机只有 Windows | 交叉编译产物已验证可构建；运行时行为待 macOS 机器（§15.12 UC-BLD-*） |
+| macOS/Linux 运行时 | 本机只有 Windows | v1.31 起不再"待 macOS 机器"：macOS 与 linux 运行由 CI 三个 runner 各跑一份 `probe-platform.py` 快照，再由 `parity` 作业相减（§18.9）；本机仍只能出 windows 侧那一份 |
 
 ### 18.7 复现方式
 
@@ -3502,6 +3502,150 @@ python3 scripts/check-traceability.py    # make trace-check，已并入 make lin
 需要真实凭据与 mitmproxy，按状态机只能停在"联调"。`UC-DIFF-04` 因目录来源属有意差异，同步停在
 "联调（形状已对拍）"；`UC-DIFF-05`（控制台 JSON 形状）可关闭。台账见 RTM v1.14 主矩阵与 §5 索引。
 
+### 18.9 双平台一致性对拍（IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44，v1.31）
+
+§18.1~18.8 对拍的是"**原版 vs 重写版**"（同一台机器）。IR-019 要的是另一种对拍：
+"**同一份重写版，在 Windows 与 macOS 上各跑一次，结果必须一致**"。这条从 v1.2 立项起一直
+是 `❌`，理由写的是"没有 macOS 机器"——但真正的缺口不是机器（CI 里一直有 macOS runner），
+而是**没有任何一步把两台机器的结果放在一起相减**：windows 作业跑完出报告，macOS 上
+`UC-DIFF-06` 从未被执行，两份结果从来没见面。
+
+v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口：
+
+| 段 | 命令 | 产物 | 缺口时怎么办 |
+|---|---|---|---|
+| 采集（Windows） | `python3 scripts/uc-coverage.py --run --json dist/parity/uc-windows.json` | 逐条 UC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
+| 采集（macOS） | 同上，CI 的 `coverage-macos` 作业 | `uc-macos.json` | 同上 |
+| 相减 | `python3 scripts/check-platform-parity.py --dir dist/parity --write docs/assets/platform-parity.md` | 《双平台一致性对拍》 | 少于两份快照退出码 **3**（"本机验不了"），门禁记跳过 |
+
+除 UC 结果，还要比**响应本身**：`scripts/probe-platform.py` 在每台 runner 上用同一个二进制、
+同一份临时数据目录起一次服务，跑 `tests/diff/probe.py` 的 32 例矩阵，产出
+`probe-<平台>.json`；`check-platform-parity.py` 用 §18.3 里那套 `compare_case`（**同一份实现，
+不另写一套归一化**）比：状态码、媒体类型、响应体类别、JSON 键集合，外加
+`error.type`/`error.code`/`object`/`type` 四个稳定字段的取值。时间戳、`id`、耗时、数据目录路径
+照 §18.4 归一化后不参与比较。
+
+判定口径（这是"差异项零白名单"的落法）：
+
+1. **只在两端物理存在的检查才参与对拍**。`tests/coverage/uc-coverage.json` 新增 `platforms`
+   字段，只标 4 条：`UC-DIFF-04/05`（要 Windows 原版 exe）、`UC-BLD-03`/`UC-WIN-02`（要
+   powershell 跑 `package.ps1`）。这是**检查的物理属性**，不是"结果不一样但先放过"。
+2. 两端都跑了同一条：通过/失败必须一致，一侧失败即判"不一致"并退出码 1。
+3. 一侧因环境缺失（runner 上没有 Chromium、没有图形会话）没跑：记"**未对拍**"并写明原因，
+   单独计数，**不折算成一致**。
+4. 黑盒用例集合两端必须相同，缺一条也算失败——否则"少跑一半用例"会伪装成"全部一致"。
+
+本地只能跑采集与"未对拍"分支：`scripts/ci.py` 里 `parity` 步骤在本机恒为跳过（退出码 3），
+这是设计如此，不是漏跑。真正的相减发生在 CI 的 `parity` 作业（`needs: build, coverage,
+coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为 `platform-parity` 产物上传）。
+
+### 18.10 防火墙入站规则的"命令即真相"（IR-015 / UC-SEC-04 / A-34，v1.31）
+
+UC-SEC-04 的验收口径是「绑定 `0.0.0.0` 时功能可用但**告警提示**；文档明示需防火墙/反代」。
+这条从 v1.6 起一直挂在 `❌`/`🔶` 上，理由写的是"安装层动作，进程内做不了"。缺口其实是
+**没有人给出那条命令**：用户看到的是一句「请用防火墙限制来源」，于是要么忽略，要么从网上
+抄一条 `-RemoteAddress Any` 把端口对全世界放行——比没有提示更糟。
+
+v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一处取文本：
+
+| 引用点 | 取法 | 谁验 |
+|---|---|---|
+| 启动横幅 | `printBanner` 内 `cfg.ExposedToNetwork()` + `desktop.FirewallAdvice(port)` | `go test ./cmd/server -run Banner`（非回环出现、回环不出现） |
+| 安装脚本/文档 | `codefree2api-server -print-firewall-command -listen-addr 0.0.0.0:7864` | `go test ./cmd/server -run Firewall`（端口优先级、非法输入非零退出） |
+| CI 门禁 | `python scripts/check-firewall.py --bin <本机产物>` | 真建规则 → 回读 7 项 → 删净 |
+
+命令生成放在 `src/internal/desktop/firewall.go`（纯文本生成，不 import `internal/platform`，
+不违反 §14.2），三平台各一条，**都带来源限制**：
+
+- Windows：`New-NetFirewallRule ... -RemoteAddress LocalSubnet -Profile Private`（只放行专用网络里
+  的本子网；公网与"公用网络"不在放行范围）
+- macOS：`sudo pfctl -a com.codefree2api -f -` 装进独立锚点后 `pfctl -e`（不动用户既有规则）
+- Linux：`sudo ufw allow from 192.168.0.0/16 to any port <port> proto tcp comment '...'`
+
+`scripts/check-firewall.py` 只执行 `-print-firewall-command` **打印出来的那一行**，不另写一份
+命令——验的是"用户会复制的东西"。7 项回读断言（`Direction=Inbound`、`Action=Allow`、
+`Enabled=True`、`Protocol=TCP`、`LocalPort`、`RemoteAddress=LocalSubnet`、`Profile=Private`）
+加 2 项负向对照（建之前查不到同名规则；删之后查不到）。退出码 3 = 本机验不了（非 Windows 或
+当前 shell 未提权），此时**不允许**把它读成通过：`windows-latest` 的 runner 是提权的，CI 里
+这一步是硬门禁，本机（普通用户）如实记 3。
+
+本机 `scripts/ci.py` 第一次接入这一步时是**红**的，而且红得有价值：`subprocess.run(text=True)`
+按 Windows 本地代码页（GBK）解码 pwsh 7 的 UTF-8 输出，读到 `0xaa` 直接抛
+`UnicodeDecodeError`，脚本还没判"是不是提权"就退出 1——于是"这台机器验不了"被错报成
+"功能坏了"。修法是固定 `encoding="utf-8", errors="replace"` 并在 PowerShell 侧先设
+`[Console]::OutputEncoding`，之后同一台机器如实退 3（输出里能读到 `PermissionDenied` /
+`Windows System Error 5`）。这条缺陷只有当检查**真的接进门禁**才会暴露，写在文档里是为了
+记住：门禁的假红与假绿一样有害。
+
+macOS/Linux 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewall` 逐平台断言
+命令内容与"绝不允许出现"的写法）。原因写在脚本头注释里：pf/ufw 没有 netfilters 这种可回读的
+规则接口，在 CI 里装 pf 规则要碰全局开关、`ufw enable` 会改 runner 的网络行为，风险大于收益。
+这条限制写进了 RTM 的 IR-015 备注，不作为"已闭合"论据。
+
+### 18.11 长跑、库体积与"过期真的会被删"（IR-010 / SR-010-02 / A-27，v1.31）
+
+上一轮 RTM 给 SR-010-02 的结论是「清理与级联单测通过；跨重启清理由
+`TestRestartCleanupDropsExpired` 实测；**长期运行仍未验**」。这里的"长期"没法靠 CI 等一周，
+但可以拆成三件**今天就能判**的事（`scripts/check-soak.py`）：
+
+| 判据 | 做法 | 不成立时的样子 |
+|---|---|---|
+| 稳定性 | 本地假上游 + 真网关，限速 40 req/s 持续 20 s（SSE 与非流各走一遍） | 出现任一非 200 / 读不到响应体 |
+| 库不失控 | 每 2 s 采 `responses` 行数、库字节、进程 RSS；体积上限 64 MB | 行数 ≠ 成功数（多=重复写，少=静默丢档）或体积斜率不对 |
+| 过期会被删 | 重启并 `--response-retention 1s`，`responses` 归零而 `requests` 保留 | 行数不变（清理没跑）或 `requests` 也被删（删库而非清理） |
+
+本机实测（`--duration 20 --rps 40 --concurrency 8`）：**808 次请求全部成功**
+（`/v1/responses` 728 + SSE chat 80），p95 **59 ms**，库 **5.1 MB**，`responses` 728 行
+（与成功数严格相等），168h 重启后仍是 728 行，1s 重启后 0 行而 `requests` 保留 808 行。
+
+头两次跑都判失败，暴露的都是**真问题**：
+
+1. 首跑打的是 `/v1/chat/completions`，20880 次成功后 `responses` 表 0 行——因为 chat 面
+   **不写留档**，写留档的是 `/v1/responses`（`previous_response_id` 语义需要它）。判据改成
+   「`responses` 行数 == `/v1/responses` 的成功数」后才有意义。
+2. 第二次仍然 0 行：`/v1/responses` 的留档只在 `store: true` 时写入（`responses.go` 里
+   `if req.Store`）。请求体补上 `store: true`，540 次成功 → 540 行，一行不多一行不少。
+
+负向对照是**中间那次 168h 重启**：保留期没到，行数必须一条不少。没有这个对照，「1s 重启后表空了」
+也可能是启动时把库删了重建——那就成了"删库"冒充"清理"。所以脚本还要求 `requests`
+（用量历史）在清理后**仍在**：清理只该删过期留档，不该碰统计。
+
+第三次跑还暴露了**测试台自己的**问题：不限速时 8 并发 25 秒打出 1 万+ 请求，Windows 上
+临时端口/线程先被耗尽，假上游开始 reset，网关如实返回 502——那不是网关的缺陷，是施压方式的
+缺陷。于是加了 `--rps` 令牌桶（默认 40 req/s）：soak 要的是"稳定持续"，不是"越快越好"，
+限速后 2 秒一次的行数采样曲线才有解释力。
+
+同时补了一个真实缺口：`run.go` 原来只在 `time.Ticker`（1 小时）里清，长期停机的实例重启后
+要再等一小时才回收空间。现在启动先清一次（失败只告警），ticker 照旧。这一改动**由 1s 保留期
+的重启断言直接验证**——没有启动清理，那条断言必然红。
+
+### 18.12 跨平台迁移要两台 runner，不是一台机器拷两次（IR-014 / SR-014-01 / A-32 / UC-MIG-01,03，v1.31）
+
+§19 / T-M4-03 验的是"同一台机器上把 data 目录拷到另一个路径、换一份二进制副本"。它能证明
+「数据里没有绝对路径绑定」，**证明不了**「换个操作系统还能读」。UC-MIG-01（Windows→macOS）
+与 UC-MIG-03（macOS→Windows）就卡在这句话上，理由一直写"需 macOS 真机"。
+
+实际需要的是**一次跨 runner 的文件交换**，CI 里可以做：
+
+```
+build（三平台矩阵）──► 各自 --export dist/migration/fixture-<os>.tar.gz + .json 清单
+        │                                    │
+        ├──► migration-win-to-mac（macos-latest）：download windows 工件 → --import → 9 项断言
+        └──► migration-mac-to-win（windows-latest）：download macos 工件 → --import → 9 项断言
+```
+
+导出侧造的是**真数据**：别名（落 sqlite）、授权文件、留档行、config.yaml。导入侧不猜期望值，
+它读清单（`data_dir` 用于泄漏扫描、`alias` 目标、授权文件 `sha256`、`responses_rows`），
+9 项逐条判：解包出 data/、授权文件字节一致、数据内不含导出侧绝对路径、启动 `/healthz`、
+`/v1/models` 非空、别名仍在、留档可查、日志无"迁移失败/数据库损坏"、留档行数不减少。
+
+`--expect-fail` 是这条链路的负向对照：把清单里的别名目标改成不存在的名字再导入，**必须**报错。
+本机已跑通这条负向对照（篡改后 `导入后别名仍在` 报 FAIL、脚本整体退出 0 表示"如预期失败"）。
+
+本地 `scripts/ci.py` 只跑 `migexport` + `migimport`（同机），它证明"打包/解包/清单/回读"这条
+链路是通的；**跨平台那一半只在 CI 的两个不同 runner 上成立**，文档不得用本机结果替代。
+仍未闭合的是 UC-MIG-03 里的「ACL 自动修正」（R-12/§19.5）——迁移能跑通不等于权限能自动修好。
+
 ---
 
 ## 19. 数据迁移与覆盖升级实测（T-M4-03 / UC-MIG-01、UC-MIG-02、UC-MIG-03）
@@ -3519,6 +3663,10 @@ python3 scripts/check-traceability.py    # make trace-check，已并入 make lin
 
 因此检查不靠"看一眼代码觉得没问题"，而是**真的搬一次、真的换一次二进制**，最后把库当字节流扫
 一遍确认没有旧路径。
+
+> **v1.31 补充**：本节只覆盖"同一台机器换路径/换二进制"。真正的跨操作系统搬迁（UC-MIG-01/03）
+> 由 CI 的 `migration-win-to-mac` / `migration-mac-to-win` 两个作业完成——Windows runner 导出、
+> macOS runner 解包启动（反向亦然），判据与负向对照见 §18.12。本节结论不得用来代替它。
 
 ### 19.2 做法
 

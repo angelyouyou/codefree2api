@@ -444,21 +444,27 @@
       "kind": "partial",
       "check": "python tests/diff/run.py --ref <原版二进制>",
       "runnable": false,
-      "note": "已对拍通过（模型集合一致，登记差异见 tests/diff/expected.json）；重跑需原版二进制"
+      "platforms": [
+        "windows"
+      ],
+      "note": "已对拍通过（模型集合一致，登记差异见 tests/diff/expected.json）；重跑需原版二进制（只有 windows/amd64 的 exe，故本检查只在 Windows 上存在）"
     },
     {
       "id": "UC-DIFF-05",
       "kind": "partial",
       "check": "python tests/diff/run.py --ref <原版二进制>",
       "runnable": false,
-      "note": "控制台三端点字段结构已对拍；`next_cursor` 取值类型是有意差异（§18.4）"
+      "platforms": [
+        "windows"
+      ],
+      "note": "控制台三端点字段结构已对拍；`next_cursor` 取值类型是有意差异（§18.4）；原版只有 Windows 产物"
     },
     {
       "id": "UC-DIFF-06",
       "kind": "os",
-      "check": "python scripts/uc-coverage.py --run",
+      "check": "python scripts/check-platform-parity.py --dir dist/parity",
       "runnable": false,
-      "note": "全 UC 双平台回归：本机只有 windows/amd64，macOS 侧未执行"
+      "note": "全 UC 双平台回归 + 归一化对拍：由 windows/macos 两侧各自 `uc-coverage.py --run --json` 产出快照，再由 `check-platform-parity.py` 逐条比对（同一份黑盒探测响应也一并比对）"
     },
     {
       "id": "UC-UI-01",
@@ -582,10 +588,13 @@
     },
     {
       "id": "UC-SEC-04",
-      "kind": "os",
+      "kind": "partial",
       "check": "",
       "runnable": false,
-      "note": "需真实外网/防火墙环境验证告警与文档口径"
+      "note": "告警与命令文案由 go test（横幅 + FirewallAdviceFor 三平台）覆盖；「真建入站规则 → 回读 7 项 → 删净」由 CI 的 windows-latest 作业跑 scripts/check-firewall.py（本机无法提权，故此条不登记为可执行）；macOS pf / Linux ufw 只验证文案（§18.10）",
+      "platforms": [
+        "windows"
+      ]
     },
     {
       "id": "UC-OPS-01",
@@ -763,7 +772,10 @@
       "kind": "partial",
       "check": "powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/cov/win",
       "runnable": true,
-      "note": "Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12）"
+      "note": "Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12）",
+      "platforms": [
+        "windows"
+      ]
     },
     {
       "id": "UC-BLD-04",
@@ -790,7 +802,10 @@
       "kind": "partial",
       "check": "powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/cov/win",
       "runnable": true,
-      "note": "互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6）"
+      "note": "互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6）",
+      "platforms": [
+        "windows"
+      ]
     },
     {
       "id": "UC-WIN-03",
@@ -801,24 +816,24 @@
     },
     {
       "id": "UC-MIG-01",
-      "kind": "os",
-      "check": "python scripts/check-migration.py --bin <本机构建产物>",
+      "kind": "partial",
+      "check": "",
       "runnable": false,
-      "note": "Windows→macOS 双向搬迁需 macOS 真机；本机只验了\"搬目录\"（T-M4-03）"
+      "note": "跨平台搬迁由 CI 的 migration-win-to-mac 作业真做：Windows runner 导出数据目录（别名+授权文件+留档+清单），macOS runner 解包启动并回读 9 项，另加「篡改清单必须导入失败」负向对照（§18.12）。本机只验同机搬目录（T-M4-03）；登记表仍在 <本机构建产物> 占位下无法执行，故 runnable=false"
     },
     {
       "id": "UC-MIG-02",
       "kind": "auto",
       "check": "python scripts/check-migration.py --bin <本机构建产物>",
       "runnable": false,
-      "note": "T-M4-03 已实跑 11/11（换二进制后 data 保留、无迁移报错）；此处不重复执行"
+      "note": "T-M4-03 已实跑 11/11（换二进制后 data 保留、无迁移报错）；此处不重复执行（本机由 scripts/ci.py 的 migexport/migimport 两步覆盖同一条链路）"
     },
     {
       "id": "UC-MIG-03",
-      "kind": "os",
+      "kind": "partial",
       "check": "",
       "runnable": false,
-      "note": "macOS→Windows 反向迁移 + ACL 自动修正未实现（R-12/§19.5）"
+      "note": "反向搬迁由 CI 的 migration-mac-to-win 作业真做（macOS 导出 → Windows 启动）；「ACL 自动修正」仍未实现（R-12/§19.5），这条不能算关"
     }
   ]
 }

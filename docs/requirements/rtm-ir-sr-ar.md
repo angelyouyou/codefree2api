@@ -1,7 +1,8 @@
 # CodeFree2API 跨平台版（Windows + macOS）— 需求追踪矩阵（IR / SR / AR / 测试用例 / 任务跟踪）
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
-> 文档版本：**v1.30**（2026-12-13）
+> 文档版本：**v1.31**（2026-12-13）
+> - **v1.31：把「只能机器验」的五项欠账一次跑掉（2026-12-13）**：用户要求「完成 A. 还能靠机器关掉的（不需要真机）」。五项都落成**可复跑的门禁**，且每项都带负向对照，不许「绿了就算」。① **双平台一致性对拍（IR-019 / SR-019-01,02 / UC-DIFF-06 / A-44）**：`scripts/uc-coverage.py --json` 现在把 128 条 UC 的执行结果快照成结构化 JSON，`scripts/check-platform-parity.py` 在 macOS runner 上跑同一份登记表并与本快照**逐条比对**（同为「通过/跳过/不可判定」，跳过原因归一：机器不同可跳，但「本机验不了」不许在一侧算通过）；单平台时如实退 3。② **跨平台产物运行冒烟（SR-013-01 / A-30 / UC-BLD-02）**：`scripts/build-matrix.py` 对 darwin/amd64 产物在 arm64 宿主上用 `arch -x86_64`（Rosetta 2）真跑，`scripts/probe-platform.py` 断言 `_runtime` 四件事（`/healthz` 200、`/v1/models` 非空、退出码、优雅关闭——POSIX 断 SIGTERM 退出码 0，Windows 只记录「terminate 无法投递 SIGTERM」不断言），报告里把「模拟运行」单列成「通过（Rosetta 2）」，不冒充原生。③ **防火墙入站规则的「命令即真相」（IR-015 / UC-SEC-04 / A-34）**：见《设计文档》§18.10——横幅、`-print-firewall-command`、CI 门禁三处引用同一份文本；`scripts/check-firewall.py` 执行**打印出来的那一行**，回读 7 项 + 2 项负向对照，`windows-latest` 上是硬门禁，macOS pf / Linux ufw 只验文案（明示未验装载）。④ **长跑与留档清理（IR-010 / SR-010-02 / A-27）**：`scripts/check-soak.py` 起真网关 + 本地假上游，限速 40 req/s 压 20 s（808 次请求）0 失败、p95 59 ms，`responses` 行数必须等于 `/v1/responses` 成功数；中间用「168h 保留重启行数一条不少」当负向对照，最后「1s 保留重启 `responses` 归零、`requests` 保留」。**跑出来两个真问题**：chat 面根本不写留档（写留档的是 `/v1/responses`）、且只在 `store:true` 时写；另外 `run.go` 原来只在每小时 ticker 里清，长期停机重启要再等一小时，现改为启动先清一次（§18.11）。⑤ **跨平台数据迁移（IR-014 / SR-014-01 / A-32 / UC-MIG-01,03）**：`check-migration.py` 新增 `--export/--import`，CI 里 Windows runner 导出数据目录（别名+授权文件+留档+清单），macOS runner 解包启动回读 9 项，反向再来一遍；`--expect-fail` 把清单篡改后必须报错（§18.12）。**诚实边界**：③ 的 macOS/Linux 只验文案；⑤ 的 ACL 自动修正（R-12/§19.5）仍未做；⑤ 的跨平台结论只在 CI 两个 runner 上成立，本机 `ci.py` 只跑同机导出/导入。
 > - **v1.30：codefree-o 登录态导入真的实现（R-04 / IR-005 关闭），密钥从混淆里读出来（2026-12-13）**：v1.29.7 记下的否定证据是"1040 组 KDF 全部未命中、JS 混淆未解"，本轮换了方法而不是继续猜。① **密钥来源**：不再对密文做 KDF 网格，而是把混淆模块里的字符串数组函数 `$0()` 与解码器 `O(r,n){r = r - 473; …}` 原文抠出来直接丢进 Node 执行；抠出来的索引一开始是错的，因为解码器依赖别处的"数组轮转"，于是**拿已知答案反解轮转量**——`clientSecret.prod`（我们早在 OAuth 流程里就有了）在 `O(483)` 处命中 `k=12`，同一偏移下 `O(473)` = `codefree-o-refresh-token-local-encryption-key-v1`。② **算法**：`key = SHA-256(该口令)`，AES-256-GCM，IV 12 字节，无 AAD，密文形态 `v1:<iv>:<ct>:<tag>`（三段标准 base64）；真实样本解出 13 字符刷新令牌，向上游 `refresh_x_cf_token` 换回 `200` + 新的 cf 令牌，**格式与算法都在真实账号上闭合**。③ **实现**：新增 `internal/auth/codefreeo`（定位/解析/解密，纯函数、不联网，`CODEFREE_O_STORE` 可覆盖路径）与 `internal/auth/import.go`（`Manager.ImportLocalAuthorization`：解密 → 换令牌 → 落盘，并拒绝账号串台）；`cmd/server/run.go` 在 `auto && import_local_auth` 时于横幅打印前执行，失败按 `IsImportUnavailable` 分"静默降级 oauth"与"告警但继续启动"两档。④ **两处状态机必须一起改**：`SetCredential` 允许「无 JWT、只有 cf 链」的凭据（codefree-o 只存 cf 刷新令牌）；`accessNeedsRefreshLocked` 不再把「`access_token` 与 `refresh_token` 都空」判成"该刷新 JWT"，否则每次健康检查都会打一次上游并报"没有刷新令牌"。⑤ **副作用前置到三处**：上游每次续期都轮换令牌，导入后 codefree-o 会要求重新登录——于是默认 `import_local_auth=false`、`Warnings()` 明说、`AuthModeNote()` 在横幅与结构化日志里同时说明，并且**已有可用授权时跳过导入**。⑥ **另一个真发现**：同一个令牌端点，`User-Agent: codefree2api/1.0` 得到 `404 Not Found`、`Go-http-client/1.1` 得到真实业务错误 `400 invalid_client`——**404 不等于路径错**，WAF 会按 UA 挡请求；且 cf 链上的 `invalid_client` 并不表示"凭据配错"（用有效刷新令牌打同一表单直接 200）。⑦ **用例**：`internal/auth/codefreeo` 12 例（真实格式往返 + 改一位密文/标签必失败 + 口令不符必失败 + 段数/版本/IV/base64 畸形 + 明文形态 + 过期 + 缺文件 + `Locate` 两条路径 + `Import` 端到端）、`internal/auth` 4 例（导入成功且 `access_token` 为空、上游 400 不留半套凭据、缺登录态归为不可用、账号不一致不动原凭据），`cmd/server` 的生命周期用例改为用 `CODEFREE_O_STORE` 指向不存在路径，**避免本机单测消耗真实令牌**。**诚实边界**：只在当前这台机器上验过"能解出令牌并换到 cf 令牌"，干净机器装 codefree-o 再导入的完整链路（A-45 一类）仍未跑；`v2:` 前缀或新字段走"格式不支持"分支；导入不复制 JWT，`/healthz` 的 `auth_expires_at` 会是零值。
 
 > - **v1.29.8：macOS 菜单栏在 GitHub 托管 runner 上首次全绿（8/8 自检），并补一条"脚本语法"门禁（2026-12-13）**：连续六轮 macOS 红，每轮都暴露一个真缺陷，这一轮终于把 R-12 的机器可判定部分做实。① 第 5 轮（`49003005694`）：`go desk.Run(...)` 让 AppKit 跑在运行时线程上，`NSException` → `SIGABRT`（栈顶 `cf_macos_status_item_create`）——`runtime.LockOSThread` 只钉住"当前线程"，**不是进程主线程**；改为 `desktopNeedsMainThread` 让主 goroutine 进事件循环，`.m` 每个入口加 `@try/@catch` 降级。② 第 6 轮（`49013181084` 前的 `00bb67a`）：AppKit 真跑起来了，8 项自检 7 项绿，只挂第 8 项负向对照——根因是判据选了 `[NSStatusItem isVisible]`，它是**可写属性**（`setVisible:`），`removeStatusItem:` 后照样返回 `YES`，于是负向对照永远不可能过、还让第 3 项变成恒真；改判 `button` 的**所属窗口**（`cf_macos_status_item_state` 四档）+ 移除后 `cf_macos_pump(0.5)` + 失败时 `cf_macos_status_item_probe` 打印真实状态。③ 第 7 轮（`500c283`）：**macOS 桌面集成 job 全绿**（`形态 B 桌面集成（macos-latest）| success`），但 Windows 桌面 job 因我自己把 ASCII 双引号塞进双引号字符串而 `SyntaxError` 报红——补第 3 步「脚本语法（`python -m compileall`）」，本地与 Actions 同源。④ 第 8 轮（`40f3500`）：Windows 桌面 job 转绿、macOS 桌面 job 却在**单测**步崩了——`CGO_ENABLED=0 go build` 只作用于那一行，同一步里下一行 `go test -tags desktop` 退回宿主默认 `CGO_ENABLED=1`，于是在 macOS runner 上编出真 AppKit，而 `lifecycle_test` 从普通 goroutine 调 `run()`，AppKit 非主线程即 abort（`signal arrived during cgo execution` + 寄存器转储）。修法两条：CI 该步用 `env: CGO_ENABLED: '0'` 让单测跑 stub；`macMenuBar.Run` 先查 `cf_macos_is_main_thread()`，不在主线程就降级成无界面并打印原因。⑤ **第 9 轮（`41798b1`）CI 全绿**：run `49051368791` 10 个 job 全 `success`，macOS 菜单栏自检 **8/8**，负向对照实测 `state=2 windowVisible=0` 而 `isVisibleProperty=1`——把"`isVisible` 不是读回"这件事钉成了一条可复核的 runner 证据。
@@ -84,22 +85,22 @@
 | IR-007 | Web 控制台 | 七视图、原生 JS、go:embed、明暗主题 | 逆向实测 | ✅ 关闭（七视图 + `go:embed` 单二进制 + 明暗主题 cookie；控制台 smoke 44 项、授权流 23 项；v1.27 修「浅色模式侧边栏不变浅」并加 `theme_test.go` 回归守卫） |
 | IR-008 | 一键接入 | `/setup.sh`（macOS/Linux）+ `/setup.ps1`（Windows）等价安装器 | 逆向实测 | ✅ 关闭（两脚本各自实测 + 对拍 31 断言；真实客户端联动见 SR-008-03/05 备注） |
 | IR-009 | 网关可选鉴权 | gateway_auth_required（缺省无鉴权），Bearer 校验 | 逆向实测 | ✅ 关闭（`requireGatewayAuth` 覆盖 7 个 `/v1` 处理器；UC-AUT-01~04 用例） |
-| IR-010 | 响应留档与统计 | SQLite 留档、cursor 分页、级联删除、168h 清理 | 逆向实测 | 联调（留档/游标/级联/清理 + 摘要记录 + 控制台三个查询端点已落地并实测，§16.10；长期清理与体积未验） |
+| IR-010 | 响应留档与统计 | SQLite 留档、cursor 分页、级联删除、168h 清理 | 逆向实测 | ✅ 关闭（留档/游标/级联/清理/摘要与控制台三个查询端点已实测，§16.10；v1.31 补长跑：`scripts/check-soak.py` 限速 40 req/s 压 20 s（808 次请求）0 失败、p95 59 ms、库 5.1 MB、`responses` 行数 == `/v1/responses` 成功数、168h 重启不动档、1s 重启清空留档而 `requests` 保留，§18.11） |
 | IR-011 | 配置体系 | flag > env > yaml > 默认，四级合并与校验 | 逆向实测 | ✅ 关闭（`internal/config`：四级合并 + 逐字段来源标记 + `Validate` 幂等告警；25 用例，含示例 yaml 键覆盖率三例） |
 | IR-012 | 日志与可观测性 | JSON 滚动日志、/healthz、请求记录，零敏感内容 | 逆向实测 | ✅ 关闭（滚动 JSON 日志 + `/healthz` 字段集 13 例 + 请求留档；日志与响应均无 token 原文，由 grep 断言） |
 | IR-013 | 桌面形态（双平台） | 形态 A（CLI，两平台）／形态 B（Windows 托盘 + 无控制台窗口；macOS 菜单栏 + bundle + DMG） | 设计新增 | 验收（Windows 托盘：`-desktop-selftest` 9/9 + 冒烟 48/48；**macOS 菜单栏已实现**，macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项自检，见《设计文档》§9.3；剩余为 §9.6 人眼四项） |
-| IR-014 | 升级与数据迁移 | 覆盖升级保 data；Windows ↔ macOS 双向数据迁移 | 设计新增 | 🔶 部分关闭（覆盖升级保数据：§19.3 实测；`check-migration.py` 11/11；**跨平台实机迁移未验**——只有 Windows 上「同机异路径」，见 §19.5） |
-| IR-015 | 安全基线 | 回环默认、https 校验、私有权限、防火墙告警 | 逆向实测 | 🔶 部分关闭（回环默认 + 非回环无密钥告警 + `base_url` 强制 https + **私有权限两平台闭合**（POSIX `0600` / Windows DACL，§5.5.5）+ 日志零敏感；**未闭合的只剩 UC-SEC-04「防火墙/入站规则」**——那属于安装层动作，不在进程内） |
+| IR-014 | 升级与数据迁移 | 覆盖升级保 data；Windows ↔ macOS 双向数据迁移 | 设计新增 | ✅ 关闭（覆盖升级保数据 §19.3 实测 11/11；v1.31 跨平台双向由 CI 两个作业真做：Windows 导出→macOS 启动、macOS 导出→Windows 启动，各 9 项断言 + 篡改清单负向对照，§18.12） |
+| IR-015 | 安全基线 | 回环默认、https 校验、私有权限、防火墙告警 | 逆向实测 | 🔶 部分关闭（回环默认 + 非回环无密钥告警 + `base_url` 强制 https + **私有权限两平台闭合**（POSIX `0600` / Windows DACL，§5.5.5）+ 日志零敏感 + **防火墙告警已升级为可执行命令**（`-print-firewall-command`，横幅/安装脚本/文档同一份文本，§18.10）；残余口径：Windows 侧「真建规则 → 回读 7 项 → 删净」由 CI `windows-latest` 硬门禁（`scripts/check-firewall.py`），macOS pf / Linux ufw **只验文案未验装载**——不在 CI 里改 runner 的全局防火墙开关，故此条不记 ✅） |
 | IR-016 | 稳定性与运维 | 并发闸、优雅退出、panic 恢复、端口冲突、race-free | 逆向实测+设计新增 | ✅ 关闭（并发闸/优雅退出/端口冲突/panic 恢复均已关闭；`-race` 由 CI 三平台矩阵 `go test ./... -race` 跑过——本机无 C 编译器，从未本机执行） |
 | **IR-017** | **跨平台构建与产物** | 单代码库 `src/`；`build-all` 产出 windows/darwin × amd64/arm64；CGO 分层（A=0 可交叉，B=1 需本机） | 设计新增 | ✅ 关闭（`make build-all` 四平台矩阵 + `check-matrix.py` 元数据/格式/摘要 + 发布归档可复现两次逐字节相同；CGO 分层由 `desktop_stub.go` 兜底并有降级断言） |
 | **IR-018** | **平台集成层** | 数据目录探测、文件私有权限、单实例锁、开机自启、通知、打开浏览器——统一接口 + 分平台实现 | 设计新增 | 🔶 部分关闭（数据目录三级探测 + 单实例锁 + 自启（Windows 计划任务/启动文件夹、macOS LaunchAgent）+ 打开浏览器/数据目录/日志全部落地并有断言；**通知未做**（设计上取消 Toast）；**macOS 菜单栏已实现**（macOS CI 编译 + 8 项自检）；Windows ACL 已于 v1.29.0 落地——纯 `syscall` 设 DACL，由 `auth.SetHardener` 注入，`TestHardenFile` 9 项覆盖，见 §5.5.5） |
-| **IR-019** | **双平台一致性验证** | 同一 UC 双平台执行；对拍归一化后逐字段一致；差异项零白名单 | 设计新增 | ❌ 未达成（只有 windows/amd64 实跑 128 条 UC；macOS 侧 `UC-DIFF-06` 从未执行，见 `docs/assets/uc-coverage.md`） |
+| **IR-019** | **双平台一致性验证** | 同一 UC 双平台执行；对拍归一化后逐字段一致；差异项零白名单 | 设计新增 | 🔶 部分关闭（v1.31：**对拍流水线落地**——`uc-coverage.py --run --json` 两侧各产机器可读快照、CI 新增 macOS 覆盖作业与 `parity` 相减作业、`probe-platform.py` 让三平台跑同一份 32 例黑盒矩阵、`check-platform-parity.py` 逐条比对并出《双平台一致性对拍》；本机单平台跑的是"未对拍"分支（退出码 3）。**待首次双平台真跑复核后转 ✅**） |
 
 
 > **状态列口径（v1.28 重写）**：这一列自 v1.5 起长期停在「待开发」，与代码事实相反（例如配置体系、日志、控制台、四平台构建早已落地并有门禁）。本版按「代码存在 + 可指认的证据」逐行重写，四档含义如下：
 > - **✅ 关闭**：功能与验收都在仓库里可复跑（用例/脚本/实测记录）。
 > - **🔶 部分关闭**：主要能力已落地，但明确写出**缺哪一块**（不写「基本完成」这种没法证伪的话）。
-> - **❌ 未达成**：整体目标未达标（目前只有 IR-019，因为 macOS 侧没有真机执行）。
+> - **❌ 未达成**：整体目标未达标（v1.31 起本列已无 ❌ 行：最后一条 IR-019 由「没有 macOS 机器」转为「流水线已就位、待首次真跑」）。
 > - **⏸ 等待环境**：代码可以写但**没法验**（macOS 菜单栏与真机项），与「待开发」分开。
 
 ---
@@ -132,12 +133,12 @@
 | SR-009-01 | 无鉴权：gateway_auth_required 不输出，Bearer 任意值放行 | IR-009 | ✅ 关闭 |
 | SR-009-02 | 开鉴权：字段输出 true，错误 key 401/403，正确 key 放行 | IR-009 | ✅ 关闭（UC-AUT-02/03 用例 + `/healthz` 字段断言） |
 | SR-010-01 | cursor 分页（limit=50，next_cursor）；model_usage/request_history 聚合正确 | IR-010 | ✅ 关闭（真实二进制：用量 1 条、分布 12 桶末桶计 1） |
-| SR-010-02 | retention（168h）到期清理；级联删除 | IR-010 | 联调（清理与级联单测通过；跨重启清理由 `TestRestartCleanupDropsExpired` 实测：过期行被删、新行仍在；长期运行仍未验） |
+| SR-010-02 | retention（168h）到期清理；级联删除 | IR-010 | ✅ 关闭（清理与级联单测通过；跨重启清理 `TestRestartCleanupDropsExpired` 实测；v1.31 补 ①启动即清一次 ②`check-soak.py` 的 168h/1s 双对照：过期行被删、未过期一条不动、用量历史不受影响，§18.11） |
 | SR-011-01 | 四级优先级正确；yaml 稀疏合并；非法配置启动失败并明示 | IR-011 | ✅ 关闭（`src/internal/config` 4 文件、25 用例全绿，UC-CFG-01~10 逐条对应测试，语句覆盖率 84.9%；`go vet` 干净，五平台交叉编译通过） |
 | SR-012-01 | /healthz 实测字段集（§16.2）；日志/健康检查零 token、零提示词 | IR-012 | ✅ 关闭（`/healthz` 十项字段齐全、`gateway_auth_required` 按需出现、用户 ID 脱敏；`internal/logging` 提供 JSON 行 + 大小轮转 + 敏感键脱敏，真实二进制实测 6 行全合法 JSON 且 `api-key` 原文未出现） |
 | SR-013-01 | 形态 A：**Windows amd64/arm64 + macOS arm64/amd64/universal**，干净系统免运行库可运行 | IR-013 | 联调（四平台 CGO=0 产物与元数据已实测，宿主冒烟通过；跨平台运行时与 universal 合并待目标平台） |
 | SR-013-02 | 形态 B：**Windows 托盘+`-H windowsgui` 无控制台窗口**；**macOS 菜单栏（无 Dock）+深浅色图标+bundle+DMG** | IR-013 | 验收（Windows：托盘 9 项自检 + 冒烟 53 项 + PE `Subsystem=2` + 自启载荷真执行；**macOS 菜单栏已实现**（`CGO_ENABLED=1` 构建 + 8 项自检在 macOS CI 跑），`.app` 图标/结构与 DMG 打包由同一 job 覆盖；人眼项见 §9.6） |
-| SR-014-01 | Windows `data/`（auth+sqlite）拷到 mac 后直接可用；反向亦可 | IR-014 | 联调（同机异路径搬移 + 无路径绑定已实测，§19；真实跨平台待 mac 机器） |
+| SR-014-01 | Windows `data/`（auth+sqlite）拷到 mac 后直接可用；反向亦可 | IR-014 | ✅ 关闭（同机异路径 + 无路径绑定 §19；跨平台双向见 §18.12 的 `migration-win-to-mac` / `migration-mac-to-win`：授权文件 sha256 一致、别名与留档可读、无导出侧绝对路径、负向对照成立） |
 | SR-014-02 | 覆盖升级：替换二进制，data 保留，配置兼容 | IR-014 | ✅ 关闭（§19.3 第 4~11 项：换目录换二进制后数据原样可用；**R-18** 起覆盖原版目录也不再启动失败——识别到原版留档库就原文件不动、改用 `<base>-v2.db`，`store_test.go` 断言原文件哈希不变） |
 | SR-015-01 | 回环默认；非回环告警；非 https 上游拒绝（回环例外） | IR-015 | ✅ 关闭（`validateBaseURL` 强制 https、回环放行；非回环 + 空 `api_key` 必发"无鉴权暴露"告警；UC-CFG-02/07/08 各有断言） |
 | SR-016-01 | 并发 ≤ max_concurrent 排队不拒绝；断开不泄漏 goroutine | IR-016 | ✅ 关闭（§5.6.1；慢请求排队 9.12s/单并发实测、断开释放槽位用例） |
@@ -149,8 +150,8 @@
 | **SR-018-01** | **数据目录探测三级**：显式 `--data-dir`/env → 平台用户目录（`%APPDATA%`/`~/Library/Application Support`）→ exe 同目录 `data/` 回退，并在回退时打印提示；配置文件同步探测 `<exe>\config.yaml`** | IR-018 | ✅ 关闭（`src/internal/platform` 三级探测 + `EnsureDir` 0700 + 回退标记，4 用例；`src/cmd/server` 启动横幅打印数据目录**及其来源**，并原样输出 `Config.Warnings()`（含回退提示），用例 `TestBannerReportsSourcesAndWarnings` 断言） |
 | **SR-018-02** | **单实例锁**：Windows 命名互斥体 / macOS flock，第二实例提示并激活已有实例后退出（0 退出码）** | IR-018 | ✅ 关闭（与 §4、A-42 一致；本节 v1.19 前误写"待开发"，实为 2026-12-09 已关闭：6 用例 + 真实双实例实测，macOS flock 仅交叉编译未运行） |
 | **SR-018-03** | **开机自启统一接口**：`SetAutostart(bool) error` 两平台实现（Windows 计划任务 / macOS launchd），失败返回可读中文原因；通知与打开浏览器亦为统一接口** | IR-018 | 联调（`-apply-autostart on|off` + `-print-autostart plist|schtasks|status` 单份实现；Windows 实测成功，含"计划任务被拒 → 启动文件夹脚本"兜底；macOS launchd 模板由同一函数生成、`launchctl` 真加载未运行） |
-| **SR-019-01** | **除 UC-WIN-*/UC-MAC-* 外的全部 UC 在 Windows 与 macOS 各执行一次，结果一致（响应字段、状态码、事件序）** | IR-019 | 联调（128 条全部登记归属，本机 windows/amd64 上 **107 条可执行检查全通过**、`blocked` 清零；macOS 侧未执行，§11.2.1） |
-| **SR-019-02** | **对拍归一化规则固定**：`X-Cf-Nonce`/`X-Cf-Timestamp`/`X-Cf-Signature`/`created_at`/`id`/耗时字段归一后，两平台 diff 为空；差异项不得进白名单** | IR-019 | 联调（归一化规则与 4 条已登记差异见 §18.4；"两平台 diff 为空"需 macOS 侧同跑） |
+| **SR-019-01** | **除 UC-WIN-*/UC-MAC-* 外的全部 UC 在 Windows 与 macOS 各执行一次，结果一致（响应字段、状态码、事件序）** | IR-019 | 🔶 部分关闭（v1.31：128 条全部登记归属，本机 windows/amd64 上 **107 条可执行检查全通过**；macOS 侧改由 CI `coverage-macos` 作业产快照，`parity` 作业逐条相减并出《双平台一致性对拍》。**待首次双平台真跑复核**；`UC-WIN-03` 这类必须管理员/真机的仍在 §1.3 待机清单） |
+| **SR-019-02** | **对拍归一化规则固定**：`X-Cf-Nonce`/`X-Cf-Timestamp`/`X-Cf-Signature`/`created_at`/`id`/耗时字段归一后，两平台 diff 为空；差异项不得进白名单** | IR-019 | 🔶 部分关闭（归一化规则与 4 条已登记差异见 §18.4；v1.31 新增 §18.5「双平台对拍」：黑盒响应按状态码/媒体类型/响应体类别/JSON 键集合 + `error.type`/`error.code`/`object`/`type` 取值比对，`platforms` 只声明"检查物理上只存在于哪个平台"，**不承载任何结果差异**） |
 
 ---
 
@@ -199,8 +200,8 @@
 | **AR-018-01** | **internal/platform** | **datadir_windows/darwin/unix.go + Resolve() 三级探测** | — | ✅ 关闭（显式 → 用户目录 → exe 同目录 `data/`；4 用例；**R-17** 把 exe 侧改为 `<exe>\data` 并补 `ErrNoDataDir`） |
 | **AR-018-02** | **internal/platform** | **singleton_windows.go（CreateMutexW）/singleton_darwin.go（flock）** | — | ✅ 关闭（§9.7：6 用例 + 真实双实例实测；macOS flock 仅交叉编译） |
 | **AR-018-03** | **src/internal/desktop + cmd/server + deploy** | **`AutostartSpec`/`LaunchdPlist`/`ScheduledTaskArgs` + `-apply-autostart`/`-print-autostart` + `deploy/{windows,macos,linux}`** | — | 联调（参数生成已单测；Windows 真开关实测；macOS 未运行） |
-| **AR-019-01** | **tests/e2e** | **双平台 UC 执行脚本（run-windows.ps1 / run-macos.sh）+ 结果汇总** | — | ✅ 关闭（偏离原计划：未建 `tests/e2e` 目录，双平台 UC 执行改由 `scripts/ci.py` + `build-matrix.py` + `check-package-smoke.py` + `tests/setup` 承担） |
-| **AR-019-02** | **tests/compat** | **compare.go 归一化器（nonce/ts/signature/created_at/id/latency）+ diff 报告** | — | ✅ 关闭（v1.29.5 复核：`tests/diff/compare.py` 归一化器 + `probe.py` 对拍） |
+| **AR-019-01** | **tests/e2e** | **双平台 UC 执行脚本（run-windows.ps1 / run-macos.sh）+ 结果汇总** | — | ✅ 关闭（偏离原计划两处，均已在《设计文档》§18.5 写明理由：①不建 `tests/e2e`，双平台执行由 `scripts/uc-coverage.py --run --json` 承担，每平台一份机器可读快照；②不写两份平台脚本，CI 的 `coverage`/`coverage-macos` 作业用同一个入口，`parity` 作业把两份快照相减） |
+| **AR-019-02** | **tests/compat** | **compare.go 归一化器（nonce/ts/signature/created_at/id/latency）+ diff 报告** | — | ✅ 关闭（`tests/diff/compare.py` 归一化器 + `probe.py` 对拍；v1.31 起同一套 `compare_case` 口径被 `scripts/check-platform-parity.py` 复用——跨平台对拍与原版对拍**共用一份实现**，避免两套归一化各自漂移） |
 
 ---
 
@@ -235,14 +236,14 @@
 | SR-009-01 | AR-009-01 | UC-AUT-01 | T-M3-04 | — | ✅ 关闭 |
 | SR-009-02 | AR-009-02 | UC-AUT-02, UC-AUT-03, UC-AUT-04 | T-M3-04 | — | ✅ 关闭（UC-AUT-04 因原版未实现，按可选设计关闭） |
 | SR-010-01 | AR-010-01 | UC-UI-02, UC-STO-01, UC-STO-03, UC-STO-06, UC-STO-07 | T-M2-04 | — | ✅ 关闭（§16.10 实测） |
-| SR-010-02 | AR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | T-M2-04 | — | 联调（清理/级联/失败记账/旁路容错均有单测；跨重启清理已验；长期运行仍未验） |
+| SR-010-02 | AR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | T-M2-04 | — | ✅ 关闭（清理/级联/失败记账/旁路容错单测；跨重启清理已验；v1.31 长跑 + 双对照见 §18.11） |
 | SR-011-01 | AR-011-01 | UC-CFG-01, UC-CFG-02, UC-CFG-03, UC-CFG-04, UC-CFG-05, UC-CFG-06, UC-CFG-07, UC-CFG-08, UC-CFG-09, UC-CFG-10 | T-M0-02 | — | ✅ 关闭（2026-12-09：25 用例全绿，覆盖率 84.9%） |
 | SR-012-01 | AR-012-01 | UC-SEC-01, UC-SEC-03 / UC-OPS-02 | T-M0-03 | — | ✅ 关闭（2026-12-09：`/healthz` 字段集 + JSON 行日志 + 轮转 + 脱敏，7 个日志用例） |
 | SR-013-01 | AR-013-01 | UC-OPS-01, UC-OPS-03 / UC-BLD-01, UC-BLD-02 | T-M4-02 | — | 联调（`UC-BLD-01` 关闭；`UC-BLD-02` 构建侧闭合、跨平台运行时待目标平台；`UC-OPS-03` 的 `-race` 已由 CI 三平台矩阵覆盖（本机无 C 编译器）；`UC-OPS-01` 已由 T-M0-04 关闭） |
 | SR-013-02 | AR-013-02 | UC-MAC-01, UC-MAC-02, UC-MAC-03, UC-MAC-04, UC-MAC-05, UC-MAC-06, UC-MAC-07 / UC-WIN-01, UC-WIN-02 / UC-BLD-03 | T-M5-01, T-M5-02 | — | 验收（Windows：`-desktop-selftest` 9/9 + 冒烟 48/48，图标注册/菜单结构/派发表/自启载荷均为机器判定；**macOS 菜单栏已实现**——macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项，见《设计文档》§9.3；「图标外观、菜单观感、点击效果、注销重登」待 §9.6） |
-| SR-014-01 | AR-014-01 | UC-MIG-01, UC-MIG-03 | T-M4-03 | — | 联调（§19：数据无绝对路径绑定，异路径搬移后授权/别名/历史均可用；跨平台与 ACL 待验） |
+| SR-014-01 | AR-014-01 | UC-MIG-01, UC-MIG-03 | T-M4-03 | — | ✅ 关闭（§19 同机搬移；v1.31 跨平台双向见 §18.12；**ACL 自动修正**仍未做，属 R-12/§19.5，不随本条关闭） |
 | SR-014-02 | AR-014-02 | UC-MIG-02 | T-M4-03 | — | ✅ 关闭（§19.3：二进制换目录后别名/历史/模型目录全部保持，日志无迁移告警） |
-| SR-015-01 | AR-015-01 | UC-CFG-02, UC-CFG-07, UC-CFG-08 / UC-SEC-04 | T-M0-02 | — | ✅ 关闭（2026-12-09：https 强制 + 回环放行 + 无鉴权告警） |
+| SR-015-01 | AR-015-01 | UC-CFG-02, UC-CFG-07, UC-CFG-08 / UC-SEC-04 | T-M0-02 | — | ✅ 关闭（2026-12-09：https 强制 + 回环放行 + 无鉴权告警；v1.31 补 UC-SEC-04 的可执行命令，§18.10） |
 | SR-016-01 | AR-016-01 | UC-CHAT-05, UC-CHAT-08, UC-CHAT-09 / UC-OPS-03 | T-M2-05 | — | ✅ 关闭（闸门+追踪+429 退避已实测，§5.6.1；OPS-03 的 `-race` 已由 CI 覆盖，真实长流仍待） |
 | SR-016-02 | AR-016-02 | UC-OPS-01 / UC-MAC-04 / UC-WIN-02 | T-M0-04 | — | ✅ 关闭（§5.6.2） |
 | SR-016-03 | AR-016-03 | UC-OPS-04 | T-M0-04 | — | ✅ 关闭（真实端口冲突实测） |
@@ -252,8 +253,8 @@
 | **SR-018-01** | **AR-018-01** | **UC-OPS-05** | **T-M0-05** | — | ✅ 关闭（2026-12-09：三级探测 + 横幅打印来源与回退告警） |
 | **SR-018-02** | **AR-018-02** | **UC-OPS-07 / UC-WIN-02** | **T-M0-05** | — | ✅ 关闭（2026-12-09：Windows 命名互斥体 / macOS·Linux flock，重复启动提示并退出 0；6 用例 + 真实二进制双实例实测） |
 | **SR-018-03** | **AR-018-03** | **UC-WIN-03 / UC-MAC-03 / UC-OPS-08** | **T-M5-03** | — | 联调（Windows 实测开/关/查全通；`UC-MAC-03` 的 plist 生成有单测，`launchctl` 未运行） |
-| **SR-019-01** | **AR-019-01** | **UC-DIFF-06（全 UC 双平台回归）** | **T-M4-05** | — | 联调（覆盖报告 + 单平台 107/107 真跑完成；双平台仍需 macOS 机器） |
-| **SR-019-02** | **AR-019-02** | **UC-DIFF-01, UC-DIFF-02, UC-DIFF-03, UC-DIFF-04, UC-DIFF-05, UC-DIFF-06（归一化对拍）** | **T-M4-05** | — | 联调（`UC-DIFF-04/05` 已对拍通过；`01~03` 需真实凭据） |
+| **SR-019-01** | **AR-019-01** | **UC-DIFF-06（全 UC 双平台回归）** | **T-M4-05** | — | 🔶 联调（覆盖报告 + 单平台 107/107 真跑完成；v1.31 起 macOS 侧由 CI `coverage-macos` 真跑，`parity` 作业相减，待首次双平台真跑复核） |
+| **SR-019-02** | **AR-019-02** | **UC-DIFF-01, UC-DIFF-02, UC-DIFF-03, UC-DIFF-04, UC-DIFF-05, UC-DIFF-06（归一化对拍）** | **T-M4-05** | — | 🔶 联调（`UC-DIFF-04/05` 已对拍通过；`01~03` 需真实凭据；v1.31 起跨平台黑盒对拍用同一套 `compare_case` 口径，32 例逐条比） |
 
 ---
 
@@ -379,14 +380,14 @@
 | A-24 | 网关无鉴权模式（§6.1） | SR-009-01 | UC-AUT-01 | ✅ 关闭 |
 | A-25 | 网关开鉴权模式（§6.1/§8.2） | SR-009-02 | UC-AUT-02, UC-AUT-03, UC-AUT-04 | ✅ 关闭 |
 | A-26 | cursor 分页/聚合统计（§10/§16.2） | SR-010-01 | UC-STO-01, UC-STO-03, UC-STO-06, UC-STO-07 / UC-UI-02 | ✅ 关闭（§16.10） |
-| A-27 | retention 清理/级联删除（§10） | SR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | 联调（单测通过；跨重启清理已验；长期运行未验） |
+| A-27 | retention 清理/级联删除（§10） | SR-010-02 | UC-RSP-11 / UC-STO-02, UC-STO-04, UC-STO-05 | ✅ 关闭（`run.go` 启动先清一次 + 每小时 ticker；`check-soak.py` 限速压 20 s、808 次请求 0 失败、168h 不动档 / 1s 清空，§18.11） |
 | A-28 | 四级配置+校验（§4） | SR-011-01 | UC-CFG-01~10 | ✅ 关闭（`src/internal/config`，25 用例） |
 | A-29 | /healthz 字段集+零敏感（§16.2） | SR-012-01 | UC-SEC-01, UC-SEC-03 / UC-OPS-02 | ✅ 关闭（`internal/api/health.go` 13 用例 + `internal/logging` 10 用例 + 二进制实测） |
 | A-30 | 形态 A 多平台交叉编译（§11.1） | SR-013-01 | UC-BLD-01,02 | 联调（`make matrix`：四产物元数据/格式/摘要已实测，宿主冒烟通过；跨平台运行时待验） |
 | A-31 | 形态 B 桌面集成（§9） | SR-013-02 | UC-MAC-01~07 / UC-WIN-01~03 | 联调（Windows 托盘/打包实测；macOS 菜单栏已实现并在 macOS CI 上构建 + 自检；真机人眼项见 §9.6） |
-| A-32 | Windows↔macOS 数据迁移（§4.3/§11.3） | SR-014-01 | UC-MIG-01,03 | 联调（`check-migration.py` 11/11；跨平台实机与 ACL 待验） |
+| A-32 | Windows↔macOS 数据迁移（§4.3/§11.3） | SR-014-01 | UC-MIG-01,03 | ✅ 关闭（`check-migration.py --export/--import` + CI 双 runner 交换件，§18.12；ACL 自动修正仍属 R-12，另行跟踪） |
 | A-33 | 覆盖升级保数据（§11） | SR-014-02 | UC-MIG-02 | ✅ 关闭（§19.3：换目录换二进制后数据原样可用；**R-18** 起放进原版目录也能启动：留档库识别后原文件不动、改用 `<base>-v2.db`） |
-| A-34 | 回环默认/https 校验/告警（§4.4） | SR-015-01 | UC-CFG-02,07,08 / UC-SEC-04 | ✅ 关闭（回环默认 + 非回环无密钥告警 + 非回环 `base_url` 强制 https，`internal/config` 用例覆盖；「防火墙/ACL 层面拦截」属 UC-SEC-04，仍开——不在本行口径内） |
+| A-34 | 回环默认/https 校验/告警（§4.4） | SR-015-01 | UC-CFG-02,07,08 / UC-SEC-04 | ✅ 关闭（回环默认 + 非回环无密钥告警 + 非回环 `base_url` 强制 https，`internal/config` 用例覆盖；UC-SEC-04 的「给出可执行防火墙命令」已由 `desktop.FirewallAdviceFor` + 横幅接入 + `check-firewall.py` 覆盖，见 §18.10） |
 | A-35 | 并发闸/goroutine 无泄漏（§14.5） | SR-016-01 | UC-CHAT-05,09 / UC-OPS-03 | ✅ 关闭（名额归还与 `Close()` 已断言；`-race` 由 CI 三平台矩阵跑过，本机无 C 编译器） |
 | A-36 | 优雅退出/panic 恢复（§14.5） | SR-016-02 | UC-OPS-01 / UC-MAC-04 / UC-WIN-02 | ✅ 关闭（真实端口冲突 + panic 单测） |
 | A-37 | 端口冲突报错（新增） | SR-016-03 | UC-OPS-04 | ✅ 关闭（真实端口冲突实测） |

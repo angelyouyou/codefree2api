@@ -93,6 +93,39 @@ func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
 	}
 }
 
+// 非回环监听时横幅必须把"该跑哪条防火墙命令"印出来（UC-SEC-04）。
+//
+// 判据是「用户能直接照抄」：命令里要有真实端口、要有来源限制；并且**回环监听时不许出现**
+// ——对只听 127.0.0.1 的用户弹"请配防火墙"是纯噪音，会训练用户忽略告警。
+func TestBannerShowsFirewallAdviceOnNonLoopback_UC_SEC_04(t *testing.T) {
+	exposed := &config.Config{ListenAddr: "0.0.0.0:9007", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
+	var buf bytes.Buffer
+	printBanner(&buf, exposed, "dev")
+	got := buf.String()
+	if !strings.Contains(got, "已监听非回环") {
+		t.Fatalf("非回环监听必须告警暴露面：\n%s", got)
+	}
+	if !strings.Contains(got, "9007") {
+		t.Fatalf("命令里的端口必须是真实监听端口 9007：\n%s", got)
+	}
+	want := map[string]string{
+		"windows": "New-NetFirewallRule",
+		"darwin":  "pfctl",
+		"linux":   "ufw",
+	}[runtime.GOOS]
+	if want != "" && !strings.Contains(got, want) {
+		t.Fatalf("%s 上应给出 %s 命令：\n%s", runtime.GOOS, want, got)
+	}
+
+	// 负向对照：回环监听不该出现防火墙建议。
+	loopback := &config.Config{ListenAddr: "127.0.0.1:9007", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
+	var quiet bytes.Buffer
+	printBanner(&quiet, loopback, "dev")
+	if strings.Contains(quiet.String(), "已监听非回环") {
+		t.Fatalf("只听回环时不该有防火墙告警：\n%s", quiet.String())
+	}
+}
+
 // auto 模式必须说明"会不会导入本机 codefree-o 登录态"（R-04）：
 // 不写这一行，用户会以为 auto 会自己复用已经登录过的 codefree-o，然后在没有任何提示的
 // 情况下被要求重新登录。三种模式的期望：auto 有说明，oauth/environment 没有。

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -108,4 +109,21 @@ func isLoopbackHost(host string) bool {
 		return ip.IsLoopback()
 	}
 	return false
+}
+
+// ExposedToNetwork 报告监听地址是否超出回环，并返回宿主名与端口（UC-SEC-04 的判据）。
+//
+// 为什么把这件事做成方法而不是让调用方自己切字符串：`ListenAddr` 解析与"什么算回环"
+// 的口径必须和 `Validate` 里那条告警、`validateBaseURL` 的放行判断完全一致。
+// 一旦三处各写一份，"配置说回环、横幅说暴露"这类自相矛盾的输出迟早出现。
+func (c *Config) ExposedToNetwork() (host string, port int, exposed bool) {
+	host, portText, err := net.SplitHostPort(c.ListenAddr)
+	if err != nil {
+		return "", 0, false
+	}
+	parsed, convErr := strconv.Atoi(portText)
+	if convErr != nil {
+		return host, 0, false
+	}
+	return host, parsed, !isLoopbackHost(host)
 }

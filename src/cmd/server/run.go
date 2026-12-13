@@ -91,6 +91,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
+	// 1.55) 防火墙命令导出：安装脚本与文档从这里取文本（UC-SEC-04），
+	//       同样不需要配置——它只关心端口，而端口来自参数。
+	if handled, code := printFirewallCommandIfRequested(args, stdout, stderr); handled {
+		return code
+	}
+
 	// 1.6) 桌面外壳自检：同样早于配置加载——它检查的是外壳（窗口/图标/菜单），
 	//      不是服务配置。退出码 3 表示"本平台或本会话不具备自检条件"，不是失败。
 	if handled, code := maybeRunDesktopSelfTest(args, stdout, stderr); handled {
@@ -390,8 +396,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ErrorLog: nil,
 	}
 
-	// 8.1) 过期留档清理：每小时一次，退出时随 ctx 结束。
-	//     用 ticker 而不是"启动时清一次"：长期运行的网关不能只在重启时才回收空间。
+	// 8.1) 过期留档清理：启动先清一次，之后每小时一次，退出时随 ctx 结束。
+	//
+	//     用 ticker 而不是"只在启动时清"：长期运行的网关不能只在重启时才回收空间。
+	//     反过来，只在 ticker 上清也不对：停机一周后再启动，库里躺着的是早就该删的行，
+	//     而用户要等满一小时才看到体积下降（SR-010-02）。两件事都要做。
+	//     清理失败只告警：留档清理不该拖垮正在服务的网关。
+	if n, err := st.Cleanup(ctx, cfg.ResponseRetention); err != nil {
+		lg.Warn("启动清理过期留档失败", "err", err)
+	} else if n > 0 {
+		lg.Info("启动已清理过期留档", "deleted", n)
+	}
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)

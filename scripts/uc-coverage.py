@@ -20,6 +20,7 @@
 import argparse
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -269,6 +270,41 @@ def execute(go_groups, scripts, timeout):
     return results
 
 
+def snapshot_payload(entries, results):
+    """把"每条 UC 在本平台的执行结果"打成机器可读快照，供跨平台对拍使用。
+
+    为什么不能让别人去解析那份 Markdown：报告里混着耗时、中文备注、⏭/❌ 前缀，
+    对拍脚本一旦按文本切分，改个措辞就会误判。快照只保留"这条在本机过没过 + 为什么"，
+    并带上 host 三元组（system/machine/release），让报告能自证是哪台机器跑出来的。
+    """
+    payload = {
+        "schema": 1,
+        "host": {
+            "system": platform.system(),
+            "machine": platform.machine(),
+            "release": platform.release(),
+        },
+        "generated_at": time.strftime("%Y-%m-%d %H:%M"),
+        "entries": {},
+    }
+    for item in entries:
+        uid = item["id"]
+        record = {"kind": item["kind"], "check": item.get("check") or ""}
+        if item.get("platforms"):
+            # 这条检查本身只在某些平台上存在（例如必须用 powershell 的打包断言），
+            # 属于"检查的物理属性"，不是"结果的差异白名单"。
+            record["platforms"] = item["platforms"]
+        if uid in results:
+            ok, summary, _ = results[uid]
+            record["ok"] = ok
+            record["summary"] = summary
+        else:
+            record["ok"] = None
+            record["summary"] = "不可自动化（未执行）"
+        payload["entries"][uid] = record
+    return payload
+
+
 def render(entries, cases, problems, results, elapsed_total):
     """生成 Markdown 报告。"""
     by_kind = Counter(item["kind"] for item in entries)
@@ -347,8 +383,18 @@ def main():
     parser.add_argument("--run", action="store_true", help="执行全部可跑检查")
     parser.add_argument("--only", choices=KINDS, help="只执行某一类（配合 --run）")
     parser.add_argument("--write", help="把 Markdown 报告写到该路径")
+    parser.add_argument(
+        "--json",
+        help="把本平台的逐条执行结果写成机器可读快照（供 check-platform-parity.py 对拍），必须配合 --run",
+    )
     parser.add_argument("--timeout", type=int, default=600, help="单条检查超时秒数")
     args = parser.parse_args()
+
+    if args.json and not args.run:
+        # 不带 --run 就只有"不可自动化/未执行"，写出来的快照全是 null，
+        # 拿去对拍会得到"零条可对拍"的假结论——宁可在这里直接拒绝。
+        print("--json 必须配合 --run 使用：快照要记录的是真实执行结果")
+        return 2
 
     cases = read_design_cases()
     with open(REGISTRY, encoding="utf-8") as handle:
@@ -388,6 +434,15 @@ def main():
         with open(args.write, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(report)
         print(f"  报告已写入 {os.path.relpath(args.write, ROOT)}")
+
+    if args.json:
+        payload = snapshot_payload(entries, results)
+        os.makedirs(os.path.dirname(os.path.abspath(args.json)) or ".", exist_ok=True)
+        with open(args.json, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+        print(f"  快照已写入 {os.path.relpath(args.json, ROOT)}"
+              f"（{platform.system()}/{platform.machine()}）")
 
     if results and any(ok is False for ok, _, _ in results.values()):
         return 1

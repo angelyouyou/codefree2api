@@ -177,21 +177,52 @@ def startup_diag(proc):
     return "进程已退出（exit=%s）：%s" % (proc.returncode, tail[:160])
 
 
-def smoke(go, path, target_os, arch):
-    """在能运行的目标上冒烟：版本输出、启动、健康、模型、退出。
+def emulation_prefix(go, target_os, arch):
+    """非宿主架构能不能在这台机器上真跑？能跑就给出前缀命令。
 
-    跨平台产物不在这里跑——那不是"没测"，而是"这台机器测不了"，报告里会标
-    `skipped` 并写明原因，避免把"未执行"读成"通过"。
+    为什么要做这件事：以前"跨平台产物"只验了元数据（文件头、格式、摘要），报告里写
+    "无法运行"，读的人很容易把它当成"跨平台没测"。实际上 macOS runner 上的
+    **Rosetta 2 可以直接跑 darwin/amd64 产物**——这台机器能跑，只是需要一个前缀。
+    凡是这台机器真能跑的，就不该再记成"无法运行"。
+
+    返回 ``(前缀列表, 说明)``；跑不了则 ``(None, 原因)``。原因要能读，因为它会进报告。
     """
     host_os = run([go, "env", "GOOS"]).stdout.strip()
     host_arch = run([go, "env", "GOARCH"]).stdout.strip()
+    if (target_os, arch) == (host_os, host_arch):
+        return [], "本机架构"
+    if target_os == "darwin" and host_os == "darwin" and host_arch == "arm64" and arch == "amd64":
+        # Rosetta 是否真的装了不能靠猜：跑一个系统命令试一次，失败就当没有。
+        probe = run(["arch", "-x86_64", "/usr/bin/true"])
+        if probe.returncode == 0:
+            return ["arch", "-x86_64"], "Rosetta 2（darwin/amd64 产物跑在 arm64 宿主上）"
+        return None, "宿主是 darwin/arm64，但没有 Rosetta 2，无法运行 darwin/amd64 产物"
+    if target_os == "darwin" and host_os == "darwin" and host_arch == "amd64" and arch == "arm64":
+        return None, "宿主是 darwin/amd64（Intel），没有运行 darwin/arm64 产物的手段"
+    if target_os == "windows" and host_os == "windows" and arch != host_arch:
+        return None, f"宿主是 windows/{host_arch}，没有运行 windows/{arch} 产物的手段"
+    return None, f"本机是 {host_os}/{host_arch}，无法运行 {target_os}/{arch} 产物"
+
+
+def smoke(go, path, target_os, arch):
+    """在能运行的目标上冒烟：版本输出、启动、健康、模型、退出。
+
+    非宿主架构先问 `emulation_prefix`：macOS runner 上的 Rosetta 能跑 amd64 产物，
+    这种"能跑"必须跑，否则报告里的"无法运行"会掩盖真实的运行时差异（IR-019 的对拍
+    就依赖三平台各跑一次）。真跑不了的才记 `skipped` 并写明原因。
+    """
     result = {"ran": False, "reason": ""}
-    if (target_os, arch) != (host_os, host_arch):
-        result["reason"] = f"本机是 {host_os}/{host_arch}，无法运行 {target_os}/{arch} 产物"
+    prefix, how = emulation_prefix(go, target_os, arch)
+    if prefix is None:
+        result["reason"] = how
         return result
     result["ran"] = True
+    result["how"] = how
 
-    version_proc = run([path, "-version"])
+    def invoke(argv):
+        return run(prefix + argv)
+
+    version_proc = invoke([path, "-version"])
     result["version_ok"] = version_proc.returncode == 0
     result["version_out"] = version_proc.stdout.strip().splitlines()[-1] if version_proc.stdout.strip() else ""
     if not result["version_ok"]:
@@ -203,7 +234,7 @@ def smoke(go, path, target_os, arch):
     proc = None
     try:
         proc = subprocess.Popen(
-            [path, "-listen-addr", f"127.0.0.1:{port}", "-data-dir", data_dir],
+            prefix + [path, "-listen-addr", f"127.0.0.1:{port}", "-data-dir", data_dir],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         base = f"http://127.0.0.1:{port}"
@@ -331,6 +362,12 @@ def write_markdown(path, report):
             runtime = (f"通过：`/healthz` {row['smoke'].get('healthz_status')}、"
                        f"`/v1/models` {row['smoke'].get('models_count')} 条、"
                        f"{row['smoke'].get('shutdown')}")
+            how = row["smoke"].get("how") or ""
+            if how and how != "本机架构":
+                # 模拟运行必须显式标注：它证明了"产物在这个架构上能跑"，
+                # 但不能被读成"宿主原生架构已验证"。
+                runtime = f"通过（{how}）：`/healthz` {row['smoke'].get('healthz_status')}、"                           f"`/v1/models` {row['smoke'].get('models_count')} 条"
+
         else:
             runtime = "失败"
         lines.append(

@@ -13,9 +13,23 @@
 这条扫描是跨平台可迁移性的直接证据（真正的 macOS 运行仍需 macOS 机器，本机只能证明"数据里
 没有平台/路径绑定"）。
 
+跨平台搬家（IR-014 / SR-014-01 / A-32，v1.31 新增）分两段，在两台 runner 上分别执行：
+
+    # 平台 A：造一份真实数据目录并打包（附带清单）
+    python3 scripts/check-migration.py --bin <A 平台二进制> --export dist/migration/fixture.tar.gz
+    # 平台 B：解包 → 用 B 平台二进制启动 → 回读别名/授权/留档
+    python3 scripts/check-migration.py --bin <B 平台二进制> --import dist/migration/fixture.tar.gz
+
+清单里记的是导出侧的**事实**（数据目录路径、别名映射、授权文件 sha256、留档行数），
+导入侧拿它当期望值，不写死任何平台假设。
+
 用法：
     python3 scripts/check-migration.py --bin dist/windows-amd64/codefree2api-server.exe
 """
+import hashlib
+import platform
+import sqlite3
+import tarfile
 import argparse
 import json
 import os
@@ -214,11 +228,196 @@ def scan_for_paths(data_dir, needle):
     return hits
 
 
+def count_rows(db_path, table):
+    """数一张表的行数；库不存在或表不存在时返回 None（由调用方判失败）。"""
+    if not os.path.exists(db_path):
+        return None
+    try:
+        with sqlite3.connect(db_path) as conn:
+            return conn.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
+    except sqlite3.Error:
+        return None
+
+
+def export_fixture(binary, out_path):
+    """造一份真实数据目录并打包：别名、授权文件、留档都要有内容，否则导入侧验不出东西。"""
+    work = tempfile.mkdtemp(prefix="cf-mig-export-")
+    data_dir = os.path.join(work, "data")
+    os.makedirs(data_dir)
+    auth_path = os.path.join(data_dir, "codefree-auth.json")
+    with open(auth_path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(AUTH_TEMPLATE, handle, ensure_ascii=False, indent=2)
+
+    steps = []
+    with Server(binary, data_dir) as server:
+        status, models = request(server.base + "/v1/models")
+        catalog = [item.get("id") for item in (models.get("data") or [])] if isinstance(models, dict) else []
+        if status != 200 or not catalog:
+            raise SystemExit("导出失败：/v1/models 未返回模型（status=%s）" % status)
+        target = catalog[0]
+        status, _ = request(server.base + "/console/api/aliases", "PUT", {"aliases": {ALIAS_NAME: target}})
+        steps.append(("写入别名", status == 200, "status=%d target=%s" % (status, target)))
+        # 造一条留档：/v1/responses + store=true 才会写 responses 表。
+        status, _ = request(server.base + "/v1/responses", "POST",
+                            {"model": target, "input": [{"role": "user", "content": "mig"}], "store": True})
+        steps.append(("写入一条留档", status in (200, 502), "status=%d（502=本机无凭据，属预期）" % status))
+
+    db_path = None
+    for name in os.listdir(data_dir):
+        if name.endswith(".db"):
+            db_path = os.path.join(data_dir, name)
+    rows = count_rows(db_path, "responses") if db_path else None
+    steps.append(("导出侧数据库存在", db_path is not None, "db=%s" % (os.path.basename(db_path) if db_path else "无")))
+    if db_path and not rows:
+        # 没有真实凭据时上游不会给响应，留档表自然是空的；直接按网关自己的 schema 写一行，
+        # 让"跨平台之后留档还在"这件事有可断言的对象（本脚本验的是数据可搬迁，不是 API 可用）。
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                "INSERT INTO responses (id, created_at, model, request_json, response_json, previous_response_id)"
+                " VALUES (?, ?, ?, ?, ?, NULL)",
+                ("mig-fixture-1", int(time.time() * 1000), target, "{}", "{}"))
+            conn.commit()
+        rows = count_rows(db_path, "responses")
+        steps.append(("导出侧预置一条留档", rows == 1, "行数=%s" % rows))
+
+    with open(auth_path, "rb") as handle:
+        auth_sha = hashlib.sha256(handle.read()).hexdigest()
+
+    manifest = {
+        "schema": 1,
+        "platform": {"system": platform.system(), "machine": platform.machine(),
+                     "release": platform.release()},
+        "exported_at": time.strftime("%Y-%m-%d %H:%M"),
+        "data_dir": data_dir,
+        "alias": {"name": ALIAS_NAME, "target": target},
+        "auth_sha256": auth_sha,
+        "responses_rows": rows,
+        "binary": os.path.basename(binary),
+    }
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with tarfile.open(out_path, "w:gz") as tar:
+        tar.add(data_dir, arcname="data")
+    with open(out_path + ".json", "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(manifest, handle, ensure_ascii=False, indent=2)
+
+    print("导出完成：%s（%d 字节）+ 清单 %s.json" % (out_path, os.path.getsize(out_path), out_path))
+    for name, ok, detail in steps:
+        print("%s  %s：%s" % ("PASS" if ok else "FAIL", name, detail))
+    shutil.rmtree(work, ignore_errors=True)
+    if not all(ok for _, ok, _ in steps):
+        return 1
+    return 0
+
+
+def import_fixture(binary, fixture_path, expect_fail=False):
+    """解包一份**别的平台**导出的数据目录，用本平台的二进制启动并逐项回读。
+
+    这是 IR-014 的核心断言：跨平台之后，别名/授权/留档仍然可读，且数据里没有绑定导出侧的
+    绝对路径。失败要能说清是哪一项，所以每项独立记录。
+    """
+    manifest_path = fixture_path + ".json"
+    if not os.path.exists(manifest_path):
+        print("缺少清单 %s（导出侧必须生成它）" % manifest_path)
+        return 1
+    with open(manifest_path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+
+    work = tempfile.mkdtemp(prefix="cf-mig-import-")
+    steps = []
+
+    def record(name, ok, detail):
+        steps.append({"step": name, "ok": bool(ok), "detail": detail})
+
+    try:
+        with tarfile.open(fixture_path, "r:gz") as tar:
+            try:
+                tar.extractall(work, filter="data")
+            except TypeError:  # Python < 3.11 没有 filter 参数
+                tar.extractall(work)
+        data_dir = os.path.join(work, "data")
+        record("解包出 data/", os.path.isdir(data_dir), data_dir)
+        if not os.path.isdir(data_dir):
+            raise SystemExit("解包失败：没有 data/ 目录")
+
+        # 授权文件必须字节级一致：搬家不该改写凭据（改写等于让用户重新登录）。
+        auth_path = os.path.join(data_dir, "codefree-auth.json")
+        actual_sha = None
+        if os.path.exists(auth_path):
+            with open(auth_path, "rb") as handle:
+                actual_sha = hashlib.sha256(handle.read()).hexdigest()
+        record("授权文件原样保留", actual_sha == manifest.get("auth_sha256"),
+               "期望 %s… 实际 %s…" % (str(manifest.get("auth_sha256"))[:12], str(actual_sha)[:12]))
+
+        leaked = scan_for_paths(data_dir, manifest.get("data_dir") or "")
+        record("数据内不含导出侧绝对路径", not leaked,
+               "未发现路径绑定" if not leaked else "以下文件含旧路径：%s" % leaked)
+
+        with Server(binary, data_dir) as server:
+            status, payload = request(server.base + "/healthz")
+            record("导入后启动 /healthz", status == 200 and isinstance(payload, dict)
+                   and payload.get("status") == "ok", "status=%d" % status)
+            status, models = request(server.base + "/v1/models")
+            record("导入后模型目录可用", status == 200 and bool((models or {}).get("data")),
+                   "status=%d 条数=%d" % (status, len((models or {}).get("data") or [])))
+            status, payload = request(server.base + "/console/api/aliases")
+            aliases = payload.get("aliases") if isinstance(payload, dict) else {}
+            want = manifest.get("alias") or {}
+            record("导入后别名仍在", isinstance(aliases, dict)
+                   and aliases.get(want.get("name")) == want.get("target"),
+                   "期望 %s→%s，实际 %s" % (want.get("name"), want.get("target"), aliases))
+            status, payload = request(server.base + "/console/api/responses")
+            record("导入后留档可查询", status == 200 and isinstance((payload or {}).get("data"), list),
+                   "status=%d" % status)
+            log_text = server.log()
+            record("日志无迁移/损坏告警", "迁移失败" not in log_text and "数据库损坏" not in log_text,
+                   "日志 %d 字节" % len(log_text))
+
+        db_path = None
+        for name in os.listdir(data_dir):
+            if name.endswith(".db"):
+                db_path = os.path.join(data_dir, name)
+        rows = count_rows(db_path, "responses") if db_path else None
+        record("导入后留档行数不减少",
+               rows is not None and (manifest.get("responses_rows") or 0) <= rows,
+               "导出侧 %s 条，导入后 %s 条" % (manifest.get("responses_rows"), rows))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+    print("导入 %s（导出自 %s/%s）" %
+          (os.path.basename(fixture_path), manifest["platform"]["system"], manifest["platform"]["machine"]))
+    for step in steps:
+        print("%s  %s：%s" % ("PASS" if step["ok"] else "FAIL", step["step"], step["detail"]))
+    failed = [step for step in steps if not step["ok"]]
+    if expect_fail:
+        # 负向对照：清单被篡改（例如别名目标改掉）时，导入**必须**失败。
+        # 如果它照样全绿，说明这些断言根本没在判东西。
+        if failed:
+            print("\n✓ 负向对照成立：篡改后的清单被识别出 %d 项不一致" % len(failed))
+            return 0
+        print("\n✗ 负向对照失败：篡改后的清单居然全部通过")
+        return 1
+    if failed:
+        print("\n✗ 跨平台导入未通过 %d/%d 项" % (len(failed), len(steps)))
+        return 1
+    print("\n✓ 跨平台导入 %d 项全部通过" % len(steps))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="数据目录搬移与覆盖升级检查")
     parser.add_argument("--bin", required=True, help="被测网关二进制")
     parser.add_argument("--json", help="结果 JSON 路径（默认 dist/migration-check.json）")
+    parser.add_argument("--export", metavar="TAR", help="导出可跨平台搬运的数据目录（附带 .json 清单）")
+    parser.add_argument("--import", dest="import_path", metavar="TAR", help="导入别的平台导出的 tar")
+    parser.add_argument("--expect-fail", action="store_true",
+                        help="负向对照：要求这次导入**失败**（配合被篡改的清单使用）")
     args = parser.parse_args()
+
+    if args.export:
+        return export_fixture(os.path.abspath(args.bin), args.export)
+    if args.import_path:
+        return import_fixture(os.path.abspath(args.bin), args.import_path, expect_fail=args.expect_fail)
 
     binary = os.path.abspath(args.bin)
     report = {"binary": os.path.relpath(binary, ROOT).replace("\\", "/"), "steps": [], "failures": []}

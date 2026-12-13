@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"codefree2api/internal/config"
+	"codefree2api/internal/desktop"
 )
 
 // preflight 处理 -h/--help 与 -version/--version；返回 handled 表示已处理完毕。
@@ -84,6 +85,26 @@ func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	for _, warn := range cfg.Warnings() {
 		fmt.Fprintf(w, "⚠  %s\n", warn)
 	}
+
+	// UC-SEC-04：监听非回环时，把"该跑哪条防火墙命令"直接印在横幅里。
+	//
+	// 只写一句"请用防火墙限制来源"是不够的：用户不知道具体该跑什么，于是要么忽略，
+	// 要么从网上抄一条把端口对全世界放行的规则。这里打印的文本与
+	// `-print-firewall-command` 是同一份（同一个函数生成），安装脚本、文档、告警
+	// 三处不会各说一套。
+	if host, port, exposed := cfg.ExposedToNetwork(); exposed {
+		if advice, err := desktop.FirewallAdvice(port); err == nil {
+			fmt.Fprintf(w, "⚠  已监听非回环地址 %s：控制台与 /v1 对网络可达。建议先限制来源：\n", host)
+			fmt.Fprintf(w, "     %s\n", indentLines(advice.Command, "     "))
+			fmt.Fprintf(w, "     （%s）\n", advice.Note)
+		}
+	}
+}
+
+// indentLines 给多行命令的续行补缩进：macOS 那条是 heredoc，不缩进会顶格糊在横幅左边，
+// 用户复制时容易只选中第一行。
+func indentLines(text, prefix string) string {
+	return strings.ReplaceAll(text, "\n", "\n"+prefix)
 }
 
 // configFileDescription 描述配置来源：文件路径 + 是否真的读到了文件。

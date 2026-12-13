@@ -308,6 +308,79 @@ def build_steps(args, go, bash, py):
         )
     )
 
+    # —— 跨平台对拍的两个半边：本机黑盒探测（留下快照）+ 与前一份快照相减 ——
+    host_bin = os.path.join(ROOT, "dist", "host", "codefree2api-server" + (".exe" if IS_WIN else ""))
+    add(
+        Step(
+            "hostbin",
+            "构建本机目标产物（黑盒探测用）",
+            [go, "build", "-trimpath", "-o", host_bin, "./cmd/server"],
+            cwd=os.path.join(ROOT, "src"),
+        )
+    )
+    # 本机黑盒探测：真起一次服务、跑同一份未授权请求矩阵，留下机器可读快照。
+    # 它本身不判定"跨平台一致"——那需要另一台平台的快照，见下一步与 CI 的 parity 作业。
+    add(
+        Step(
+            "probe",
+            "平台黑盒探测（未授权路径矩阵 → dist/parity/probe-<平台>.json）",
+            [py, "scripts/probe-platform.py", "--bin", host_bin],
+            note="需要上一步先构建本机产物",
+        )
+    )
+    add(
+        Step(
+            "parity",
+            "双平台一致性对拍（两侧快照相减）",
+            [py, "scripts/check-platform-parity.py", "--dir", os.path.join(ROOT, "dist", "parity")],
+            note="本机只有单平台快照；跨平台对拍在 CI 的 parity 作业里做",
+            exit3_skip=True,
+        )
+    )
+
+    # UC-SEC-04：真建一次入站规则再删掉。非 Windows 一律退出码 3（pf/ufw 没有可回读的
+    # 规则接口，硬"验证"只能验字符串，那已由单元测试覆盖）；Windows 上没提权也记 3，
+    # 但 CI 的 windows-latest 是提权的，所以那边必然真跑。
+    add(
+        Step(
+            "firewall",
+            "防火墙入站规则（真建 → 回读 7 项 → 删净 → 2 项负向对照）",
+            [py, "scripts/check-firewall.py", "--bin", host_bin],
+            note="非 Windows，或当前 shell 未提权",
+            exit3_skip=True,
+        )
+    )
+
+    # IR-010 / SR-010-02 / A-27：长跑 + 留档清理。本机跑短版（30 s / 400 请求），
+    # CI 的 nightly 可用更长参数；判据与时长无关，只与"0 失败、行数对得上、过期真的删"有关。
+    add(
+        Step(
+            "soak",
+            "长跑与留档清理（本地假上游施压 + 168h/1s 对照）",
+            [py, "scripts/check-soak.py", "--bin", host_bin, "--duration", "20",
+             "--rps", "40", "--concurrency", "6"],
+            note="需要上一步先构建本机产物",
+        )
+    )
+
+    # IR-014 的后半边：本机导出 → 本机导入。它证明"打包/解包/清单/回读"这条链路是通的，
+    # 跨平台那一步必须由 CI 的两个不同 runner 完成（见 ci.yml 的 migration-* 作业）。
+    fixture = os.path.join(ROOT, "dist", "migration", "fixture-local.tar.gz")
+    add(
+        Step(
+            "migexport",
+            "导出可搬运数据目录（别名 + 授权文件 + 留档 + 清单）",
+            [py, "scripts/check-migration.py", "--bin", host_bin, "--export", fixture],
+        )
+    )
+    add(
+        Step(
+            "migimport",
+            "导入刚导出的数据目录（换路径启动 + 逐项回读）",
+            [py, "scripts/check-migration.py", "--bin", host_bin, "--import", fixture],
+            note="需要上一步先导出",
+        )
+    )
     # —— 安装/卸载脚本：真装一次、逐项查、卸干净 ——
     # "写了安装脚本"和"能装上"是两件事；这里用临时安装目录 + 临时注册表键跑完整往返，
     # 不碰用户真实的"应用和功能"。
@@ -319,7 +392,6 @@ def build_steps(args, go, bash, py):
             platforms="win",
         )
     )
-
     # —— 打包：两边各有各的工具链，缺一边就跳过并写明原因 ——
     # 两个架构都打：arm64 桌面包能在 amd64 机器上交叉编译出来（PE 头断言机器类型），
     # 只是跑不了——所以打包做两份，冒烟只做本机能跑的那份。
