@@ -50,21 +50,61 @@ func TestSwitchListenPortRealTCP(t *testing.T) {
 	desktopShellEnabled = true
 	defer func() { desktopShellEnabled = oldEnabled }()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	app, spy, addrA, cancel, exitCh := startTestSwitchApp(t)
 	defer cancel()
 
+	if code := mustGET(t, "http://"+addrA+"/healthz"); code != http.StatusOK {
+		t.Fatalf("原端口 A /healthz = %d", code)
+	}
+
+	addrB, err := app.switchListenPort(desktop.Settings{PortMode: desktop.PortModeAuto})
+	if err != nil {
+		t.Fatalf("switchListenPort 失败: %v", err)
+	}
+	if addrB == addrA {
+		t.Fatalf("新端口不应与旧端口相同: %s", addrB)
+	}
+	if code := mustGET(t, "http://"+addrB+"/healthz"); code != http.StatusOK {
+		t.Fatalf("新端口 B /healthz = %d", code)
+	}
+	if wantURL := consoleURL(addrB, ""); spy.URL() != wantURL {
+		t.Fatalf("菜单控制台地址 = %q，期望 %q", spy.URL(), wantURL)
+	}
+
+	// 等旧端口优雅关闭后，进程仍存活（exitCh 未收到退出码）。
+	time.Sleep(250 * time.Millisecond)
+	select {
+	case code := <-exitCh:
+		t.Fatalf("切换端口后服务不应退出，实际退出码 %d", code)
+	default:
+	}
+
+	assertSwitchBusyPortFails(t, app, addrB)
+
+	cancel()
+	select {
+	case code := <-exitCh:
+		if code != exitOK {
+			t.Fatalf("退出码 = %d，期望 %d", code, exitOK)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("等待服务退出超时")
+	}
+}
+
+func startTestSwitchApp(t *testing.T) (*application, *spyDesktopShell, string, context.CancelFunc, <-chan int) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
 	closedCh := func() <-chan struct{} {
 		ch := make(chan struct{})
 		close(ch)
 		return ch
 	}
-
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Listen 失败: %v", err)
 	}
 	addrA := ln.Addr().String()
-
 	lg, _ := logging.New(logging.Options{Writer: io.Discard})
 	spy := &spyDesktopShell{consoleURL: consoleURL(addrA, "")}
 	app := &application{
@@ -84,7 +124,7 @@ func TestSwitchListenPortRealTCP(t *testing.T) {
 	srv, err := api.New(api.Options{
 		Config:         app.cfg,
 		DatabaseStatus: func(context.Context) string { return "ok" },
-		ListenAddr:     func() string { app.srvMu.RLock(); defer app.srvMu.RUnlock(); return app.listenAddr },
+		ListenAddr:     app.currentListenAddr,
 	})
 	if err != nil {
 		t.Fatalf("api.New 失败: %v", err)
@@ -95,36 +135,11 @@ func TestSwitchListenPortRealTCP(t *testing.T) {
 
 	exitCh := make(chan int, 1)
 	go func() { exitCh <- app.awaitAndShutdown() }()
+	return app, spy, addrA, cancel, exitCh
+}
 
-	// 1. 原端口 A 可访问。
-	if code := mustGET(t, "http://"+addrA+"/healthz"); code != http.StatusOK {
-		t.Fatalf("原端口 A /healthz = %d", code)
-	}
-
-	// 2. 热切换到新端口 B。
-	addrB, err := app.switchListenPort(desktop.Settings{PortMode: desktop.PortModeAuto})
-	if err != nil {
-		t.Fatalf("switchListenPort 失败: %v", err)
-	}
-	if addrB == addrA {
-		t.Fatalf("新端口不应与旧端口相同: %s", addrB)
-	}
-	if code := mustGET(t, "http://"+addrB+"/healthz"); code != http.StatusOK {
-		t.Fatalf("新端口 B /healthz = %d", code)
-	}
-	if wantURL := consoleURL(addrB, ""); spy.URL() != wantURL {
-		t.Fatalf("菜单控制台地址 = %q，期望 %q", spy.URL(), wantURL)
-	}
-
-	// 3. 等旧端口优雅关闭后，进程仍存活（exitCh 未收到退出码）。
-	time.Sleep(250 * time.Millisecond)
-	select {
-	case code := <-exitCh:
-		t.Fatalf("切换端口后服务不应退出，实际退出码 %d", code)
-	default:
-	}
-
-	// 4. 切换到被占用的端口 C 时应失败，且端口 B 保持可用。
+func assertSwitchBusyPortFails(t *testing.T, app *application, keepAliveAddr string) {
+	t.Helper()
 	busyLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("占用探测端口失败: %v", err)
@@ -135,19 +150,8 @@ func TestSwitchListenPortRealTCP(t *testing.T) {
 	if _, err := app.switchListenPort(desktop.Settings{PortMode: desktop.PortModeFixed, Port: busyPort}); err == nil {
 		t.Fatal("目标端口被占用时 switchListenPort 应返回错误")
 	}
-	if code := mustGET(t, "http://"+addrB+"/healthz"); code != http.StatusOK {
+	if code := mustGET(t, "http://"+keepAliveAddr+"/healthz"); code != http.StatusOK {
 		t.Fatalf("切换失败后端口 B 应仍可用，实际 = %d", code)
-	}
-
-	// 5. 正常取消 ctx，进程优雅退出。
-	cancel()
-	select {
-	case code := <-exitCh:
-		if code != exitOK {
-			t.Fatalf("退出码 = %d，期望 %d", code, exitOK)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("等待服务退出超时")
 	}
 }
 

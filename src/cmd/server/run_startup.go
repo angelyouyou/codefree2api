@@ -338,6 +338,13 @@ func syncCatalogOnStartup(ctx context.Context, up *upstream.Client, catalog *mod
 	}
 }
 
+func consoleStoreAdapters(st *store.Store) (api.ConsoleData, api.RequestRecorder) {
+	if st == nil {
+		return nil, nil
+	}
+	return st, st
+}
+
 // buildAPIServer 组装 HTTP 层。
 //
 // 数据库状态由 store.Ping 实时决定，因此 /healthz 现在能如实返回 200；
@@ -346,15 +353,7 @@ func syncCatalogOnStartup(ctx context.Context, up *upstream.Client, catalog *mod
 func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 	cfg, lg, st, catalog, up := app.cfg, app.lg, app.st, app.catalog, app.up
 	limiter := api.NewLimiter(cfg.MaxConcurrent)
-
-	// 控制台历史/用量只读端点需要留档库；库未打开时保持 nil（接口而非 typed-nil），
-	// 让端点如实返回 503，而不是把一个 nil *store.Store 塞进接口后调用即 panic。
-	var consoleData api.ConsoleData
-	var recorder api.RequestRecorder
-	if st != nil {
-		consoleData = st
-		recorder = st
-	}
+	consoleData, recorder := consoleStoreAdapters(st)
 
 	srv, err := api.New(api.Options{
 		Config:  cfg,
@@ -363,14 +362,9 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 		// 桌面形态才接管端口：设置页保存后可热切换监听端口并落盘。
 		DesktopSettings: desktopSettingsFor(app),
 		SwitchPort:      app.switchListenPort,
-		// 实际监听地址要等 listenForService 之后才有；闭包读字段，天然拿到最新值。
-		ListenAddr: func() string {
-			app.srvMu.RLock()
-			defer app.srvMu.RUnlock()
-			return app.listenAddr
-		},
-		Catalog:     catalog,
-		AuthControl: app.aud.control,
+		ListenAddr:      app.currentListenAddr,
+		Catalog:         catalog,
+		AuthControl:     app.aud.control,
 		ModelSync: func(ctx context.Context) (int, error) {
 			return syncCatalog(ctx, up, catalog, lg)
 		},

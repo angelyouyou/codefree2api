@@ -236,6 +236,13 @@ func (a *application) switchListenPort(next desktop.Settings) (string, error) {
 	return newAddr, nil
 }
 
+// currentListenAddr 线程安全地读取当前实际监听地址。
+func (a *application) currentListenAddr() string {
+	a.srvMu.RLock()
+	defer a.srvMu.RUnlock()
+	return a.listenAddr
+}
+
 // currentServer 返回当前活动的 http.Server。
 func (a *application) currentServer() *http.Server {
 	a.srvMu.RLock()

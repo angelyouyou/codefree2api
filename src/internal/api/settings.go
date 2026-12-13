@@ -136,25 +136,33 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "settings_invalid_port", err.Error())
 		return
 	}
-	// 手动端口在保存前试绑一次：被占用就当场拒掉，省得用户存下一个"重启后必然
-	// 起不来"的值。两种不探测的情况——自动模式没有具体端口；目标正好是本进程
-	// 当前监听的端口（旧实例还占着它，那是它自己，重启时会释放）。
-	if next.PortMode == desktop.PortModeFixed && !s.isCurrentListenPort(next.Port) {
-		probe := s.opts.ProbePort
-		if probe == nil {
-			probe = desktop.ProbePort
-		}
-		if err := probe(next.Port); err != nil {
-			s.writeError(w, http.StatusBadRequest, "settings_port_in_use",
-				fmt.Sprintf("端口 %d 现在被占用（可能已有旧实例或别的程序在用）：换一个端口，或选「自动」。"+
-					"注意这只是一次即时检查，重启时仍需确保端口空闲。", next.Port))
-			return
-		}
+	if err := s.probeTargetPort(next); err != nil {
+		s.writeError(w, http.StatusBadRequest, "settings_port_in_use",
+			fmt.Sprintf("端口 %d 现在被占用（可能已有旧实例或别的程序在用）：换一个端口，或选「自动」。"+
+				"注意这只是一次即时检查，重启时仍需确保端口空闲。", next.Port))
+		return
 	}
 	if err := s.opts.DesktopSettings.SavePortSettings(next); err != nil {
 		s.writeError(w, http.StatusInternalServerError, "settings_write_failed", "保存设置失败："+err.Error())
 		return
 	}
+	s.respondSavedSettings(w, next)
+}
+
+// probeTargetPort 在保存前探测固定端口是否空闲；自动模式或目标正是当前端口时跳过。
+func (s *Server) probeTargetPort(next desktop.Settings) error {
+	if next.PortMode != desktop.PortModeFixed || s.isCurrentListenPort(next.Port) {
+		return nil
+	}
+	probe := s.opts.ProbePort
+	if probe == nil {
+		probe = desktop.ProbePort
+	}
+	return probe(next.Port)
+}
+
+// respondSavedSettings 在设置落盘后按需触发在线热切换并写回响应视图。
+func (s *Server) respondSavedSettings(w http.ResponseWriter, next desktop.Settings) {
 	view := settingsView{
 		PortMode:     next.PortMode,
 		Port:         next.Port,
