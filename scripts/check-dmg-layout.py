@@ -324,6 +324,17 @@ def check_volume_icon(mount):
     return problems
 
 
+def check_file_icon(dmg):
+    """DMG 文件在 Finder 里的图标：NSWorkspace setIcon 会给它写 ResourceFork。"""
+    try:
+        out = subprocess.run(["xattr", "-l", dmg], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if "com.apple.ResourceFork" not in (out.stdout or ""):
+        return ["DMG 文件没有自定义图标（缺 com.apple.ResourceFork），Finder 里会显示默认镜像图标"]
+    return []
+
+
 def mount_dmg(dmg):
     """只读挂载 DMG，返回挂载点；失败返回 None。"""
     try:
@@ -445,6 +456,7 @@ def main(argv=None):
         problems = check_volume(mount)
     finally:
         detach(mount)
+    problems.extend(check_file_icon(dmg))
     if problems:
         print("DMG 布局不合规：%s" % dmg, file=sys.stderr)
         for problem in problems:

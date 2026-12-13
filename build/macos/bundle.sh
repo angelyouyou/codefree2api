@@ -544,6 +544,22 @@ APPLESCRIPT
     hdiutil detach "$FINAL_MNT" -force >/dev/null 2>&1 || true
     rm -rf "$DMG_STAGE"
     rm -f "$DMG_RW"
+    # DMG 文件本身的图标：卷图标只在挂载后生效，Finder 里那个"文件图标"还得单独设。
+    # 用 NSWorkspace setIcon:forFile:options:（走 JXA 调 AppKit），它会写 ResourceFork +
+    # FinderInfo 的 C 位；失败只告警——这是观感项，不该让整包构建失败。
+    if [ -f "$ROOT/build/icons/Icon.icns" ]; then
+        if ! DMG_ICON_SRC="$ROOT/build/icons/Icon.icns" DMG_TARGET="$(cd "$(dirname "$DMG_PATH")" && pwd)/$(basename "$DMG_PATH")" \
+            osascript -l JavaScript -e '
+ObjC.import("AppKit");
+const env = $.NSProcessInfo.processInfo.environment;
+const icon = $.NSImage.alloc.initWithContentsOfFile(env.objectForKey("DMG_ICON_SRC").js);
+if (!icon || icon.isNil()) { "no-icon" } else {
+  $.NSWorkspace.sharedWorkspace.setIconForFileOptions(icon, env.objectForKey("DMG_TARGET").js, 0).js;
+}
+' >/dev/null 2>&1; then
+            echo "警告：给 DMG 设文件图标失败（NSWorkspace setIcon），Finder 里可能显示默认镜像图标" >&2
+        fi
+    fi
     ( cd "$(dirname "$DMG_PATH")" && shasum -a 256 "$(basename "$DMG_PATH")" > "$(basename "$DMG_PATH").sha256" )
 fi
 
