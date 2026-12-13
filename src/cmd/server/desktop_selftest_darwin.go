@@ -157,10 +157,14 @@ func macMenuChecks(rec *selfTestRecorder, item unsafe.Pointer, model desktop.Men
 func buildMacMenu(menu unsafe.Pointer, model desktop.Menu) {
 	for index, entry := range model.Items {
 		if entry.Separator {
-			C.cf_macos_menu_add(menu, nil, 0, 0, 1, C.ulong(index))
+			C.cf_macos_menu_add(menu, nil, 0, 0, 1, C.ulong(index), nil)
 			continue
 		}
 		title := C.CString(entry.Label)
+		var symbol *C.char
+		if entry.Symbol != "" {
+			symbol = C.CString(entry.Symbol)
+		}
 		enabled := C.int(0)
 		if !entry.Disabled {
 			enabled = 1
@@ -169,8 +173,11 @@ func buildMacMenu(menu unsafe.Pointer, model desktop.Menu) {
 		if entry.Checked {
 			checked = 1
 		}
-		C.cf_macos_menu_add(menu, title, enabled, checked, 0, C.ulong(index))
+		C.cf_macos_menu_add(menu, title, enabled, checked, 0, C.ulong(index), symbol)
 		C.free(unsafe.Pointer(title))
+		if symbol != nil {
+			C.free(unsafe.Pointer(symbol))
+		}
 	}
 }
 
@@ -210,6 +217,9 @@ func macItemMismatches(menu unsafe.Pointer, index int, entry desktop.Item) []str
 	}
 	if got, want := C.cf_macos_menu_checked(menu, C.int(index)) != 0, entry.Checked; got != want {
 		out = append(out, fmt.Sprintf("#%d 勾选 %v≠%v", index, got, want))
+	}
+	if got, want := C.cf_macos_menu_has_image(menu, C.int(index)) != 0, entry.Symbol != ""; got != want {
+		out = append(out, fmt.Sprintf("#%d 图标 %v≠%v（symbol=%q）", index, got, want, entry.Symbol))
 	}
 	return out
 }

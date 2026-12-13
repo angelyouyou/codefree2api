@@ -37,8 +37,9 @@ void *cf_macos_menu_create(void);
 void cf_macos_menu_clear(void *menu);
 
 // cf_macos_menu_add 追加一项；is_separator 非 0 时其余参数被忽略。
+// symbol 是 SF Symbol 名（如 "globe"），NULL 或系统符号不可用（macOS 10.15 及更早）时不画图标。
 void cf_macos_menu_add(void *menu, const char *title, int enabled, int checked,
-                       int is_separator, unsigned long tag);
+                       int is_separator, unsigned long tag, const char *symbol);
 
 // cf_macos_status_item_attach_menu 把菜单挂到状态栏图标上（左键点击弹出）。
 void cf_macos_status_item_attach_menu(void *item, void *menu);
@@ -78,6 +79,9 @@ int cf_macos_menu_count(void *menu);
 int cf_macos_menu_enabled(void *menu, int index);
 int cf_macos_menu_checked(void *menu, int index);
 int cf_macos_menu_is_separator(void *menu, int index);
+
+// cf_macos_menu_has_image 回答第 index 项是否挂了图标（自检断言用）。
+int cf_macos_menu_has_image(void *menu, int index);
 
 // cf_macos_menu_title 返回 strdup 的标题，调用方负责 free。
 char *cf_macos_menu_title(void *menu, int index);

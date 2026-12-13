@@ -38,6 +38,11 @@ type Item struct {
 	ID string
 	// Label 是显示文案（简体中文）。
 	Label string
+	// Symbol 是图标的平台无关标识：macOS 侧直接当 SF Symbol 名用（系统符号不可用时
+	// 静默不画图标），Windows 侧忽略（Win32 原生菜单没有图标位，加图标要另做位图资源）。
+	//
+	// 不用"绑定具体图片"的原因：图标是表现层资源，换一套图标不该动菜单模型与测试。
+	Symbol string
 	// Disabled 为真时该项置灰不可点。
 	Disabled bool
 	// Checked 为真时显示勾选（仅"开机自启"使用）。
@@ -61,20 +66,25 @@ type Menu struct {
 //
 // logPath 为空（没配日志文件、或日志只输出到终端）时「打开日志」置灰：宁可让用户看到
 // 这一项不可点，也不能点了弹出一个"文件不存在"的系统错误框。
+//
+// 「打开控制台」只写动作名、不拼 URL：菜单是给人点的地方，地址对排障有用但每条都念一遍
+// 会让菜单变长且难扫；地址在控制台页与 `-print-console-url` 输出里都能拿到。
 func BuildMenu(consoleURL, logPath, authStatus string, autostart bool) Menu {
 	status := strings.TrimSpace(authStatus)
 	if status == "" {
 		status = "unknown"
 	}
+	// consoleURL 仍保留在签名里：调用方不必为了"菜单不显示地址"而改装配代码，
+	// 将来若要做"复制地址"菜单项也能直接复用。
 	return Menu{Items: []Item{
-		{ID: ActionOpenConsole, Label: "打开控制台（" + consoleURL + "）"},
-		{ID: ActionOpenDataDir, Label: "打开数据目录"},
-		{ID: ActionOpenLog, Label: "打开日志", Disabled: strings.TrimSpace(logPath) == ""},
+		{ID: ActionOpenConsole, Label: "打开控制台", Symbol: "globe"},
+		{ID: ActionOpenDataDir, Label: "打开数据目录", Symbol: "folder"},
+		{ID: ActionOpenLog, Label: "打开日志", Symbol: "doc.text", Disabled: strings.TrimSpace(logPath) == ""},
 		{Separator: true},
-		{ID: IDStatus, Label: "授权状态：" + status, Disabled: true},
-		{ID: ActionToggleAutostart, Label: "开机自动启动", Checked: autostart},
+		{ID: IDStatus, Label: "授权状态：" + status, Symbol: "person.crop.circle", Disabled: true},
+		{ID: ActionToggleAutostart, Label: "开机自动启动", Symbol: "power", Checked: autostart},
 		{Separator: true},
-		{ID: ActionQuit, Label: "退出"},
+		{ID: ActionQuit, Label: "退出", Symbol: "xmark.circle"},
 	}}
 }
 

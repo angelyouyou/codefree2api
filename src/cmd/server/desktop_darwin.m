@@ -156,7 +156,7 @@ void cf_macos_menu_clear(void *menuPtr) {
 }
 
 void cf_macos_menu_add(void *menuPtr, const char *title, int enabled, int checked,
-                       int is_separator, unsigned long tag) {
+                       int is_separator, unsigned long tag, const char *symbol) {
 	@autoreleasepool {
 		NSMenu *menu = (NSMenu *)menuPtr;
 		if (menu == nil) {
@@ -173,6 +173,18 @@ void cf_macos_menu_add(void *menuPtr, const char *title, int enabled, int checke
 		[item setTag:(NSInteger)tag];
 		if (title != NULL) {
 			[item setTitle:[NSString stringWithUTF8String:title]];
+		}
+		// 图标用系统 SF Symbol（macOS 11+）：不用随包带图片，也能跟随深浅色与强调色。
+		// 取不到就保持无图标——图标是表现层，不该让菜单项消失或让启动失败。
+		if (symbol != NULL) {
+			if (@available(macOS 11.0, *)) {
+				NSImage *image = [NSImage imageWithSystemSymbolName:[NSString stringWithUTF8String:symbol]
+				                           accessibilityDescription:nil];
+				if (image != nil) {
+					[image setTemplate:YES];
+					[item setImage:image];
+				}
+			}
 		}
 		[item setEnabled:(enabled != 0) ? YES : NO];
 		[item setState:(checked != 0) ? NSControlStateValueOn : NSControlStateValueOff];
@@ -397,6 +409,11 @@ int cf_macos_menu_checked(void *menuPtr, int index) {
 int cf_macos_menu_is_separator(void *menuPtr, int index) {
 	NSMenuItem *item = menu_item_at(menuPtr, index);
 	return (item != nil && [item isSeparatorItem]) ? 1 : 0;
+}
+
+int cf_macos_menu_has_image(void *menuPtr, int index) {
+	NSMenuItem *item = menu_item_at(menuPtr, index);
+	return (item != nil && [item image] != nil) ? 1 : 0;
 }
 
 char *cf_macos_menu_title(void *menuPtr, int index) {

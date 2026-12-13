@@ -45,8 +45,12 @@ func TestMenuFor_UC_MAC_01(t *testing.T) {
 	if len(menu.Items) == 0 {
 		t.Fatal("菜单不应为空")
 	}
-	if !strings.Contains(menu.Items[0].Label, "127.0.0.1:8787") {
-		t.Fatalf("首项应指向控制台：%q", menu.Items[0].Label)
+	// 菜单只写动作名、不拼 URL（地址在控制台页可查）；这里锁住「是哪一项」与「没把地址拼进来」。
+	if menu.Items[0].ID != desktop.ActionOpenConsole {
+		t.Fatalf("首项应是打开控制台，实际 %q", menu.Items[0].ID)
+	}
+	if strings.Contains(menu.Items[0].Label, "://") {
+		t.Fatalf("首项不应打印控制台地址：%q", menu.Items[0].Label)
 	}
 	// 状态行位置随菜单增项而变，按 ID 找而不是写死下标——否则每加一项都要改一串测试。
 	statusLabel := ""

@@ -1610,7 +1610,18 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 **哪个产物带托盘，必须分清（v1.26 踩过的坑）**：`dist/bin/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 产物，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/stage/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面外壳已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
 
 菜单内容（`internal/desktop.BuildMenu`，固定顺序）：
-`打开控制台（含地址）` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
+`打开控制台` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
+
+> **v1.34 补：菜单图标与文案**。用户反馈菜单里「打开控制台 (http://127.0.0.1:7864/console/)」把地址
+> 拼在标题上、且各项都没有图标。改法：① 菜单文案只留动作名——地址在控制台页与
+> `-print-console-url` 输出里都能查到，菜单是给人点的地方，不是排障输出；② 每个菜单项带
+> `Item.Symbol`（平台无关标识），macOS 侧用 SF Symbol（`globe`/`folder`/`doc.text`/
+> `person.crop.circle`/`power`/`xmark.circle`）经 `imageWithSystemSymbolName:` 设成模板图，
+> 跟随深浅色与强调色；系统符号不可用（macOS 10.15 及更早）时**静默不画图标**，不影响启动。
+> `Item.Symbol` 为空串即无图标，`menu_test.go` 锁住"文案不含 `://`、每项都有 symbol"。
+> 自检的逐项比对新增「图标有无」读回（`cf_macos_menu_has_image`），8 项条数不变。
+> **诚实边界**：Windows 托盘用 Win32 原生菜单，没有图标位（要位图资源），本轮只改 macOS；
+> 图标观感仍需人眼验收。
 
 **v1.21 补「打开日志」与原版托盘对齐**：原版菜单是 `状态行 / 打开控制台 / 打开日志 / 退出`，我们此前只有"打开数据目录"（还要用户自己在资源管理器里找日志文件）。现在这一项**直接打开日志文件本身**（`ShellExecuteW("open", cfg.LogFile)`），因为用户点它的目的是"看日志内容"，不是"找文件在哪"；未配置日志文件（只输出到终端）时该项**置灰**而非隐藏——点了弹"文件不存在"的系统错误框比看得见点不动更糟。菜单从 7 项变 8 项，`menu_test.go` 锁顺序与置灰、`desktop_selftest` 的 HMENU 读回自动跟着变（它按模型逐项比对，不写死项数）、`TestDispatchOpenActions_SendExactTargets` 逐字断言送出的三个目标。
 

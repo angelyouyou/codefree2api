@@ -185,10 +185,14 @@ func (b *macMenuBar) rebuildMenu() {
 	C.cf_macos_menu_clear(cmenu)
 	for index, entry := range menu.Items {
 		if entry.Separator {
-			C.cf_macos_menu_add(cmenu, nil, 0, 0, 1, C.ulong(index))
+			C.cf_macos_menu_add(cmenu, nil, 0, 0, 1, C.ulong(index), nil)
 			continue
 		}
 		title := C.CString(entry.Label)
+		var symbol *C.char
+		if entry.Symbol != "" {
+			symbol = C.CString(entry.Symbol)
+		}
 		enabled := C.int(0)
 		if !entry.Disabled {
 			enabled = 1
@@ -197,8 +201,11 @@ func (b *macMenuBar) rebuildMenu() {
 		if entry.Checked {
 			checked = 1
 		}
-		C.cf_macos_menu_add(cmenu, title, enabled, checked, 0, C.ulong(index))
+		C.cf_macos_menu_add(cmenu, title, enabled, checked, 0, C.ulong(index), symbol)
 		C.free(unsafe.Pointer(title))
+		if symbol != nil {
+			C.free(unsafe.Pointer(symbol))
+		}
 	}
 
 	if item != nil {

@@ -56,8 +56,22 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 	if !menu.Items[5].Checked {
 		t.Fatal("自启开启时该项应显示勾选")
 	}
-	if !strings.Contains(menu.Items[0].Label, "127.0.0.1:8787") {
-		t.Fatalf("控制台项应带上实际地址：%q", menu.Items[0].Label)
+	// 菜单只写动作名：每条都拼一遍 URL 会把菜单撑长、也难扫；地址在控制台页可查。
+	if menu.Items[0].Label != "打开控制台" {
+		t.Fatalf("控制台项文案应只有四字动作名：%q", menu.Items[0].Label)
+	}
+	if strings.Contains(menu.Items[0].Label, "://") {
+		t.Fatalf("控制台项不应打印 URL：%q", menu.Items[0].Label)
+	}
+	// 图标标识必须给出：macOS 侧按 SF Symbol 名画图标，测试锁住"不是空字符串"，
+	// 免得将来改动把图标整批丢掉而没人发现（真正画没画由 macOS 自检读回）。
+	for _, item := range menu.Items {
+		if item.Separator {
+			continue
+		}
+		if item.Symbol == "" {
+			t.Fatalf("菜单项 %q 缺少图标标识", item.Label)
+		}
 	}
 	if menu.Items[2].Disabled {
 		t.Fatal("配了日志文件时「打开日志」应可点")
