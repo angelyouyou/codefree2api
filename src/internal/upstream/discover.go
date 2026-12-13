@@ -39,6 +39,8 @@ type DiscoveredModel struct {
 	Reasoning bool
 	// Tools 报告是否支持工具调用。
 	Tools bool
+	// Image 报告是否支持图片输入（E-03 的 `modelType == "multimodal"`）。
+	Image bool
 }
 
 // ErrNoModels 表示上游连通但没解析出任何模型。
@@ -53,6 +55,13 @@ const (
 	protocolTools        = "tools"
 	protocolFunctionCall = "function_call"
 )
+
+// modelTypeMultimodal 是 E-03 条目里"多模态（可接图片输入）"的 modelType 取值。
+//
+// 上游用 modelType 区分纯文本（chat）与多模态（multimodal）：DeepSeek-V4.1-Flash-1017
+// 与 Qwen3.8-27B 的 modelType 都是 multimodal。早先解析时把这个字段读进来却没有使用，
+// 于是 `/v1/models` 与控制台一律报 image=false，多模态模型在客户端里被当成纯文本。
+const modelTypeMultimodal = "multimodal"
 
 // clientModelEntry 是 E-03 `data[]` 的真实字段形状（2026-12-10 实测）。
 //
@@ -165,6 +174,8 @@ func (e clientModelEntry) toDiscovered() (DiscoveredModel, bool) {
 			out.Tools = true
 		}
 	}
+	// 多模态：modelType 是唯一判据（protocols 不区分文本/图片）。
+	out.Image = strings.EqualFold(strings.TrimSpace(e.ModelType), modelTypeMultimodal)
 	return out, true
 }
 

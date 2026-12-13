@@ -29,12 +29,12 @@ func TestParseClientModelsRealPayload(t *testing.T) {
 	// 上一版把 maxTokens 当 ctx 断言（184000/232000/917504），导致 /v1/models 的
 	// context_window 比原版小一截、max_input_tokens 永远缺失，见 discover.go 的注释。
 	want := []realPayloadWant{
-		{"GLM-5.3-TokenPlan", "GLM-5.3", "glm", 200000, 184000, 16000, true},
-		{"DeepSeek-V4.1-Flash-1017-TokenPlan", "DeepSeek-V4.1-Flash-1017", "deepseek", 200000, 184000, 16000, true},
-		{"Qwen3.8-27B-TokenPlan", "Qwen3.8-27B（多模态）", "qwen", 200000, 184000, 16000, true},
+		{"GLM-5.3-TokenPlan", "GLM-5.3", "glm", 200000, 184000, 16000, true, false},
+		{"DeepSeek-V4.1-Flash-1017-TokenPlan", "DeepSeek-V4.1-Flash-1017", "deepseek", 200000, 184000, 16000, true, true},
+		{"Qwen3.8-27B-TokenPlan", "Qwen3.8-27B（多模态）", "qwen", 200000, 184000, 16000, true, true},
 		// modelProvider 为空（只有 manufacturer=deepseek）：映射退化到 manufacturer 而不是丢掉供应商。
-		{"TeleXing4.0-29B-A4B", "TeleXing4.0-29B-A4B-Unlimited", "deepseek", 256000, 232000, 24000, false},
-		{"Xing4.1-Preview", "Xing4.1-Preview-Unlimited", "deepseek", 1048576, 917504, 131072, false},
+		{"TeleXing4.0-29B-A4B", "TeleXing4.0-29B-A4B-Unlimited", "deepseek", 256000, 232000, 24000, false, false},
+		{"Xing4.1-Preview", "Xing4.1-Preview-Unlimited", "deepseek", 1048576, 917504, 131072, false, false},
 	}
 	for i, w := range want {
 		assertRealPayloadModel(t, i, models[i], w)
@@ -50,6 +50,7 @@ type realPayloadWant struct {
 	in       int
 	out      int
 	reason   bool
+	image    bool
 }
 
 // assertRealPayloadModel 逐字段核对一个真实响应模型；字段分开断言，
@@ -76,6 +77,9 @@ func assertRealPayloadModel(t *testing.T, index int, got DiscoveredModel, want r
 	}
 	if got.Reasoning != want.reason {
 		t.Errorf("第 %d 个模型 Reasoning 应为 %t，实际 %t", index, want.reason, got.Reasoning)
+	}
+	if got.Image != want.image {
+		t.Errorf("第 %d 个模型 Image 应为 %t，实际 %t", index, want.image, got.Image)
 	}
 }
 

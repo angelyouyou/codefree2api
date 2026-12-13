@@ -1243,7 +1243,11 @@
     if (!$("#curlManual")) return;
     const base = origin();
     const model = currentModel();
-    $("#curlManual").textContent = [
+    // 多模态：只有当前选中的模型声明 image 才追加图片输入的示例，
+    // 否则纯文本模型看到 image_url 示例会以为网关支持而反复踩 400。
+    const selected = state.models.find((m) => (m.id || m.name) === model);
+    const supportsImage = Boolean(selected && selected.capabilities && selected.capabilities.image);
+    const curlLines = [
       "curl " + base + "/v1/chat/completions \\",
       '  -H "Content-Type: application/json" \\',
       '  -H "Authorization: Bearer local" \\',
@@ -1253,7 +1257,17 @@
       "curl -N " + base + "/v1/chat/completions \\",
       '  -H "Content-Type: application/json" \\',
       "  -d '{\"model\":\"" + model + "\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}'",
-    ].join("\n");
+    ];
+    if (supportsImage) {
+      curlLines.push(
+        "",
+        "# 图片输入（" + model + " 是多模态模型）",
+        "curl " + base + "/v1/chat/completions \\",
+        '  -H "Content-Type: application/json" \\',
+        "  -d '{\"model\":\"" + model + "\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"这张图里有什么？\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,<...>\"}}]}]}'",
+      );
+    }
+    $("#curlManual").textContent = curlLines.join("\n");
 
     $("#codexManual").textContent = [
       "# ~/.codex/config.toml",
@@ -1290,7 +1304,7 @@
       'curl -s "' + base + '/v1/models" | head -c 200',
     ].join("\n");
 
-    $("#sdkManual").textContent = [
+    const sdkLines = [
       "from openai import OpenAI",
       "",
       "client = OpenAI(base_url=\"" + base + "/v1\", api_key=\"local\")",
@@ -1299,7 +1313,21 @@
       "    messages=[{\"role\": \"user\", \"content\": \"hi\"}],",
       ")",
       "print(resp.choices[0].message.content)",
-    ].join("\n");
+    ];
+    if (supportsImage) {
+      sdkLines.push(
+        "",
+        "# 图片输入：content 传数组（base64 或 http URL 均可）",
+        "resp = client.chat.completions.create(",
+        "    model=\"" + model + "\",",
+        "    messages=[{\"role\": \"user\", \"content\": [",
+        "        {\"type\": \"text\", \"text\": \"这张图里有什么？\"},",
+        "        {\"type\": \"image_url\", \"image_url\": {\"url\": \"data:image/png;base64,<...>\"}},",
+        "    ]}],",
+        ")",
+      );
+    }
+    $("#sdkManual").textContent = sdkLines.join("\n");
 
     const winCmd = "powershell -ExecutionPolicy Bypass -File .\\setup.ps1 -Action 1 -BaseUrl " + base;
     const unixCmd = "bash ./setup.sh --action 1 --base-url " + base;

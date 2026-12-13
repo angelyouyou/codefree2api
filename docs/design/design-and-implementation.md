@@ -303,7 +303,8 @@ codefree2api/
 | `maxOutputTokens` | `MaxOutputTokens` | 最大输出（16000 / 24000 / 131072） |
 | `thinking`（非 `null`） | `Reasoning = switchable \|\| len(efforts) > 0` | `null` 表示该模型不支持思维链 |
 | `protocols` 含 `chat`（或 `tools`/`function_call`） | `Tools` | 上游从不写 `tools` 协议，但 5 个模型实测都接受 `tools` 参数（见下），原版也全报 `tools=true` |
-| `modelType` / `protocols` / `accessMode` | 不落库 | 只用于展示侧，网关不透传 |
+| `modelType` == `multimodal` | `Image`（→ `capabilities.image`） | 多模态模型（`DeepSeek-V4.1-Flash-1017`、`Qwen3.8-27B`）标 `true`，`chat` 为纯文本；这张表早先把整列当"不落库"漏掉，导致客户端与控制台一律把多模态模型当纯文本 |
+| `protocols` / `accessMode` | 不落库 | 只用于展示侧，网关不透传 |
 
 实测 5 个模型与内置兜底表（4 个）的差异：多出 **`Xing4.1-Preview`**（总窗口 1048576 / 输入 917504 / 输出 131072），且 `TeleXing4.0-29B-A4B` 的真实总窗口是 256000（输入 232000 / 输出 24000，内置表写的是保守值）。这就是"必须真同步一次"的价值——内置表是**兜底**，不是**事实**。
 

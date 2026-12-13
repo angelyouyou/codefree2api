@@ -173,6 +173,7 @@ func syncCatalog(ctx context.Context, client *upstream.Client, cat *model.Catalo
 			MaxOutputTokens: d.MaxOutputTokens,
 			OwnedBy:         firstNonEmpty(d.Provider, "codefree"),
 			Capabilities: model.Capabilities{
+				Image:     d.Image,
 				Reasoning: d.Reasoning,
 				Tools:     d.Tools,
 			},

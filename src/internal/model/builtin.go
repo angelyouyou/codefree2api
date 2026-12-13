@@ -21,7 +21,7 @@ var builtin = []Model{
 	{
 		ID:           "DeepSeek-V4.1-Flash-1017-TokenPlan",
 		OwnedBy:      defaultOwnedBy,
-		Capabilities: Capabilities{Tools: true, Reasoning: true, Image: false},
+		Capabilities: Capabilities{Tools: true, Reasoning: true, Image: true},
 	},
 	{
 		ID:           "Qwen3.8-27B-TokenPlan",
