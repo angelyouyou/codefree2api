@@ -168,8 +168,13 @@ def check_buckets(root, fails):
     dist = os.path.join(root, "dist")
     if not os.path.isdir(dist):
         return 0
+    # Finder / 资源管理器在目录里顺手扔的元数据文件不算产物，也不是谁"放错了桶"——
+    # 它们由 .gitignore 兜住，这里若报出来只会让人删一个又冒一个。
+    junk = {".DS_Store", "Thumbs.db", "desktop.ini"}
     checked = 0
     for name in sorted(os.listdir(dist)):
+        if name in junk:
+            continue
         if not os.path.isdir(os.path.join(dist, name)):
             fails.append(("dist/ 根下只允许目录（临时文件进 stage/ 或 out/）", "dist/" + name))
             continue
