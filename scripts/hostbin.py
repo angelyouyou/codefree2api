@@ -1,4 +1,4 @@
-"""hostbin.py —— 打印本机网关产物路径，给 bash 步骤用。
+r"""hostbin.py —— 打印本机网关产物路径，给 bash 步骤用。
 
 CI 与脚本里曾经这样找本机产物：
 
@@ -9,6 +9,10 @@ CI 与脚本里曾经这样找本机产物：
 等于把同一个二进制存两遍。现在只有一种口径，来自 scripts/layout.py：
 
     bin=$(python scripts/hostbin.py)
+
+**Windows 上输出正斜杠**：这些路径的第一落点是 bash 的 `test -f`（Git Bash 的内建命令，
+不做 MSYS 路径转换），反斜杠形式 `C:\...\x.exe` 在它眼里不是可解析的路径，会稳定报
+"矩阵步骤没有产出 ..."。正斜杠形式 `C:/.../x.exe` 对 bash、Python、PowerShell 都成立。
 
 用法：
     bin=$(python scripts/hostbin.py)
@@ -23,4 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import layout  # noqa: E402 - 必须先插 sys.path 才能导入同目录模块
 
 if __name__ == "__main__":
-    print(layout.host_bin())
+    path = layout.host_bin()
+    if os.name == "nt":
+        path = path.replace("\\", "/")
+    print(path)
