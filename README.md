@@ -198,8 +198,9 @@ SSE 解析按行切帧，专门处理跨 chunk 的半帧与 CRLF；流内 `{"err
 #### 1.3.5 控制台
 
 控制台是**无构建链**的前端：`go:embed` 打进二进制的静态站点，`index.html` + 原生 ES2020 的 `app.js` + 一份 CSS，
-没有打包步骤、没有 node 依赖，改一行样式重建二进制即生效。路由用 hash（`#/overview` 等），
-数据来自 `/console/api/*` 的 11 个端点；"流式试聊"直接消费网关自己的 SSE，等于把接入层当上游用一遍。
+没有打包步骤、没有 node 依赖，改一行样式重建二进制即生效。路由用 hash（`#overview` 等共 8 个视图：
+导航七个入口，「调试台」内含 `#chat` / `#responses` 两个视图，设置页是 `#settings`），
+数据来自 `/console/api/*` 的 12 个端点；调试台的流式对话/任务调用直接消费网关自己的 SSE，等于把接入层当上游用一遍。
 
 #### 1.3.6 平台层
 
@@ -237,10 +238,10 @@ flowchart LR
 ### 2.2 认证与授权
 
 - **OAuth PKCE 网页授权**：控制台点「登录 CodeFree」后走浏览器授权回调；
-- **自动导入本机登录态**：若本机装过原版 `codefree-o` 且已登录，启动时自动读取其登录态，免二次登录；
+- **自动导入本机登录态（默认关闭）**：在 `config.yaml` 里设 `import_local_auth: true` 后，若本机装过原版 `codefree-o` 且已登录，启动时读取其登录态，免二次登录；
 - **环境变量凭据**：适合无浏览器的服务器/容器场景；
 - **令牌自动刷新**：刷新令牌一次性，程序内部串行处理，避免与原版互相把对方挤下线（两侧不要同时用同一份授权）；
-- **网关侧可选鉴权**：默认只监听回环；可设 `api_key` 让 `/v1` 与控制台要求 `Authorization: Bearer`。
+- **网关侧可选鉴权**：默认只监听回环；可设 `api_key` 让 `/v1/*` 要求 `Authorization: Bearer` 或 `x-api-key`。`/healthz`、`/console/*` 与 `/console/api/*` 仍免鉴权，不要把控制台直接暴露到公网。
 
 ### 2.3 控制台与接入
 
@@ -269,7 +270,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 | 能力 | 入口 |
 | --- | --- |
-| 开机自启 | Windows 登录计划任务（被拒时兜底写「启动」文件夹 `.cmd`）；macOS LaunchAgent plist |
+| 开机自启 | Windows 注册表 Run 键（被策略拒时依次降级到登录计划任务、「启动」文件夹 `.cmd`）；macOS LaunchAgent plist |
 | 健康检查 | `GET /healthz`：进程、数据库、授权状态与到期时间（不吐令牌） |
 | 结构化日志 | 数据目录下 `gateway.log`，JSON 行，字段脱敏 |
 | 数据目录迁移 | 环境变量或 `--data-dir` 指定；迁移脚本 `make migrate-test` 做搬目录 + 换二进制的覆盖升级检查 |
@@ -293,11 +294,11 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 | 制品 | 平台 | 形态 | 构建机 |
 | --- | --- | --- | --- |
-| `codefree2api_<ver>_windows_<arch>_desktop_setup.exe` | Windows amd64/arm64 | Inno Setup 7.1 安装包（按用户装、开始菜单、卸载项、界面英文、未签名） | Windows + ISCC 7.1 |
-| `codefree2api_<ver>_windows_<arch>_desktop.zip` | Windows amd64/arm64 | 绿色版桌面（托盘 exe + 自启脚本 + config 样例） | 任意平台（需 PowerShell） |
-| `codefree2api_<ver>_windows_<arch>.zip` | Windows amd64/arm64 | 命令行版（exe + README + 快速开始） | 任意平台（交叉编译） |
-| `codefree2api_<ver>_macos_<arch>.dmg` | macOS arm64 | 桌面版（含 `.app`，菜单栏，拖拽安装） | 仅 macOS（`hdiutil`/`codesign`） |
-| `codefree2api_<ver>_macos_<arch>.tar.gz` | macOS arm64/amd64 | 命令行版（二进制 + README + 快速开始 + 自启脚本） | 任意平台（交叉编译；真机复核运行） |
+| `codefree2api_<version>_windows_<arch>_desktop_setup.exe` | Windows amd64/arm64 | Inno Setup 7.1 安装包（按用户装、开始菜单、卸载项、界面英文、未签名） | Windows + ISCC 7.1 |
+| `codefree2api_<version>_windows_<arch>_desktop.zip` | Windows amd64/arm64 | 绿色版桌面（托盘 exe + 自启脚本 + config 样例） | 任意平台（需 PowerShell） |
+| `codefree2api_<version>_windows_<arch>.zip` | Windows amd64/arm64 | 命令行版（exe + README + 快速开始） | 任意平台（交叉编译） |
+| `codefree2api_<version>_macos_<arch>.dmg` | macOS arm64 | 桌面版（含 `.app`，菜单栏，拖拽安装） | 仅 macOS（`hdiutil`/`codesign`） |
+| `codefree2api_<version>_macos_<arch>.tar.gz` | macOS arm64/amd64 | 命令行版（二进制 + README + 快速开始 + 自启脚本） | 任意平台（交叉编译；真机复核运行） |
 | `checksums.txt` / `manifest.json` | 通用 | 全部发布物的 SHA-256 与清单 | 打包脚本自校验 |
 
 > Windows 托盘**不需要 CGO**（`syscall.NewLazyDLL` 直接调 `user32`/`shell32`）；macOS 菜单栏需要 CGO
@@ -334,7 +335,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 #### 4.2.1 安装包
 
-1. 双击 `codefree2api_<ver>_windows_<arch>_desktop_setup.exe`；
+1. 双击 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`；
 2. 安装器**按当前用户装**（不要求管理员），沿用旧安装目录，升级不会搬家；
 3. 装完从开始菜单启动「CodeFree 2API」，通知区域出现托盘图标；
 4. 首次启动可能需要允许网络访问（Windows 防火墙）；若被拦截，托盘菜单「打开日志」能看到失败原因。
@@ -460,9 +461,9 @@ Run 键，才依次退到后两层，每次降级都会在 stderr 写一行说�
 ```bash
 # 本平台 CLI 形态
 make build
-./dist/$(go env GOOS)-$(go env GOARCH)/codefree2api-server
+./dist/bin/$(go env GOOS)-$(go env GOARCH)/codefree2api-server
 
-# 全套门禁（静态检查 → 单测 → 四平台构建 → 打包 → 冒烟，约 2.5 分钟）
+# 全套门禁（静态检查 → 单测 → 四平台构建 → 打包 → 冒烟，约 70–75 秒）
 python3 scripts/ci.py
 python3 scripts/ci.py --quick              # 只跑静态检查与单测
 python3 scripts/ci.py --with-coverage      # 追加 128 条 TC 逐条执行（约 20 分钟）
@@ -485,21 +486,21 @@ flowchart LR
 
 | 命令 | 制品 | 说明 |
 | --- | --- | --- |
-| `make build` | `dist/<goos>-<goarch>/codefree2api-server` | 本平台 CLI |
+| `make build` | `dist/bin/<goos>-<goarch>/codefree2api-server` | 本平台 CLI |
 | `make build-all` | 四平台二进制 | CGO=0，任意平台交叉编译 |
 | `make universal` | macOS universal 二进制 | 仅 macOS（`lipo`） |
-| `make app VERSION=1.34.0` | `.app` + DMG | 仅 macOS 真打包；`DRY=1` 只检查脚本逻辑 |
+| `make app VERSION=<version>` | `.app` + DMG | 仅 macOS 真打包；`DRY=1` 只检查脚本逻辑 |
 | `make app-assemble` | `.app` 结构样本 | 任意平台可跑（不签名） |
-| `make win-package VERSION=1.34.0` | Windows 桌面版 zip | 需 PowerShell；回读 PE 子系统 |
-| `make matrix VERSION=1.34.0` | 四平台制品元数据校验 + 报告 | 写 `docs/reports/build-matrix.md` |
+| `make win-package VERSION=<version>` | Windows 桌面版 zip | 需 PowerShell；回读 PE 子系统 |
+| `make matrix VERSION=<version>` | 四平台制品元数据校验 + 报告 | 写 `docs/reports/build-matrix.md` |
 | `make icons` | `.ico` / `.icns` / 预览图 + Windows 资源段 | 改图标后重跑 |
 
 ### 5.4 打包发布
 
 ```bash
-make release VERSION=1.34.0        # 四平台归档 + checksums.txt + manifest.json，并自校验/篡改自检
-make win-package VERSION=1.34.0    # Windows 桌面版 zip（托盘，GUI 子系统）
-make app VERSION=1.34.0            # macOS .app + DMG（仅 macOS）
+make release VERSION=<version>     # 四平台归档 + checksums.txt + manifest.json，并自校验/篡改自检
+make win-package VERSION=<version> # Windows 桌面版 zip（托盘，GUI 子系统）
+make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 ```
 
 命名与包内清单见 §3.2 与《安装指南》§1；打包脚本会把归档重新打开、解出二进制重算 sha256，
@@ -643,7 +644,7 @@ src/
 | Windows | `%APPDATA%\codefree2api` |
 | macOS | `~/Library/Application Support/codefree2api` |
 
-含授权文件 `codefree-auth.json`、配置 `codefree.json`、桌面端设置 `desktop.json`、SQLite 库、`gateway.log`。
+含授权文件 `codefree-auth.json`、配置 `config.yaml`、桌面端设置 `desktop.json`、SQLite 库、`gateway.log`。
 可用 `CODEFREE2API_DATA_DIR` 或 `--data-dir` 改到别处；放在 FAT32/exFAT 上时权限无法收紧，程序会明确报错。
 
 ### 7.3 环境变量
@@ -768,3 +769,4 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | 2026-12-13 | §4.6.2 自启改述为"注册表 Run → 计划任务 → 启动文件夹"三层，并说明安装器写值与卸载清理 |
 | 2026-12-13 | §4 拆成三级目录（Windows / macOS 各自分节）；§1.2 改 Mermaid 并补 §2.1/§5/§6 三张流程图；新增 §1.3 原理介绍（按架构六层说明机制）；附录 B 改为六列表（序号/术语/英文全称/中文全称/说明/备注）；"四桶"等口语统一改白话 |
 | 2026-12-13 | 桌面端新增「端口设置…」菜单与控制台「设置」页：自动/手动端口写入 `desktop.json`，重启生效；§7.1/§7.2 与平台能力表同步 |
+| 2026-12-13 | 校准文档事实：构建产物在 `dist/bin/<goos>-<goarch>/`；控制台 hash 路由与 12 个 `/console/api/*` 端点、`api_key` 只保护 `/v1/*`；自动导入登录态默认关闭；Windows 自启首选注册表 Run；配置文件名 `config.yaml`；CI 用时按 `docs/reports/ci-report.md` 改为约 70–75 秒 |
