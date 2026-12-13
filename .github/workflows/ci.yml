@@ -45,6 +45,12 @@ jobs:
       - name: 注释规范（R1~R4 四条硬规则，含负向用例）
         shell: bash
         run: cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
+      - name: 函数规模（圈复杂度 ≤10，NBNC ≤50）
+        shell: bash
+        run: python scripts/check-complexity.py --go go
+      - name: 重复代码（重复行占比 ≤3%）
+        shell: bash
+        run: python scripts/check-duplication.py
 
   build:
     name: 单元测试与构建（${{ matrix.os }}）

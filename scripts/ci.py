@@ -250,6 +250,13 @@ def build_steps(args, go, bash, py):
         )
     )
     add(Step("gofmt", "gofmt 无未格式化文件", [py, "scripts/check-gofmt.py", "--go", go]))
+    # 圈复杂度 ≤10、NBNC ≤50：度量在 src/cmd/complexity 里用 Go AST 实现，
+    # 这里只负责调用并把结果落盘（docs/reports/complexity.md 供评审看数字）。
+    add(Step("complexity", "函数规模（圈复杂度≤10，NBNC≤50）",
+             [py, "scripts/check-complexity.py", "--go", go, "--top", "10"]))
+    # 重复代码：dupl 按 token 序列匹配，默认只看业务代码（测试夹具不计入 3%）。
+    add(Step("duplication", "重复代码（重复行占比 ≤3%）",
+             [py, "scripts/check-duplication.py"]))
 
     # —— macOS 菜单栏的文件门控：.m 只能在 desktop+cgo 里参与 ——
     # 这条是被 CI 打回来的：Windows 上 `go build` 看不出问题（非 darwin 宿主根本不把 .m 算进包），

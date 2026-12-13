@@ -142,6 +142,8 @@ lint:
 	@python3 scripts/check-layout.py
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
+	@python3 scripts/check-complexity.py --top 10
+	@python3 scripts/check-duplication.py
 	@command -v staticcheck >/dev/null 2>&1 \
 	  && (cd src && staticcheck ./...) \
 	  || echo "staticcheck 未安装，跳过（go install honnef.co/go/tools/cmd/staticcheck@latest）"
