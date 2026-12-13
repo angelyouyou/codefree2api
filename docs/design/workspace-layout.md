@@ -24,7 +24,7 @@
 | P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
 | P6 | **前端无独立构建链** | `src/web/console/` 纯静态 + `go:embed`，无 npm/打包器 |
 | P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
-| P8 | **产物只有一个根、四个桶** | `dist/{bin,staging,reports,release}`，见 §3；`dist/` 整体入库忽略 |
+| P8 | **产物只有一个根、四个目录** | `dist/{bin,staging,reports,release}`，见 §3；`dist/` 整体入库忽略 |
 | P9 | **"目标机执行的东西"与"打包脚本"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本与随包资源在 `packaging/` |
 
 ---
@@ -88,7 +88,7 @@ codefree2api/
 │   ├── ops/                        # probe-platform.py  coverage.py
 │   └── dev/                        # dev.{sh,ps1}（本机热启）
 │
-├── dist/                           # ── 产物（.gitignore，四桶，见 §3）────────
+├── dist/                           # ── 产物（.gitignore，四个目录，见 §3）────────
 │   ├── bin/<goos>-<goarch>/        # 编译产物
 │   ├── staging/                    # 中间物（.app 装配、迁移夹具、win-package 暂存、desktop 试编）
 │   ├── reports/                    # 机器可读结果（+ parity/ 子目录）
@@ -99,7 +99,7 @@ codefree2api/
 
 ---
 
-## 3. `dist/` 四桶（产物只走这四个门）
+## 3. `dist/` 的四个目录（产物只走这四个门）
 
 | 桶 | 放什么 | 谁写 | 谁读 | 入库 |
 |---|---|---|---|---|
@@ -217,7 +217,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 3. **旧字样**不再出现于当前有效文件（scripts / packaging / deploy / tests / .github / Makefile /
    README / 本文件 / 设计文档 / 安装指南）；历史快照（`docs/analysis/`、
    `docs/design/document-audit.md`、`docs/requirements/rtm-ir-sr-ar.md` 的变更记录）不扫；
-4. **`dist/` 下只允许四个桶**（跑过构建时生效）。
+4. **`dist/` 下只允许四个目录**（跑过构建时生效）。
 
 历史文档里描述当时路径的句子已就地归一化为当前布局（语义不变）；只有上述三处快照保留原文。
 

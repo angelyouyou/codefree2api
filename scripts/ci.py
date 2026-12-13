@@ -211,11 +211,11 @@ def build_steps(args, go, bash, py):
     add(Step("shell-scan", "shell 可移植性（全仓库扫描）",
              [py, "scripts/gates/check-shell-portability.py"]))
     add(Step("trace", "需求追踪闭合（128 条 TC 双向）", [py, "scripts/gates/check-traceability.py"]))
-    # 布局守卫：dist 只有 bin/stage/report/out 四桶，目录归属固定，旧路径不得复活。
+    # 布局守卫：dist 只有 bin/staging/reports/release 四个目录，目录归属固定，旧路径不得复活。
     # 先跑负向对照：坏样本（旧分桶目录 + 旧字样）必须被报出来，否则这条门禁是摆设。
     add(Step("layout-selftest", "布局守卫负向对照（坏样本必须被报出来）",
              [py, "scripts/gates/check-layout.py", "--self-test"]))
-    add(Step("layout", "仓库布局（dist 四桶 + 目录归属 + 旧路径不得复活）",
+    add(Step("layout", "仓库布局（dist 四个目录 + 目录归属 + 旧路径不得复活）",
              [py, "scripts/gates/check-layout.py"]))
     # 脚本自身的语法：`python -m compileall` 只编译不执行，1 秒内跑完，任何平台都能跑。
     #

@@ -33,7 +33,7 @@
 | [需求追踪矩阵](requirements/rtm-ir-sr-ar.md) | L1 | IR→SR→AR→TC 的编号、状态、任务跟踪、逐轮变更 | 需求状态变化、验收结论变化 |
 | [设计与实现文档](design/design-and-implementation.md) | L2 | 协议、转换、控制台、桌面、存储、构建、测试用例定义 | 设计决策变化 |
 | [ADR](adr/) | L2 | 已定型的架构决策与取舍（只增不改，废止在头部标注） | 出现新的不可逆决策 |
-| [工程目录规划](design/workspace-layout.md) | L3 | 目录树、准入规则、dist 四桶、布局守卫判据 | 目录结构或门禁规则变化 |
+| [工程目录规划](design/workspace-layout.md) | L3 | 目录树、准入规则、dist 四个产物目录、布局守卫判据 | 目录结构或门禁规则变化 |
 | [代码质量](design/code-quality.md) | L3 | 圈复杂度/NBNC 口径、扫描工具、豁免与坏味道清单 | 阈值或工具变化 |
 | [注释审计](design/code-comment-audit.md) | L3 | 文件头/导出符号/测试函数注释的规范与逐批记录 | 注释规则变化、新批次 |
 | [安装部署与使用指南](guides/install-and-deploy.md) | L4 | 交付物清单、安装、授权、接入、自启、升级、排障 | 产物命名或安装流程变化 |

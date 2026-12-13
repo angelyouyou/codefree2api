@@ -339,7 +339,7 @@ def main():
         print("\n布局权威定义见 docs/design/workspace-layout.md §2；"
               "路径常量见 scripts/layout.py。")
         return 1
-    print("✓ 布局守卫通过：%d 条必备路径齐全、%d 条禁用路径未复活、%d 个 dist 桶合规、%d 处旧字样"
+    print("✓ 布局守卫通过：%d 条必备路径齐全、%d 条禁用路径未复活、%d 个产物目录合规、%d 处旧字样"
           % (len(REQUIRED), len(FORBIDDEN_PATHS), buckets, hits))
     return 0
 

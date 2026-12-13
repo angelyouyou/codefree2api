@@ -92,10 +92,10 @@ codefree2api/
 ├── packaging/                              # 打包脚本与随包资源：icons / macos / quickstart / windows
 ├── deploy/                                 # 目标机部署：macos / windows（自启脚本 + config 样例）
 ├── scripts/                                # 门禁与开发辅助：ci.py / layout.py / gates / build / release / ops / dev
-└── dist/                                   # 产物四桶：bin/<goos>-<goarch> / staging / reports / release
+└── dist/                                   # 产物目录（四个）：bin/<goos>-<goarch> / staging / reports / release
 ```
 
-目录结构的**权威说明只有一份**：[workspace-layout.md](workspace-layout.md)（含四桶规则、命名规则与
+目录结构的**权威说明只有一份**：[workspace-layout.md](workspace-layout.md)（含四个产物目录的规则、命名规则与
 `scripts/gates/check-layout.py` 的判据）。本节只给骨架，不重复细节——上一版各自抄树，三处都过期了。
 
 **为什么 `tests/` 没有 go.mod**：测试全部经 HTTP/进程/文件系统交互，没有任何 Go 代码 import 被测包，

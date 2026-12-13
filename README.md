@@ -6,7 +6,7 @@
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
 > 门禁 `python scripts/ci.py` 已增至 **43 步**；macOS 本机实测 **34 通过 / 0 失败 / 9 环境跳过**（跳过的
-> 是 Windows 专属步骤、双平台对拍、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
+> 是 Windows 专属步骤、双平台逐字段比对、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
 > 建盘被拒——两项都记"环境跑不了"，不伪装成通过），`go test -race ./...` 16 包全绿；128 条 TC 逐条执行，
 > Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
 > **不提供任何服务担保，也不替代官方客户端**，详见 §9 免责声明。
@@ -17,6 +17,7 @@
   - [1.1 它解决什么问题](#11-它解决什么问题)
   - [1.2 总体架构](#12-总体架构)
   - [1.3 与官方客户端的关系](#13-与官方客户端的关系)
+  - [1.4 设计原理与关键取舍](#14-设计原理与关键取舍)
 - [2. 功能清单](#2-功能清单)
   - [2.1 API 兼容层](#21-api-兼容层)
   - [2.2 认证与授权](#22-认证与授权)
@@ -30,14 +31,24 @@
   - [3.2 产物矩阵](#32-产物矩阵)
   - [3.3 差异边界](#33-差异边界)
 - [4. 安装与首次使用](#4-安装与首次使用)
-  - [4.1 选哪一份](#41-选哪一份)
-  - [4.2 Windows 安装包](#42-windows-安装包)
-  - [4.3 Windows 免安装版](#43-windows-免安装版)
-  - [4.4 macOS 安装](#44-macos-安装)
-  - [4.5 首次授权](#45-首次授权)
-  - [4.6 接入客户端](#46-接入客户端)
-  - [4.7 开机自启](#47-开机自启)
-  - [4.8 升级与卸载](#48-升级与卸载)
+  - [4.1 先选对产物](#41-先选对产物)
+  - [4.2 Windows](#42-windows)
+    - [4.2.1 安装包（推荐）](#421-安装包推荐)
+    - [4.2.2 免安装版](#422-免安装版)
+    - [4.2.3 命令行版](#423-命令行版)
+    - [4.2.4 数据位置与卸载](#424-数据位置与卸载)
+  - [4.3 macOS](#43-macos)
+    - [4.3.1 DMG 安装](#431-dmg-安装)
+    - [4.3.2 命令行版](#432-命令行版)
+    - [4.3.3 首次打开被拦截](#433-首次打开被拦截)
+    - [4.3.4 数据位置与卸载](#434-数据位置与卸载)
+  - [4.4 首次授权](#44-首次授权)
+  - [4.5 接入客户端](#45-接入客户端)
+  - [4.6 开机自启](#46-开机自启)
+    - [4.6.1 通用命令](#461-通用命令)
+    - [4.6.2 Windows 兜底路径](#462-windows-兜底路径)
+    - [4.6.3 macOS LaunchAgent](#463-macos-launchagent)
+  - [4.7 升级与卸载](#47-升级与卸载)
 - [5. 从源码构建](#5-从源码构建)
   - [5.1 环境要求](#51-环境要求)
   - [5.2 一键构建](#52-一键构建)
@@ -46,9 +57,9 @@
   - [5.5 门禁](#55-门禁)
 - [6. 目录结构](#6-目录结构)
   - [6.1 顶层](#61-顶层)
-  - [6.2 src/](#62-src)
+  - [6.2 源码](#62-源码)
   - [6.3 测试与脚本](#63-测试与脚本)
-  - [6.4 产物四桶](#64-产物四桶)
+  - [6.4 产物目录](#64-产物目录)
 - [7. 运行与配置](#7-运行与配置)
   - [7.1 端口与监听](#71-端口与监听)
   - [7.2 数据目录](#72-数据目录)
@@ -79,14 +90,16 @@
 
 请求只走一条主链路，其余组件都是旁路：
 
-```
-客户端 ──HTTP──▶ 接入层 ──▶ 转换层 ──▶ 上游层 ──▶ www.srdcloud.cn
- Codex/            api/      chat/responses/  upstream/
- Claude Code/                anthropic/wire   auth/
- Cherry Studio      │
-                    ├─ 鉴权 · 限流 · SSE
-                    ▼
-                  存储层 store/（请求历史 / 响应正文 / 用量 / 别名）
+```mermaid
+flowchart LR
+    C["客户端<br/>Codex · Claude Code · Cherry Studio"] -->|"OpenAI / Responses / Anthropic"| A["接入层 api/<br/>路由 · 鉴权 · 限流 · SSE"]
+    A --> T["转换层<br/>三协议语义 ↔ 上游模型"]
+    T --> U["上游层 upstream/<br/>签名 · SSE 解析"]
+    U -->|"私有协议"| S[("www.srdcloud.cn")]
+    A -.-> D[("存储层 store/<br/>请求历史 · 响应正文 · 用量")]
+    T -.-> D
+    W["Web 控制台 /console/"] -.->|"读留档"| D
+    P["平台层 platform/<br/>数据目录 · 自启 · 通知"] -.-> W
 ```
 
 一次调用的顺序：
@@ -113,9 +126,38 @@
 协议细节来自对公开可下载客户端的静态分析与本机抓包；仓库不含上游源码、二进制或私有资源。
 使用前提是你自己拥有合法账号（详见 §9）。
 
+### 1.4 设计原理与关键取舍
+
+前面几节讲"是什么、怎么用"，这一节讲"为什么这么设计"。每条先写约束、再写取舍与代价，
+完整论证在设计文档对应章节。
+
+| 决策 | 为什么这样设计 | 代价 / 边界 | 代码与文档 |
+| --- | --- | --- | --- |
+| 单代码库、双平台产物 | 两平台的差异其实只在桌面外壳、数据目录、打包三处；分仓库会让协议与测试两边漂移 | 平台差异必须显式收敛，漏判会被门禁拦下 | ADR-0001/0005；`check-package-boundary.py` 守边界 |
+| 三套协议共用一个网关进程 | 客户端只认 OpenAI / Anthropic，上游只有私有协议；多进程会让令牌刷新互相打架 | 一个端口承载三种语义，错误映射要逐协议做 | `internal/api/{chat,responses,anthropic}.go`；设计文档 §5–§8 |
+| 流式响应逐事件转发，不攒整段 | 首字延迟是体感核心；攒整段等于把网关变成代理缓存 | 要自己处理跨 chunk 半帧、CRLF、流内 error 帧 | `internal/api/sse.go`、`wire.go`；设计文档 §16.4 |
+| 令牌刷新提前 60 秒 + 单飞 | 上游刷新令牌是一次性的，并发刷新会把对方挤下线（这是真实报障的根因） | 刷新窗口内的请求要排队等同一把锁 | `internal/auth`；设计文档 §5.5 |
+| 留档是旁路 | 控制台要能查历史，但写库失败绝不能影响已经发给客户端的响应 | 同步写库、失败只告警；极端情况下会丢统计 | `internal/api/record.go`；设计文档 §13 |
+| 前端零构建链（原生 ES + go:embed） | 交付物要单二进制、用户不用装 node；改一行 CSS 不该触发前端工具链 | 没有组件框架，DOM 与状态要自己写 | `src/web/console/`；设计文档 §16 |
+| 安全默认收紧（回环、0600/0700、CSP、Host 白名单） | 这是本机网关，默认只该被本机访问；凭据是唯一真正敏感的数据 | 暴露到局域网必须显式改绑定并设 `--api-key`，否则启动告警 | `internal/platform`、`internal/api`；设计文档 §8 |
+| 可复现构建 + 自校验 | 发布物要能被第三方重算哈希；打包脚本重开归档、解出二进制复算 sha256 | 时间戳与顺序必须钉死，构建脚本更复杂 | `scripts/release/`；设计文档 §11 |
+| 测试以黑盒为主 + 需求双向追溯 | 单测证明函数对，证明不了"装出来的二进制能跑"；TC 编号让每条验收有归属 | 黑盒测试慢、依赖端口与文件系统 | `tests/`、RTM；设计文档 §15 |
+
+这里只列影响架构的九条，逐条决策的完整上下文见 [ADR](docs/adr/) 与设计文档。
+
 ## 2. 功能清单
 
 ### 2.1 API 兼容层
+
+三套协议进来、一套上游出去：
+
+```mermaid
+flowchart LR
+    O["OpenAI Chat<br/>/v1/chat/completions"] --> G["网关<br/>127.0.0.1:7864"]
+    R["OpenAI Responses<br/>/v1/responses"] --> G
+    N["Anthropic Messages<br/>/v1/messages"] --> G
+    G -->|"统一转换"| U["上游模型<br/>DeepSeek · GLM · Qwen · Xing"]
+```
 
 | 能力 | 说明 |
 | --- | --- |
@@ -220,49 +262,72 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 > 完整步骤（含迁移、排障、暴露到局域网的注意事项）见[安装、部署与使用指南](docs/guides/install-and-deploy.md)。
 > 所有产物都在 `dist/release/`，**没有上传到任何分发服务器**。
 
-### 4.1 选哪一份
+### 4.1 先选对产物
 
 | 你的场景 | 选这个 |
 | --- | --- |
-| Windows 个人用户，想双击即用、托盘图标、开机自启 | `..._windows_<arch>_desktop_setup.exe`（安装包）或 `..._desktop.zip`（绿色版） |
+| Windows 个人用户，想双击即用、托盘图标、开机自启 | `..._windows_<arch>_desktop_setup.exe`（安装包）或 `..._desktop.zip`（免安装） |
 | Windows 服务器 / 脚本 / 无桌面环境 | `..._windows_<arch>.zip`（命令行版） |
 | macOS 想要菜单栏与 `.app` | `..._macos_arm64.dmg` |
 | macOS 服务器 / 终端用户 | `..._macos_<arch>.tar.gz`（命令行版） |
 | 想自己改代码 | 见 §5 从源码构建 |
 
-### 4.2 Windows 安装包
+### 4.2 Windows
+
+#### 4.2.1 安装包（推荐）
 
 1. 双击 `codefree2api_<ver>_windows_<arch>_desktop_setup.exe`；
 2. 安装器**按当前用户装**（不要求管理员），沿用旧安装目录，升级不会搬家；
 3. 装完从开始菜单启动「CodeFree 2API」，通知区域出现托盘图标；
 4. 首次启动可能需要允许网络访问（Windows 防火墙）；若被拦截，托盘菜单「打开日志」能看到失败原因。
 
-安装包**未签名**，SmartScreen 可能提示"未知发布者"；确认来源后可点「更多信息 → 仍要运行」。
-卸载在「设置 → 应用」里，卸载默认**不删**数据目录（`%APPDATA%\codefree2api`）。
+安装包**未签名**，SmartScreen 可能提示“未知发布者”；确认来源后可点「更多信息 → 仍要运行」。
 
-### 4.3 Windows 免安装版
+#### 4.2.2 免安装版
 
-- 绿色版 `..._desktop.zip`：解压到任意目录，双击 `codefree2api-server.exe`，托盘出现图标；
-  包内 `install-autostart.cmd` / `uninstall-autostart.cmd` 可开关自启；
-- 命令行版 `..._windows_<arch>.zip`：解压后前台运行 `codefree2api-server.exe`，
-  默认 `http://127.0.0.1:7864`；**不支持** `-apply-autostart`（没有桌面外壳，会明确报错退出）。
+`..._desktop.zip`：解压到任意目录，双击 `codefree2api-server.exe`，托盘出现图标；
+包内 `install-autostart.cmd` / `uninstall-autostart.cmd` 可开关自启。
 
-### 4.4 macOS 安装
+#### 4.2.3 命令行版
 
-- DMG：双击挂载，把 `CodeFree 2API.app` 拖进「应用程序」，从启动台或 Finder 启动；菜单栏出现图标，无 Dock 图标。
-  首次打开若被 Gatekeeper 拦，用「系统设置 → 隐私与安全性 → 仍要打开」，或对 `.app`
-  执行 `xattr -dr com.apple.quarantine "/Applications/CodeFree 2API.app"`；
-- 命令行版 `..._macos_<arch>.tar.gz`：解压后 `./codefree2api-server`；
-  用浏览器下载的包带 quarantine 标记时，先 `xattr -d com.apple.quarantine ./codefree2api-server`。
+`..._windows_<arch>.zip`：解压后前台运行 `codefree2api-server.exe`，默认 `http://127.0.0.1:7864`；
+**不支持** `-apply-autostart`（没有桌面外壳，会明确报错退出）。
 
-### 4.5 首次授权
+#### 4.2.4 数据位置与卸载
+
+- 数据目录：`%APPDATA%\codefree2api`（授权、历史记录都在这里）；
+- 卸载：在「设置 → 应用」里卸载，卸载默认**不删**数据目录，需要时手动删。
+
+### 4.3 macOS
+
+#### 4.3.1 DMG 安装
+
+双击挂载，把 `CodeFree 2API.app` 拖进「应用程序」，从启动台或 Finder 启动；菜单栏出现图标，无 Dock 图标。
+
+#### 4.3.2 命令行版
+
+`..._macos_<arch>.tar.gz`：解压后 `./codefree2api-server`；
+用浏览器下载的包带 quarantine 标记时，先 `xattr -d com.apple.quarantine ./codefree2api-server`。
+
+#### 4.3.3 首次打开被拦截
+
+首次打开若被 Gatekeeper 拦，用「系统设置 → 隐私与安全性 → 仍要打开」，
+或对 `.app` 执行 `xattr -dr com.apple.quarantine "/Applications/CodeFree 2API.app"`。
+
+#### 4.3.4 数据位置与卸载
+
+- 数据目录：`~/Library/Application Support/codefree2api`（授权、历史记录）；
+- 卸载：把 `.app` 拖进废纸篓，并删除 `~/Library/LaunchAgents/com.codefree2api.agent.plist`（若开过自启）；
+  数据目录需手动删，卸载器不代删。
+
+### 4.4 首次授权
 
 1. 浏览器打开 `http://127.0.0.1:7864/console/`；
 2. 若本机装过原版且已登录，会自动导入授权，稍等即可；
 3. 否则点「登录 CodeFree」完成网页授权（OAuth PKCE）；
 4. **不要与原版同时使用同一份授权**：刷新令牌是一次性的，两边轮流刷新会把对方挤下线。
 
-### 4.6 接入客户端
+### 4.5 接入客户端
 
 | 协议 | base_url | 说明 |
 | --- | --- | --- |
@@ -272,30 +337,38 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 设置了 `api_key` 时，客户端里填同一个值作为 `Authorization: Bearer`。控制台「接入工具」页可复制一键命令，
 也可直接下载脚本：`curl -fsS http://127.0.0.1:7864/setup.sh | sh`（Windows 用 `setup.ps1`）。
 
-### 4.7 开机自启
+### 4.6 开机自启
+
+#### 4.6.1 通用命令
 
 自启配置由程序自己生成，脚本只是入口（避免菜单和脚本各写一份）：
 
 ```bash
 # 打印将要写入的配置 / 查询当前状态
-./codefree2api-server -print-autostart plist     # macOS LaunchAgent plist
-.\codefree2api-server.exe -print-autostart schtasks   # Windows 计划任务参数
-./codefree2api-server -print-autostart status    # 开/未开
+./codefree2api-server -print-autostart plist          # macOS LaunchAgent plist
+.\codefree2api-server.exe -print-autostart schtasks  # Windows 计划任务参数
+./codefree2api-server -print-autostart status         # 开/未开
 
 # 直接开关（托盘/菜单栏里的"开机自动启动"走同一份代码）
 ./codefree2api-server -apply-autostart on
 ./codefree2api-server -apply-autostart off
 ```
 
+#### 4.6.2 Windows 兜底路径
+
 Windows 先试计划任务；受管机器上普通用户常被拒（`Access is denied`），此时自动改写到当前用户
-「启动」文件夹的 `codefree2api.cmd` 并在 stderr 说明走了兜底路径。
+「启动」文件夹的 `codefree2api.cmd`，并在 stderr 说明走了兜底路径。
 
-### 4.8 升级与卸载
+#### 4.6.3 macOS LaunchAgent
 
-- **升级**：CLI 用新二进制覆盖同名文件；桌面版用新安装包覆盖安装（同一 AppId，开始菜单与卸载项不会重复）；
+写入 `~/Library/LaunchAgents/com.codefree2api.agent.plist`，登录时由 launchd 拉起；
+关掉自启用 `-apply-autostart off`，或删掉该 plist。
+
+### 4.7 升级与卸载
+
+- **升级**：命令行版用新二进制覆盖同名文件；桌面版用新安装包覆盖安装（同一 AppId，开始菜单与卸载项不会重复）；
   数据目录里的授权与历史记录保留；
-- **卸载**：Windows 在「设置 → 应用」卸载，macOS 把 `.app` 拖进废纸篓并删除
-  `~/Library/LaunchAgents/com.codefree2api.agent.plist`（若开过自启）；数据目录需手动删，卸载器不代删。
+- **卸载**：Windows 见 4.2.4，macOS 见 4.3.4。
 
 ## 5. 从源码构建
 
@@ -325,6 +398,16 @@ python3 scripts/ci.py --with-release       # 追加四平台发布归档
 ```
 
 Windows 上没有 `make` 也能跑同一条 `python scripts\ci.py`；本机跑不了的步骤会记"环境跳过"并写明原因。
+
+```mermaid
+flowchart LR
+    E["环境就绪<br/>Go 1.26+ · Python 3.10+"] --> B["make build<br/>单平台 CLI"]
+    B --> D["dist/bin/&lt;goos&gt;-&lt;goarch&gt;/"]
+    D --> P["make release<br/>四平台归档 + checksums.txt"]
+    P --> R["dist/release/"]
+    C["python3 scripts/ci.py<br/>静态检查 → 单测 → 构建 → 打包 → 冒烟"] -.->|"逐项校验"| D
+    C -.->|"逐项校验"| R
+```
 
 ### 5.3 构建命令
 
@@ -358,8 +441,8 @@ make app VERSION=1.34.0            # macOS .app + DMG（仅 macOS）
 | `make test` | `go test ./...`（含跨目录黑盒测试的编排） |
 | `make coverage` | 128 条 TC 逐条归属与真跑，写 `docs/reports/coverage.md` |
 | `make trace-check` | 需求追踪矩阵守卫（TC 双向闭合、编号格式、章节号连续） |
-| `python3 scripts/gates/check-layout.py` | 目录布局守卫（必备/禁用路径、dist 四桶） |
-| `make diff-test REF=/path/to/original` | 与原版逐字段对拍（需要原版可执行文件） |
+| `python3 scripts/gates/check-layout.py` | 目录布局守卫（必备/禁用路径、dist 四个产物目录） |
+| `make diff-test REF=/path/to/original` | 与原版逐字段比对（需要原版可执行文件） |
 
 报告生成物在 `docs/reports/`：`ci-report.md`、`build-matrix.md`、`coverage.md`、`platform-parity.md`。
 
@@ -373,13 +456,16 @@ make app VERSION=1.34.0            # macOS .app + DMG（仅 macOS）
 | 测试区 | `tests/` | 黑盒测试与 TC 登记，不参与构建 |
 | 文档区 | `docs/` | 设计、需求、安装指南、ADR、生成报告 |
 | 工具与部署 | `scripts/`、`packaging/`、`deploy/` | 门禁、打包、目标机部署资产 |
-| 产物区 | `dist/` | 构建与打包写入的四桶，不入版本控制 |
+| 产物区 | `dist/` | 构建与打包写入的四个产物目录，不入版本控制 |
 
 流水线：
 
-```
-src/ ──构建（Makefile / scripts/ci.py）──▶ dist/bin ──打包（packaging/）──▶ dist/release
-tests/ ──门禁（scripts/gates/）──▶ dist/reports（结果同时写 docs/reports/）
+```mermaid
+flowchart LR
+    S["源码区 src/"] -->|"构建<br/>Makefile / scripts/ci.py"| B["dist/bin"]
+    B -->|"打包<br/>packaging/"| R["dist/release"]
+    T["测试区 tests/"] -->|"门禁<br/>scripts/gates/"| P["dist/reports"]
+    P -->|"记录"| D["docs/reports/"]
 ```
 
 读法建议：先看 §6.1 掌握整体，改代码看 §6.2，改测试或门禁看 §6.3，找产物看 §6.4。
@@ -397,7 +483,7 @@ codefree2api/
 ├── packaging/           # 打包脚本与随包资源（不是构建产物）
 ├── deploy/              # 目标机部署资产（launchd / 自启脚本 / config 样例）
 ├── scripts/             # 门禁与开发辅助（ci.py / gates/ / build/ / release/ / ops/）
-└── dist/                # 产物四桶（不入版本控制）
+└── dist/                # 产物目录（不入版本控制）
 ```
 
 ### 6.2 源码
@@ -419,19 +505,19 @@ src/
 │   ├── platform/        # 数据目录、单实例、自启、通知、开浏览器
 │   └── ...              # model / obs / docaudit 等
 ├── web/console/         # 内嵌前端（index.html / app.css / app.js / favicon.svg）
-└── testdata/            # 就近夹具
+└── testdata/            # 就近测试样例
 ```
 
 ### 6.3 测试与脚本
 
-`tests/` 是不带 `go.mod` 的黑盒层：它从外部起进程、发 HTTP、看落盘结果，因此能验真实二进制。
+`tests/` 是不带 `go.mod` 的黑盒层：它从外部起进程、发 HTTP、看写入磁盘的结果，因此能验真实二进制。
 `scripts/` 是门禁与打包的实现，`packaging/` 与 `deploy/` 只放脚本与资源，不放产物。
 
 | 目录 | 职责 |
 | --- | --- |
 | `tests/console/` | 控制台黑盒测试（Node，`smoke.mjs` + `auth-flow.mjs`） |
-| `tests/diff/` | 与原版逐字段对拍（compare / probe / run + expected.json） |
-| `tests/setup/` | 安装器功能测试 + sh/ps1 双胞胎对拍 |
+| `tests/diff/` | 与原版逐字段比对（compare / probe / run + expected.json） |
+| `tests/setup/` | 安装器功能测试 + sh/ps1 两份脚本逐项比对 |
 | `tests/coverage/` | `registry.json`：128 条 TC 的判据与归属 |
 | `scripts/ci.py` | 一键门禁（43 步，含跳过原因） |
 | `scripts/gates/` | 各专项守卫（布局、追溯、边界、PE 导入、图标、安装包语义等） |
@@ -446,11 +532,11 @@ src/
 | `deploy/macos/` | `install-autostart.sh` / `uninstall-autostart.sh` |
 
 目录结构的权威说明只有一份：[docs/design/workspace-layout.md](docs/design/workspace-layout.md)
-（四桶规则、命名规则、`check-layout.py` 的判据都在那里）。
+（四个产物目录的规则、命名规则、`check-layout.py` 的判据都在那里）。
 
-### 6.4 产物四桶
+### 6.4 产物目录
 
-构建与打包**只往这四个桶里写**，其他位置出现产物即违规（`check-layout.py` 会拦）。
+构建与打包**只往这四个目录里写**，其他位置出现产物即违规（`check-layout.py` 会拦）。
 
 | 桶 | 内容 | 会不会入库 |
 | --- | --- | --- |
@@ -503,7 +589,7 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 
 | 事项 | 做法 |
 | --- | --- |
-| 令牌落盘 | `codefree-auth.json`（access/refresh/cf 三套令牌）。目录 POSIX `0700` / Windows **受保护 DACL**；文件 `0600` / 同样三条 ACE（当前用户 + `SYSTEM` + `Administrators`），写入走"临时文件 + 收紧 + `Sync` + 原子重命名" |
+| 令牌存放 | `codefree-auth.json`（access/refresh/cf 三套令牌）。目录 POSIX `0700` / Windows **受保护 DACL**；文件 `0600` / 同样三条 ACE（当前用户 + `SYSTEM` + `Administrators`），写入走"临时文件 + 收紧 + `Sync` + 原子重命名" |
 | 自查权限（Windows） | `icacls "$env:APPDATA\codefree2api\codefree-auth.json"` —— 正常是**三行且都不带 `(I)`**；带 `(I)` 说明仍是父目录的继承权限，重启一次程序会自动修正并记日志 |
 | 日志与 `/healthz` | 日志脱敏（`user_id` 形如 `3***4`），`/healthz` 只报状态与到期时间，**不吐令牌** |
 | 监听地址 | 默认只绑回环 `127.0.0.1:7864`；改绑非回环且未设 `--api-key` 时启动告警 |
@@ -546,26 +632,44 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 代码注释审计 | [docs/design/code-comment-audit.md](docs/design/code-comment-audit.md) | 文件头 / 导出符号 / 测试函数注释的盘点 |
 | 代码质量门禁 | [docs/design/code-quality.md](docs/design/code-quality.md) | 圈复杂度 ≤10 / NBNC ≤50 的口径、工具、豁免与坏味道清单 |
-| 剩余工作规划 | [docs/design/remaining-work-plan.md](docs/design/remaining-work-plan.md) | 清账后剩余项的分类与优先级（带时效声明） |
+| 剩余工作规划 | [docs/design/remaining-work-plan.md](docs/design/remaining-work-plan.md) | 逐项关闭后剩余项的分类与优先级（带时效声明） |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起，只增不改 |
 | CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 43 步结果与耗时 |
 | 用例覆盖（生成物） | [docs/reports/coverage.md](docs/reports/coverage.md) | 128 条 TC 的判据、归属与最近一次结果 |
 | 构建矩阵（生成物） | [docs/reports/build-matrix.md](docs/reports/build-matrix.md) | 四平台产物的元数据校验结果 |
-| 双平台对拍（生成物） | [docs/reports/platform-parity.md](docs/reports/platform-parity.md) | 两平台 TC 结果相减与黑盒响应对齐情况 |
+| 双平台结果比对（生成物） | [docs/reports/platform-parity.md](docs/reports/platform-parity.md) | 两平台 TC 结果相减与黑盒响应对齐情况 |
 
 ## 附录 B：术语表
 
-| 术语 | 含义 |
-| --- | --- |
-| 上游 | `https://www.srdcloud.cn` 的 CodeFree 服务，本项目的模型来源 |
-| CLI 形态 / 形态 A | 无界面二进制，前台运行，Ctrl+C 退出 |
-| 桌面形态 / 形态 B | Windows 托盘或 macOS 菜单栏外壳，双击即后台 |
-| TC（Test Case） | 测试用例，编号 `TC-<模块>-<两位序号>`，共 128 条；定义在设计文档 §15 |
-| RTM | 需求追踪矩阵（`docs/requirements/rtm-ir-sr-ar.md`） |
-| IR / SR / AR | 接口需求 / 系统需求 / 验收需求，编号见 RTM §0 |
-| 门禁 | `scripts/ci.py` 与 `scripts/gates/*` 的自动检查，任一失败即红 |
-| 四桶 | `dist/` 下 `bin` / `staging` / `reports` / `release` 四个产物目录 |
-| quarantined | macOS 对下载文件打的隔离标记，首次运行需 `xattr` 去掉或系统设置放行 |
+| 序号 | 术语 | 英文全称 | 中文全称 | 术语说明 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 上游 | Upstream Service | 上游服务 | `www.srdcloud.cn` 的 CodeFree 服务，本项目的模型来源 | 非官方客户端 |
+| 2 | 网关 | Gateway | 网关 | 本机 `127.0.0.1:7864` 上的进程，把三套标准 API 转换为上游私有协议 | 单进程承载三种协议 |
+| 3 | API | Application Programming Interface | 应用程序编程接口 | 客户端与网关之间的 HTTP 接口约定 | 见 §2.1 |
+| 4 | SSE | Server-Sent Events | 服务器发送事件 | 流式响应的逐事件分帧格式，以 `data:` 帧传输 | 见 §2.1 |
+| 5 | OAuth PKCE | OAuth 2.0 Proof Key for Code Exchange | 带代码交换证明的 OAuth | 网页登录流程，避免客户端密钥泄露 | 见 §4.4 |
+| 6 | 访问令牌 | Access Token | 访问令牌 | 调用上游时携带的短期凭据 | 过期后由刷新令牌换新 |
+| 7 | 刷新令牌 | Refresh Token | 刷新令牌 | 换取新访问令牌的长期凭据 | 一次性的，与原版同时用会互相挤下线 |
+| 8 | 留档 | Archive | 本地留档 | 把请求历史、响应正文、模型用量写入 SQLite 供控制台查询 | 见 §2.4 |
+| 9 | SQLite | SQLite | 嵌入式关系数据库 | 单文件数据库，无需独立服务进程 | 纯 Go 实现，`CGO=0` |
+| 10 | 控制台 | Console | Web 控制台 | `/console/` 下的管理界面，静态资源用 `go:embed` 打进二进制 | 见 §2.3 |
+| 11 | 托盘 | System Tray | 通知区域图标 | Windows 桌面形态的入口，点击图标打开菜单 | 见 §2.5 |
+| 12 | 菜单栏 | Menu Bar | 菜单栏 | macOS 桌面形态的入口（`NSStatusItem`） | 需要 CGO，见 §2.5 |
+| 13 | 桌面形态 | Desktop Shell | 桌面外壳 | Windows 托盘或 macOS 菜单栏外壳，双击即后台运行 | 形态 B，见 §3.1 |
+| 14 | CLI | Command-Line Interface | 命令行界面 | 无桌面外壳的二进制形态，前台运行、Ctrl+C 退出 | 形态 A |
+| 15 | TC | Test Case | 测试用例 | 编号 `TC-<模块>-<两位>`，共 128 条，每条有判据与归属 | 定义在设计文档 §15 |
+| 16 | RTM | Requirements Traceability Matrix | 需求追踪矩阵 | IR→SR→AR→TC 的编号、状态与任务跟踪 | 见附录 A |
+| 17 | IR | Interface Requirement | 接口需求 | 面向外部接口的需求，编号 `IR-<三位>` | 见 RTM §0 |
+| 18 | SR | System Requirement | 系统需求 | 面向系统内部能力的需求，编号 `SR-<三位>-<两位>` | 见 RTM §0 |
+| 19 | AR | Acceptance Requirement | 验收需求 | 可验收的条目，编号 `AR-<三位>-<两位>` | 见 RTM §0 |
+| 20 | 门禁 | Gate | 门禁 | `scripts/ci.py` 与 `scripts/gates/*` 的自动检查，任一失败即红 | 见 §5.5 |
+| 21 | 产物目录 | Artifact Directory | 产物目录 | `dist/` 下 `bin` / `staging` / `reports` / `release` 四类目录 | 见 §6.4 |
+| 22 | 黑盒测试 | Black-box Test | 黑盒测试 | 从外部起进程、发 HTTP、看落库结果，不 import 内部包 | 见 §6.3 |
+| 23 | 差分测试 | Differential Test | 差分测试 | 与官方客户端逐字段比对，验证兼容性 | 需要原版可执行文件 |
+| 24 | PE | Portable Executable | Windows 可执行文件格式 | 打包脚本回读 PE 头，确认子系统与架构 | 见 §5.3 |
+| 25 | DMG | Apple Disk Image | macOS 磁盘映像 | macOS 桌面版的发布格式 | 见 §3.2 |
+| 26 | quarantine | Quarantine | 隔离标记 | macOS 给下载文件打的属性，首次运行需 `xattr` 去掉 | 见 §4.3.3 |
+| 27 | AS-IS | As Is | 按现状 | 免责声明：不保证可用性，也不承诺跟上上游改版 | 见 §9 |
 
 ## 附录 C：修订记录
 
@@ -576,4 +680,5 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | --- | --- |
 | 2026-12-13 | 大幅扩充：加 §1 简介与架构、§2 功能清单、§3 平台与产物、§4 安装、§5 构建、§6 目录、§7 运行配置；补目录（两级）、附录 A 文档地图 / B 术语表 / C 修订记录 |
 | 2026-12-13 | 改为数字分级（1–10 + 附录 A/B/C）；标题去掉"跨平台网关"，产品名统一 `CodeFree2API`；用例编号 `UC-*` 改为 `TC-*`（Test Case），覆盖报告命令改为 `make coverage` |
-| 2026-12-13 | 门禁步数 39 → 43；目录速览校准到 `packaging/` 与 `dist` 四桶 |
+| 2026-12-13 | 门禁步数 39 → 43；目录速览校准到 `packaging/` 与 `dist` 四个产物目录 |
+| 2026-12-13 | §4 拆成三级目录（Windows / macOS 各自分节）；§1.2 改 Mermaid 并补 §2.1/§5/§6 三张流程图；新增 §1.4 设计原理；附录 B 改为六列表（序号/术语/英文全称/中文全称/说明/备注）；"四桶"等口语统一改白话 |
