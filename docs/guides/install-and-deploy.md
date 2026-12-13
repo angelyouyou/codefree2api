@@ -188,7 +188,7 @@ open "dist/staging/macos/CodeFree 2API.app"   # DMG 产在 dist/release/codefree
 - `.app`/`.dmg` 为 **ad-hoc 签名、未公证**：如被 Gatekeeper 拦，去掉隔离标记
   `xattr -d com.apple.quarantine "dist/staging/macos/CodeFree 2API.app"`，或到「系统设置 → 隐私与安全性 → 仍要打开」。
 - **开机自启**：`-apply-autostart on|off`（写 `~/Library/LaunchAgents` + `launchctl load -w`，见第 5 节）。
-- **系统设置**：菜单「系统设置…」→ 控制台「系统设置」页，选自动/手动并保存到数据目录 `desktop.json`，重启生效；
+- **系统设置**：菜单「系统设置…」→ 控制台「系统设置」页，选自动/手动并保存到数据目录 `desktop.json`，保存后在线热切换端口并自动跳转到新地址；
   以 `--listen-addr` 启动时以参数为准。
 
 ---
