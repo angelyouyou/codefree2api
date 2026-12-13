@@ -1,20 +1,20 @@
 # -*- coding: utf-8 -*-
-"""构建矩阵：交叉编译四平台产物，校验产物元数据，并在本机冒烟。
+"""构建矩阵：交叉编译四平台制品，校验制品元数据，并在本机冒烟。
 
-为什么要有这个脚本：`make build-all` 只证明"命令没报错"，而产物是不是真的对应
+为什么要有这个脚本：`make build-all` 只证明"命令没报错"，而制品是不是真的对应
 `GOOS/GOARCH`、是不是真的 `CGO_ENABLED=0`、是不是真能起来，都需要额外证据。
-交叉编译最容易出的事故是"四个产物其实是同一个架构"或"某个目标悄悄用了 cgo"，
+交叉编译最容易出的事故是"四个制品其实是同一个架构"或"某个目标悄悄用了 cgo"，
 这类问题在目标平台上才炸，越晚发现越贵。
 
 脚本做四件事：
 
 1. **构建**：windows/amd64、windows/arm64、darwin/amd64、darwin/arm64，统一
    `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X main.version=<ver>"`。
-2. **元数据校验**：用 `go version -m` 读出每个产物内嵌的 build settings，断言
+2. **元数据校验**：用 `go version -m` 读出每个制品内嵌的 build settings，断言
    `GOOS`/`GOARCH` 与目标一致、`CGO_ENABLED=0`；再按文件头魔数确认格式
    （Windows 是 `MZ`，macOS 是 Mach-O）。
-3. **本机冒烟**：只对"能在这台机器上跑"的产物执行——`-version` 输出、
-   起服务、`/healthz` 200、`/v1/models` 非空、优雅退出。跨平台产物只验构建与元数据，
+3. **本机冒烟**：只对"能在这台机器上跑"的制品执行——`-version` 输出、
+   起服务、`/healthz` 200、`/v1/models` 非空、优雅退出。跨平台制品只验构建与元数据，
    运行时行为留给目标平台（文档里必须写清这条边界）。
 4. **留证**：sha256 + 字节数 + 元数据写成 JSON 与 Markdown 表，供文档引用。
 
@@ -48,7 +48,7 @@ ROOT = layout.ROOT
 SRC = os.path.join(ROOT, "src")
 DIST = layout.DIST
 
-# 目标矩阵：与《设计文档》§11.1 的产物矩阵一一对应（顺序即报告顺序）。
+# 目标矩阵：与《设计文档》§11.1 的制品矩阵一一对应（顺序即报告顺序）。
 TARGETS = [
     ("windows", "amd64", "codefree2api-server.exe"),
     ("windows", "arm64", "codefree2api-server.exe"),
@@ -81,7 +81,7 @@ def run(cmd, cwd=None, env=None, timeout=600):
 
 
 def build_target(go, target_os, arch, name, version):
-    """构建单个目标，返回产物路径。"""
+    """构建单个目标，返回制品路径。"""
     out_dir = layout.bin_dir(target_os, arch)
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, name)
@@ -96,7 +96,7 @@ def build_target(go, target_os, arch, name, version):
 
 
 def sha256_of(path):
-    """算产物摘要，用于发布校验（TC-BLD-05 同源）。"""
+    """算制品摘要，用于发布校验（TC-BLD-05 同源）。"""
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
@@ -117,7 +117,7 @@ def build_settings(go, path):
 
 
 def check_format(path, target_os):
-    """按文件头魔数确认产物格式，防止"四个产物其实是同一个架构"这类事故。"""
+    """按文件头魔数确认制品格式，防止"四个制品其实是同一个架构"这类事故。"""
     with open(path, "rb") as handle:
         head = handle.read(4)
     if target_os == "windows":
@@ -197,9 +197,9 @@ def startup_diag(proc):
 def emulation_prefix(go, target_os, arch):
     """非宿主架构能不能在这台机器上真跑？能跑就给出前缀命令。
 
-    为什么要做这件事：以前"跨平台产物"只验了元数据（文件头、格式、摘要），报告里写
+    为什么要做这件事：以前"跨平台制品"只验了元数据（文件头、格式、摘要），报告里写
     "无法运行"，读的人很容易把它当成"跨平台没测"。实际上 macOS runner 上的
-    **Rosetta 2 可以直接跑 darwin/amd64 产物**——这台机器能跑，只是需要一个前缀。
+    **Rosetta 2 可以直接跑 darwin/amd64 制品**——这台机器能跑，只是需要一个前缀。
     凡是这台机器真能跑的，就不该再记成"无法运行"。
 
     返回 ``(前缀列表, 说明)``；跑不了则 ``(None, 原因)``。原因要能读，因为它会进报告。
@@ -212,19 +212,19 @@ def emulation_prefix(go, target_os, arch):
         # Rosetta 是否真的装了不能靠猜：跑一个系统命令试一次，失败就当没有。
         probe = run(["arch", "-x86_64", "/usr/bin/true"])
         if probe.returncode == 0:
-            return ["arch", "-x86_64"], "Rosetta 2（darwin/amd64 产物跑在 arm64 宿主上）"
-        return None, "宿主是 darwin/arm64，但没有 Rosetta 2，无法运行 darwin/amd64 产物"
+            return ["arch", "-x86_64"], "Rosetta 2（darwin/amd64 制品跑在 arm64 宿主上）"
+        return None, "宿主是 darwin/arm64，但没有 Rosetta 2，无法运行 darwin/amd64 制品"
     if target_os == "darwin" and host_os == "darwin" and host_arch == "amd64" and arch == "arm64":
-        return None, "宿主是 darwin/amd64（Intel），没有运行 darwin/arm64 产物的手段"
+        return None, "宿主是 darwin/amd64（Intel），没有运行 darwin/arm64 制品的手段"
     if target_os == "windows" and host_os == "windows" and arch != host_arch:
-        return None, f"宿主是 windows/{host_arch}，没有运行 windows/{arch} 产物的手段"
-    return None, f"本机是 {host_os}/{host_arch}，无法运行 {target_os}/{arch} 产物"
+        return None, f"宿主是 windows/{host_arch}，没有运行 windows/{arch} 制品的手段"
+    return None, f"本机是 {host_os}/{host_arch}，无法运行 {target_os}/{arch} 制品"
 
 
 def smoke(go, path, target_os, arch):
     """在能运行的目标上冒烟：版本输出、启动、健康、模型、退出。
 
-    非宿主架构先问 `emulation_prefix`：macOS runner 上的 Rosetta 能跑 amd64 产物，
+    非宿主架构先问 `emulation_prefix`：macOS runner 上的 Rosetta 能跑 amd64 制品，
     这种"能跑"必须跑，否则报告里的"无法运行"会掩盖真实的运行时差异（IR-019 的对拍
     就依赖三平台各跑一次）。真跑不了的才记 `skipped` 并写明原因。
     """
@@ -294,9 +294,9 @@ def smoke(go, path, target_os, arch):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="四平台构建矩阵 + 产物元数据校验 + 本机冒烟")
+    parser = argparse.ArgumentParser(description="四平台构建矩阵 + 制品元数据校验 + 本机冒烟")
     parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH 里的 go）")
-    parser.add_argument("--version", default="dev", help="写入产物的版本号（-X main.version）")
+    parser.add_argument("--version", default="dev", help="写入制品的版本号（-X main.version）")
     parser.add_argument("--json", help="把结果写成 JSON（默认 dist/reports/build-matrix.json）")
     parser.add_argument("--markdown", help="把结果写成 Markdown 表（供文档引用）")
     parser.add_argument("--skip-smoke", action="store_true", help="只构建与校验元数据，不启动服务")
@@ -328,7 +328,7 @@ def main():
         if not row["meta_ok"]:
             failures.append(f"{row['target']} 元数据不符：GOOS={row['goos']} GOARCH={row['goarch']} CGO={row['cgo']}")
         if not ok_magic:
-            failures.append(f"{row['target']} 文件头不像 {target_os} 产物（{magic_hex}）")
+            failures.append(f"{row['target']} 文件头不像 {target_os} 制品（{magic_hex}）")
         if row["smoke"].get("ran") and not (
             row["smoke"].get("healthz_ok") and row["smoke"].get("models_ok")
         ):
@@ -361,7 +361,7 @@ def main():
         for item in failures:
             print(f"  ✗ {item}")
         return 1
-    print("\n✓ 四平台产物构建成功，元数据与格式校验通过" +
+    print("\n✓ 四平台制品构建成功，元数据与格式校验通过" +
           ("；本机目标冒烟通过" if any(r["smoke"].get("ran") for r in rows) else "；无本机可运行目标"))
     return 0
 
@@ -371,7 +371,7 @@ def write_markdown(path, report):
     # 生成时间必须写在表里：没有时间戳的"全绿"无法判断是不是三天前的旧报告。
     stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
     lines = [
-        "# 构建矩阵（四平台产物元数据校验）",
+        "# 构建矩阵（四平台制品元数据校验）",
         "",
         f"> 生成于 `{stamp}`；由 `scripts/build/build-matrix.py` 自动生成，勿手改。",
         "> 判据：读 `go version -m` 断言内嵌 GOOS/GOARCH 与 CGO_ENABLED=0，按文件头魔数确认格式，"
@@ -389,7 +389,7 @@ def write_markdown(path, report):
                        f"{row['smoke'].get('shutdown')}")
             how = row["smoke"].get("how") or ""
             if how and how != "本机架构":
-                # 模拟运行必须显式标注：它证明了"产物在这个架构上能跑"，
+                # 模拟运行必须显式标注：它证明了"制品在这个架构上能跑"，
                 # 但不能被读成"宿主原生架构已验证"。
                 runtime = f"通过（{how}）：`/healthz` {row['smoke'].get('healthz_status')}、"                           f"`/v1/models` {row['smoke'].get('models_count')} 条"
 

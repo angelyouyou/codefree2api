@@ -140,7 +140,7 @@ def find_exe():
 
 
 def build_exe(go, workdir):
-    """没有现成产物时现场构建一个。
+    """没有现成制品时现场构建一个。
 
     CI 的 coverage job 拿不到 build job 的 dist（不同 runner、不传 artifact），
     所以这里允许用 `--go` 现场编一份；编不出来就返回 None，让上层记环境跳过。
@@ -239,7 +239,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="用真实浏览器回归控制台")
     ap.add_argument("--exe", default=None, help="网关可执行文件（默认找 dist/bin/<本机平台>）")
     ap.add_argument("--browser", default=None, help="指定浏览器可执行文件")
-    ap.add_argument("--go", default=None, help="没有现成产物时用这个 go 现场构建（可给 go 可执行文件路径）")
+    ap.add_argument("--go", default=None, help="没有现成制品时用这个 go 现场构建（可给 go 可执行文件路径）")
     ap.add_argument("--self-test", action="store_true", help="负向对照：断言检查本身会失败")
     args = ap.parse_args(argv)
 

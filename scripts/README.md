@@ -7,7 +7,7 @@ scripts/
 ├── ci.py               # 一键门禁入口：静态检查 → 单测 → 构建 → 打包 → 冒烟
 ├── layout.py           # 公共布局常量（dist 四桶路径），被所有脚本 import
 ├── gates/              # 静态门禁：只读仓库，失败即停
-├── build/              # 构建与产物矩阵
+├── build/              # 构建与制品矩阵
 ├── release/            # 发布归档与防篡改
 ├── ops/                # 覆盖率统计、平台探针
 └── dev/                # 本机开发入口
@@ -27,7 +27,7 @@ scripts/
 | `check-gofmt.py` | gofmt -l 为空 |
 | `check-shell-portability.py` | bash 5 + GNU 写法在 macOS bash 3.2 上也能跑 |
 | `check-package-boundary.py` | internal 包之间不得循环依赖/越界 import |
-| `check-migration.py` | 换二进制后旧 `data/` 仍可读（用真产物跑导入导出） |
+| `check-migration.py` | 换二进制后旧 `data/` 仍可读（用真制品跑导入导出） |
 | `check-encoding.ps1` | 上面 shell 版的 PowerShell 等价物（Windows runner 用） |
 | `check-console-browser.py` | 控制台首屏真浏览器冒烟（无 Chromium 时退 3 跳过） |
 | `check-darwin-cgo-gating.py` | `.m` 只在 `desktop && cgo` 下参与编译 |
@@ -36,7 +36,7 @@ scripts/
 | `check-firewall.py` | Windows 防火墙规则真建/回读/删净（需提权，CI 专用） |
 | `check-inno-installer.py` | Inno Setup 脚本语义与编译器版本 |
 | `check-macos-bundle.py` | `.app` 结构 7 项断言 + 负向对照 |
-| `check-package-smoke.py` | 打包产物启动冒烟 |
+| `check-package-smoke.py` | 打包制品启动冒烟 |
 | `check-pe-imports.py` | Windows exe 只依赖系统 DLL |
 | `check-platform-parity.py` | Windows/macOS 两侧 TC 快照逐条对拍 |
 | `check-soak.py` | 长跑/泄漏探针 |
@@ -45,12 +45,12 @@ scripts/
 
 约定：会"读现场再判断"的关键门禁都配负向对照（`--self-test`），坏样本必须被报出来，否则门禁本身没被验证过。
 
-## build/ —— 构建与产物
+## build/ —— 构建与制品
 
 | 脚本 | 用途 |
 |---|---|
 | `build-matrix.py` | 四平台交叉编译 + 元数据校验 + 本机冒烟 + `docs/reports/build-matrix.md` |
-| `hostbin.py` | 当前平台产物路径（供冒烟步骤定位） |
+| `hostbin.py` | 当前平台制品路径（供冒烟步骤定位） |
 | `gen-icons.py` | 从 SVG 生成 `.ico` / `.icns` / `.syso` 所需图标 |
 
 ## release/ —— 发布

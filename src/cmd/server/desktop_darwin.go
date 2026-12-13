@@ -9,7 +9,7 @@
 //
 // 本文件只在 `-tags desktop` + GOOS=darwin 且 CGO_ENABLED=1 时参与编译；
 // 其余组合（CLI 版、Windows 托盘、CI 的纯交叉编译）仍然落到 desktop_stub.go，
-// 因此 CLI 产物字节不受影响。
+// 因此 CLI 制品字节不受影响。
 //
 //go:build desktop && darwin
 
@@ -298,7 +298,7 @@ func cfMacRebuildMenu() {
 	}
 }
 
-// desktopNeedsMainThread 说明桌面外壳是否**必须**在进程主线程上跑。
+// desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。
 // AppKit 只能用在主线程；`runtime.LockOSThread` 只能"钉住当前线程"，从 goroutine 里钉住的
 // 并不是主线程——第一次真跑就是这样崩的（NSException → SIGABRT，栈里是
 // cf_macos_status_item_create 从 run() 的 goroutine 里被调用）。

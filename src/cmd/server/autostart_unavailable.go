@@ -1,4 +1,4 @@
-// autostart_unavailable.go 是没有桌面外壳、也没有 macOS launchd 的构建里的自启实现。
+// autostart_unavailable.go 是没有桌面端、也没有 macOS launchd 的构建里的自启实现。
 //
 // 覆盖范围：Windows 无 `-tags desktop`（命令行版），以及所有非交付平台（含 Linux）。
 // 这些形态没有"托盘菜单可以勾"，自启就明确报不支持——比悄悄返回 nil 好得多：

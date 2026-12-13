@@ -435,7 +435,7 @@ def main(argv=None):
         return 3
 
     target = args.dmg or os.path.join(ROOT, "dist", "out")
-    # 允许传目录：CI 里产物文件名带版本号，传 dist/release 比拼通配符稳。
+    # 允许传目录：CI 里制品文件名带版本号，传 dist/release 比拼通配符稳。
     if os.path.isdir(target):
         candidates = [
             os.path.join(target, name)

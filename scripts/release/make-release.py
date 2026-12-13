@@ -6,7 +6,7 @@
 1. **命名可读**：`codefree2api_<版本>_windows_amd64.zip`，而不是 `dist/bin/windows-amd64/server.exe`；
 2. **归档内自带说明**：包内放 README，避免用户对着一个 exe 猜怎么用；
 3. **可校验**：`checksums.txt` 用 `sha256sum -c` / `shasum -a 256 -c` 都能验，且**四平台条目齐全**
-   （`TC-BLD-05` 的验收条件就是"sha256 与产物一致、四平台条目齐全"）。
+   （`TC-BLD-05` 的验收条件就是"sha256 与制品一致、四平台条目齐全"）。
 
 最后一步不是"写完就完事"：脚本会把每个归档**重新打开、解出二进制、重算 sha256**，再独立解析
 `checksums.txt` 复核一遍，任何不一致都让脚本以非零退出——否则发布页上的摘要就是自说自话。
@@ -66,7 +66,7 @@ def sha256_file(path):
 
 
 def os_label(target_os):
-    """产物名里的 OS 标签：对外统一 macos，不用 Go 的 darwin 混着写。"""
+    """制品名里的 OS 标签：对外统一 macos，不用 Go 的 darwin 混着写。"""
     return "macos" if target_os == "darwin" else target_os
 
 
@@ -161,7 +161,7 @@ def verify_checksums(checksums_path, out_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="四平台发布打包 + checksums")
-    parser.add_argument("--version", required=True, help="发布版本号（写入产物与文件名）")
+    parser.add_argument("--version", required=True, help="发布版本号（写入制品与文件名）")
     parser.add_argument("--go", help="go 可执行文件路径（默认用 PATH）")
     parser.add_argument("--out", default=layout.OUT, help="输出目录（默认 dist/release）")
     args = parser.parse_args()
@@ -212,7 +212,7 @@ def main():
         inner_digest = hashlib.sha256(payload).hexdigest()
         binary_digest = sha256_file(binary)
         if inner_digest != binary_digest:
-            raise SystemExit(f"{os.path.basename(archive)} 内二进制与构建产物不一致")
+            raise SystemExit(f"{os.path.basename(archive)} 内二进制与构建制品不一致")
         manifest["files"].append({
             "archive": os.path.basename(archive),
             "archive_sha256": sha256_file(archive),

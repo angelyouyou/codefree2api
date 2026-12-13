@@ -1,11 +1,11 @@
-r"""hostbin.py —— 打印本机网关产物路径，给 bash 步骤用。
+r"""hostbin.py —— 打印本机网关制品路径，给 bash 步骤用。
 
-CI 与脚本里曾经这样找本机产物：
+CI 与脚本里曾经这样找本机制品：
 
     bin="dist/host/codefree2api-server"
     [ -f "$bin.exe" ] && bin="$bin.exe"
 
-`dist/host` 是一个"按角色"命名的目录，与构建矩阵按 `goos-goarch` 命名的产物不同步，
+`dist/host` 是一个"按角色"命名的目录，与构建矩阵按 `goos-goarch` 命名的制品不同步，
 等于把同一个二进制存两遍。现在只有一种口径，来自 scripts/layout.py：
 
     bin=$(python scripts/build/hostbin.py)

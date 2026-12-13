@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""打包产物冒烟：验证"发出去的那个 zip"，而不是 build 目录里的中间产物。
+"""打包制品冒烟：验证"发出去的那个 zip"，而不是 build 目录里的中间制品。
 
 为什么单独有这个脚本：`packaging/windows/package.ps1` 只能证明"包的结构对"（PE 子系统、
 条目数、摘要）。它证明不了包里的 exe 真能跑、自启配置真能落盘、launchd/plist 真能被解析。
@@ -280,7 +280,7 @@ def check_logon_script(rep, script_path, exe, data_dir):
     flat = body.replace("\r\n", " | ").replace("\n", " | ")
     rep.check("自启脚本含 start 且带 -desktop", "start" in body and "-desktop" in body, flat[:120])
 
-    # 从 .cmd 里把 exe 路径解析出来，确认它指向的就是本次检查的产物
+    # 从 .cmd 里把 exe 路径解析出来，确认它指向的就是本次检查的制品
     match = re.search(r'start\s+""\s+"([^"]+)"', body)
     script_exe = match.group(1) if match else None
     rep.check("自启脚本指向包内这个 exe", script_exe is not None and os.path.normcase(script_exe) == os.path.normcase(exe), str(script_exe))
@@ -531,7 +531,7 @@ def scheduled_task_exists():
 
     为什么要问这个：自启有两条落地路径——有权限时注册计划任务，被拒绝时退回"启动"
     文件夹里的 .cmd。冒烟原来只认后者，在 GitHub 的 Windows runner 上（schtasks 成功）
-    就假红成"没有产物"。
+    就假红成"没有制品"。
     """
     try:
         proc = subprocess.run(
@@ -553,7 +553,7 @@ def kill_pid(pid):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="打包产物冒烟（只支持 Windows）")
+    ap = argparse.ArgumentParser(description="打包制品冒烟（只支持 Windows）")
     ap.add_argument("--zip", help="要检查的 zip 路径（默认 dist/release 里最新的 _desktop.zip）")
     ap.add_argument("--port", type=int, default=7392, help="起服务用的端口（默认 7392）")
     ap.add_argument("--skip-autostart", action="store_true", help="跳过自启开关（不写用户启动文件夹）")
@@ -674,7 +674,7 @@ def main():
             script_ok = os.path.exists(startup)
             task_ok = scheduled_task_exists()
             rep.check(
-                "开启后系统里有产物（启动脚本或计划任务）",
+                "开启后系统里有制品（启动脚本或计划任务）",
                 script_ok or task_ok,
                 "脚本=%s 计划任务=%s" % (script_ok, task_ok),
             )

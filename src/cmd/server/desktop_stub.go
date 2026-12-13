@@ -1,4 +1,4 @@
-// desktop_stub.go 是"没有 GUI 的构建"里的桌面外壳实现（空实现）。
+// desktop_stub.go 是"没有 GUI 的构建"里的桌面端实现（空实现）。
 //
 // 之所以要这个文件而不是在每个调用点写 nil 判断：形态 A（`CGO_ENABLED=0` 交叉编译、
 // 无桌面环境、CI、容器）是**一等公民**，它必须能完整编译、完整跑通，只是菜单不出现。
@@ -10,7 +10,7 @@
 // 显式降级比给一个"编不过"的构建更有用。
 //
 // 自启不在此文件：它不需要 AppKit。macOS 的真实现见 autostart_darwin.go（plist +
-// launchctl），其余无桌面外壳的构建见 autostart_unavailable.go。
+// launchctl），其余无桌面端的构建见 autostart_unavailable.go。
 //
 //go:build !((desktop && windows) || (desktop && darwin && cgo))
 
@@ -43,6 +43,6 @@ func (s *stubDesktop) SetAutostart(_ bool) {}
 // openInBrowser 在无 GUI 构建里是空实现（形态 A 没有菜单可点）。
 func openInBrowser(_ string) {}
 
-// desktopNeedsMainThread 说明桌面外壳是否**必须**在进程主线程上跑。
+// desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。
 // 无 GUI 的构建里没有窗口系统，Run 立刻返回，主线程归属无所谓。
 const desktopNeedsMainThread = false

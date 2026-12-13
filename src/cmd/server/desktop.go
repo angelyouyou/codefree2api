@@ -1,6 +1,6 @@
-// desktop.go 定义桌面外壳（托盘 / 菜单栏）的接口与运行参数。
+// desktop.go 定义桌面端（托盘 / 菜单栏）的接口与运行参数。
 //
-// 形态 A（纯服务）与形态 B（桌面外壳）共用同一份业务代码，差别只在这层：
+// 形态 A（纯服务）与形态 B（桌面端）共用同一份业务代码，差别只在这层：
 // 形态 B 会额外起一个 GUI 事件循环，退出、自启、打开控制台都从菜单触发。
 // 因此接口刻意做得很小——GUI 代码最容易失控，能不管业务就不管业务。
 package main
@@ -18,8 +18,8 @@ import (
 	"codefree2api/internal/platform"
 )
 
-// errDesktopUnavailable 表示当前构建不含桌面外壳，自启等 GUI 操作无法执行。
-var errDesktopUnavailable = errors.New("当前构建不含桌面外壳（Windows 需 -tags desktop）")
+// errDesktopUnavailable 表示当前构建不含桌面端，自启等 GUI 操作无法执行。
+var errDesktopUnavailable = errors.New("当前构建不含桌面端（Windows 需 -tags desktop）")
 
 // desktopConfig 是外壳的启动参数，全部由 run 在监听成功后填充。
 type desktopConfig struct {
@@ -37,7 +37,7 @@ type desktopConfig struct {
 	Version string
 }
 
-// desktopShell 是桌面外壳的最小接口。
+// desktopShell 是桌面端的最小接口。
 //
 // Run 必须阻塞到 ctx 结束或用户选择退出；实现方不得在 Run 里做业务初始化，
 // 也不得因为 GUI 失败而让整个进程退出——服务本身比图标重要。
@@ -76,7 +76,7 @@ func menuFor(cfg desktopConfig, authStatus string, autostart bool) desktop.Menu 
 	return desktop.BuildMenu(cfg.ConsoleURL, cfg.LogPath, authStatus, autostart)
 }
 
-// 桌面外壳自检的退出码。单独定义在不带构建标签的文件里，是因为三个平台都要用：
+// 桌面端自检的退出码。单独定义在不带构建标签的文件里，是因为三个平台都要用：
 // Windows 托盘返回 0/1，其他平台返回 3（不支持），调用方据此区分"通过/失败/跳过"。
 //
 // 3 必须独立于 1：环境本身不具备条件（服务/Session 0、无通知区域、非 Windows）时，
@@ -105,7 +105,7 @@ const autostartLaunchArg = "-desktop"
 
 // desktopModeRequested 判断用户是否显式要求桌面形态（`-desktop` / `--desktop`）。
 //
-// 用途只有一个：在**没有桌面外壳的构建**里给出明确提示。否则 macOS 用户双击 .app、
+// 用途只有一个：在**没有桌面端的构建**里给出明确提示。否则 macOS 用户双击 .app、
 // 或有人带着 -desktop 跑无标签构建时，会以为"托盘在后台"，其实什么都没有。
 func desktopModeRequested(args []string) bool {
 	for _, arg := range args {

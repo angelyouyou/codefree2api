@@ -105,7 +105,7 @@ class Step:
         self.note = note
         self.env = env or {}
         # exit3_skip 把"退出码 3"当成环境跳过。仓库里所有 check-*.py 对"这台机器验不了"
-        # 都用 3 表达（没有浏览器、没有待查产物…），门禁里必须映射成跳过而不是失败，
+        # 都用 3 表达（没有浏览器、没有待查制品…），门禁里必须映射成跳过而不是失败，
         # 否则换一台机器跑 CI 就会红一片"未装 Chrome"这种与代码无关的东西。
         self.exit3_skip = exit3_skip
 
@@ -345,9 +345,9 @@ def build_steps(args, go, bash, py):
         )
     )
 
-    # —— PE 导入表：证明产物不依赖 VC 运行库 ——
+    # —— PE 导入表：证明制品不依赖 VC 运行库 ——
     # 干净机器上「解压即用」有一半取决于这一点：Go 静态链接理论上不碰 MSVC 运行库，
-    # 但一旦有人引入 cgo 或外部链接模式，产物就会在没装 VC++ Redistributable 的机器上
+    # 但一旦有人引入 cgo 或外部链接模式，制品就会在没装 VC++ Redistributable 的机器上
     # 报「缺少 VCRUNTIME140.dll」。这种失败只发生在用户机器上，CI 里没人看得见，
     # 所以按 PE 规范把导入表读出来逐个核对。纯 Python 解析，任何平台都能跑。
     add(
@@ -379,7 +379,7 @@ def build_steps(args, go, bash, py):
     add(
         Step(
             "hostbin",
-            "构建本机目标产物（黑盒探测用）",
+            "构建本机目标制品（黑盒探测用）",
             [go, "build", "-trimpath", "-o", host_bin, "./cmd/server"],
             cwd=os.path.join(ROOT, "src"),
         )
@@ -391,7 +391,7 @@ def build_steps(args, go, bash, py):
             "probe",
             "平台黑盒探测（未授权路径矩阵 → dist/reports/parity/probe-<平台>.json）",
             [py, "scripts/ops/probe-platform.py", "--bin", host_bin],
-            note="需要上一步先构建本机产物",
+            note="需要上一步先构建本机制品",
         )
     )
     add(
@@ -425,7 +425,7 @@ def build_steps(args, go, bash, py):
             "长跑与留档清理（本地假上游施压 + 168h/1s 对照）",
             [py, "scripts/gates/check-soak.py", "--bin", host_bin, "--duration", "20",
              "--rps", "40", "--concurrency", "6"],
-            note="需要上一步先构建本机产物",
+            note="需要上一步先构建本机制品",
         )
     )
 
@@ -593,7 +593,7 @@ def build_steps(args, go, bash, py):
         )
     )
 
-    # —— 冒烟：只对"这台机器能跑"的产物做，跨平台产物上面已验过元数据 ——
+    # —— 冒烟：只对"这台机器能跑"的制品做，跨平台制品上面已验过元数据 ——
     add(
         Step(
             "smoke",
@@ -626,13 +626,13 @@ def platform_notes():
     """把"本机验不了什么"写成明话，免得把交叉编译当成跨平台验证。"""
     lines = []
     if IS_WIN:
-        lines.append("macOS 产物：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0 的结构样本），**运行时未执行**。")
+        lines.append("macOS 制品：本机只验了构建与元数据（Mach-O、GOOS/GOARCH、CGO=0 的结构样本），**运行时未执行**。")
         lines.append("macOS 运行时（菜单栏、open、真机安装、.app/DMG）必须在 macOS 上跑同一条命令复核。")
     elif IS_MAC:
-        lines.append("Windows 产物：本机只验了构建与元数据（PE、GOOS/GOARCH、CGO=0），**运行时未执行**。")
+        lines.append("Windows 制品：本机只验了构建与元数据（PE、GOOS/GOARCH、CGO=0），**运行时未执行**。")
         lines.append("Windows 运行时（托盘、-H windowsgui、桌面包冒烟）必须在 Windows 上跑同一条命令复核。")
     else:
-        lines.append("本机（非交付平台）不受支持：Linux 既无打包产物也不进 CI（ADR-0005）。")
+        lines.append("本机（非交付平台）不受支持：Linux 既无打包制品也不进 CI（ADR-0005）。")
     lines.append("macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），"
                  "真机 launchctl 与登录触发未验。")
     lines.append("macOS 菜单栏（AppKit/NSStatusItem）**已实现**（src/cmd/server/desktop_darwin.go/.m/.h），"
@@ -654,7 +654,7 @@ def platform_notes():
 
 def main():
     parser = argparse.ArgumentParser(description="一键构建与测试（Windows / macOS）")
-    parser.add_argument("--version", default="dev", help="写入产物的版本号（默认 dev）")
+    parser.add_argument("--version", default="dev", help="写入制品的版本号（默认 dev）")
     parser.add_argument("--go", help="go 可执行文件路径（默认 PATH 里的 go）")
     parser.add_argument("--quick", action="store_true", help="只跑静态检查与单测")
     parser.add_argument("--race", action="store_true", help="单测加 -race（需要 cgo 与 C 编译器）")
@@ -795,7 +795,7 @@ def write_markdown(path, report):
             report["total_seconds"],
         ),
         "",
-        "跳过＝当前平台无法执行（跨平台产物只验元数据），不是失败；边界见文末。",
+        "跳过＝当前平台无法执行（跨平台制品只验元数据），不是失败；边界见文末。",
         "",
     ]
     footer = ["", "## 平台边界", ""] + ["- " + line for line in platform_notes()] + [""]

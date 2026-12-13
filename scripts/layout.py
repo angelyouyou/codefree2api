@@ -1,9 +1,9 @@
-"""layout.py —— dist/ 分桶的唯一定义。scripts/ 下的 Python 工具都从这里取产物路径。
+"""layout.py —— dist/ 分桶的唯一定义。scripts/ 下的 Python 工具都从这里取制品路径。
 
-产物根只有一个 `dist/`，四桶按"轴"分，不再按调用者心情拼：
+制品根只有一个 `dist/`，四桶按"轴"分，不再按调用者心情拼：
 
     dist/
-    ├── bin/<goos>-<goarch>/   编译产物（codefree2api-server[.exe] 等）
+    ├── bin/<goos>-<goarch>/   编译制品（codefree2api-server[.exe] 等）
     ├── staging/               中间物（macOS .app 装配、迁移快照、win-package 暂存）
     ├── reports/               机器可读结果（matrix / ci / parity / migration）
     └── release/               可交付件（zip / dmg / checksums / manifest）
@@ -27,7 +27,7 @@ STAGE = os.path.join(DIST, "staging")
 REPORT = os.path.join(DIST, "reports")
 OUT = os.path.join(DIST, "release")
 
-# module 名到 Go 风格的映射：产物目录名必须与 `go env GOOS/GOARCH` 一致，
+# module 名到 Go 风格的映射：制品目录名必须与 `go env GOOS/GOARCH` 一致，
 # 否则 make 写的路径和脚本找的路径会各说各话。
 _ARCH_ALIASES = {
     "x86_64": "amd64",
@@ -49,7 +49,7 @@ def host_os():
 
 
 def host_arch():
-    """本机 GOARCH 风格的名字（arm64 / amd64），用于拼产物目录。"""
+    """本机 GOARCH 风格的名字（arm64 / amd64），用于拼制品目录。"""
     return _ARCH_ALIASES.get(platform.machine().lower(), platform.machine().lower())
 
 
@@ -64,7 +64,7 @@ def server_name(goos=None):
 
 
 def host_bin():
-    """本机 CLI 产物路径（dist/bin/<本机平台>/codefree2api-server[.exe]）。"""
+    """本机 CLI 制品路径（dist/bin/<本机平台>/codefree2api-server[.exe]）。"""
     return os.path.join(bin_dir(), server_name())
 
 

@@ -53,7 +53,7 @@ func TestMaybeRunDesktopSelfTest_Ignored(t *testing.T) {
 
 // TestDesktopModeRequested 覆盖 `-desktop` 的各种写法。
 //
-// 它决定"没有桌面外壳的构建要不要提示用户"，写错会静默——正是本轮修掉的
+// 它决定"没有桌面端的构建要不要提示用户"，写错会静默——正是本轮修掉的
 // "自启命令带 -desktop 但参数不存在" 那类问题的邻居。
 func TestDesktopModeRequested(t *testing.T) {
 	cases := []struct {

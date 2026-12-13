@@ -6,7 +6,7 @@
 //
 //	.ico → RT_ICON + RT_GROUP_ICON 资源树 → 一个 `.rsrc` 段 → COFF 目标文件
 //
-// 形状对齐 windres 的产物而不是自创：段头 + 一个段符号（含 aux 段定义）+ 数据项里的
+// 形状对齐 windres 的制品而不是自创：段头 + 一个段符号（含 aux 段定义）+ 数据项里的
 // `OffsetToData` 用 ADDR32NB 重定位。最后这点是关键——资源目录里存的是**最终映像的 RVA**，
 // 而 `.rsrc` 落在哪个 RVA 要等链接才知道，所以那一格必须在链接期由重定位填。
 //
@@ -72,8 +72,8 @@ const (
 
 	// resourceSubdirFlag 是目录项偏移的最高位：置 1 表示指向子目录而不是数据项。
 	resourceSubdirFlag = 0x80000000
-	// resourceDirMajorVersion 是资源目录版本号。windres 产物用 4；资源管理器不校验它，
-	// 但保持与原版一致能让"重新生成的 .syso"与已提交产物逐字节可比。
+	// resourceDirMajorVersion 是资源目录版本号。windres 制品用 4；资源管理器不校验它，
+	// 但保持与原版一致能让"重新生成的 .syso"与已提交制品逐字节可比。
 	resourceDirMajorVersion = 4
 	// icoMaxDimension 是 ICO 目录项能表达的边长上限；目录项只留 1 字节，256 写 0。
 	icoMaxDimension = 256

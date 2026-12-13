@@ -5,7 +5,7 @@
 为什么值得单独一个脚本：`packaging/windows/package.ps1` 能证明包结构对、`check-exe-icon.py`
 能证明图标进去了，但都证明不了「这台干净机器上能不能跑」——Go 静态链接理论上不依赖
 MSVC 运行库，可一旦有人加了 cgo、或用 `-linkmode=external` 链接了带 CRT 的库，
-产物就会在没装 VC++ Redistributable 的机器上直接报「缺少 VCRUNTIME140.dll」。
+制品就会在没装 VC++ Redistributable 的机器上直接报「缺少 VCRUNTIME140.dll」。
 那种失败只在**用户机器**上出现，CI 里不会有任何人发现，所以这里按 PE 规范把导入表读出来。
 
 检查规则：
@@ -208,7 +208,7 @@ class Report:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="检查 Windows 产物的 PE 导入表")
+    ap = argparse.ArgumentParser(description="检查 Windows 制品的 PE 导入表")
     ap.add_argument("--exe", action="append", default=[], help="要检查的 PE（可重复）")
     ap.add_argument(
         "--negative-control",

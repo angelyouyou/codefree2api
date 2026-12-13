@@ -90,7 +90,7 @@ def rule_snapshot(display_name):
 
 def main():
     parser = argparse.ArgumentParser(description="TC-SEC-04 防火墙入站规则机器验证")
-    parser.add_argument("--bin", help="网关产物路径（缺省 dist/bin/<本机平台> 下的产物）")
+    parser.add_argument("--bin", help="网关制品路径（缺省 dist/bin/<本机平台> 下的制品）")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口")
     args = parser.parse_args()
 
@@ -100,7 +100,7 @@ def main():
 
     binary = args.bin or layout.host_bin()
     if not os.path.exists(binary):
-        print("找不到产物：%s（先构建本机目标）" % binary)
+        print("找不到制品：%s（先构建本机目标）" % binary)
         return 3
 
     proc = run([binary, "-print-firewall-command", "-listen-addr", "0.0.0.0:%d" % args.port])

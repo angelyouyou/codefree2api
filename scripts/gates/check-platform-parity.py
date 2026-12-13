@@ -241,7 +241,7 @@ def main():
           f"{', '.join(sorted(snapshots)) or '（无）'} / {', '.join(sorted(probes)) or '（无）'}")
 
     if len(snapshots) < 2:
-        print("本机只有一份（或没有）TC 快照，跨平台对拍需要至少两个平台的产物——"
+        print("本机只有一份（或没有）TC 快照，跨平台对拍需要至少两个平台的制品——"
               "这是\"这台机器验不了\"，不是失败。")
         return 3
 

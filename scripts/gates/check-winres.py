@@ -9,7 +9,7 @@
   2. **链接后真的进去了**：拿构建矩阵产出的 exe，按 PE 规范走一遍资源目录，把每张 RT_ICON
      的字节与源 .ico 对比。`.syso` 里布局对、但链接器把段放错位置这类问题只有这一步能抓到。
 
-exe 不存在时（比如只跑了 `--quick`）会现场构建一份临时产物，慢一点但结论一致。
+exe 不存在时（比如只跑了 `--quick`）会现场构建一份临时制品，慢一点但结论一致。
 
 用法：
     python scripts/gates/check-winres.py                    # 默认查 dist/bin/windows-{amd64,arm64}
@@ -69,7 +69,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--go", default=os.environ.get("GO", "go"))
-    ap.add_argument("--exe", action="append", default=[], help="要检查的 exe（默认取 dist 产物）")
+    ap.add_argument("--exe", action="append", default=[], help="要检查的 exe（默认取 dist 制品）")
     args = ap.parse_args()
 
     checker = load_checker()
@@ -80,7 +80,7 @@ def main():
     missing = [p for p in exes if not os.path.exists(p)]
     if missing:
         arch = [os.path.basename(os.path.dirname(p)).split("-")[-1] for p in missing]
-        print("   未找到 %d 个 dist 产物，改为现场构建：%s" % (len(missing), ", ".join(arch)))
+        print("   未找到 %d 个 dist 制品，改为现场构建：%s" % (len(missing), ", ".join(arch)))
         for a in arch:
             total += checker.build_and_check(a, args.go)
     else:

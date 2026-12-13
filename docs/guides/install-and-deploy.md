@@ -13,7 +13,7 @@
 
 ## 1. 交付物在哪儿
 
-全部产物在本仓库的 `dist/release/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
+全部制品在本仓库的 `dist/release/` 下（仓库私有，**没有上传到任何分发服务器**——安装包怎么发、
 发给谁，目前还没有定渠道）：
 
 | 文件 | 形态 | 平台 | 大小 | 状态 |
@@ -34,7 +34,7 @@
 > 安装包写 `desktop_setup`。`checksums.txt` 覆盖 `dist/release/` 下全部发布物（含 DMG 与桌面包）。
 
 > **Windows 桌面版有两个架构**：`amd64` 与 `arm64`（后者给骁龙 X 这类 ARM 机器）。两者都是
-> `-tags desktop -H windowsgui` 产物，打包脚本会回读 PE 头断言「机器类型对、子系统是 GUI」；
+> `-tags desktop -H windowsgui` 制品，打包脚本会回读 PE 头断言「机器类型对、子系统是 GUI」；
 > 区别只在本机（x64）只能实跑 amd64 那份，arm64 那份靠 PE 头证明没打错架构。
 >
 > **macOS 的 `.app`（含菜单栏）与 DMG 需在 Mac 上打包**（`hdiutil`/`codesign`；菜单栏是 AppKit + CGO）。
@@ -271,7 +271,7 @@ curl.exe -fsS http://127.0.0.1:7864/setup.ps1 -o setup.ps1; .\setup.ps1
 | 形态 | 怎么开 | 落地形式 | 状态 |
 |---|---|---|---|
 | Windows 桌面版 | 托盘勾选「开机自动启动」，或 `codefree2api-server.exe -apply-autostart on`，或包内 `install-autostart.cmd` | 先试计划任务 `codefree2api`（登录触发）；被拒则写「启动」文件夹 `codefree2api.cmd` | 已实测（本机普通用户即走兜底路径） |
-| Windows 命令行版 | `-apply-autostart` **不可用**（无桌面外壳，退出码 2） | 自己建登录计划任务，见下 | 不支持 |
+| Windows 命令行版 | `-apply-autostart` **不可用**（无桌面端，退出码 2） | 自己建登录计划任务，见下 | 不支持 |
 | macOS 命令行版 | `./codefree2api-server -apply-autostart on`（或包内 `bash install-autostart.sh`，等价） | `~/Library/LaunchAgents/com.codefree2api.agent.plist` + `launchctl load -w` | 逻辑已单测（8 例，含幂等/失败保留/状态判定）；**launchctl 真机未验** |
 | macOS `.app` | `bash install-autostart.sh /Applications/CodeFree\ 2API.app` | 同上 | 同上（`.app` 本身也需 Mac 才能产出） |
 
@@ -280,7 +280,7 @@ curl.exe -fsS http://127.0.0.1:7864/setup.ps1 -o setup.ps1; .\setup.ps1
 > （无构建标签），因此能在开发机（Windows）上把 8 个分支跑完；真机只剩"launchctl 认不认这份 plist"。
 > 随包的 `install-autostart.sh` 现在只是这条命令的包装，不再自己拼 XML（避免两份配置漂移）。
 >
-> **Windows 命令行版仍然不支持**：它没有桌面外壳，也没有 launchd 那样的"配置即生效"机制，
+> **Windows 命令行版仍然不支持**：它没有桌面端，也没有 launchd 那样的"配置即生效"机制，
 > `-apply-autostart` 会明确报错并以退出码 2 结束。
 
 Windows 命令行版想要自启，就自己建一条登录任务（**注意引号**）：
@@ -405,7 +405,7 @@ python3 scripts/release/make-release.py --version 1.34.0 --out dist/release
 python3 scripts/ci.py --with-release          # 一条命令跑完全套并重打归档
 ```
 
-`make-release.py` 打完会做三件事：重新打开每个归档、解出二进制重算 sha256 与构建产物比对；
+`make-release.py` 打完会做三件事：重新打开每个归档、解出二进制重算 sha256 与构建制品比对；
 独立解析 `checksums.txt` 逐条复核；篡改一个字节必须被验出。
 
 ---

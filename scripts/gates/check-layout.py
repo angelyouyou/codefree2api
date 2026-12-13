@@ -6,7 +6,7 @@
 根下的 `dist/*.json`），三份目录文档各抄一份树，抄完就过期——代码没错、测试全绿，
 但新人按文档找不到东西。这个脚本把"文档里写的布局"变成可执行的断言：
 
-1. **四桶存在性**：`dist/` 下只允许 `bin/ staging/ reports/ release/` 四个目录（产物树在
+1. **四桶存在性**：`dist/` 下只允许 `bin/ staging/ reports/ release/` 四个目录（制品树在
    仓库里不存在，所以这一条只在跑过构建时有约束力）；
 2. **必备路径**：Windows 安装包脚本在 `packaging/windows/`、目标机自启/配置在
    `deploy/windows/`、报告在 `docs/reports/`、前端测试只有
@@ -72,7 +72,7 @@ REQUIRED = [
 
 # 禁用路径：旧布局/旧归属，出现即失败。
 FORBIDDEN_PATHS = [
-    "build",                 # 打包脚本目录已改名 packaging/，避免被误读成构建中间产物
+    "build",                 # 打包脚本目录已改名 packaging/，避免被误读成构建中间制品
     "deploy/linux",          # Linux 不是交付平台（ADR-0005）
     "tests/ui",              # 已并入 tests/console
     "tests/go.mod",          # 测试不再有独立 module（ADR-0006）
@@ -192,7 +192,7 @@ def check_buckets(root, fails):
     dist = os.path.join(root, "dist")
     if not os.path.isdir(dist):
         return 0
-    # Finder / 资源管理器在目录里顺手扔的元数据文件不算产物，也不是谁"放错了桶"——
+    # Finder / 资源管理器在目录里顺手扔的元数据文件不算制品，也不是谁"放错了桶"——
     # 它们由 .gitignore 兜住，这里若报出来只会让人删一个又冒一个。
     junk = {".DS_Store", "Thumbs.db", "desktop.ini"}
     checked = 0
@@ -339,7 +339,7 @@ def main():
         print("\n布局权威定义见 docs/design/workspace-layout.md §2；"
               "路径常量见 scripts/layout.py。")
         return 1
-    print("✓ 布局守卫通过：%d 条必备路径齐全、%d 条禁用路径未复活、%d 个产物目录合规、%d 处旧字样"
+    print("✓ 布局守卫通过：%d 条必备路径齐全、%d 条禁用路径未复活、%d 个制品目录合规、%d 处旧字样"
           % (len(REQUIRED), len(FORBIDDEN_PATHS), buckets, hits))
     return 0
 

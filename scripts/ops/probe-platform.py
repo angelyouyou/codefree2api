@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""在一个已构建好的本机产物上跑固定的黑盒请求矩阵，产出可跨平台对拍的快照。
+"""在一个已构建好的本机制品上跑固定的黑盒请求矩阵，产出可跨平台对拍的快照。
 
 为什么要单独一层：`tests/diff/probe.py` 只会"对着某个地址取事实"，它不知道
 怎么起服务、怎么挑端口、怎么等 `/healthz`。跨平台对拍需要**同一份矩阵、同一个流程**
@@ -76,14 +76,14 @@ def list_models(base):
 
 def main():
     parser = argparse.ArgumentParser(description="跨平台黑盒探测快照")
-    parser.add_argument("--bin", required=True, help="本机构建出的 server 产物路径")
+    parser.add_argument("--bin", required=True, help="本机构建出的 server 制品路径")
     parser.add_argument("--out", help="输出 JSON；缺省 dist/reports/parity/probe-<system>.json")
     parser.add_argument("--python", default=sys.executable, help="运行 probe.py 的解释器")
     args = parser.parse_args()
 
     binary = os.path.abspath(args.bin)
     if not os.path.exists(binary):
-        print("找不到产物：%s（先构建本机目标）" % binary)
+        print("找不到制品：%s（先构建本机目标）" % binary)
         return 3
     label = platform.system().lower()
     out = args.out or os.path.join(layout.parity_dir(), "probe-%s.json" % label)
@@ -131,7 +131,7 @@ def main():
             proc.kill()
             exit_code = proc.wait(timeout=10)
     # 优雅退出是 SR-013-01 的一部分：Windows 上 terminate 等于强杀、退出码不可断言，
-    # POSIX 上 SIGTERM 必须回 0——回不去就说明信号处理没接好，产物在这台机器上"跑得起来
+    # POSIX 上 SIGTERM 必须回 0——回不去就说明信号处理没接好，制品在这台机器上"跑得起来
     # 但停不下来"。
     runtime["exit_code"] = exit_code
     if os.name == "nt":

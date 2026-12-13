@@ -17,14 +17,14 @@
 
 | # | 原则 | 落地 |
 |---|---|---|
-| P1 | **单一代码库、双平台产物** | 一个 Go module，`GOOS/GOARCH` 决定产物；不建 `-mac`/`-win` 分叉 |
-| P2 | **源码集中一个目录** | 全部 Go 源码与前端源码在 `src/`；根目录只留文档、构建、部署、脚本、测试、产物 |
+| P1 | **单一代码库、双平台制品** | 一个 Go module，`GOOS/GOARCH` 决定制品；不建 `-mac`/`-win` 分叉 |
+| P2 | **源码集中一个目录** | 全部 Go 源码与前端源码在 `src/`；根目录只留文档、构建、部署、脚本、测试、制品 |
 | P3 | **平台差异只允许三处** | ① `src/cmd/server/*_windows.go`、`*_darwin.go`（构建标签）；② `src/internal/platform/`；③ `packaging/`、`deploy/`、Makefile |
 | P4 | **核心逻辑零平台依赖** | `src/internal/{api,model,store,upstream,config}` 禁止 import Windows/Cocoa 相关包 |
 | P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
 | P6 | **前端无独立构建链** | `src/web/console/` 纯静态 + `go:embed`，无 npm/打包器 |
 | P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
-| P8 | **产物只有一个根、四个目录** | `dist/{bin,staging,reports,release}`，见 §3；`dist/` 整体入库忽略 |
+| P8 | **制品只有一个根、四个目录** | `dist/{bin,staging,reports,release}`，见 §3；`dist/` 整体入库忽略 |
 | P9 | **"目标机执行的东西"与"打包脚本"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本与随包资源在 `packaging/` |
 
 ---
@@ -33,7 +33,7 @@
 
 ```
 codefree2api/
-├── README.md                       # 首页：文档索引、快速开始、产物矩阵摘要
+├── README.md                       # 首页：文档索引、快速开始、制品矩阵摘要
 ├── LICENSE                         # 未定（默认保留所有权利）
 ├── Makefile                        # 构建总入口（在根目录执行，内部 cd src）
 ├── go.work                         # go workspace：只有 use ./src（ADR-0006）
@@ -64,7 +64,7 @@ codefree2api/
 │   ├── setup/                      # 安装器功能测试 + sh/ps1 双胞胎对拍
 │   └── coverage/                   # registry.json（128 条 TC 的判据与归属）
 │
-├── packaging/                      # ── 打包脚本与随包资源（不是构建产物）──
+├── packaging/                      # ── 打包脚本与随包资源（不是构建制品）──
 │   ├── icons/                      # 图标真源与生成物（gen-icons.py 产出 .ico/.icns/png）
 │   ├── macos/                      # bundle.sh（.app 装配 + 签名 + DMG）、dmg-background.png
 │   ├── windows/                    # package.ps1（-tags desktop + -H windowsgui + zip 回读校验）
@@ -88,8 +88,8 @@ codefree2api/
 │   ├── ops/                        # probe-platform.py  coverage.py
 │   └── dev/                        # dev.{sh,ps1}（本机热启）
 │
-├── dist/                           # ── 产物（.gitignore，四个目录，见 §3）────────
-│   ├── bin/<goos>-<goarch>/        # 编译产物
+├── dist/                           # ── 制品（.gitignore，四个目录，见 §3）────────
+│   ├── bin/<goos>-<goarch>/        # 编译制品
 │   ├── staging/                    # 中间物（.app 装配、迁移夹具、win-package 暂存、desktop 试编）
 │   ├── reports/                    # 机器可读结果（+ parity/ 子目录）
 │   └── release/                    # 唯一可交付目录（zip / dmg / checksums.txt / manifest.json）
@@ -99,13 +99,13 @@ codefree2api/
 
 ---
 
-## 3. `dist/` 的四个目录（产物只走这四个门）
+## 3. `dist/` 的四个目录（制品只走这四个门）
 
 | 桶 | 放什么 | 谁写 | 谁读 | 入库 |
 |---|---|---|---|---|
 | `dist/bin/<goos>-<goarch>/` | `codefree2api-server[.exe]`、`codefree2api-desktop.exe` | `make build`/`build-all`、`build-matrix.py`、`ci.py` 的 hostbin | 冒烟、迁移、探测、打包脚本 | 否 | <!-- layout-guard:ok -->
 | `dist/staging/` | `macos/`（.app 装配）、`migration/`（夹具 tar.gz + 清单）、`win-package-<arch>/`（打包暂存）、`desktop/`（CI 试编） | `bundle.sh --stage`、`check-migration.py --export`、`package.ps1`、CI desktop 作业 | 结构校验、跨平台迁移作业 | 否 | <!-- layout-guard:ok -->
-| `dist/reports/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,coverage-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 产物上传、生成文档 | 否 | <!-- layout-guard:ok -->
+| `dist/reports/` | `build-matrix.json`、`ci-report.json`、`migration-check.json`、`parity/{probe-*.json,coverage-*.json}` | 对应脚本的 `--json`/`--out` 默认值 | 对拍、CI 制品上传、生成文档 | 否 | <!-- layout-guard:ok -->
 | `dist/release/` | `codefree2api_<ver>_<os>_<arch>[.zip|.tar.gz]`、`codefree2api_<ver>_macos_<arch>.dmg`、`codefree2api_<ver>_windows_<arch>_desktop.zip`、`checksums.txt`、`manifest.json` | `make-release.py`、`bundle.sh`、`package.ps1` | 发布/交付，**人只从这里拿东西** | 否 | <!-- layout-guard:ok -->
 
 **命名规则（交付件必须一致）**：`<product>_<version>_<os>_<arch>[_<form>].<ext>`。
@@ -137,7 +137,7 @@ DMG 按 arch 各出一个，`.app` 里装的是本机架构的二进制；跨架
 一句话：**`packaging/` 在这台开发机上跑（打包），`deploy/` 在用户机器上跑。**
 
 > 这个目录原名 `build/`，但它装的是**打包脚本与随包资源**（bundle.sh、package.ps1、
-> installer.iss、图标源、快速开始文本），不是构建中间产物——中间产物在 `dist/staging/`。
+> installer.iss、图标源、快速开始文本），不是构建中间制品——中间制品在 `dist/staging/`。
 > 叫 `build/` 会让人以为里面是编译输出，所以改名 `packaging/`。
 
 | 目录 | 判定标准 | 例子 |
@@ -189,7 +189,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 ## 7. 构建入口（根目录 Makefile）
 
-| 目标 | 产物 | 平台限制 |
+| 目标 | 制品 | 平台限制 |
 |---|---|---|
 | `make build` | `dist/bin/<本机 os-arch>/codefree2api-server[.exe]` | 任意机 |
 | `make build-all` | `dist/bin/{windows-amd64,windows-arm64,darwin-arm64,darwin-amd64}/` | 任意机（CGO=0） |
@@ -233,7 +233,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | 分支 | `main`；`feat/<sr-id>-<slug>`、`fix/<sr-id>-<slug>` |
 | 提交 | `区域: 摘要`（如 `refactor(platform): 废弃 Linux 支持`）；首行含追踪矩阵编号时用 `<type>(SR-xxx-xx):` |
 | 版本号 | `vMAJOR.MINOR.PATCH`，与上游 `client_version` 解耦 |
-| 产物校验 | 发布附 `checksums.txt`（sha256），`make-release.py` 会重新解包复核 |
+| 制品校验 | 发布附 `checksums.txt`（sha256），`make-release.py` 会重新解包复核 |
 | 机密 | 禁止提交 secret；token 只放本机凭据存储 |
 | 换行/编码 | `.gitattributes`：文本走 LF（含 `*.iss`）；`*.ps1`/`*.cmd`/`*.bat` 用 `-text`；`.syso`/`.ico`/`.exe`/压缩包声明为 binary |
 | 生成物入库例外 | `src/cmd/server/rsrc_windows_*.syso` 是 `go build` 的资源段输入，**必须入库**（由 `make icons` 重新生成）；这是唯一入库的编译型生成物 |

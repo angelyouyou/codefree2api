@@ -3,7 +3,7 @@
 
 为什么需要它：`.app` 的"好不好看、点开能不能用"只能在 macOS 上看，但**结构与元数据**
 是可以在 Windows 上验的——上一版恰恰是这里断了：`bundle.sh` 去 `packaging/macos/AppIcon.icns`
-找图标，而真正的产物在 `packaging/icons/Icon.icns`，于是"图标没接上"这件事悄悄发生了
+找图标，而真正的制品在 `packaging/icons/Icon.icns`，于是"图标没接上"这件事悄悄发生了
 （`if [ -f ... ]` 静默跳过），Info.plist 里也根本没有 `CFBundleIconFile`。结构校验能抓住
 这类"文件都在，但接错了/没接"的错误。
 
@@ -14,7 +14,7 @@
 | MAC-APP-01 | 包骨架：`Contents/{Info.plist,MacOS,Resources}` 都在 | 打包脚本早期版本先建目录后改名，容易漏 Resources |
 | MAC-APP-02 | Info.plist 可解析且关键键齐全（Identifier/Executable/IconFile/LSUIElement/版本） | 缺 `CFBundleIconFile` 时 Finder 直接用通用图标，肉眼像"图标丢了" |
 | MAC-APP-03 | `Resources/AppIcon.icns` 是合法 ICNS（魔数/length 自洽/含 ≥4 张图），字节与源文件逐字节一致 | 复制错路径时文件可能存在但内容不对 |
-| MAC-APP-04 | 包内二进制是 Mach-O，且 `go version -m` 显示 `GOOS=darwin`；`CGO_ENABLED` 按**宿主**断言（macOS → 1 真机出包含 AppKit，非 macOS → 0 结构样本） | 用错产物（把 Windows exe 打进 .app）在 Mac 上表现为"双击没反应"；把 CGO 期望值写死会两头错 |
+| MAC-APP-04 | 包内二进制是 Mach-O，且 `go version -m` 显示 `GOOS=darwin`；`CGO_ENABLED` 按**宿主**断言（macOS → 1 真机出包含 AppKit，非 macOS → 0 结构样本） | 用错制品（把 Windows exe 打进 .app）在 Mac 上表现为"双击没反应"；把 CGO 期望值写死会两头错 |
 | MAC-APP-05 | LaunchAgent 模板可解析：Label、ProgramArguments 指向包内二进制、RunAtLoad、日志落在数据目录 | 模板由二进制生成，路径拼接错误极难在 Mac 之外发现 |
 | MAC-APP-06 | `launcher.sh` 会等 `/healthz` 再开控制台；`stop` 会发 SIGTERM | 少了等待会"打开控制台是空白页" |
 | MAC-APP-07 | `快速开始.txt` 同时写明「真机出包有菜单栏」与「离线结构样本没有菜单栏」 | 两头都会撒谎：漏写前者让用户找不到图形入口，漏写后者就是把没有说成有 |
@@ -205,7 +205,7 @@ class Checker:
                         problems.append("GOOS=%r（应为 darwin）" % settings.get("GOOS"))
                     # CGO 的期望值取决于**宿主**，不是取决于"我们想要什么"：
                     #   macOS 主机 → 1（bundle.sh 用 AppKit 真实现，菜单栏在里面）；
-                    #   非 macOS 主机 → 0（交叉编译链不到 AppKit，产物是结构样本）。
+                    #   非 macOS 主机 → 0（交叉编译链不到 AppKit，制品是结构样本）。
                     # 写成恒定期望值就会两头错：写死 0 会让真机包红，写死 1 会让离线样本红。
                     want_cgo = "1" if platform.system() == "Darwin" else "0"
                     if settings.get("CGO_ENABLED") != want_cgo:

@@ -594,7 +594,7 @@ func TestUsageCoversAllFlagsAndEnv(t *testing.T) {
 //
 // 回归用例：开机自启命令里写的是 `exe -desktop`（自解释桌面形态），而 flag 包遇到未定义
 // 参数会直接 `flag provided but not defined: -desktop` 并让进程退出——于是"自启已开启"
-// 但登录后什么都没起来，界面上还看不出错。这个 bug 真发生过，靠打包产物冒烟才暴露。
+// 但登录后什么都没起来，界面上还看不出错。这个 bug 真发生过，靠打包制品冒烟才暴露。
 func TestDesktopFlagAccepted(t *testing.T) {
 	h := newHarness(t, nil)
 	if _, err := h.load("-desktop"); err != nil {

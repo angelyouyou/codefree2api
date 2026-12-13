@@ -312,7 +312,7 @@ def chat(base, model, index, stream=False):
 
 def main():
     parser = argparse.ArgumentParser(description="IR-010 soak + 留档清理验证")
-    parser.add_argument("--bin", help="网关产物路径（缺省 dist/bin/<本机平台> 下的产物）")
+    parser.add_argument("--bin", help="网关制品路径（缺省 dist/bin/<本机平台> 下的制品）")
     parser.add_argument("--duration", type=float, default=60.0, help="施压秒数")
     parser.add_argument("--concurrency", type=int, default=8, help="并发 worker 数")
     parser.add_argument("--rps", type=float, default=40.0, help="总请求速率上限（0=不限速）")
@@ -322,7 +322,7 @@ def main():
 
     binary = args.bin or layout.host_bin()
     if not os.path.exists(binary):
-        print("找不到产物：%s（先构建本机目标）" % binary)
+        print("找不到制品：%s（先构建本机目标）" % binary)
         return 3
 
     workdir = tempfile.mkdtemp(prefix="cf-soak-")

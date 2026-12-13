@@ -16,7 +16,7 @@ var ErrNoDataDir = errors.New("无法确定数据目录")
 
 // ErrUnsupportedPlatform 表示当前操作系统不在交付范围内。
 //
-// 交付范围只有 Windows 与 macOS（ADR-0005）：Linux 既没有打包产物、没有桌面外壳，
+// 交付范围只有 Windows 与 macOS（ADR-0005）：Linux 既没有打包制品、没有桌面端，
 // 也不进 CI。这里**显式拒绝启动**而不是"凑合跑起来"——一个能跑但没人验过的
 // Linux 构建，比一个明确说"不支持"的构建更容易让人踩坑。
 var ErrUnsupportedPlatform = errors.New(

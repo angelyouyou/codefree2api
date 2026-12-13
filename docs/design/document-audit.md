@@ -75,7 +75,7 @@
 | G2c | 模型目录端点末段不确定 | **已确定**：主端点改用 `modelproviders/v1/providers`，`modelmgr/...` 降为次选 | 上游探针：`/modelproviders/v1/providers` 返回 **406 鉴权失败**（路由存在）；`/modelmgr/.../versions` 返回 **501 接口未定义**（证明末段必填，但末段字面量在 Go 字符串表中被相邻字面量截断，无法静态读全） | §5.1 E-02/E-03 + R-02b；`/v1/models` 不再依赖不确定路径 |
 | G3 | `setup.sh`/`setup.ps1` 无脚本全文 | **已闭合**：两个脚本的**真实全文**已从运行中的网关导出存档 | `GET /setup.sh` → 23.8 KB；`GET /setup.ps1` → 28 KB；落盘 `docs/assets/baseline/` | 不再是"复刻"，而是"以存档为基线逐动作重写"，M3 风险大幅下降 |
 | G4 | 控制台七视图无视觉基线 | **已闭合（更优方案）**：直接存档原版**真实前端资产**，代替截图 | `GET /console/{index.html,app.js,app.css,favicon.svg}` → 24 KB + 62.2 KB + 27.9 KB + 0.3 KB，落盘 `docs/assets/baseline/` | 可实现 1:1 结构对齐；视觉验收可用同资产 diff |
-| G5 | 未对 macOS 原版做静态逆向 | **缺口不成立**：原版**仅发布 Windows**，不存在 macOS 原版二进制 | 原版发布目录仅含 `codefree2api-server.exe`、`README-Windows.txt`、`tray_icon.ico`，无 `.app`/`.dmg`/darwin 产物 | 无需"逆向 macOS 版"；macOS 侧是**新增移植**，由 TC-DIFF-05 双平台对拍保证一致性 |
+| G5 | 未对 macOS 原版做静态逆向 | **缺口不成立**：原版**仅发布 Windows**，不存在 macOS 原版二进制 | 原版发布目录仅含 `codefree2api-server.exe`、`README-Windows.txt`、`tray_icon.ico`，无 `.app`/`.dmg`/darwin 制品 | 无需"逆向 macOS 版"；macOS 侧是**新增移植**，由 TC-DIFF-05 双平台对拍保证一致性 |
 | G7 | §17 证据链只覆盖 Windows 版 | **同 G5**：证据链覆盖"协议（服务端同源）"，与客户端 OS 无关 | 上游为 `www.srdcloud.cn` 服务端，协议与客户端平台无关；CLI 载体跨平台通用（Bun 明文 JS） | §17 结论对 macOS 同样有效，无需补证 |
 | G6 | 许可证未定 | **已确定（可逆）**：默认**不添加 LICENSE = 保留所有权利**，仅自用/内部使用 | ① 本项目是对第三方服务的互操作实现，公开发布可能触及上游服务条款；② 不声明许可即不授予他人分发权，法律上最保守；③ 若后续开源，推荐 **MIT**（与 Go 生态一致、义务最轻），需项目负责人书面确认后补 `LICENSE` | README 与目录树已注明"未定（默认保留所有权利）"；开源决策留待明确授权 |
 
@@ -106,7 +106,7 @@
 | §16 前端 | ★★★★★ | 除原有规格外，原版真实前端资产（114 KB）已存档，可结构级 1:1 对齐（G4 闭合） |
 | §8 接入器 | ★★★★★ | 两平台脚本真实全文已存档为基线（G3 闭合），按动作集重写即可 |
 | §9 桌面集成 | ★★★★☆ | 两平台菜单项、生命周期、bundle/zip、自启接口齐备；签名/公证为发布期决策（R-06/R-07，已入风险台账） |
-| §11 构建 | ★★★★★ | Makefile 与产物矩阵一一对应，CGO 边界明确 |
+| §11 构建 | ★★★★★ | Makefile 与制品矩阵一一对应，CGO 边界明确 |
 | §12 里程碑 | ★★★★★ | 阶段 × 任务编号 × 产出，与 RTM 对齐（本次修复） |
 
 **总体**：G1~G7 全部闭合后，**M0~M5 全阶段均无文档级阻塞**。唯一开放项是发布期的代码签名/公证（R-06/R-07），属工程决策而非文档缺口。
@@ -265,7 +265,7 @@
 | 7 | 摘要/历史/用量 | `TestRequestHistoryAndUsage` | ✅ 倒序取 2 条、同 id 覆盖生效、按模型聚合 tokens 正确 |
 | 8 | 并发写 | `TestConcurrentWrites` | ✅ 8×25 条并发写入无 `SQLITE_BUSY`，行数精确 |
 | 9 | 关闭安全 | `TestCloseIsSafe` | ✅ 重复关闭安全、关闭后 `Ping` 返回错误不 panic |
-| 10 | 四平台无 CGO | `CGO_ENABLED=0 go build` × windows/darwin(arm64,amd64)/linux | ✅ 全部 exit 0，产物 10.35–11.03 MB |
+| 10 | 四平台无 CGO | `CGO_ENABLED=0 go build` × windows/darwin(arm64,amd64)/linux | ✅ 全部 exit 0，制品 10.35–11.03 MB |
 | 11 | `/healthz` 语义 | `TestRunLifecycle` + 真实二进制 | ✅ 200 + `"database":"ok"` + `"auth_status":"unauthenticated"`；不再出现 `uninitialized` |
 
 **本轮修掉的真实缺陷**：
@@ -631,7 +631,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 
 | # | 复核点 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | `四平台交叉编译…本机冒烟`（windows/macos） | ❌ 就绪预算写死 15 s；runner 上"刚链接的二进制 + 冷缓存 + macOS 首次运行检查"超出预算，报出来是 `ready:false`——像产物起不来 | `scripts/build/build-matrix.py`：默认 60 s + `CODEFREE_WAIT_READY`，失败打印退出码与输出尾部 |
+| 1 | `四平台交叉编译…本机冒烟`（windows/macos） | ❌ 就绪预算写死 15 s；runner 上"刚链接的二进制 + 冷缓存 + macOS 首次运行检查"超出预算，报出来是 `ready:false`——像制品起不来 | `scripts/build/build-matrix.py`：默认 60 s + `CODEFREE_WAIT_READY`，失败打印退出码与输出尾部 |
 | 2 | `数据迁移与覆盖升级`（ubuntu） | ❌ 同一类：`服务未就绪` 也是 15 s 预算 | `scripts/gates/check-migration.py` 同步改；本机 11 项复跑通过 |
 | 3 | 形态 B 桌面集成（windows） | ❌ 自启只认"启动文件夹脚本"。GitHub Windows runner 上 schtasks **成功**（有权限），脚本不存在 ⇒ 假红 | 改为脚本存在性 + `schtasks /Query /TN codefree2api` 两条一起判；落在计划任务时跳过"原样执行登录脚本"；新增"关闭后计划任务已删除" |
 | 4 | 形态 B 桌面集成（macos） | ❌ `bundle.sh: line 146: VERSION）: unbound variable`——macOS 自带 bash 3.2 把紧跟的中文 `）` 当成变量名的一部分（`set -u` 直接退出）；Windows 的 Git Bash 同一行无事 | heredoc 里 `$VERSION` → `${VERSION}`；同文件另两处 `$ICON_SRC`/`$APP_DIR` 一起加花括号；`bash -n` + `--no-sign` 组装后 `快速开始.txt` 渲染为 `dev` |
@@ -670,7 +670,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 1 | run `48986093610`（`b9a0144`）结论 | ✅ 10/10 job success，含「发布打包与 checksums」 | 14:33:17Z→14:39:58Z，6 分 41 秒 |
 | 2 | 修复是否只让 CI 变绿（有没有放宽检查） | ✅ 没有：检查更严了（长名/短名/两种分隔符都扫），产品侧改的是"日志不写绝对路径" | `scripts/gates/check-migration.py`、`store.go`、`run.go` |
 | 3 | 单测是否覆盖了同类回归 | ✅ 两条断言：`TestOpenLogsNoAbsolutePath`（store）、`TestRunLifecycle` 的"日志不得含数据目录绝对路径" | 见上 |
-| 4 | 发布产物真的产出了吗 | ✅ 4 个 artifact：release（20.0 MB）、desktop-windows（16.2 MB）、desktop-macos（20.4 MB）、coverage（6.9 KB） | run artifacts API |
+| 4 | 发布制品真的产出了吗 | ✅ 4 个 artifact：release（20.0 MB）、desktop-windows（16.2 MB）、desktop-macos（20.4 MB）、coverage（6.9 KB） | run artifacts API |
 
 **本批改判**：这轮的价值不在"变绿"，而在**绿的原因被查清楚了**——一处产品缺陷 + 一处检查自身
 的假绿，且两者都能用负向对照证明。四轮里每轮都只暴露一层，说明"本机 17 步全绿"对跨平台信号
@@ -707,7 +707,7 @@ launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做�
 |---|---|---|---|
 | 1 | 「控制台只在 jsdom 里测过」 | ✅ 真实 Edge 无头回归通过（正向 5/5，负向 4/4 全红） | `scripts/gates/check-console-browser.py`：起真服务 + `--headless=new --virtual-time-budget=8000 --dump-dom`；判据是首屏占位「正在加载最近请求…」被 app.js 换掉 |
 | 2 | 负向对照为何不用「不存在的控制台路径」 | ⚠️ 那会恒真——原版对 `/console/<任意>` 都回 index.html | `internal/api/errors.go` 的深链接 SPA 回退；改用 `/healthz` 做对照，4 项断言全红 |
-| 3 | 「干净机器解压即用」缺的那一半 | ✅ 产物只导入 `kernel32.dll`，无 CRT 依赖 | `scripts/gates/check-pe-imports.py` 手动解析 PE 导入表；负向对照用 `python.exe`（vcruntime140 + 5 个 api-ms-win-crt）能检出 |
+| 3 | 「干净机器解压即用」缺的那一半 | ✅ 制品只导入 `kernel32.dll`，无 CRT 依赖 | `scripts/gates/check-pe-imports.py` 手动解析 PE 导入表；负向对照用 `python.exe`（vcruntime140 + 5 个 api-ms-win-crt）能检出 |
 | 4 | 链式回填/清理/120 条分页的「跨进程未测」 | ✅ 三例跨重启测试 | `src/cmd/server/restart_test.go`：同数据目录起→停→起，分别验链尾指回链首、120 条 limit=2 翻 60 页无重无漏、过期行被清而新行仍在 |
 | 5 | 「`-race` 未跑」 | ❌ 表述只对本机成立 | CI 的 `build` job **三平台**早已 `go test ./... -race -count=1`；本机无 gcc，所以订正为「结论来自 CI，本机从未执行」，不是新增 job |
 | 6 | 两个新脚本如何进门禁 | ✅ 已接入 `scripts/ci.py` | 新增 `peimports`、`console-browser` 两步；`Step.exit3_skip` 把退出码 3 映射为跳过——「本机没装浏览器」不是代码问题，不该染红门禁 |

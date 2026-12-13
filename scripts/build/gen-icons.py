@@ -3,9 +3,9 @@
 """生成托盘/应用图标（确定性绘制，不用设计稿，也不需要联网）。
 
 为什么要脚本而不是直接提交二进制：图标尺寸/风格改一次就要重画四套（.ico / macOS
-模板图 / .icns），手工作业必然漂移；脚本保证"三处产物是同一张图"。
+模板图 / .icns），手工作业必然漂移；脚本保证"三处制品是同一张图"。
 
-产物（全部由本脚本生成，不要手改）：
+制品（全部由本脚本生成，不要手改）：
     packaging/icons/tray.ico            Windows 托盘（16/24/32/48 多尺寸）
     packaging/icons/app.ico             Windows exe 文件图标（16~256，含大图标视图用的 256）
     packaging/icons/IconTemplate.png    macOS 菜单栏模板图（黑 + alpha，16pt）

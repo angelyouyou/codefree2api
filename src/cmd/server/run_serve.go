@@ -1,4 +1,4 @@
-// run_serve.go 承载服务循环：组装 HTTP 层、占用端口、起后台任务、起桌面外壳，
+// run_serve.go 承载服务循环：组装 HTTP 层、占用端口、起后台任务、起桌面端，
 // 以及"等退出原因 → 优雅关闭 → 等后台任务收尾"的收尾流程。
 //
 // 与 run_startup.go 的分界线是"是否已经开始对外服务"：bootstrap 里任何一步失败都
@@ -53,7 +53,7 @@ func (a *application) serve() int {
 	logServiceStarted(a, ln)
 	fmt.Fprintf(a.stdout, "已开始监听 %s（Ctrl+C 停止）\n", ln.Addr().String())
 
-	// 8.3) 桌面外壳（形态 B）：只有带 GUI 的构建才会真的起托盘/菜单栏。
+	// 8.3) 桌面端（形态 B）：只有带 GUI 的构建才会真的起托盘/菜单栏。
 	//      退出走独立 channel 而不是复用 ctx：托盘退出要让日志写明"是用户点的退出"，
 	//      与收到信号的处理路径分开，排障时才能区分。
 	desk, quit, quitFn, consoleAddr := newDesktopShell(a, ln.Addr().String())
@@ -182,7 +182,7 @@ func startServing(hs *http.Server, ln net.Listener) <-chan error {
 	return serveErr
 }
 
-// newDesktopShell 按运行时状态创建桌面外壳，并返回退出通道与"请求退出"函数。
+// newDesktopShell 按运行时状态创建桌面端，并返回退出通道与"请求退出"函数。
 //
 // 外壳创建失败不影响服务：newDesktop 的实现负责内部降级并打印警告，这里不做 nil 判断。
 // 显式要桌面形态却落到 stub 时必须说出来，不能让用户以为托盘在后台。
@@ -197,7 +197,7 @@ func newDesktopShell(app *application, listenAddr string) (desk desktopShell, qu
 		Version:    version,
 	})
 	if !desk.Enabled() && desktopModeRequested(app.args) {
-		fmt.Fprintf(app.stderr, "提示：本构建不含桌面外壳（需要 -tags desktop 且 Windows），已按无界面方式运行；控制台：%s\n", consoleAddr)
+		fmt.Fprintf(app.stderr, "提示：本构建不含桌面端（需要 -tags desktop 且 Windows），已按无界面方式运行；控制台：%s\n", consoleAddr)
 	}
 	quitCh := make(chan struct{})
 	var quitOnce sync.Once

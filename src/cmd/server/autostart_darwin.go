@@ -2,7 +2,7 @@
 // 写 `~/Library/LaunchAgents/com.codefree2api.agent.plist`，再用 launchctl 加载/卸载。
 //
 // 之前这里是空白（落回 desktop_stub.go），所以 macOS 上执行 `-apply-autostart on`
-// 会报"当前构建不含桌面外壳"。那是 Windows 视角的判断：macOS 的自启根本不需要
+// 会报"当前构建不含桌面端"。那是 Windows 视角的判断：macOS 的自启根本不需要
 // AppKit/CGO，只是"一个 plist + 两条 launchctl 命令"，没有任何理由不做。
 //
 // 逻辑本身在 internal/autostart（无构建标签），因此可以在 Windows 上单测；

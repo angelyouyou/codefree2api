@@ -1,4 +1,4 @@
-// desktop_selftest_common.go 提供桌面外壳自检的公共记录器与汇总输出。
+// desktop_selftest_common.go 提供桌面端自检的公共记录器与汇总输出。
 //
 // 两个平台的检查项不同（AppKit 的 NSStatusItem 与 Win32 的 Shell_NotifyIcon），但
 // "打印一行 OK/FAIL + 汇总 SELFTEST_JSON + 退出码"的契约必须一致：部署与发布脚本

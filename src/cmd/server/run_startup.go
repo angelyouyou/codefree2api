@@ -147,7 +147,7 @@ func logCatalogLoaded(lg *logging.Logger, catalog *model.Catalog) {
 	lg.Info("模型目录已加载", "models", catalog.Len(), "builtin", catalog.UsingBuiltin(), "aliases", len(catalog.Aliases()))
 }
 
-// authorization 汇总启动期授权装配的产物。
+// authorization 汇总启动期授权装配的制品。
 //
 // 三个字段恰好对应三处使用方：api 层要 controller、上游客户端要 manager、
 // 桌面菜单要启动时的状态快照。打包成一个值避免 setupAuthorization 返回一长串参数。

@@ -61,7 +61,7 @@ SCRIPT_RULES = [
     ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API', "[Icons] 里没有开始菜单快捷方式"),
     ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
     ("INNO-10", "自启默认不勾选", 'Flags: unchecked', "[Tasks] 的 autostart 默认会被勾上"),
-    ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 不是 codefree2api_<ver>_windows_<arch>_desktop_setup"),
+    ("INNO-11", "制品名可识别", "OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 不是 codefree2api_<ver>_windows_<arch>_desktop_setup"),
     ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
     ("INNO-20", "编译器版本守卫（7.1+）", "#if Ver < EncodeVer(7, 1, 0)", "installer.iss 没有 7.1+ 的编译期版本守卫"),
     ("INNO-21", "卸载前关闭运行中的实例", "taskkill /IM codefree2api-server.exe", "installer.iss 卸载前没有先关闭运行中的实例（exe 被占用会留残目录）"),
@@ -73,7 +73,7 @@ AUTOSTART_LINE = 'Name: "autostart"; Description: "开机自动启动（登录�
 PS1_RULES = [
     ("INNO-21", "版本由参数传入", "/DAppVersion=$Version", "没有把版本传给 ISCC"),
     ("INNO-22", "源目录由参数传入", "/DSourceDir=$SourceDir", "没有把源目录传给 ISCC"),
-    ("INNO-23", "回读产物 PE 头", "0x4D", "没有回读 setup.exe 的 MZ 头"),
+    ("INNO-23", "回读制品 PE 头", "0x4D", "没有回读 setup.exe 的 MZ 头"),
 ]
 
 

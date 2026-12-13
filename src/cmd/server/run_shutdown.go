@@ -1,5 +1,5 @@
 // run_shutdown.go 承载 run 的收尾：等退出原因 → 优雅关闭 → 等后台任务结束，
-// 以及桌面外壳"占用主线程 / 交给 goroutine"两种跑法。
+// 以及桌面端"占用主线程 / 交给 goroutine"两种跑法。
 //
 // 单独成文件的理由：这段代码决定退出码与"端口是否真的释放"，是生命周期用例
 // （TestRunLifecycle / TestRunReleasesListenerAfterStop）真正覆盖的部分；
@@ -60,7 +60,7 @@ func (a *application) awaitAndShutdown() int {
 	return exitOK
 }
 
-// runDesktopOrAwait 启动桌面外壳（若本构建带 GUI），然后进入服务侧收尾。
+// runDesktopOrAwait 启动桌面端（若本构建带 GUI），然后进入服务侧收尾。
 //
 // 唯一的平台结构差异在 macOS：AppKit 只能在进程主线程上用，而 Go 里只有主 goroutine
 // 确定跑在主线程（runtime.LockOSThread 只是"钉住当前线程"，从 goroutine 里钉住的不是主线程）。
@@ -78,7 +78,7 @@ func runDesktopOrAwait(desk desktopShell, app *application, quitFn func(), conso
 		return <-result
 	}
 	go desk.Run(app.ctx, quitFn)
-	app.lg.Info("桌面外壳已启动", "console_url", consoleAddr)
+	app.lg.Info("桌面端已启动", "console_url", consoleAddr)
 	// 授权状态用轮询同步给菜单：auth.Manager 没有变更回调，
 	// 为一个只影响菜单文案的展示加订阅机制不划算。
 	go syncDesktopAuthStatus(app.ctx, desk, app.aud.manager, string(app.aud.status.Status))

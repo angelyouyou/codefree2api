@@ -133,7 +133,7 @@ func handleEarlyExit(args []string, stdout, stderr io.Writer) (bool, int) {
 		return true, code
 	}
 
-	// 1.6) 桌面外壳自检：同样早于配置加载——它检查的是外壳（窗口/图标/菜单），
+	// 1.6) 桌面端自检：同样早于配置加载——它检查的是外壳（窗口/图标/菜单），
 	//      不是服务配置。退出码 3 表示"本平台或本会话不具备自检条件"，不是失败。
 	return maybeRunDesktopSelfTest(args, stdout, stderr)
 }
