@@ -80,9 +80,8 @@ def check_script(iss_text, ps1_text):
     for rule_id, desc, needle, message in PS1_RULES:
         if needle not in ps1_text:
             fails.append((rule_id, desc, message))
-    # 7.1 已移除 WizardStyle；留着会被编译器报未知指令，等于"按 6.x 写的"。
-    if "WizardStyle=" in iss_text:
-        fails.append(("INNO-13", "不写 6.x 的 WizardStyle", "installer.iss 里还有 WizardStyle（7.1 已移除）"))
+    # 不检查 WizardStyle：7 仍支持该指令（7.0 还新增了 stellar 风格），钉具体风格只会随
+    # 版本变化；installer.iss 不写它，用默认 modern。
     return fails
 
 
@@ -104,7 +103,7 @@ def self_test(iss_text, ps1_text):
         for name, want, got in bad:
             print("  %s：期望报 %s，实际 %s" % (name, want, got or "一条都没报"))
         return 1
-    print("✓ 静态断言通过（%d 条规则），负向对照 4/4 被报出来" % (len(SCRIPT_RULES) + len(PS1_RULES) + 1))
+    print("✓ 静态断言通过（%d 条规则），负向对照 4/4 被报出来" % (len(SCRIPT_RULES) + len(PS1_RULES)))
     return 0
 
 
@@ -294,7 +293,7 @@ def main():
                 print("  [%s] %s：%s" % (rule_id, desc, message))
             return 1
         print("✓ 安装包脚本语义通过（%d 条规则：按用户装、目录一致、卸载关自启、自启默认不勾、版本/路径参数化、7.1.x 断言）"
-              % (len(SCRIPT_RULES) + len(PS1_RULES) + 1))
+              % (len(SCRIPT_RULES) + len(PS1_RULES)))
         return 0
 
     if os.name != "nt":
