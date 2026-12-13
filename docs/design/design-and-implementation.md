@@ -3029,7 +3029,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/console/api/chat/completions` | POST | 控制台「多轮对话」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
 | `/console/api/responses` | POST | 控制台「任务调用」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
 | `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
-| `/console/api/settings` | GET/PUT | 桌面端端口设置（**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port；PUT 同构回显并带 `restart_required:true`；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
+| `/console/api/settings` | GET/PUT | 桌面端端口设置（**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port；PUT 同构回显并带 `restart_required:true`；手动端口保存前试绑 `127.0.0.1:<port>`，占用回 400 `settings_port_in_use`（当前监听端口跳过探测）；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
 | `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count} |
@@ -3320,6 +3320,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 | 与 `-listen-addr` 的优先级 | **显式参数优先**，设置页的值被忽略 | 用户临时换端口排障时，不该被上次保存的值抢回去 |
 | 未保存过设置 | 沿用 `config.yaml`/默认值，不拿 `desktop.json` 的默认端口覆盖 | 否则"我在 config.yaml 改了端口却不生效"会变成新的坑 |
 | 文件损坏 | 回默认值 + stderr 一句告警，**不阻断启动** | 一个坏 JSON 不该让桌面应用起不来；用户可在设置页重存 |
+| 保存前是否查空闲 | **查**：试绑 `127.0.0.1:<port>` 后立即关闭，占用回 400 `settings_port_in_use`；目标是本进程当前监听端口时跳过（自动端口下 `cfg` 里是 `:0`，按 `Options.ListenAddr` 的运行时实际地址识别） | 挡掉"重启后必然起不来"的值；跳过当前端口是因为旧实例还占着它，误报只会让用户困惑 |
 
 **数据文件**（`internal/desktop/settings.go`）
 
@@ -3336,7 +3337,12 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 **端点**：`GET/PUT /console/api/settings`（`internal/api/settings.go`），免网关凭据，与其余
 `/console/api/*` 同一取舍；错误码：坏 JSON 400 `settings_bad_json`、端口越界 400
-`settings_invalid_port`、落盘失败 500 `settings_write_failed`、非桌面形态 501 `settings_not_supported`。
+`settings_invalid_port`、端口被占 400 `settings_port_in_use`、落盘失败 500
+`settings_write_failed`、非桌面形态 501 `settings_not_supported`。
+
+**保存前探测的边界**：试绑只说明"此刻没人占"，桌面端要重启才真正绑定，中间仍可能被抢
+（TOCTOU）——所以文案明说"这只是一次即时检查"，启动时 `EADDRINUSE` 那条带占用 PID 的提示
+仍是最终兜底。`ProbePort` 在 `api.Options` 里可注入，测试不依赖真实的端口占用。
 
 **实测（真实二进制，2026-12-13，macOS arm64）**
 
@@ -3347,10 +3353,10 @@ go build ./cmd/server        # 前端"构建"到此结束
 | 重启 | 监听 `127.0.0.1:18080`，`/healthz` 200 |
 | 显式 `-listen-addr 127.0.0.1:18081` | 监听 18081（设置页的 18080 被忽略） |
 
-**测试**：`internal/api/settings_test.go` 9 组（GET 默认/注入、PUT 405/坏 JSON/越界/写失败/成功）、
-`internal/desktop/settings_test.go` 8 组（默认值、归一化、校验、监听换算、读写原子性）、
+**测试**：`internal/api/settings_test.go` 12 组（GET 默认/注入、PUT 405/坏 JSON/越界/端口被占/当前端口放行/auto 不探测/写失败/成功）、
+`internal/desktop/settings_test.go` 9 组（默认值、归一化、校验、监听换算、读写原子性、`ProbePort` 真绑先占后放）、
 `cmd/server/desk_settings_test.go` 7 组（auto/fixed/无文件/显式优先/非桌面/坏文件/注入条件）、
-`tests/console/smoke.mjs` 新增 6 条设置页断言（回显、禁用联动、保存载荷、重启提示）。
+`tests/console/smoke.mjs` 新增 7 条设置页断言（回显、禁用联动、保存载荷、重启提示、端口占用提示）。
 
 > 未验证：Windows 真机托盘点击（两端派发代码同构，`desktop_shell_open_windows_test.go` 已断言目标
 > 为 `ConsoleURL + "#settings"`）、macOS 真机菜单栏点击。

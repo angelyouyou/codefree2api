@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -84,6 +85,21 @@ func (s Settings) ListenAddr() string {
 		return "127.0.0.1:0"
 	}
 	return "127.0.0.1:" + strconv.Itoa(s.Port)
+}
+
+// ProbePort 判断 127.0.0.1:port 此刻能不能绑：试绑成功后立即关闭。
+//
+// 用途只有一个——保存前给用户一句即时反馈（"这个端口现在被占着"），
+// **不是保证**：桌面端的端口要重启才生效，中间可能被别的程序抢走（TOCTOU）。
+// 真正的兜底仍是启动时监听失败那条带占用 PID 的提示。
+//
+// 只绑回环：与桌面端 ListenAddr 的取向一致，也避免探测行为本身去碰外部网络。
+func ProbePort(port int) error {
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	return ln.Close()
 }
 
 // LoadSettings 读设置文件；不存在返回默认值，损坏同样回默认值并附原因。

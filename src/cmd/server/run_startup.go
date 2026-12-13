@@ -362,8 +362,10 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 		Logger:  lg,
 		// 桌面形态才接管端口：设置页保存后，下次以 -desktop 启动时生效。
 		DesktopSettings: desktopSettingsFor(app),
-		Catalog:         catalog,
-		AuthControl:     app.aud.control,
+		// 实际监听地址要等 listenForService 之后才有；闭包读字段，天然拿到最新值。
+		ListenAddr:  func() string { return app.listenAddr },
+		Catalog:     catalog,
+		AuthControl: app.aud.control,
 		ModelSync: func(ctx context.Context) (int, error) {
 			return syncCatalog(ctx, up, catalog, lg)
 		},

@@ -108,7 +108,10 @@ func TestSettingsEndpointLoadErrorFallsBack(t *testing.T) {
 // 保存成功：返回 restart_required，且落盘的是归一化后的值。
 func TestSettingsEndpointSavePort(t *testing.T) {
 	fake := &fakeSettings{cur: desktop.DefaultSettings()}
-	srv := newTestServer(t, func(o *Options) { o.DesktopSettings = fake })
+	srv := newTestServer(t, func(o *Options) {
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { return nil }
+	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":18080}`))
 	srv.Handler().ServeHTTP(rec, req)
@@ -172,6 +175,95 @@ func TestSettingsEndpointAutoIgnoresPort(t *testing.T) {
 	}
 	if fake.saved == nil || fake.saved.PortMode != desktop.PortModeAuto {
 		t.Fatalf("落盘值 = %+v", fake.saved)
+	}
+}
+
+// 端口被占用：400 + settings_port_in_use，且不落盘。
+// 这一条把"保存前试绑"的行为锁死：不能让用户存下一个重启后必然起不来的端口。
+func TestSettingsEndpointRejectsBusyPort(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	srv := newTestServer(t, func(o *Options) {
+		o.DesktopSettings = fake
+		o.ProbePort = func(port int) error {
+			if port != 18080 {
+				t.Fatalf("探测了错误的端口 %d", port)
+			}
+			return errors.New("bind: address already in use")
+		}
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":18080}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT 状态 = %d，期望 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "settings_port_in_use") {
+		t.Fatalf("错误码缺失：%s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "18080") {
+		t.Fatalf("提示里应带端口号：%s", rec.Body.String())
+	}
+	if fake.saved != nil {
+		t.Fatalf("占用端口不应落盘，实际保存了 %+v", fake.saved)
+	}
+}
+
+// 目标就是当前监听端口时不探测：旧实例还占着它，那是它自己，重启时会释放。
+func TestSettingsEndpointAllowsCurrentListenPort(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	srv := newTestServer(t, func(o *Options) {
+		o.Config.ListenAddr = "127.0.0.1:18080"
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { return errors.New("bind: address already in use") }
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":18080}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("保存当前端口应放行，状态 = %d，body=%s", rec.Code, rec.Body.String())
+	}
+	if fake.saved == nil || fake.saved.Port != 18080 {
+		t.Fatalf("落盘值 = %+v", fake.saved)
+	}
+}
+
+// 自动端口时配置里是 :0，只能靠运行时地址认出"自己"：
+// 用户从地址栏抄下端口填进设置页，不该被判成冲突。
+func TestSettingsEndpointAllowsActualListenPort(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.Settings{PortMode: desktop.PortModeAuto, Port: desktop.DefaultPort}}
+	srv := newTestServer(t, func(o *Options) {
+		o.Config.ListenAddr = "127.0.0.1:0"
+		o.ListenAddr = func() string { return "127.0.0.1:55984" }
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { return errors.New("bind: address already in use") }
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":55984}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("保存自己在用的端口应放行，状态 = %d，body=%s", rec.Code, rec.Body.String())
+	}
+	if fake.saved == nil || fake.saved.Port != 55984 {
+		t.Fatalf("落盘值 = %+v", fake.saved)
+	}
+}
+
+// 自动模式没有具体端口：不探测（探测 :0 没有意义）。
+func TestSettingsEndpointAutoSkipsProbe(t *testing.T) {
+	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	probed := 0
+	srv := newTestServer(t, func(o *Options) {
+		o.DesktopSettings = fake
+		o.ProbePort = func(int) error { probed++; return nil }
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"auto"}`))
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT 状态 = %d，body=%s", rec.Code, rec.Body.String())
+	}
+	if probed != 0 {
+		t.Fatalf("auto 模式不该探测端口，实际探测 %d 次", probed)
 	}
 }
 

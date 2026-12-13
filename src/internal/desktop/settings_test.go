@@ -4,8 +4,10 @@
 package desktop
 
 import (
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,8 +52,13 @@ func TestSaveSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm&0o077 != 0 {
-		t.Fatalf("设置文件权限 %o 对组/其他用户开放", perm)
+	// Windows 上 Mode().Perm() 恒为 0666（权限由 DACL 表达，chmod 只动只读位），
+	// 这条 POSIX 位断言在那里没有意义：实际保证是数据目录的受保护 DACL
+	// （platform.HardenDir）被子文件继承，由 platform 包的用例负责验证。
+	if runtime.GOOS != "windows" {
+		if perm := info.Mode().Perm(); perm&0o077 != 0 {
+			t.Fatalf("设置文件权限 %o 对组/其他用户开放", perm)
+		}
 	}
 }
 
@@ -120,5 +127,25 @@ func TestSettingsPathInDataDir(t *testing.T) {
 	dir := filepath.Join("tmp", "data")
 	if got := SettingsPath(dir); got != filepath.Join(dir, SettingsFileName) {
 		t.Fatalf("SettingsPath = %q", got)
+	}
+}
+
+// ProbePort 先占后放：同一端口自持有期间探测必须失败、释放后必须成功。
+// 用真绑而不是打桩，是因为这段代码的价值就在"真的去内核问一句"。
+func TestProbePort(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("本机无法起监听（%v），跳过端口探测用例", err)
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	if err := ProbePort(port); err == nil {
+		probe.Close()
+		t.Fatal("端口正被本测试占用，ProbePort 应返回错误")
+	}
+	if err := probe.Close(); err != nil {
+		t.Fatalf("关闭探测用的监听失败：%v", err)
+	}
+	if err := ProbePort(port); err != nil {
+		t.Fatalf("端口已释放，ProbePort 应成功，实际 %v", err)
 	}
 }

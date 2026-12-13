@@ -38,6 +38,8 @@ func (a *application) serve() int {
 	if done {
 		return code
 	}
+	// 自动端口（:0）时 cfg 里看不出真实端口；记下实际地址供设置页识别"自己"。
+	a.listenAddr = ln.Addr().String()
 
 	a.server = newHTTPServer(srv)
 

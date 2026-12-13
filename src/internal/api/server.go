@@ -52,6 +52,15 @@ type Options struct {
 	ModelSync ModelSync
 	// DesktopSettings 是桌面端端口设置读写口；nil 表示非桌面形态（设置端点返回 501）。
 	DesktopSettings DesktopSettings
+	// ListenAddr 返回本进程**实际**监听地址（如 "127.0.0.1:55984"）；nil 或空表示未知。
+	//
+	// 配置里的 `127.0.0.1:0`（自动端口）看不出真实端口，而保存设置时又必须认出
+	// "用户填的就是自己正在用的端口"——否则旧实例自占会被误报成端口冲突。
+	ListenAddr func() string
+	// ProbePort 判断端口此刻能否绑定；nil 用 desktop.ProbePort（试绑 127.0.0.1）。
+	//
+	// 抽成函数只为测试：真实实现要真占一个端口，断言"被占用"时不能依赖环境。
+	ProbePort func(port int) error
 	// Chat 是上游 chat 能力；nil 表示未装配（`/v1/chat/completions` 返回 501）。
 	Chat ChatBackend
 	// Limiter 是上游并发闸门；nil 表示不限制。

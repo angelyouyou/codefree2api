@@ -160,6 +160,10 @@ type application struct {
 	stdout io.Writer
 	stderr io.Writer
 
+	// listenAddr 是监听成功后的实际地址（自动端口时与 cfg.ListenAddr 不同），
+	// 供控制台设置页识别"这个端口就是自己在用"，也留给排障读。
+	listenAddr string
+
 	// serve 阶段填充，awaitAndShutdown 使用。
 	server      *http.Server
 	serveErr    <-chan error

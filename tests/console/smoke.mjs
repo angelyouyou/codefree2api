@@ -52,6 +52,10 @@ window.fetch = async (path, init = {}) => {
   }
   if (path === "/console/api/settings") {
     if ((init.method || "GET") === "PUT") {
+      // 19999 模拟"端口被占用"：后端保存前试绑失败会回 400。
+      if (body.port === 19999) {
+        return json({ error: { code: "settings_port_in_use", message: "端口 19999 现在被占用（可能已有旧实例或别的程序在用）：换一个端口，或选「自动」。" } }, 400);
+      }
       // 回显保存结果：前端据此提示"重启生效"并刷新表单。
       return json({ port_mode: body.port_mode, port: body.port, configurable: true, restart_required: true,
         default_port: 7864, min_port: 1024, max_port: 65535 });
@@ -275,6 +279,14 @@ await sleep(80);
 const setPut = calls.find((c) => c.method === "PUT" && c.path === "/console/api/settings");
 check("设置保存 PUT 载荷 auto", setPut && setPut.body && setPut.body.port_mode === "auto", JSON.stringify(setPut && setPut.body));
 check("设置保存提示重启", txt("#toast").includes("重启"), txt("#toast"));
+// 保存前后端会试绑端口；占用时回 400，页面必须把后端那句人话显示出来。
+$("#portModeAuto").checked = false;
+$("#portModeFixed").checked = true;
+$("#portValue").disabled = false;
+$("#portValue").value = "19999";
+$("#settingsSave").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(80);
+check("端口占用时显示后端提示", txt("#toast").includes("被占用"), txt("#toast"));
 
 // 13. 错误处理：fetch 失败不应崩溃
 check("无控制台错误", errors.length === 0, errors.join(" | "));
