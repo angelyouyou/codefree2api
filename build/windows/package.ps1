@@ -264,7 +264,7 @@ Write-TextFile -Path (Join-Path $StageDir "config.yaml.example") -Text $configEx
 # （build/windows/installer.iss + build-installer.ps1）承担，旧的 PowerShell 安装
 # （deploy/windows/install.ps1）已废弃。zip 保留"绿色版"语义：解压双击即可用。
 
-VERSION.txt：桌面版 exe 是 GUI 子系统（-H windowsgui），从控制台调 `-version` 拿不到 stdout，
+# VERSION.txt：桌面版 exe 是 GUI 子系统（-H windowsgui），从控制台调 `-version` 拿不到 stdout，
 # 安装器就没有可靠的版本来源可以写进"应用和功能"。于是打包时把版本落成一个文件。
 Write-TextFile -Path (Join-Path $StageDir "VERSION.txt") -Text "$Version`n"
 
