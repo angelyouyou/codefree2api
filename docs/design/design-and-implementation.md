@@ -2340,7 +2340,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | 源图 | `build/icons/app.ico`（16/24/32/48/64/128/256） | 由 `scripts/build/gen-icons.py` 画；托盘那份 `tray.ico` 不含 256，两者分开 |
 | 单测 | `src/cmd/winres/main_test.go` | 6 例：ICO 解析（含坏输入）、资源树布局、重定位位置与对齐、COFF 头/符号表字段、`-check` 能抓"改了图没重新生成" |
 | 核对 | `scripts/gates/check-exe-icon.py` | **另写一份 PE 解析器**读链接后的 exe，逐张比对 `RT_ICON` 字节与源 `.ico` |
-| CI | `scripts/gates/check-winres.py`（`ci.py` 第 9 步） | 一步两件事：`go run ./cmd/winres -check`（生成物同步）+ exe 内 `.rsrc` 核对 |
+| CI | `scripts/gates/check-winres.py`（`ci.py` 的 winres 步） | 一步两件事：`go run ./cmd/winres -check`（生成物同步）+ exe 内 `.rsrc` 核对 |
 
 两个关键点，写在这里是因为它们**错了也不会导致构建失败**：
 
