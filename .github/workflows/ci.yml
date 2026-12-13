@@ -201,7 +201,9 @@ jobs:
         shell: bash
         run: |
           bin=$(python scripts/hostbin.py)
-          cd src && go build -trimpath -o "../$bin" ./cmd/server
+          # $bin 是绝对路径（hostbin.py 的输出），再加 ../ 会拼出 "..D:/..." / "..//Users/..."：
+          # go 会照着建一个奇怪目录、构建"成功"，产物却不在断言的位置。
+          cd src && go build -trimpath -o "$bin" ./cmd/server
       - name: 解包 Windows 数据目录并在 macOS 上启动
         shell: bash
         run: |
@@ -239,7 +241,9 @@ jobs:
         shell: bash
         run: |
           bin=$(python scripts/hostbin.py)
-          cd src && go build -trimpath -o "../$bin" ./cmd/server
+          # $bin 是绝对路径（hostbin.py 的输出），再加 ../ 会拼出 "..D:/..." / "..//Users/..."：
+          # go 会照着建一个奇怪目录、构建"成功"，产物却不在断言的位置。
+          cd src && go build -trimpath -o "$bin" ./cmd/server
       - name: 解包 macOS 数据目录并在 Windows 上启动
         shell: bash
         run: |
