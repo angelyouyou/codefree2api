@@ -18,6 +18,7 @@ jobs:
     # 交付平台只有 Windows 与 macOS（ADR-0005），CI 也不再在 Linux 上跑任何作业：
     # 跑得越多，"Linux 看起来能用"这个错觉越强。
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -58,8 +59,9 @@ jobs:
 
   build:
     name: 单元测试与构建（${{ matrix.os }}）
-    needs: guard
+    needs: [guard, platform-isolation, console]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -195,6 +197,7 @@ jobs:
     name: 跨平台迁移（Windows 数据 → macOS 启动）
     needs: build
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -235,6 +238,7 @@ jobs:
     name: 跨平台迁移（macOS 数据 → Windows 启动）
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -269,7 +273,8 @@ jobs:
     # 噪音：缺 powershell 被当成"用例失败"，以及根本验不了 Windows 侧的用例。
     # 所以宿主固定 windows-latest；另一侧的诚实信号由单元测试矩阵（两个交付平台）提供。
     runs-on: windows-latest
-    needs: [guard]
+    needs: [guard, platform-isolation, console]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -307,7 +312,8 @@ jobs:
   coverage-macos:
     name: 测试用例覆盖（macOS 侧，供双平台对拍）
     runs-on: macos-latest
-    needs: [guard]
+    needs: [guard, platform-isolation, console]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -339,6 +345,7 @@ jobs:
     name: 双平台一致性对拍（IR-019）
     runs-on: macos-latest
     needs: [build, coverage, coverage-macos]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -373,7 +380,8 @@ jobs:
   release:
     name: 发布打包与 checksums
     runs-on: macos-latest
-    needs: [guard, build]
+    needs: [guard, build, desktop, console]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -398,6 +406,7 @@ jobs:
   console:
     name: 控制台前端契约测试
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -413,6 +422,7 @@ jobs:
   platform-isolation:
     name: 平台无关包边界检查
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -428,8 +438,9 @@ jobs:
 
   desktop:
     name: 形态 B 桌面集成（${{ matrix.os }}）
-    needs: guard
+    needs: [guard, platform-isolation, console]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
