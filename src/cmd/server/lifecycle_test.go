@@ -265,6 +265,10 @@ func TestRunLogsConfigWarnings(t *testing.T) {
 	t.Cleanup(func() { notifyContext = origNotify })
 
 	dataDir := t.TempDir()
+	// 这个用例只关心"告警有没有进日志"，不能让启动过程真的去读开发机上的
+	// ~/.codefree-o/... 并打一次上游（否则本机单测会消耗真实令牌、还依赖网络）。
+	// CODEFREE_O_STORE 指到一个不存在的路径，让导入按"没有可导入的登录态"降级。
+	t.Setenv("CODEFREE_O_STORE", filepath.Join(dataDir, "no-codefree-o.json"))
 	done := make(chan int, 1)
 	go func() {
 		done <- run([]string{"-listen-addr", addr, "-data-dir", dataDir, "-import-local-auth"}, io.Discard, io.Discard)
@@ -286,7 +290,7 @@ func TestRunLogsConfigWarnings(t *testing.T) {
 		t.Fatalf("读日志失败：%v", err)
 	}
 	logText := string(logBytes)
-	for _, want := range []string{"配置告警", "import_local_auth=true 目前不生效"} {
+	for _, want := range []string{"配置告警", "import_local_auth=true", "重新登录"} {
 		if !strings.Contains(logText, want) {
 			t.Errorf("日志里应出现 %q，实际日志：\n%s", want, logText)
 		}

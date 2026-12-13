@@ -737,28 +737,32 @@ func TestLoadConfigExplicitBeatsExeDir(t *testing.T) {
 	}
 }
 
-// auto 模式必须能自曝"本机 codefree-o 登录态导入未实现"（R-04）。
+// auto 模式必须说明"会不会导入本机 codefree-o 登录态"（R-04）。
 //
 // AuthModeNote 是启动横幅与结构化日志共用的唯一文案来源，所以这里测它就等于同时守住
-// 两处输出：auto 有说明，oauth/environment 没有（后者本来就不涉及导入，多一句是噪音）。
+// 两处输出：auto 有说明（且随 import_local_auth 变），oauth/environment 没有
+// （后者本来就不涉及导入，多一句是噪音）。
 func TestAuthModeNoteOnlyForAuto(t *testing.T) {
 	for _, c := range []struct {
-		mode AuthMode
-		want bool
+		mode    AuthMode
+		imports bool
+		want    bool
+		text    string
 	}{
-		{AuthModeAuto, true},
-		{AuthModeOAuth, false},
-		{AuthModeEnvironment, false},
+		{AuthModeAuto, true, true, "优先导入本机 codefree-o 登录态"},
+		{AuthModeAuto, false, true, "不会读取本机 codefree-o 登录态"},
+		{AuthModeOAuth, false, false, ""},
+		{AuthModeEnvironment, false, false, ""},
 	} {
 		// 只测 AuthModeNote 这一个纯函数，所以直接构造结构体：environment 模式要凭据，
 		// 走完整加载会把用例的注意力从"文案"引到"凭据"上。
-		cfg := &Config{AuthMode: c.mode}
+		cfg := &Config{AuthMode: c.mode, ImportLocalAuth: c.imports}
 		note := cfg.AuthModeNote()
 		if c.want && note == "" {
-			t.Errorf("auth_mode=%s 应有说明，实际为空", c.mode)
+			t.Errorf("auth_mode=%s import=%v 应有说明，实际为空", c.mode, c.imports)
 		}
-		if c.want && !strings.Contains(note, "导入尚未实现") {
-			t.Errorf("auth_mode=%s 的说明没说清导入未实现：%q", c.mode, note)
+		if c.want && !strings.Contains(note, c.text) {
+			t.Errorf("auth_mode=%s import=%v 的说明不对：%q（期望包含 %q）", c.mode, c.imports, note, c.text)
 		}
 		if !c.want && note != "" {
 			t.Errorf("auth_mode=%s 不该有说明，实际 %q", c.mode, note)
@@ -766,11 +770,11 @@ func TestAuthModeNoteOnlyForAuto(t *testing.T) {
 	}
 }
 
-// import_local_auth=true 目前不生效（没有读取 codefree.json 的代码），必须告警而不是沉默。
+// import_local_auth=true 会真的去读本机 codefree-o 登录态，并且**消耗**它那份刷新令牌。
 //
-// 这条用例的价值在"沉默即 bug"：用户照着原版把 import_local_auth 打开，若程序既不导入、
-// 也不提示，唯一的结果是"配了没用"，且没有任何线索。
-func TestValidateWarnsImportLocalAuthUnsupported(t *testing.T) {
+// 这条用例守的是"副作用必须提前说明"：用户照着原版把 import_local_auth 打开，如果程序
+// 不告诉他"codefree-o 会被顶下线"，下次打开客户端被要求重新登录时就完全找不到原因。
+func TestValidateWarnsImportLocalAuthConsumesToken(t *testing.T) {
 	h := newHarness(t, nil)
 	cfg := h.mustLoad("--import-local-auth")
 	if !cfg.ImportLocalAuth {
@@ -778,21 +782,21 @@ func TestValidateWarnsImportLocalAuthUnsupported(t *testing.T) {
 	}
 	var hit string
 	for _, w := range cfg.Warnings() {
-		if strings.Contains(w, "import_local_auth=true 目前不生效") {
+		if strings.Contains(w, "import_local_auth=true") {
 			hit = w
 			break
 		}
 	}
 	if hit == "" {
-		t.Fatalf("缺少 import_local_auth 不生效的告警，实际告警：%v", cfg.Warnings())
+		t.Fatalf("缺少 import_local_auth 的副作用告警，实际告警：%v", cfg.Warnings())
 	}
-	if !strings.Contains(hit, "按 oauth 处理") {
-		t.Errorf("告警应说明实际按 oauth 处理：%q", hit)
+	if !strings.Contains(hit, "重新登录") {
+		t.Errorf("告警应说明 codefree-o 需要重新登录：%q", hit)
 	}
 	// 默认（false）时不该出现这条告警，否则每次启动都在喊同一句话。
 	cfg2 := h.mustLoad()
 	for _, w := range cfg2.Warnings() {
-		if strings.Contains(w, "import_local_auth=true 目前不生效") {
+		if strings.Contains(w, "import_local_auth=true") {
 			t.Fatalf("默认配置不该出现该告警：%q", w)
 		}
 	}

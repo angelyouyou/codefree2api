@@ -49,6 +49,9 @@ const (
 	// catalogSyncTimeout 是单次目录同步的上限。离线环境下 DNS 可能挂很久，
 	// 给它 20s 就够；超时只意味着这一轮同步放弃，不影响服务。
 	catalogSyncTimeout = 20 * time.Second
+	// localAuthImportTimeout 是"导入本机 codefree-o 登录态"的上限：两次网络往返
+	// （读文件是本地操作，换令牌要打上游），给 15s 足够；超时按导入失败降级到 oauth。
+	localAuthImportTimeout = 15 * time.Second
 
 	// exitOK 正常退出；exitRuntime 运行期错误；exitConfig 配置或监听失败。
 	exitOK      = 0
@@ -218,6 +221,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "启动失败：%v\n", authErr)
 		return exitConfig
 	}
+	// 5.2.0) auto + import_local_auth：先试着复用本机 codefree-o 的登录态（R-04 / IR-005）。
+	//        顺序刻意放在"读状态之后、打印横幅之前"：横幅里的 auth_status 必须是导入后的真实值。
+	//        导入失败一律降级成 oauth（那是 auto 的语义），但必须留日志——否则用户会以为
+	//        "我明明配了 import_local_auth，为什么还要登录"。
+	if cfg.AuthMode == config.AuthModeAuto && cfg.ImportLocalAuth {
+		if cur := authMgr.Status(); cur.Status == auth.StatusAuthorized {
+			// 已经有可用凭据就不碰 codefree-o 的文件：导入会消耗它那份刷新令牌（上游轮换），
+			// 在"本来就能跑"的时候去动它，收益为零、副作用实实在在。
+			lg.Info("已有可用授权，跳过本机登录态导入", "auth_status", string(cur.Status))
+		} else {
+			importCtx, importCancel := context.WithTimeout(ctx, localAuthImportTimeout)
+			res, importErr := authMgr.ImportLocalAuthorization(importCtx, cfg.LocalAuthFile)
+			importCancel()
+			// 日志里只写文件名：local_auth_file 为空时是"自动探测"，写成 "." 会误导。
+			storeName := "自动探测"
+			if res.StorePath != "" {
+				storeName = filepath.Base(res.StorePath)
+			}
+			switch {
+			case importErr == nil && res.Imported:
+				lg.Info("本机登录态导入成功",
+					"local_auth_file", storeName, "user_id_present", res.LocalUserID != "")
+			case auth.IsImportUnavailable(importErr):
+				// 没装/没登录/解不开：这是最常见的情况，说明白"降级到 oauth"即可。
+				lg.Info("本机没有可导入的 codefree-o 登录态，按 oauth 处理",
+					"local_auth_file", storeName, "reason", importErr)
+			default:
+				// 上游拒绝或落盘失败：不阻断启动，但要把原因说清楚（多半是那份令牌已被用掉）。
+				lg.Warn("本机登录态导入失败，按 oauth 处理",
+					"local_auth_file", storeName, "err", importErr)
+			}
+		}
+	}
+
 	snap := authMgr.Status()
 	lg.Info("授权状态已就绪",
 		"auth_mode", string(cfg.AuthMode),

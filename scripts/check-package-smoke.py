@@ -277,8 +277,25 @@ def check_logon_script(rep, script_path, exe, data_dir):
     script_exe = match.group(1) if match else None
     rep.check("自启脚本指向包内这个 exe", script_exe is not None and os.path.normcase(script_exe) == os.path.normcase(exe), str(script_exe))
 
-    if not port_in_use(7864):
-        subprocess.run(["cmd", "/c", script_path], capture_output=True, timeout=60)
+    # 先确认脚本里的 exe 真的存在。**这一步不是锦上添花**：`start` 找不到程序时会弹一个
+    # 模态对话框「Windows 找不到文件 …」，cmd.exe 就卡在那儿等点击——无人值守的冒烟于是
+    # 只能等到 60 秒超时，报出来的却是"自启脚本超时"，真实原因是脚本里躺着一条**过期路径**
+    # （上一个冒烟目录已被清掉）。2026-12-13 本机就是这么挂的：Startup 里的 .cmd 指向
+    # pkg-smoke-q17yv735，那个目录早没了。
+    script_exe_exists = bool(script_exe) and os.path.exists(script_exe)
+    rep.check("自启脚本里的 exe 真的存在（否则 start 会弹模态框卡死）", script_exe_exists, str(script_exe))
+
+    if not port_in_use(7864) and script_exe_exists:
+        # 进程用 Popen 起、**不等它退出**：`.cmd` 里是 `start "" exe -desktop`，托盘进程
+        # 不退出；我们只关心"跑完脚本之后服务有没有起来"，所以既不能 capture_output
+        # （管道被托盘进程继承，communicate() 会一直等到超时），也不该同步等 cmd 退出。
+        # 判据仍然是下面两条：进程出现 + 7864 可连。脚本坏了这两条自然红。
+        cmd_proc = subprocess.Popen(
+            ["cmd", "/c", script_path],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         pid = None
         try:
             for _ in range(80):
@@ -298,6 +315,15 @@ def check_logon_script(rep, script_path, exe, data_dir):
         finally:
             if pid is not None:
                 kill_pid(pid)
+            # cmd 正常早就退了（start 不等待）；还活着说明它也卡住了，别再留着进程。
+            if cmd_proc.poll() is None:
+                try:
+                    cmd_proc.kill()
+                except OSError:
+                    pass
+        return
+    if not script_exe_exists and not port_in_use(7864):
+        print("  --   自启脚本里的 exe 不存在（多半是上一个冒烟目录留下的旧脚本），跳过\"原样执行\"这一项")
         return
 
     print("  --   默认端口 7864 已被占用（本机常驻实例），改用隔离端口验证自启载荷")

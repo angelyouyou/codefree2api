@@ -17,7 +17,7 @@
 
 | 编号 | 内容 | 为什么本轮不做 | 关闭条件 |
 |---|---|---|---|
-| IR-005 / SR-005-02 / AR-005-02 / A-13 / T-M1-02 | codefree-o 自动导入（读 `codefree.json`、解密 refresh token、无则降级 oauth） | 落盘格式**已解出**（真实样本 `~/.codefree-o/.local/share/codefree.json` 的 `v1:<iv12>:<ct13>:<tag16>` = AES-256-GCM，明文 13 字节可打印）；卡在**密钥派生**——1040 种 KDF 组合（PBKDF2-SHA256 6 档迭代 × 密码 {userId/主机名/用户名/`codefree-o`…} × 盐 {iv/`codefree-o`/`srvcloud`…} + HKDF-SHA256 + 裸 SHA-256，nonce=iv、tag=末 16 字节）全部未命中，CLI 侧 JavaScript 被混淆（字符串数组 + 轮转解码器，且目标区间内没有 `atob`，说明内联了自定义 base64），算法尚未读出。**不写猜测式解密**：猜错比「明说不支持」更坏 | 有真实样本（✅ 已有）+ 密钥派生确认 + 3 条 UC（`UC-AUTH-05` 起） |
+| IR-005 / SR-005-02 / AR-005-02 / A-13 / T-M1-02 | codefree-o 自动导入（读 `codefree.json`、解密 refresh token、无则降级 oauth） | — | ✅ 已实现（v1.30）：密钥从混淆包解出（`SHA-256("codefree-o-refresh-token-local-encryption-key-v1")` + AES-256-GCM），真实样本解出令牌并向上游换回 200；`import_local_auth` 默认仍为 false（导入会消耗 codefree-o 的刷新令牌）。详见《设计文档》§5.5.6 |
 | IR-013 / SR-013-02 / AR-013-02 / A-31 / UC-MAC-01/02/03 / T-M5-01 | macOS 菜单栏 `NSStatusItem`（无 Dock、模板图标、`open` 控制台） | 需要 macOS SDK + cgo，Windows 上连编译都做不到（R-12 已定「有 Mac 时再做」） | ✅ 已实现（v1.29.7）：`desktop_darwin.go/.m/.h` + `desktop_selftest_darwin.go`；macOS CI 上 `CGO_ENABLED=1` 构建 + 8 项自检。剩余只有真机人眼项 |
 
 ### 1.2 能在本机/CI 验证的（本轮实现，4 项）

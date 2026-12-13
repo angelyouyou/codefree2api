@@ -67,11 +67,12 @@ func (c *Config) Validate() error {
 			"listen_addr=%s 监听非回环地址且未设置 api_key：控制台与 /v1 将无鉴权暴露，请用防火墙或反向代理限制来源",
 			c.ListenAddr))
 	}
-	// import_local_auth 是原版参数，本实现只保留了配置位：显式打开却没有对应行为时，
-	// 必须说出来，否则用户会认为"我已经按原版配好了，为什么还要登录"。
+	// import_local_auth 现在是真的会读本机 codefree-o 登录态（R-04）。这个动作有副作用：
+	// 上游每次续期都轮换刷新令牌，导入后 codefree-o 手里那份就作废了。必须提前说，
+	// 否则用户会在下次打开 codefree-o 时莫名被要求重新登录，且完全不知道是谁干的。
 	if c.ImportLocalAuth {
-		c.warnings = append(c.warnings, "import_local_auth=true 目前不生效：导入本机 codefree-o 登录态尚未实现，"+
-			"行为与 false 相同（auth_mode=auto 时按 oauth 处理）")
+		c.warnings = append(c.warnings, "import_local_auth=true：启动时会读取本机 codefree-o 登录态，"+
+			"并用它那份刷新令牌换取网关自己的令牌；上游会轮换该令牌，因此 codefree-o 之后需要重新登录")
 	}
 	return nil
 }

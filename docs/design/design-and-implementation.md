@@ -900,8 +900,93 @@ OAuthCredential {
 - **只测了单机单账号**。"另一个 OS 账号读不到"需要第二账号真机验证，本轮没做（没有第二个可登录账号）；
 - **FAT32/exFAT 不支持 ACL**：数据目录若在这类卷上，`SetNamedSecurityInfoW` 会失败，
   `SaveFile`/`EnsureDir` 会**明确报错**而不是假装成功——这是有意的取舍，写进安装指南；
-- **POSIX 侧仍是 POSIX**：`chmod` 只对属主/组/其他人生效，root 永远能读；Windows 侧 `Administrators` 同理。
+- **POSIX 侧仍是 POSIX**：`chmod` 只对属主/组/其他人效；root 永远能读；Windows 侧 `Administrators` 同理。
   安全目标写的是"同机普通账号之间隔离"，不是"防管理员"。
+
+---
+
+### 5.5.6 本机 codefree-o 登录态导入（v1.30 闭合 R-04 / IR-005）
+
+`auth_mode=auto` 的语义一直是"先复用本机已经登录过的 codefree-o，没有再走 oauth"。
+v1.29 之前只有配置位（`import_local_auth` / `local_auth_file`）没有实现，v1.29.7 把
+"卡在哪"写成可复核的否定证据，本轮把密钥读出来、把代码实现出来。
+
+**落盘格式（真实样本，`~/.codefree-o/.local/share/codefree.json`）**：
+
+```json
+{"version":2,
+ "encryptedRefreshCfToken":"v1:<base64 iv 12B>:<base64 ct 13B>:<base64 tag 16B>",
+ "refreshCfTokenExpiresAt":1797426890151,
+ "userId":"373814","baseUrlSnapshot":"https://www.srdcloud.cn"}
+```
+
+**密钥不是猜出来的，是从厂商客户端里读出来的**（`@srdcloud/codefree-o` 的 Bun 单文件包，
+103.7 MB，混淆后的模块里）：
+
+```js
+function Fr(){ return createHash("sha256").update(j0.refreshTokenCipherKey).digest() }
+var j0 = { clientSecret:{dev:Y0(478), test:Y0(479), prod:Y0(483)},
+           refreshTokenCipherKey: Y0(473) }
+// 解密：v1:<iv>:<ct>:<tag> → AES-256-GCM(key=Fr(), iv, 无 AAD)
+```
+
+`Y0(473)` 解出来是 `codefree-o-refresh-token-local-encryption-key-v1`。**怎么从混淆里把它取出来**
+（这套方法可复用于任何 obfuscator.io 风格的单文件包，写在这里比记结论有用）：
+
+1. 找到字符串数组函数 `$0()` 与解码器 `O(r,n){r = r - 473; …}`（`473` 是索引基址）；
+2. 把这两个函数的源码**原文抠出来**（按花括号配平找结尾），丢进 Node 里直接 `O(473)` ——
+   不要重写 base64/RC4，混淆器可能内联了自定义字母表，重写等于重新猜一遍；
+3. 此时索引通常是**错的**：解码器依赖"数组轮转"（`while(parseInt(t(...)) !== 校验和) i.push(i.shift())`），
+   而轮转语句在别处，抠出来的代码没跑过它。解法是**拿一个已知答案反解轮转量**——
+   `clientSecret.prod` 我们早在抓包/OAuth 流程里就有了，于是
+   `for k in 0..len(arr): if O(483) == 已知secret: break; arr.push(arr.shift())`，
+   命中 `k=12` 后同一偏移下 `O(473)` 就是密钥。**已知明文是这类反解的关键**，
+   没有它就只能盲猜偏移（19 个元素里猜 1 个，还得验证）。
+
+**实现（`internal/auth/codefreeo` + `internal/auth/import.go`）**：
+
+- `codefreeo` 包只做"定位 → 解析 → 解密"，纯函数、不联网：
+  `Locate()`（`CODEFREE_O_STORE` 覆盖，默认 `~/.codefree-o/.local/share/codefree.json`）、
+  `Load()`（认 `version` 1/2，别的版本明确报"格式不支持"）、
+  `Store.RefreshToken(now)`（明文优先，其次 `Decrypt`）、`Decrypt()`（AES-256-GCM，逐段校验 base64 与 IV 长度）；
+- `Manager.ImportLocalAuthorization(ctx, storePath)` 串起"解密 → `refresh_x_cf_token` 换令牌 →
+  `SetCredential` 落盘"，并**拒绝账号串台**：登录态里的 `userId` 与当前授权的 `user_id` 不一致就停下，
+  否则用户会在毫无提示的情况下被换掉账号；
+- 口径三分：`IsImportUnavailable(err)` 为真（没装/没登录/解不开/过期）走"静默降级 oauth"，
+  其余（上游拒绝、落盘失败）走"告警但继续启动"。
+
+**两处必须一起改的状态机（不然导入成功也跑不起来）**：
+
+1. `SetCredential` 原来强制 `access_token != ""`。codefree-o 的登录态**只存 cf 链**，
+   没有标准 OAuth 的 `refresh_token`，所以导入出来的凭据天生没有 JWT——现在允许
+   "`access_token` 为空但 `cf_token` 非空"；
+2. `accessNeedsRefreshLocked` 原来见到 `access_token == ""` 就判"该刷新 JWT 了"。
+   对只有 cf 链的凭据，这等于每次健康检查都去打一次上游、拿回一条"没有刷新令牌"，
+   把一次正常导入变成日志刷屏。现在"`access_token` 与 `refresh_token` 都空"直接判"不需要刷新"；
+   等用户真走一次 oauth 登录，JWT 链自然补齐。
+
+**副作用（必须在三处提前说明）**：上游每次续期都**轮换**刷新令牌，所以导入成功后
+codefree-o 手里那份就作废了，它下次续期会失败并要求重新登录。因此：
+`import_local_auth` 默认 `false`（与原版一致）、`Warnings()` 里明说这条副作用、
+`AuthModeNote()` 在启动横幅与结构化日志里同时说明；另外"已有可用授权时**跳过**导入"——
+本来就能跑的时候去动它，收益为零、副作用实实在在。
+
+**验证**：`internal/auth/codefreeo` 12 例（真实格式往返、改一位密文/标签必失败、口令不符必失败、
+段数/版本/IV 长度/base64 各类畸形、明文形态、过期、缺文件、`Locate` 的环境变量与默认路径、
+`Import` 端到端）+ `internal/auth` 4 例（导入成功且 `access_token` 为空、上游 400 不留半套凭据、
+缺登录态归为"不可用"、账号不一致不动原凭据），另有负向对照守着"改一位就解不开"。
+
+**诚实边界**：
+
+- 密钥来自**厂商客户端二进制**（与 `client_id` / `client_secret` 同源），不是用户密码；
+  拿到那份二进制的人都能还原它，所以它是"互操作常量"而不是"安全边界"。上游一旦换口令，
+  导入会**明确报"无法解密"**并降级 oauth，不会静默跳过；
+- 只验证过 `version` 1/2、`v1` 密文；`v2:` 前缀或新字段会走"格式不支持"分支；
+- **真实账号上验证过"能解出令牌"**（解出的 13 字符令牌向上游 `refresh_x_cf_token` 换回了
+  200 + 新的 cf 令牌），但没有在"一台干净机器上装好 codefree-o 再导入"的完整链路里跑过——
+  这条仍属人验范畴（A-45 一类的干净机器清单）；
+- 导入**不**复制 JWT：导入后的网关只有 cf 链，`/healthz` 的 `auth_expires_at` 会是零值，
+  控制台"上游账号"一栏能显示 `user_id`，但"令牌有效期"要等一次 oauth 登录才有意义。
 
 ---
 
@@ -1666,6 +1751,22 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
     就是被杀了，不是自己退的**。脱离办法：用 WMI 创建进程
     （`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`），父进程变成 `WmiPrvSE.exe`，
     与宿主进程树无关；`schtasks` 更稳但在受管机器上常 `Access is denied`（本机实测就是）。
+14. **同一个端点，换个 `User-Agent` 就从 200 变 404**。本机复现上游令牌链时踩到：用
+    `User-Agent: codefree2api/1.0` POST `/api/usercenterbackend/oauth/access_token`，上游固定回
+    `404 {"error":"Not Found"}`；换成 `Go-http-client/1.1`（Go 默认值，也正是网关自己发的值）
+    同一个请求就变成了**真实业务错误** `400 {"error":"invalid_client"}`。教训：**404 不等于"路径
+    写错了"**，边缘/WAF 会按 UA 把请求挡掉，而挡掉的响应长得像"接口不存在"。定位手段是"三变量
+    对照"——固定路径换 UA、固定 UA 换路径、再拿一个已知可用的端点和已知正确的参数各打一发，
+    看错误码从 404 变 400/401 的那一步是谁。顺带纠正一处误判：`invalid_client` 在 cf 链上**不是**
+    "客户端凭据不对"，用真实可用的刷新令牌打同一个表单会直接 200；拿它当"凭据配错"的判断依据会
+    一路走偏。
+15. **"导入别的客户端的登录态"必然消耗它那份刷新令牌**。上游 `refresh_x_cf_token` 每次成功都
+    轮换令牌，所以任何"读出来用一次"的导入都会让原客户端下次续期失败（表现为它要求重新登录）。
+    这不是缺陷而是授权模型：一份令牌只有一个持有者。因此实现里三件事必须同时做到：默认**关**
+    （`import_local_auth=false`，与原版一致）、**已有可用授权时跳过导入**（本来就能跑时动它只有
+    副作用）、把副作用写进 `Warnings()` 与启动横幅。调试期尤其要小心：为验证解密对不对，我直接
+    用真实令牌打了一次上游，结果把用户 codefree-o 的会话顶掉了——**要花别人的令牌做验证时，
+    先确认代价**。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与
@@ -2323,7 +2424,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-02 | ~~`subService` 等候选头取值不确定~~ | — | **已关闭**：`subService=codefree_o_chat`（原版 Go 二进制唯一字面量 + CLI 默认作用域双重印证，见 §5.2 H-09）；`clientType` 改为可选默认省略 | **已定稿（v1.4）** |
 | R-02b | ~~模型目录端点 E-03 末段字面量被字符串表截断~~ | — | **已关闭（v1.21）**：末段就是 `1.9.0`，实测 200 并返回 5 个模型（§5.1.2）；**主端点已改为 E-03**，E-02 `providers` 降为兜底（实测它恒返回空数组） | **已关闭（v1.21）** |
 | R-03 | 上游 SSE 分片形态与 OpenAI 存在差异（如 reasoning 字段） | 流式解析错位 | `sseReader` 容忍未知字段；仅消费 `choices[].delta.content/tool_calls` 与 `usage`；未知字段原样透传控制台 | 已缓解 |
-| R-04 | codefree-o 登录态解密密钥跨平台差异 | auto 模式在 macOS 不可用 | 抓包比对两平台 codefree.json；无法解密则降级 oauth；environment 模式两平台均可用 | **开放（M1，降级路径明确）** |
+| R-04 | codefree-o 登录态解密密钥跨平台差异 | auto 模式在 macOS 不可用 | 抓包比对两平台 codefree.json；无法解密则降级 oauth；environment 模式两平台均可用 | **关闭（v1.30）**：密钥不是 KDF 猜出来的，而是从厂商客户端（`@srdcloud/codefree-o` 的 Bun 单文件包）里解出来的——`key = SHA-256("codefree-o-refresh-token-local-encryption-key-v1")`、AES-256-GCM、IV 12B、无 AAD、形态 `v1:<iv>:<ct>:<tag>`；真实样本解密 + 上游换令牌 200 已验，实现见 §5.5.6。**跨平台差异这个风险本身消失了**：密钥是代码里的常量，不是平台派生量（`os.homedir()` 只影响文件路径）。仍保留的边界：干净机器「装 codefree-o → 登录 → 导入」完整链路未跑；`v2:` 前缀走「格式不支持」分支 |
 | R-05 | 形态 B 需 CGO + 目标平台本机构建 | 无法交叉编译 | 形态 A 用 CGO=0 全平台交叉；形态 B 由 windows/macos runner 产出（`.github/workflows/ci.yml` desktop 作业） | 已缓解 |
 | R-06 | macOS Gatekeeper / 未公证 | 用户首次打开被拦截 | ad-hoc 签名 + DMG；文档写明"右键→打开"；如需分发再走 notarization（`xcrun notarytool`） | 开放（发布期） |
 | R-07 | Windows 未签名 exe 被 Defender/杀软误报 | 用户无法运行 | 提供 `checksums.txt` + 源码可自建；可选代码签名（`signtool`）；README 说明 | 开放（发布期） |

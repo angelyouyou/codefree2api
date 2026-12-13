@@ -93,22 +93,26 @@ func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
 	}
 }
 
-// auto 模式必须自曝"本机 codefree-o 登录态导入未实现"（R-04）：
+// auto 模式必须说明"会不会导入本机 codefree-o 登录态"（R-04）：
 // 不写这一行，用户会以为 auto 会自己复用已经登录过的 codefree-o，然后在没有任何提示的
 // 情况下被要求重新登录。三种模式的期望：auto 有说明，oauth/environment 没有。
-func TestBannerNotesAutoImportUnsupported(t *testing.T) {
+func TestBannerNotesAutoLocalAuth(t *testing.T) {
 	cases := []struct {
 		mode     config.AuthMode
+		imports  bool
 		wantNote bool
+		text     string
 	}{
-		{config.AuthModeAuto, true},
-		{config.AuthModeOAuth, false},
-		{config.AuthModeEnvironment, false},
+		{config.AuthModeAuto, true, true, "优先导入本机 codefree-o 登录态"},
+		{config.AuthModeAuto, false, true, "不会读取本机 codefree-o 登录态"},
+		{config.AuthModeOAuth, false, false, ""},
+		{config.AuthModeEnvironment, false, false, ""},
 	}
 	for _, c := range cases {
 		cfg := &config.Config{
 			ListenAddr:        "127.0.0.1:7864",
 			AuthMode:          c.mode,
+			ImportLocalAuth:   c.imports,
 			ResponseRetention: time.Hour,
 			AccessToken:       "fake-token",
 		}
@@ -116,12 +120,12 @@ func TestBannerNotesAutoImportUnsupported(t *testing.T) {
 		printBanner(&buf, cfg, "dev")
 		got := buf.String()
 		hasLine := strings.Contains(got, "授权说明  ")
-		hasText := strings.Contains(got, "导入尚未实现")
+		hasText := c.text != "" && strings.Contains(got, c.text)
 		if c.wantNote && (!hasLine || !hasText) {
-			t.Errorf("auth_mode=%s 应说明导入未实现，实际横幅：\n%s", c.mode, got)
+			t.Errorf("auth_mode=%s import=%v 应说明本机登录态策略，实际横幅：\n%s", c.mode, c.imports, got)
 		}
-		if !c.wantNote && (hasLine || hasText) {
-			t.Errorf("auth_mode=%s 不该出现导入说明，实际横幅：\n%s", c.mode, got)
+		if !c.wantNote && hasLine {
+			t.Errorf("auth_mode=%s 不该出现授权说明，实际横幅：\n%s", c.mode, got)
 		}
 	}
 }

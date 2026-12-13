@@ -24,9 +24,12 @@ auth_mode: "auto"
 
 # 是否自动导入本机 codefree-o 的登录授权（auto 模式下）。
 # 默认 false，与原版 -help 里这个 bool flag 的默认值一致；要用就显式写 true。
+# 注意副作用：上游每次续期都会轮换刷新令牌，导入成功后 codefree-o 手里那份就作废了，
+# 它下次续期会要求重新登录。本来就已经授权过的网关会跳过导入。
 import_local_auth: false
 
 # 本机 codefree-o 授权文件路径（import_local_auth 为 true 时读取）。
+# 留空 = 自动探测 ~/.codefree-o/.local/share/codefree.json。
 # local_auth_file: ""
 
 # 上游服务地址。

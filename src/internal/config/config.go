@@ -134,16 +134,19 @@ func (c *Config) Warnings() []string { return c.warnings }
 
 // AuthModeNote 返回"授权模式"这一行的补充说明；没有补充说明时返回空串。
 //
-// 为什么需要这句话：`auto` 的语义是**先导入本机 codefree-o 登录态，失败再走 oauth**，
-// 而本实现至今没有那一步（`import_local_auth` / `local_auth_file` 只有配置，没有读取
-// `codefree.json` 的代码，R-04 未闭合），实际等价于 `oauth`。不写出来的后果是：用户以为
-// "auto 会自己找到我已经登录过的 codefree-o"，然后在毫无提示的情况下被要求重新登录，
-// 甚至怀疑配置没生效。所以这句话必须同时出现在启动横幅与结构化日志里。
+// 为什么需要这句话：`auto` 的语义是**先导入本机 codefree-o 登录态，失败再走 oauth**
+// （`import_local_auth` 控制是否真的去读 `codefree.json`，R-04）。两种形态都必须说清楚，
+// 否则用户对"为什么还要登录"只能猜：打开时说明会导入、失败才降级；关着时说明不会碰
+// codefree-o 的文件。这句话同时出现在启动横幅与结构化日志里。
 func (c *Config) AuthModeNote() string {
 	if c.AuthMode != AuthModeAuto {
 		return ""
 	}
-	return "本机 codefree-o 登录态导入尚未实现，实际按 oauth 处理（首次需在控制台完成一次登录）"
+	if c.ImportLocalAuth {
+		return "优先导入本机 codefree-o 登录态，导入失败降级 oauth" +
+			"（导入会接管它那份刷新令牌，codefree-o 之后需重新登录）"
+	}
+	return "不会读取本机 codefree-o 登录态（import_local_auth=false），首次需在控制台完成一次登录"
 }
 
 // GatewayAuthRequired 对应 /healthz 的 gateway_auth_required 字段（§6.1）。

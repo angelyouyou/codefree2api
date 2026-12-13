@@ -456,8 +456,10 @@ func orFirst(first, next error) error {
 //
 // 落盘在返回前完成：否则"登录成功但重启又未授权"会让用户以为登录没生效。
 func (m *Manager) SetCredential(cred Credential) error {
-	if cred.AccessToken == "" {
-		return errors.New("凭据缺少 access_token")
+	// 允许"只有 cf 链"的凭据：导入本机 codefree-o 登录态（import.go）拿到的就只有
+	// x_cf_refresh_token —— chat 需要的是 x_cf_token，标准 OAuth 的 JWT 那份它不存。
+	if cred.AccessToken == "" && cred.CfToken == "" {
+		return errors.New("凭据缺少 access_token 与 cf_token")
 	}
 	if m.opts.Path == "" {
 		return errors.New("未配置 auth 文件路径，无法保存凭据")
@@ -495,7 +497,14 @@ func (m *Manager) needsRefreshLocked() bool {
 }
 
 // accessNeedsRefreshLocked 判断标准 OAuth 链是否需要刷新。
+//
+// 只有 cf 链的凭据（导入本机 codefree-o 登录态得到的那种）**不算**需要刷新：它连
+// refresh_token 都没有，去刷新只会得到一条"没有刷新令牌"，把一次正常导入变成
+// 一条每次健康检查都刷屏的错误。等用户真的走一次 oauth 登录，JWT 链自然就补齐了。
 func (m *Manager) accessNeedsRefreshLocked(cred Credential, now time.Time) bool {
+	if cred.AccessToken == "" && cred.RefreshToken == "" {
+		return false
+	}
 	if cred.AccessToken == "" {
 		return true
 	}
