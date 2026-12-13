@@ -191,7 +191,22 @@ void cf_macos_status_item_attach_menu(void *itemPtr, void *menuPtr) {
 	}
 }
 
+// cf_macos_is_main_thread 回答"当前是不是进程主线程"，1 = 是。
+//
+// Go 侧 Run 用它决定要不要碰 AppKit：`go test -tags desktop` 在 macOS runner 上会编出真
+// AppKit（宿主的 CGO_ENABLED 默认是 1），而测试里 run() 是从普通 goroutine 调的——不查这一下
+// 就往 [NSApp run] 里走，只会得到 "signal arrived during cgo execution" 和一堆寄存器转储。
+int cf_macos_is_main_thread(void) {
+	return [NSThread isMainThread] ? 1 : 0;
+}
+
 void cf_macos_run(void) {
+	// 兜底：AppKit 的事件循环只允许在主线程上跑。Go 侧 Run 已经先查过一次，这里再查一次，
+	// 因为"在非主线程上 [NSApp run]"的后果是 abort（不是返回错误），一旦发生就是整个进程没了。
+	if (![NSThread isMainThread]) {
+		fprintf(stderr, "菜单栏事件循环跳过：当前不在进程主线程，AppKit 无法安全启动。\n");
+		return;
+	}
 	@try {
 		@autoreleasepool {
 			ensure_app();

@@ -104,6 +104,21 @@ func (b *macMenuBar) Run(ctx context.Context, quit func()) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	// AppKit 的一切（NSApplication、NSStatusItem、事件循环）都只能在**进程主线程**上用。
+	// LockOSThread 只保证"这条 goroutine 一直待在同一根线程"，而那根线程不一定是主线程。
+	//
+	// 生产路径上 run() 的 darwin 分支会把主 goroutine 让给这里，所以这个检查永远成立；
+	// 它挡的是"别人从普通 goroutine 调 run()"——最典型的是 `go test -tags desktop` 在 macOS 上
+	// 编出真 AppKit 后，lifecycle_test 里那几处 `go func(){ run(...) }()`：AppKit 在非主线程上
+	// 会 NSException / abort（CI 实测 "signal arrived during cgo execution" + 整段寄存器转储，
+	// 看起来像段错误，实际是"用错了线程"）。
+	//
+	// 降级而不是崩：打印一句、立即返回，服务继续跑（run() 此时在等 result，二者互不影响）。
+	if C.cf_macos_is_main_thread() == 0 {
+		fmt.Fprintln(os.Stderr, "警告：AppKit 只能在进程主线程上使用，当前不在主线程——菜单栏图标已跳过，服务继续以无界面方式运行。")
+		return
+	}
+
 	setMacBar(b)
 	defer setMacBar(nil)
 

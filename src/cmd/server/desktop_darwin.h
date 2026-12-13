@@ -19,6 +19,10 @@ extern void cfMacRebuildMenu(void);
 // cf_macos_init 准备 NSApplication（含 Accessory 激活策略，避免抢焦点）。
 void cf_macos_init(void);
 
+// cf_macos_is_main_thread 回答"当前是不是进程主线程"，1 = 是。
+// AppKit 只能主线程用：Go 侧 Run 先查它，不是主线程就降级成无界面，而不是 abort。
+int cf_macos_is_main_thread(void);
+
 // cf_macos_status_item_create 在状态栏创建一项，图标用 SF Symbol 模板图。
 // 系统符号不可用（macOS 10.15 及更早）时改用 fallback_title 文字，绝不静默消失。
 void *cf_macos_status_item_create(const char *tooltip, const char *fallback_title);

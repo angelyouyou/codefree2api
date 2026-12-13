@@ -237,11 +237,20 @@ jobs:
       #    注意 Windows 托盘只用 syscall 调 Win32，不需要 CGO，所以这里两平台都用
       #    CGO_ENABLED=0：macOS 会回落到 desktop_stub.go（这是我们**故意保留**的降级路径，
       #    没有 C 编译器的机器仍然能 `go build -tags desktop` 出一个能跑的服务）。
+      #
+      #    `env:` 而不是每条命令前面加前缀：`CGO_ENABLED=0 go build` 只作用于那一条命令，
+      #    下面的 `go test -tags desktop` 会退回宿主的默认值——macOS runner 默认是 1，
+      #    于是单测里编出真 AppKit，而 lifecycle_test 是从普通 goroutine 调 run() 的，
+      #    AppKit 在非主线程上直接 abort（CI 实测 "signal arrived during cgo execution"
+      #    + 寄存器转储，看起来像段错误，其实是线程用错了）。单测要的是确定性，
+      #    真外壳由下面 2b/2c 两步在真主线程上单独验。
       - name: desktop 构建与单测
         shell: bash
+        env:
+          CGO_ENABLED: '0'
         run: |
           cd src
-          CGO_ENABLED=0 go build -trimpath -tags desktop -ldflags "-s -w" \
+          go build -trimpath -tags desktop -ldflags "-s -w" \
             -o ../dist/desktop/tagged/codefree2api-server ./cmd/server
           go vet -tags desktop ./...
           go test -tags desktop ./cmd/server ./internal/desktop -count=1

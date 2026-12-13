@@ -1644,6 +1644,16 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
     移除后先 `cf_macos_pump(0.5)` 转半秒运行循环，等主线程收尾事务做完再读，避免把时序问题
     记成功能问题。失败时 `cf_macos_status_item_probe` 会把 `state/button/window/windowVisible/
     windowClass` 原样打出来——上一次只报 "FAIL"，看不出到底哪一步不对，白跑一轮 CI。
+12. **`CGO_ENABLED=0 go build …` 只作用于那一条命令；同一段脚本里下一行的 `go test` 会退回宿主默认值**。
+    macOS runner 的 `CGO_ENABLED` 默认是 **1**，于是"desktop 构建与单测"那一步里的
+    `go test -tags desktop ./cmd/server` 编出的是**真 AppKit**，而 `lifecycle_test` 是从普通
+    goroutine 调 `run()` 的——AppKit 在非主线程上直接 abort，CI 表现为
+    `signal arrived during cgo execution` + 整段寄存器转储（`pc == lr == fault`），
+    像段错误，实际是线程用错了（同一份代码在 Windows 上永远复现不了）。
+    两处修：① CI 那一步改成 `env: CGO_ENABLED: '0'`，让单测跑 stub（确定性），真外壳由
+    「macOS 菜单栏构建」与「`-desktop-selftest`」两步在真主线程上单独验；② `macMenuBar.Run`
+    开头查 `cf_macos_is_main_thread()`，不是主线程就打印一句并返回（`cf_macos_run` 里再兜一次），
+    把"用错线程"从 abort 降级成"没有菜单栏、服务继续跑"。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与
