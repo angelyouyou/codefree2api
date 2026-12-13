@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 import socket
+import socketserver
 import sqlite3
 import subprocess
 import sys
@@ -48,6 +49,21 @@ PROVIDERS = {
     ]
 }
 
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """只绑回环的 HTTP 服务，跳过 `socket.getfqdn()` 的反向 DNS。
+
+    `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn(host)`；在没有反向解析的
+    机器上这一句会卡住几十秒。假上游绑的是 127.0.0.1，不需要这个名字。
+    """
+
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 class StubUpstream(BaseHTTPRequestHandler):
     """最小假上游：chat 端点 + 目录端点。鉴权头一律不管——要测的是网关，不是签名。"""
@@ -136,6 +152,29 @@ def wait_ready(base, deadline=90.0):
 def fetch_models(base):
     with urllib.request.urlopen(base + "/v1/models", timeout=10) as resp:
         return [item["id"] for item in (json.loads(resp.read().decode("utf-8")).get("data") or [])]
+
+
+def wait_until_expired(db_path, retention_seconds, margin=0.6):
+    """等到**最新一行**也严格老于保留期，再重启做清理断言。
+
+    直接「压完就重启」会让判据变成看运气：最后几百毫秒写进去的行还没过期，1s 保留重启后
+    自然还在库里，于是报「清理没生效」——这其实是判据自己在撒谎（本机 8 秒短跑就复现了）。
+    所以先把前提等出来：库里的 `created_at` 是毫秒。
+    """
+    newest = None
+    try:
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute("SELECT MAX(created_at) FROM responses").fetchone()
+            newest = row[0] if row else None
+    except sqlite3.Error:
+        return 0.0
+    if newest is None:
+        return 0.0
+    age = time.time() - newest / 1000.0
+    need = retention_seconds + margin - age
+    if need > 0:
+        time.sleep(need)
+    return max(need, 0.0)
 
 
 def count_rows(db_path, table):
@@ -280,7 +319,7 @@ def main():
 
     workdir = tempfile.mkdtemp(prefix="cf-soak-")
     hub_port = free_port()
-    hub = ThreadingHTTPServer(("127.0.0.1", hub_port), StubUpstream)
+    hub = LoopbackHTTPServer(("127.0.0.1", hub_port), StubUpstream)
     threading.Thread(target=hub.serve_forever, daemon=True).start()
 
     daemon = Daemon(binary, workdir, hub_port, "168h")
@@ -417,6 +456,11 @@ def main():
             print("负向对照成立：保留 168h 重启后 responses 仍为 %s 条" % rows_after_keep)
 
         # —— 判据 4：保留 1s 重启，responses 必须清空，requests 必须留下 ——
+        # 先把「每一行都老于 1s」这个前提等出来，否则断言的是时序运气。
+        waited = wait_until_expired(db_path, 1.0)
+        report["cleanup_precondition_wait_s"] = round(waited, 2)
+        if waited:
+            print("清理前置：等 %.2f s 让最新一行也老于保留期" % waited)
         daemon.stop()
         daemon = Daemon(binary, workdir, hub_port, "1s", listen=daemon.listen).start()
         rows_after_clean = count_rows(db_path, "responses")

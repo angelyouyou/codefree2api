@@ -13,6 +13,7 @@
 import argparse
 import json
 import sys
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -35,6 +36,23 @@ MODELS = [
     },
 ]
 
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """只绑回环的 HTTP 服务，**跳过** `socket.getfqdn()` 的反向 DNS。
+
+    `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn(host)` 填 `server_name`。
+    在没有反向解析、或 DNS 被黑洞的机器上（GitHub 的 macOS runner 就是），这一句会卡住
+    几十秒，表现成"网关/=假上游根本没启动、日志里一个字都没有"，而同一份代码在 Windows
+    和 Linux 上秒过。自己 bind 一次就够了，不需要那个名字。
+    """
+
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 class Handler(BaseHTTPRequestHandler):
     """按启动参数决定是否校验 Bearer、是否声明需要鉴权。"""
@@ -92,7 +110,7 @@ def main():
 
     Handler.auth_required = args.auth_required
     Handler.api_key = args.api_key
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
     with open(args.port_file, "w", encoding="utf-8") as handle:
         handle.write(str(server.server_address[1]))
     thread = threading.Thread(target=server.serve_forever, daemon=True)

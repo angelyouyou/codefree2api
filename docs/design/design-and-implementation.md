@@ -3551,6 +3551,7 @@ coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为
 | 设置用例 `UC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
 | 同上（安装器侧） | `cp -p -- "$target" "$backup"` 在 macOS 上被当成非法选项 | 去掉 `--`（路径都是绝对路径，不会以 `-` 开头） |
 | `UC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
+| 设置用例仍报「mock 网关未启动」，`gw.log` 一个字都没有 | `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn()` 做反向 DNS；这台 runner 的反向解析被黑洞，进程卡在 bind 里既不写端口文件也不打印（Windows/Linux 上秒过） | 自建 `LoopbackHTTPServer` 覆盖 `server_bind`，跳过 `getfqdn`；`scripts/check-soak.py` 的假上游同样处理 |
 | 设置用例改完仍红，报 `port_file…: unbound variable` | `echo "…（port-file=$port_file）…"`：变量名后面紧跟全角括号，**macOS 的 bash 3.2 把 UTF-8 高位字节算进变量名**（Git Bash 的 bash 5 不算） | 统一写成 `${port_file}`；同类写法在 `setup.sh` 里还有 4 处，一并改掉 |
 
 这四处的共同点：**检查本身是"机器无关"的写法，但只在一种机器上被执行过**。所以
@@ -3592,6 +3593,13 @@ v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一�
 加 2 项负向对照（建之前查不到同名规则；删之后查不到）。退出码 3 = 本机验不了（非 Windows 或
 当前 shell 未提权），此时**不允许**把它读成通过：`windows-latest` 的 runner 是提权的，CI 里
 这一步是硬门禁，本机（普通用户）如实记 3。
+
+**清理断言的前置条件必须自己等出来**：判据 4 要求「保留 1s 重启后 `responses` 归零」，
+但压测刚结束时最后几百毫秒写入的行还没过期，重启后自然还在库里——于是判据会间歇性报
+「清理没生效」，而清理本身是对的。本机用 8 秒短跑复现了这次假红（220 行只剩 4 行）。
+修法是先查 `MAX(created_at)`，等「最新一行也老于保留期 + 0.6 s」再重启
+（`wait_until_expired`），并把等待秒数写进报告。压测判据里凡是「时间到了就该发生」的
+断言，都得先把时钟前提等出来，否则验的是运气。
 
 本机 `scripts/ci.py` 第一次接入这一步时是**红**的，而且红得有价值：`subprocess.run(text=True)`
 按 Windows 本地代码页（GBK）解码 pwsh 7 的 UTF-8 输出，读到 `0xaa` 直接抛
