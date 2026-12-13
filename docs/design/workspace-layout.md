@@ -1,5 +1,7 @@
 # 工程目录规划（Workspace Layout）
 
+> **体系定位**：L3 实现规范 · 上位 [设计文档](design-and-implementation.md) §1.2 · 读者：开发 · 索引：[docs/README.md](../README.md)
+
 > 本文件是**目录结构的唯一权威说明**。`README.md` 与《设计与实现文档》只放三行摘要 + 链接，
 > 不再各自抄一棵树——抄一份就会过期一份（v1.1 的树里 `tests/fixtures`、`scripts/lint.sh`、
 > `deploy/windows/install.ps1` 三处都已不存在；其中最后一项在 v1.31.5 随 PowerShell 安装路径

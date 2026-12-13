@@ -1,5 +1,7 @@
 # CodeFree2API（Windows + macOS）— 需求追踪矩阵（IR / SR / AR / 测试用例 / 任务跟踪）
 
+> **体系定位**：L1 需求层 · 下位 [设计文档](../design/design-and-implementation.md)（§15 TC 定义）· 证据 [生成报告](../reports/) · 读者：评审、开发 · 索引：[docs/README.md](../README.md)
+
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
 > 文档版本：**v1.36**（2026-12-13）
 > 逐轮变更记录（v1.0 → v1.36）见[附录 B](#附录-b修订记录)，正文只保留当前状态。

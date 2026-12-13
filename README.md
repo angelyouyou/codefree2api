@@ -537,6 +537,7 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 
 | 文档 | 位置 | 说明 |
 | --- | --- | --- |
+| 文档体系总纲 | [docs/README.md](docs/README.md) | 文档分层、唯一职责清单、阅读路径、编写与维护规范 |
 | 逆向分析报告 | [docs/analysis/reverse-engineering-report.md](docs/analysis/reverse-engineering-report.md) | 原版二进制还原的架构、协议、符号 |
 | 设计与实现文档 | [docs/design/design-and-implementation.md](docs/design/design-and-implementation.md) | 19 章完整设计（协议/转换/控制台/构建/测试/迁移） |
 | 需求追踪矩阵 | [docs/requirements/rtm-ir-sr-ar.md](docs/requirements/rtm-ir-sr-ar.md) | IR→SR→AR→TC 全量追踪 + 任务状态（19 IR / 43 SR / 43 AR / 128 TC） |

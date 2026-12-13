@@ -1,5 +1,7 @@
 # CodeFree2API（Windows + macOS）— 设计与实现文档
 
+> **体系定位**：L2 设计层 · 上位 [RTM](../requirements/rtm-ir-sr-ar.md) · 下位 [工程目录规划](workspace-layout.md)、[代码质量](code-quality.md)、[注释审计](code-comment-audit.md) · 读者：开发、评审 · 索引：[docs/README.md](../README.md)
+
 > 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建产物与桌面集成层**。
@@ -3886,6 +3888,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 
 | 文档 | 职责（唯一权威范围） | 什么时候读 |
 |---|---|---|
+| [文档体系总纲](../README.md) | L0：文档分层、唯一职责清单、阅读路径、编写与维护规范 | 想弄清"该读哪份/怎么改文档" |
 | 本文 | 设计与实现：协议、转换、控制台、桌面、存储、构建、测试用例、前端 | 要改代码或判断"设计上该怎么做" |
 | [需求追踪矩阵](../requirements/rtm-ir-sr-ar.md) | IR→SR→AR→TC→任务 的编号与状态、逐轮变更记录 | 要查"这条需求做到哪了" |
 | [工程目录规划](workspace-layout.md) | 目录树、P1~P9 原则、布局守卫规则、迁移映射 | 要加文件/目录、怀疑路径放错 |

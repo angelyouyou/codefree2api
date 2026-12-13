@@ -1,5 +1,7 @@
 # 安装、部署与使用指南（Windows / macOS）
 
+> **体系定位**：L4 使用指南 · 上位 [设计文档](../design/design-and-implementation.md) §9/§11 · 读者：使用者、运维 · 索引：[docs/README.md](../README.md)
+
 面向"拿到一个压缩包，想把它跑起来并接到自己的 AI 客户端"的人。开发、构建、测试流程见
 [设计与实现文档](../design/design-and-implementation.md)，需求与验收状态见 [RTM](../requirements/rtm-ir-sr-ar.md)。
 

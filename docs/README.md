@@ -1,0 +1,136 @@
+# CodeFree2API 文档体系
+
+> 本文是 `docs/` 的入口与总纲：说明文档怎么分层、每份文档的唯一职责、不同角色按什么顺序读、
+> 以及修改文档时必须遵守的体例。面向使用者请先看根目录 [README](../README.md)。
+>
+> 文档版本：v1.0（2026-12-13，首版：分层模型 / 文档清单 / 阅读路径 / 依赖图 / 编写规范 / 维护规则）
+
+## 1. 分层模型
+
+文档按"回答什么问题"分六层，上层是下层的依据，下层不许与上层矛盾：
+
+| 层 | 回答的问题 | 文档 | 主要读者 |
+| --- | --- | --- | --- |
+| L0 总纲 | 文档之间是什么关系、该读哪份 | 本文 | 所有人 |
+| L1 事实与需求 | 上游长什么样、要做什么、做到哪了、怎么验收 | [逆向分析报告](analysis/reverse-engineering-report.md)、[需求追踪矩阵](requirements/rtm-ir-sr-ar.md) | 评审、开发 |
+| L2 设计 | 为什么这样设计、协议与模块怎么划分 | [设计与实现文档](design/design-and-implementation.md)、[ADR](adr/) | 开发 |
+| L3 实现规范 | 代码放哪、写成什么样、门禁怎么判 | [工程目录规划](design/workspace-layout.md)、[代码质量](design/code-quality.md)、[注释审计](design/code-comment-audit.md) | 开发 |
+| L4 使用指南 | 怎么装、怎么接客户端、怎么排障 | [安装部署与使用指南](guides/install-and-deploy.md) | 使用者、运维 |
+| L5 记录与证据 | 最近一次实测是什么结果、历史审计查过什么 | [生成报告](reports/)、[文档审计](design/document-audit.md)、[剩余工作规划](design/remaining-work-plan.md)、各文档附录 | 所有人 |
+
+约定：**L5 不是规范**。`document-audit.md`、`remaining-work-plan.md` 是带时效的历史快照，
+`reports/` 是脚本生成的最近一次结果——三者都不能当作"当前要求"引用。
+
+## 2. 文档清单（唯一职责）
+
+每份文档只回答一类问题，不在两份文档里重复同一份内容；重复即视为缺陷。
+
+| 文档 | 层 | 唯一职责 | 什么时候更新 |
+| --- | --- | --- | --- |
+| 根 [README](../README.md) | L0 | 面向使用者的门面：是什么、装哪个、怎么跑、怎么构建 | 产品形态或入口变化 |
+| 本文 | L0 | 文档分层、清单、阅读路径、编写规范 | 增删文档、调整分层 |
+| [逆向分析报告](analysis/reverse-engineering-report.md) | L1 | 上游客户端的架构、协议、符号（历史快照，不改写） | 不做修订，仅追加勘误 |
+| [需求追踪矩阵](requirements/rtm-ir-sr-ar.md) | L1 | IR→SR→AR→TC 的编号、状态、任务跟踪、逐轮变更 | 需求状态变化、验收结论变化 |
+| [设计与实现文档](design/design-and-implementation.md) | L2 | 协议、转换、控制台、桌面、存储、构建、测试用例定义 | 设计决策变化 |
+| [ADR](adr/) | L2 | 已定型的架构决策与取舍（只增不改，废止在头部标注） | 出现新的不可逆决策 |
+| [工程目录规划](design/workspace-layout.md) | L3 | 目录树、准入规则、dist 四桶、布局守卫判据 | 目录结构或门禁规则变化 |
+| [代码质量](design/code-quality.md) | L3 | 圈复杂度/NBNC 口径、扫描工具、豁免与坏味道清单 | 阈值或工具变化 |
+| [注释审计](design/code-comment-audit.md) | L3 | 文件头/导出符号/测试函数注释的规范与逐批记录 | 注释规则变化、新批次 |
+| [安装部署与使用指南](guides/install-and-deploy.md) | L4 | 交付物清单、安装、授权、接入、自启、升级、排障 | 产物命名或安装流程变化 |
+| [文档审计](design/document-audit.md) | L5 | 历次文档审计的结论与遗留缺口（历史快照） | 仅追加新审计轮次 |
+| [剩余工作规划](design/remaining-work-plan.md) | L5 | 某时点的欠账与优先级（历史快照） | 仅追加新快照 |
+| [生成报告](reports/) | L5 | `ci` / `build-matrix` / `coverage` / `platform-parity` 的机器结果 | 由脚本重生成，禁止手改 |
+
+## 3. 阅读路径
+
+按角色走，不必从头读全部：
+
+| 场景 | 顺序 |
+| --- | --- |
+| 第一次接触（约 30 分钟） | 根 [README](../README.md) → 本文 §1 → [设计文档](design/design-and-implementation.md) §1/§2 → [安装指南](guides/install-and-deploy.md) §2 |
+| 要改代码 | [设计文档](design/design-and-implementation.md) 对应章 → [工程目录规划](design/workspace-layout.md) §2 → [代码质量](design/code-quality.md) → [注释审计](design/code-comment-audit.md) |
+| 要发版 | [安装指南](guides/install-and-deploy.md) §1 → [设计文档](design/design-and-implementation.md) §11 → [构建矩阵报告](reports/build-matrix.md) |
+| 用户报障 | [安装指南](guides/install-and-deploy.md) §8 → [设计文档](design/design-and-implementation.md) §10/§18 |
+| 想知道"做到哪了" | [需求追踪矩阵](requirements/rtm-ir-sr-ar.md) §5 状态列 + [附录 B](requirements/rtm-ir-sr-ar.md#附录-b修订记录) |
+| 想推翻某个结构决定 | [ADR](adr/) 先看有没有已定型结论，再回本文 §1 找对应设计章 |
+
+## 4. 文档间关系
+
+```
+analysis（上游事实）
+   │ 提供协议与符号依据
+   ▼
+rtm（IR→SR→AR→TC，状态唯一来源）── §15 的 TC 定义 ──▶ design（L2 设计与实现）
+   ▲                                                     │
+   │ 验收结论回写                                         ├──▶ workspace-layout（目录约束）
+   │                                                     ├──▶ code-quality / code-comment-audit（可执行规范）
+   └──────────────── reports（实测证据，脚本生成）◀──────┤
+                                                         └──▶ install（面向使用者的展开）
+adr（决策记录）解释 design 的"为什么"，不改设计正文
+```
+
+读图规则：**箭头只表示"依据/派生"方向**。状态与验收口径以 RTM 为准；路径以 workspace-layout 为准；
+协议细节以 design 为准；三者冲突时按此优先级排错，并回写到权威文档。
+
+## 5. 编写规范
+
+### 5.1 编号与标题
+
+- 一级标题 `## N. 标题`，N 从 1 连续，不跳号；二级 `### N.M 标题`；
+- 附录统一写 `## 附录 X：标题`，X 用大写字母；
+- 标题一旦发布不改名（外部锚点会失效），只改内容。
+
+### 5.2 附录约定
+
+| 附录 | 含义 |
+| --- | --- |
+| 附录 A | 修订记录（本文档的版本变化表） |
+| 附录 B | 术语表（仅设计文档与根 README 提供，其它文档引用而不复制） |
+| 附录 C | 相关文档 / 文档地图（本文档的上下游） |
+
+例外：RTM 的附录 A 是"编号总表"、附录 B 是"修订记录"（早期结构，保持稳定不迁移，避免外部链接失效）。
+
+### 5.3 交叉引用
+
+- 同文档引用写 `§N.M`；跨文档用相对链接 + 锚点，如 `[§15](design/design-and-implementation.md#15-测试用例与验收)`；
+- 不复制另一份文档的正文段落，只写"见 X 文档 §Y"；
+- 引用生成物时写明"以脚本最近一次输出为准"。
+
+### 5.4 版本与修订记录
+
+- 每份文档头部写 `文档版本`；任何内容改动都要在同轮追加一条修订记录（design 附录 A / RTM 附录 B /
+  install 附录 A / workspace-layout §11 / 本文附录 A）；
+- 版本双轨：设计文档 `v2.x`（结构/设计轮）、RTM `v1.x`（项目轮）；其它文档小版本自增；
+- 修订记录只写"改了什么、证据在哪、什么没验"，不写过程流水账。
+
+### 5.5 生成物与快照
+
+- `docs/reports/` 由脚本生成，**禁止手改**；发现内容错误应改生成脚本；
+- 历史快照（`document-audit.md`、`remaining-work-plan.md`、`analysis/`）只追加、不改写，并保留时效声明。
+
+## 6. 维护规则
+
+1. **谁改谁记**：改文档必须同轮加修订记录；跨文档改动要在两边的记录里互相指向。
+2. **单一权威**：同一事实只在一份文档定义，其它文档链接过去。发现两处重复，删一处。
+3. **新增文档**：先加进本文 §2 清单，再写正文；正文头部必须带"体系定位"行。
+4. **删除文档**：删除后全仓搜索引用（`grep -rn 文件名`）并清理，再更新本文 §2。
+5. **优先级**：RTM 状态列 > design 正文 > 其它文档；历史快照与生成物不参与仲裁。
+6. **自检**：提交前跑本文附录 B 的命令，确认链接、编号、编码与追溯都成立。
+
+## 附录 A：修订记录
+
+| 版本 | 日期 | 变化 |
+| --- | --- | --- |
+| v1.0 | 2026-12-13 | 首版：六层模型、文档清单、六条阅读路径、依赖图、编号/附录/引用/版本规范、维护规则与自检命令 |
+
+## 附录 B：文档自检命令
+
+提交文档改动前逐条跑，任一失败先修再提交：
+
+| 检查 | 命令 | 通过标准 |
+| --- | --- | --- |
+| 需求追溯闭合 | `python3 scripts/gates/check-traceability.py` | 输出"TC 双向闭合、编号零填充、章节号连续" |
+| 目录与命名 | `python3 scripts/gates/check-layout.py` | 输出"布局守卫通过"且 0 处旧字样 |
+| 编码与换行 | `bash scripts/gates/check-encoding.sh` | 输出"编码守卫通过" |
+| 文档内链 | `grep -rhoE '\]\([^)#]+' docs README.md \| sort -u` 后逐一确认文件存在 | 无指向不存在文件的链接 |
+| 修订记录 | 人工看目标文档附录 | 本轮改动有对应条目，且写了未验边界 |
