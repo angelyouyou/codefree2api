@@ -24,6 +24,11 @@ jobs:
       - name: 编码与换行（无 BOM、shell/Go/Python 全 LF）
         shell: bash
         run: bash scripts/check-encoding.sh
+      - name: shell 可移植性（变量紧跟中文 / GNU-only 写法，含自检）
+        shell: bash
+        run: |
+          python scripts/check-shell-portability.py --self-test
+          python scripts/check-shell-portability.py
       - name: 需求追踪（UC 双向闭合 / 编号零填充 / §15.N 连续）
         shell: bash
         run: python scripts/check-traceability.py
@@ -193,8 +198,9 @@ jobs:
         run: cd src && go build -trimpath -o ../dist/host/codefree2api-server ./cmd/server
       - name: 解包 Windows 数据目录并在 macOS 上启动
         shell: bash
-        run: python scripts/check-migration.py --bin dist/host/codefree2api-server \
-               --import "dist/migration/fixture-windows-latest.tar.gz"
+        run: |
+          python scripts/check-migration.py --bin dist/host/codefree2api-server \
+            --import "dist/migration/fixture-windows-latest.tar.gz"
       - name: 负向对照（篡改清单后必须导入失败）
         shell: bash
         run: |
@@ -202,7 +208,7 @@ jobs:
           cp "dist/migration/fixture-windows-latest.tar.gz.json" "dist/migration/tampered.tar.gz.json"
           python scripts/tamper-manifest.py "dist/migration/tampered.tar.gz.json"
           python scripts/check-migration.py --bin dist/host/codefree2api-server \
-                 --import "dist/migration/tampered.tar.gz" --expect-fail
+            --import "dist/migration/tampered.tar.gz" --expect-fail
 
   migration-mac-to-win:
     name: 跨平台迁移（macOS 数据 → Windows 启动）
@@ -226,8 +232,9 @@ jobs:
         run: cd src && go build -trimpath -o ../dist/host/codefree2api-server.exe ./cmd/server
       - name: 解包 macOS 数据目录并在 Windows 上启动
         shell: bash
-        run: python scripts/check-migration.py --bin dist/host/codefree2api-server.exe \
-               --import "dist/migration/fixture-macos-latest.tar.gz"
+        run: |
+          python scripts/check-migration.py --bin dist/host/codefree2api-server.exe \
+            --import "dist/migration/fixture-macos-latest.tar.gz"
 
   coverage:
     name: UC 覆盖报告（128 条逐条归属 + 真跑）

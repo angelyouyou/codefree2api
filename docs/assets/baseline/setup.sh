@@ -22,7 +22,7 @@ warn() { printf '警告：%s\n' "$*" >&2; }
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 
 for required_command in curl python3; do
-  command -v "$required_command" >/dev/null 2>&1 || fail "需要 $required_command；请安装后重试。"
+  command -v "$required_command" >/dev/null 2>&1 || fail "需要 ${required_command}；请安装后重试。"
 done
 
 CODEX_FOUND=0
@@ -40,10 +40,10 @@ load_gateway() {
   local health_status models_status
   health_status="$(curl -sS --connect-timeout 5 --max-time 20 \
     -o "$TMP_DIR/health.json" -w '%{http_code}' "$ORIGIN/healthz")" ||
-    fail "无法连接网关 $ORIGIN。"
+    fail "无法连接网关 ${ORIGIN}。"
   case "$health_status" in
     200|503) ;;
-    *) fail "健康检查返回 HTTP $health_status：$(cat "$TMP_DIR/health.json" 2>/dev/null || true)" ;;
+    *) fail "健康检查返回 HTTP ${health_status}：$(cat "$TMP_DIR/health.json" 2>/dev/null || true)" ;;
   esac
 
   local auth_required
@@ -74,7 +74,7 @@ PY
   case "$models_status" in
     200) ;;
     401|403) fail "网关 API key 无效，或未授权访问 /v1/models。" ;;
-    *) fail "/v1/models 返回 HTTP $models_status：$(cat "$TMP_DIR/models.json" 2>/dev/null || true)" ;;
+    *) fail "/v1/models 返回 HTTP ${models_status}：$(cat "$TMP_DIR/models.json" 2>/dev/null || true)" ;;
   esac
 
   python3 - "$TMP_DIR/models.json" >"$TMP_DIR/model-ids.txt" <<'PY'

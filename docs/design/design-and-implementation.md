@@ -2310,9 +2310,10 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
    - Windows：托盘菜单、`-H windowsgui` 无控制台窗口、开机自启（计划任务或"启动"文件夹脚本）、`%APPDATA%` 数据目录、单实例互斥体；
    - macOS：菜单栏、launchd 自启、深浅模式图标、`open` 路径、`~/Library/Application Support` 权限、bundle 签名与 Gatekeeper 首次放行。
 6. **脚本层守卫**：`scripts/check-encoding.sh`（编码/换行）、`scripts/check-traceability.py`（UC 双向
-   闭合与编号规范）、`scripts/build-matrix.py`（四平台产物元数据与本机冒烟）、
-   `scripts/check-package-smoke.py`（发布 zip 解压后真跑），前两者接入 `make lint`/`make matrix`，
-   最后一个接入 CI 的 Windows 桌面作业；
+   闭合与编号规范）、`scripts/check-shell-portability.py`（shell 脚本的 BSD/macOS 可移植性，见 §18.9）、
+   `scripts/build-matrix.py`（四平台产物元数据与本机冒烟）、
+   `scripts/check-package-smoke.py`（发布 zip 解压后真跑），前三个接入 `make lint`/`scripts/ci.py`/
+   CI 的 `guard` 作业，最后一个接入 CI 的 Windows 桌面作业；
 7. **注释规范守卫**（`cd src && go test ./internal/docaudit/ -run TestCommentRules`）：R1 文件头、R2 导出符号与结构体字段、R3 常量组、R4 测试函数四条硬规则；守卫自带负向用例（合成源码必须报出 4 处违规），避免"检查器永远通过"。详见《代码注释审计》。
 8. **UC 覆盖报告**（`python scripts/uc-coverage.py --run`，`make uc-coverage`）：把 §15 的 128 条用例逐条标注"自动可跑 / 部分自动化 / 需真凭据 / 需真机 / 需界面 / 依赖未实现功能"，并**真的把可执行的那些跑一遍**，详见 §11.2.1。
 
@@ -3550,10 +3551,17 @@ coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为
 | 设置用例 `UC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
 | 同上（安装器侧） | `cp -p -- "$target" "$backup"` 在 macOS 上被当成非法选项 | 去掉 `--`（路径都是绝对路径，不会以 `-` 开头） |
 | `UC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
+| 设置用例改完仍红，报 `port_file…: unbound variable` | `echo "…（port-file=$port_file）…"`：变量名后面紧跟全角括号，**macOS 的 bash 3.2 把 UTF-8 高位字节算进变量名**（Git Bash 的 bash 5 不算） | 统一写成 `${port_file}`；同类写法在 `setup.sh` 里还有 4 处，一并改掉 |
 
-这三处的共同点：**检查本身是"机器无关"的写法，但只在一种机器上被执行过**。所以
-`uc-coverage.py --run` 现在会把每条失败的最后一行的摘要一起打印（原先只列 ID，CI 日志里
-只能靠猜）。
+这四处的共同点：**检查本身是"机器无关"的写法，但只在一种机器上被执行过**。所以
+
+- `uc-coverage.py --run` 现在会把每条失败的最后 6 行输出压成一行摘要（原先只列 ID，
+  CI 日志里只能靠猜；只留"最后一行"又被 bash 的 `Terminated: 15` 作业通知顶掉过一次）；
+- 新增 `scripts/check-shell-portability.py`，把这三类静态钉住：**变量紧跟非 ASCII**、
+  `stat -c`（GNU）、`cp -p --`（GNU）、`readlink -f`、`sed -i '…'`。它自带负向对照
+  （`--self-test` 的坏样本必须被报出来），接入 `scripts/ci.py` 与 CI 的 `guard` 作业；
+  确实需要 GNU 写法的地方用行尾 `# noqa: shell-portability` 显式豁免（`run.sh` 的
+  `stat -c || stat -f` 回退就是这种）。
 
 ### 18.10 防火墙入站规则的"命令即真相"（IR-015 / UC-SEC-04 / A-34，v1.31）
 

@@ -55,7 +55,7 @@ expect_mode() {
   local actual
   # GNU: stat -c %a；BSD/macOS: stat -f %Lp。只用 GNU 写法会让 macOS 上所有权限断言
   # 读成 "missing" 而假红——这条就是这么被 macOS runner 抓出来的。
-  actual="$(stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null || echo missing)"
+  actual="$(stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null || echo missing)"  # noqa: shell-portability（这就是回退写法）
   expect_eq "$actual" "$2" "$3"
 }
 # Windows 不实现 POSIX 权限位：MSYS 下 stat 一律回报 644，chmod 只影响只读属性。
@@ -130,7 +130,7 @@ start_gateway() { # $1=额外参数
     sleep 0.05
   done
   if [[ ! -s "$port_file" ]]; then
-    echo "mock 网关未启动（port-file=$port_file）——下面是它的完整日志：" >&2
+    echo "mock 网关未启动（port-file=${port_file}）——下面是它的完整日志：" >&2
     cat "$WORK/gw.log" >&2 2>/dev/null || echo "（gw.log 不存在）" >&2
     exit 2
   fi

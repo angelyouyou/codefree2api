@@ -198,6 +198,13 @@ def build_steps(args, go, bash, py):
             note="未找到 bash；Windows 上装 Git for Windows 或用 build 脚本里的 PowerShell 版守卫",
         )
     )
+    # shell 可移植性：本仓库的脚本都在 Git Bash（bash 5 + GNU）上写，却也要在 macOS 上跑。
+    # 「变量紧跟中文」「stat -c」「cp -p --」这三类已经各让 macOS runner 红过一次，
+    # 所以静态钉住，并自带负向对照（--self-test 的坏样本必须被报出来）。
+    add(Step("shell-port", "shell 可移植性自检（坏样本必须被报出来）",
+             [py, "scripts/check-shell-portability.py", "--self-test"]))
+    add(Step("shell-scan", "shell 可移植性（全仓库扫描）",
+             [py, "scripts/check-shell-portability.py"]))
     add(Step("trace", "需求追踪闭合（128 条 UC 双向）", [py, "scripts/check-traceability.py"]))
     # 脚本自身的语法：`python -m compileall` 只编译不执行，1 秒内跑完，任何平台都能跑。
     #
