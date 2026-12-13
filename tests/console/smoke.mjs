@@ -215,8 +215,8 @@ check("额度说明含工作时时段", txt("#quotaNote").includes("08:30"), txt
 // 4. 模型目录
 check("模型表行数", $("#modelRows").querySelectorAll("tr").length === 2);
 check("模型能力标签", $("#modelRows").textContent.includes("深度思考"));
-check("模型名称列用 display_name", $("#modelRows tr").querySelectorAll("td")[1].textContent === "DeepSeek V4",
-  $("#modelRows tr").querySelectorAll("td")[1].textContent);
+check("模型名称列用 display_name", $("#modelRows tr").querySelectorAll("td")[2].textContent === "DeepSeek V4",
+  $("#modelRows tr").querySelectorAll("td")[2].textContent);
 check("chat 模型下拉", $("#chatModel").querySelectorAll("option").length === 2);
 // 别名在进入 models 视图时加载，见下方检查
 
@@ -279,8 +279,8 @@ check("历史行数", $("#historyRows").querySelectorAll("tr").length === 2);
 {
   const row1 = $("#historyRows").querySelectorAll("tr")[0].querySelectorAll("td");
   const row2 = $("#historyRows").querySelectorAll("tr")[1].querySelectorAll("td");
-  check("零值 expires_at 显示 --", row1[4].textContent === "--", row1[4].textContent);
-  check("父响应列用 parent_response_id", row2[5].textContent === "resp_a1", row2[5].textContent);
+  check("零值 expires_at 显示 --", row1[5].textContent === "--", row1[5].textContent);
+  check("父响应列用 parent_response_id", row2[6].textContent === "resp_a1", row2[6].textContent);
 }
 $("#historySearch").value = "glm";
 $("#historySearch").dispatchEvent(new window.Event("input", { bubbles: true }));

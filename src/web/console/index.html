@@ -7,7 +7,7 @@
 <title>CodeFree 2API 控制台</title>
 <!-- ?v=2：Chrome 会把标签页图标缓存在自己的库里，Cache-Control 管不到，只能换 URL -->
 <link rel="icon" href="/console/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/console/app.css?v=11">
+<link rel="stylesheet" href="/console/app.css?v=12">
 </head>
 <body>
 <div class="shell">
@@ -74,7 +74,7 @@
           </button>
           <button class="nav-item" data-view="about" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 15h-2v-6h2Zm0-8h-2V7h2Z"/></svg>
-            <span>关于</span>
+            <span>关于软件</span>
           </button>
         </div>
       </div>
@@ -216,9 +216,9 @@
           <div class="table-wrap">
             <table class="table">
               <thead>
-                <tr><th>ID</th><th>模型</th><th>状态</th><th>创建时间</th><th>过期时间</th><th>父响应</th><th>操作</th></tr>
+                <tr><th class="col-idx">序号</th><th>ID</th><th>模型</th><th>状态</th><th>创建时间</th><th>过期时间</th><th>父响应</th><th>操作</th></tr>
               </thead>
-              <tbody id="historyRows"><tr><td colspan="7" class="activity-empty">正在加载…</td></tr></tbody>
+              <tbody id="historyRows"><tr><td colspan="8" class="activity-empty">正在加载…</td></tr></tbody>
             </table>
           </div>
           <div class="button-row">
@@ -416,8 +416,8 @@
           </div>
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>ID</th><th>名称</th><th>上下文</th><th>最大输入</th><th>最大输出</th><th>能力</th></tr></thead>
-              <tbody id="modelRows"><tr><td colspan="6" class="activity-empty">正在加载…</td></tr></tbody>
+              <thead><tr><th class="col-idx">序号</th><th>ID</th><th>名称</th><th>上下文 (tokens)</th><th>最大输入 (tokens)</th><th>最大输出 (tokens)</th><th>能力</th></tr></thead>
+              <tbody id="modelRows"><tr><td colspan="7" class="activity-empty">正在加载…</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -432,7 +432,7 @@
           </div>
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>别名</th><th>目标模型</th><th>操作</th></tr></thead>
+              <thead><tr><th class="col-idx">序号</th><th>别名</th><th>目标模型</th><th>操作</th></tr></thead>
               <tbody id="aliasRows"></tbody>
             </table>
             <datalist id="modelList"></datalist>

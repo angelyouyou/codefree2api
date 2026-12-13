@@ -406,10 +406,11 @@ p { margin: 0; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover { background: var(--panel-2); }
 .table .mono { font-size: 12px; }
+.table .col-idx { width: 52px; text-align: center; color: var(--ink-3); font-family: var(--font-code); font-size: 12px; }
 #historyRows tr { cursor: pointer; }
 #historySearch { width: 220px; }
-#view-models .table th:nth-child(n+3):nth-child(-n+5),
-#view-models .table td:nth-child(n+3):nth-child(-n+5) { text-align: right; }
+#view-models .table th:nth-child(n+4):nth-child(-n+6),
+#view-models .table td:nth-child(n+4):nth-child(-n+6) { text-align: right; }
 #view-settings .card { max-width: 760px; }
 
 .advanced-box {

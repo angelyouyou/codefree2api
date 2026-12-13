@@ -137,7 +137,7 @@
     models: { crumb: "配置", title: "模型管理" },
     tools: { crumb: "配置", title: "接入管理" },
     settings: { crumb: "配置", title: "系统设置" },
-    about: { crumb: "配置", title: "关于" },
+    about: { crumb: "配置", title: "关于软件" },
   };
 
   // 多轮对话与任务调用共用一个"调试台"视图：导航只有一个入口，
@@ -709,13 +709,14 @@
     const body = $("#historyRows");
     const items = state.history.items.filter(historyMatches);
     if (!items.length) {
-      body.innerHTML = '<tr><td colspan="7" class="activity-empty">' +
+      body.innerHTML = '<tr><td colspan="8" class="activity-empty">' +
         (state.history.items.length ? "无匹配记录" : "暂无记录") + "</td></tr>";
       $("#historyMore").hidden = state.history.done || state.history.items.length === 0;
       return;
     }
-    body.innerHTML = items.map((it) =>
+    body.innerHTML = items.map((it, idx) =>
       "<tr>" +
+      '<td class="col-idx">' + (idx + 1) + "</td>" +
       '<td class="mono">' + escapeHTML(it.id || "") + "</td>" +
       "<td>" + escapeHTML(it.model || "-") + "</td>" +
       '<td><span class="chip ' + (it.status === "completed" ? "ok" : "") + '">' + escapeHTML(it.status || "-") + "</span></td>" +
@@ -741,7 +742,7 @@
       state.history.done = !state.history.cursor || items.length === 0;
       renderHistory();
     } catch (e) {
-      $("#historyRows").innerHTML = '<tr><td colspan="7" class="activity-empty">加载失败：' + escapeHTML(e.message) + "</td></tr>";
+      $("#historyRows").innerHTML = '<tr><td colspan="8" class="activity-empty">加载失败：' + escapeHTML(e.message) + "</td></tr>";
     }
   }
 
@@ -809,22 +810,28 @@
     renderTools();
   }
 
+  function fmtNum(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n.toLocaleString("en-US") : "--";
+  }
+
   function renderModels() {
     const body = $("#modelRows");
     if (!state.models.length) {
-      body.innerHTML = '<tr><td colspan="6" class="activity-empty">暂无模型，点击"从上游同步"</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" class="activity-empty">暂无模型，点击"从上游同步"</td></tr>';
       return;
     }
-    body.innerHTML = state.models.map((m) => {
+    body.innerHTML = state.models.map((m, idx) => {
       const caps = m.capabilities || {};
       const tags = [caps.image ? "图片" : "", caps.reasoning ? "深度思考" : "", caps.tools ? "工具" : ""]
         .filter(Boolean).join(" / ") || "--";
       return "<tr>" +
+        '<td class="col-idx">' + (idx + 1) + "</td>" +
         '<td class="mono">' + escapeHTML(m.id) + "</td>" +
         "<td>" + escapeHTML(m.display_name || m.name || "-") + "</td>" +
-        "<td>" + (m.context_window || m.context_length || "--") + "</td>" +
-        "<td>" + (m.max_input_tokens || "--") + "</td>" +
-        "<td>" + (m.max_output_tokens || "--") + "</td>" +
+        "<td>" + fmtNum(m.context_window || m.context_length) + "</td>" +
+        "<td>" + fmtNum(m.max_input_tokens) + "</td>" +
+        "<td>" + fmtNum(m.max_output_tokens) + "</td>" +
         "<td>" + escapeHTML(tags) + "</td>" +
         "</tr>";
     }).join("");
@@ -839,7 +846,7 @@
       renderModels();
       fillModelSelects();
     } catch (e) {
-      $("#modelRows").innerHTML = '<tr><td colspan="6" class="activity-empty">加载失败：' + escapeHTML(e.message) + "</td></tr>";
+      $("#modelRows").innerHTML = '<tr><td colspan="7" class="activity-empty">加载失败：' + escapeHTML(e.message) + "</td></tr>";
     }
   }
 
@@ -869,10 +876,11 @@
     const entries = Object.entries(state.aliases);
     body.innerHTML = entries.map(([k, v], idx) =>
       "<tr>" +
+      '<td class="col-idx">' + (idx + 1) + "</td>" +
       '<td><input class="input mono" data-alias-key="' + idx + '" value="' + escapeHTML(k) + '"></td>' +
       '<td><input class="input mono" data-alias-val="' + idx + '" value="' + escapeHTML(v) + '" list="modelList"></td>' +
       '<td><button class="button button-danger" data-alias-del="' + idx + '" type="button">删除</button></td>' +
-      "</tr>").join("") || '<tr><td colspan="3" class="activity-empty">暂无别名</td></tr>';
+      "</tr>").join("") || '<tr><td colspan="4" class="activity-empty">暂无别名</td></tr>';
   }
 
   function collectAliases() {
