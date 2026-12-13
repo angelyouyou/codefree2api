@@ -3,7 +3,7 @@
 
 `make build-all` 产出的是散落的二进制，用户拿到手还得自己认哪个能跑。发布要解决三件事：
 
-1. **命名可读**：`codefree2api-1.9.0-windows-amd64.zip`，而不是 `dist/bin/windows-amd64/server.exe`；
+1. **命名可读**：`codefree2api_<版本>_windows_amd64.zip`，而不是 `dist/bin/windows-amd64/server.exe`；
 2. **归档内自带说明**：包内放 README，避免用户对着一个 exe 猜怎么用；
 3. **可校验**：`checksums.txt` 用 `sha256sum -c` / `shasum -a 256 -c` 都能验，且**四平台条目齐全**
    （`UC-BLD-05` 的验收条件就是"sha256 与产物一致、四平台条目齐全"）。
@@ -12,15 +12,16 @@
 `checksums.txt` 复核一遍，任何不一致都让脚本以非零退出——否则发布页上的摘要就是自说自话。
 
 用法：
-    python3 scripts/release/make-release.py --version 1.9.0
-    python3 scripts/release/make-release.py --version 1.9.0 --out dist/release
+    python3 scripts/release/make-release.py --version 1.34.0
+    python3 scripts/release/make-release.py --version 1.34.0 --out dist/release
 """
 import argparse
-import hashlib
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
+import pathlib
 import shutil
 import sys
 import tarfile
@@ -190,12 +191,21 @@ def main():
     for target_os, path in quickstart.items():
         if not os.path.exists(path):
             raise SystemExit(f"缺少 {target_os} 的快速开始文件：{path}")
+        # 随包说明里的版本不能写死：以前文本固定写 1.9.0，归档却按 VERSION 命名，用户看到的
+        # 安装说明与文件名对不上。统一用 {version} 占位，打包时替换。
+        if "{version}" not in pathlib.Path(path).read_text(encoding="utf-8"):
+            raise SystemExit(f"{path} 缺少 {{version}} 占位，随包说明会把版本写死")
 
     manifest = {"version": args.version, "go": bm.run([go, "version"]).stdout.strip(), "files": []}
     print(f"Go：{manifest['go']}")
     for target_os, arch, name in TARGETS:
         binary = bm.build_target(go, target_os, arch, name, args.version)
-        docs = [("README.md", readme), ("快速开始.txt", quickstart[target_os])]
+        rendered = pathlib.Path(quickstart[target_os]).read_text(encoding="utf-8").replace(
+            "{version}", args.version)
+        quickstart_tmp = os.path.join(tempfile.gettempdir(), f"codefree2api-qs-{target_os}.txt")
+        with open(quickstart_tmp, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(rendered)
+        docs = [("README.md", readme), ("快速开始.txt", quickstart_tmp)]
         docs += autostart_scripts.get(target_os, [])
         archive, inner = pack(args.version, target_os, arch, binary, docs, out_dir)
         payload = extract_binary(archive, inner)

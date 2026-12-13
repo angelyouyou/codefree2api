@@ -81,7 +81,7 @@ func TestBannerReportsSourcesAndWarnings(t *testing.T) {
 	got := buf.String()
 
 	for _, want := range []string{
-		"CodeFree2API 网关 v9.9.9",
+		"CodeFree2API v9.9.9",
 		"http://0.0.0.0:7864",
 		"http://127.0.0.1:7864/console/", // 0.0.0.0 在展示时必须换成 127.0.0.1
 		"数据目录  " + dir + "（来源：flag）",

@@ -1,6 +1,6 @@
 # UC 覆盖报告（§15 全量 128 条）
 
-> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-13 15:55，耗时 103.4s。
+> 由 `scripts/ops/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-13 21:04，耗时 115.8s。
 
 > 判定口径：`自动可跑` = 指向的测试/脚本执行通过即认为该用例通过；`部分自动化` = 主干已断言、缺口写在备注里；其余四类是**当前无法在 CI 里证明**的用例，按原因分类，不做"已通过"表述。
 
@@ -114,7 +114,7 @@
 | UC-DIFF-03 | P0 | 需要真实凭据 | `—` | — | 需 mitmproxy 抓两版本上游请求（头/体除 nonce/时间戳/签名外一致） |
 | UC-DIFF-04 | P1 | 部分自动化 | `python tests/diff/run.py --ref <原版二进制>` | — | 已对拍通过（模型集合一致，登记差异见 tests/diff/expected.json）；重跑需原版二进制（只有 windows/amd64 的 exe，故本检查只在 Windows 上存在） |
 | UC-DIFF-05 | P1 | 部分自动化 | `python tests/diff/run.py --ref <原版二进制>` | — | 控制台三端点字段结构已对拍；`next_cursor` 取值类型是有意差异（§18.4）；原版只有 Windows 产物 |
-| UC-DIFF-06 | P0 | 需要目标平台真机 | `python scripts/check-platform-parity.py --dir dist/reports/parity` | — | 全 UC 双平台回归 + 归一化对拍：由 windows/macos 两侧各自 `uc-coverage.py --run --json` 产出快照，再由 `check-platform-parity.py` 逐条比对（同一份黑盒探测响应也一并比对） |
+| UC-DIFF-06 | P0 | 需要目标平台真机 | `python scripts/gates/check-platform-parity.py --dir dist/reports/parity` | — | 全 UC 双平台回归 + 归一化对拍：由 windows/macos 两侧各自 `uc-coverage.py --run --json` 产出快照，再由 `check-platform-parity.py` 逐条比对（同一份黑盒探测响应也一并比对） |
 | UC-UI-01 | P0 | 自动可跑 | `node tests/console/smoke.mjs` | ✅ 通过 |  |
 | UC-UI-02 | P0 | 需要真实界面/浏览器 | `—` | — | 流式增量渲染与 reasoning 灰字需真实浏览器（T-M3-02） |
 | UC-UI-03 | P0 | 自动可跑 | `bash tests/setup/run.sh` | ✅ 通过 |  |
@@ -133,7 +133,7 @@
 | UC-SEC-01 | P0 | 自动可跑 | `go test ./internal/api -run ^(TestHealthFieldSetAndNoToken|TestRequestLogFieldsAndNoQuery|TestModelsRefreshErrorHasNoToken)$` | ✅ 通过 |  |
 | UC-SEC-02 | P0 | 自动可跑 | `go test ./internal/auth -run '^(TestSaveFilePermissions|TestSaveFileHardensACL)$'` | ✅ 通过 | 凭据文件与数据目录均为私有权限：POSIX chmod 0600/0700；Windows 走 DACL（SE_DACL_PROTECTED + 仅当前用户/SYSTEM/管理员），由 icacls 实测断言；macOS 真机复核仍在 M5 清单里 |
 | UC-SEC-03 | P0 | 自动可跑 | `go test ./internal/api -run ^TestSetupScriptsRejectForeignHost$` | ✅ 通过 |  |
-| UC-SEC-04 | P1 | 部分自动化 | `—` | — | 告警与命令文案由 go test（横幅 + FirewallAdviceFor 三平台）覆盖；「真建入站规则 → 回读 7 项 → 删净」由 CI 的 windows-latest 作业跑 scripts/check-firewall.py（本机无法提权，故此条不登记为可执行）；macOS pf / Linux ufw 只验证文案（§18.10） |
+| UC-SEC-04 | P1 | 部分自动化 | `—` | — | 告警与命令文案由 go test（横幅 + FirewallAdviceFor 三平台）覆盖；「真建入站规则 → 回读 7 项 → 删净」由 CI 的 windows-latest 作业跑 scripts/gates/check-firewall.py（本机无法提权，故此条不登记为可执行）；macOS pf / Linux ufw 只验证文案（§18.10） |
 | UC-OPS-01 | P0 | 部分自动化 | `go test ./cmd/server -run ^TestRunReleasesListenerAfterStop$` | ✅ 通过 | 停监听/关库/日志 flush 已断言；Windows 无法投递 SIGTERM，POSIX 上的 10s 退出待 CI |
 | UC-OPS-02 | P1 | 自动可跑 | `go test ./internal/store -run ^TestOpenReportsCorruptDatabase$` | ✅ 通过 |  |
 | UC-OPS-03 | P2 | 需要目标平台真机 | `—` | — | 本机无 C 编译器；CI 的 build job 三平台矩阵已跑 `go test ./... -race -count=1`（结论来自 CI，本机从未执行） |
@@ -159,16 +159,16 @@
 | UC-STO-05 | P2 | 自动可跑 | `go test ./internal/api -run ^TestRecordFailureDoesNotAffectResponse$` | ✅ 通过 |  |
 | UC-STO-06 | P1 | 自动可跑 | `go test ./internal/api -run ^TestConsoleRequestHistoryBuckets$` | ✅ 通过 |  |
 | UC-STO-07 | P1 | 自动可跑 | `go test ./internal/api -run ^TestConsoleDataUnavailable$` | ✅ 通过 |  |
-| UC-BLD-01 | P0 | 自动可跑 | `python scripts/build-matrix.py --version cov` | ✅ 通过 | 本平台产物 + 启动冒烟在 build-matrix.py 内 |
-| UC-BLD-02 | P0 | 部分自动化 | `python scripts/build-matrix.py --version cov` | — | 四产物已产出并校验；跨平台运行时由 CI 三 runner 覆盖（T-M4-05 后仍非本机） |
-| UC-BLD-03 | P0 | 部分自动化 | `powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win` | ⏭ 环境缺 powershell，未执行 | Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12） |
+| UC-BLD-01 | P0 | 自动可跑 | `python scripts/build/build-matrix.py --version cov` | ✅ 通过 | 本平台产物 + 启动冒烟在 build-matrix.py 内 |
+| UC-BLD-02 | P0 | 部分自动化 | `python scripts/build/build-matrix.py --version cov` | — | 四产物已产出并校验；跨平台运行时由 CI 三 runner 覆盖（T-M4-05 后仍非本机） |
+| UC-BLD-03 | P0 | 部分自动化 | `powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win` | ⏭ 环境缺 powershell，未执行 | Windows 发布包真产出（-H windowsgui + PE 子系统回读 + zip 重开校验），本机实测 51 项冒烟（含投递 WM_COMMAND 验菜单动作、包内文本文件无 BOM 且 *.ps1 必须有 BOM、8 个条目）、安装/卸载往返 20 项断言、exe 内 .rsrc 图标 58 项断言；托盘图标与 exe 文件图标均已内嵌；macOS DMG 未做（R-12） |
 | UC-BLD-04 | P0 | 部分自动化 | `go test ./cmd/server -run ^TestStubDesktopRunReturnsImmediately_UC_BLD_04$` | ✅ 通过 | desktop_stub 已落地（!(desktop && windows) 构建即降级）；本机无 make，仅等价命令实测 |
-| UC-BLD-05 | P1 | 自动可跑 | `python scripts/make-release.py --version cov --out dist/staging/cov/release` | ✅ 通过 |  |
+| UC-BLD-05 | P1 | 自动可跑 | `python scripts/release/make-release.py --version cov --out dist/staging/cov/release` | ✅ 通过 |  |
 | UC-WIN-01 | P0 | 部分自动化 | `go test ./internal/desktop ./cmd/server -run 'UC_WIN_01|UC_MAC_01|UC_BLD_04'` | ✅ 通过 | 菜单模型/地址推导有单测；托盘侧机器证据四处：①`-desktop-selftest` 9 项（图标注册且有屏幕坐标、HMENU 读回逐项一致、命令表早于弹菜单就绪、NIM_DELETE 负向对照、自带图标句柄）；②发布包冒烟按窗口类名投 `WM_COMMAND`（自启真翻转并复原、quit 后进程自己退出 exit=0 且端口释放）；③`TestInitActions_UC_WIN_01`（`-tags desktop`，本脚本不带标签故未纳入批次，CI 的 desktop 作业会跑）；④`TestDispatchOpenActions_SendExactTargets`（同上标签）证明"打开控制台/数据目录"交给 Shell 的目标逐字正确，负向对照证明"授权状态"与未知 ID 一次都不调 Shell。图标外观、鼠标命中那一下、窗口是否到前台、注销重登仍需人工（§9.6） |
-| UC-WIN-02 | P0 | 部分自动化 | `powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win` | ⏭ 环境缺 powershell，未执行 | 互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6） |
+| UC-WIN-02 | P0 | 部分自动化 | `powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version cov -OutDir dist/staging/cov/win` | ⏭ 环境缺 powershell，未执行 | 互斥体单实例已测；-H windowsgui 由打包脚本回读 PE 子系统=2；发行包双击未人工复验（§9.6） |
 | UC-WIN-03 | P0 | 部分自动化 | `go test ./internal/desktop -run ^TestScheduledTaskArgs_UC_WIN_03$` | ✅ 通过 | schtasks 参数生成已单测；创建/删除真实计划任务的链路本机实测结论为“普通用户被拒绝→退到启动文件夹脚本”，见 R-12 |
 | UC-MIG-01 | P0 | 部分自动化 | `—` | — | 跨平台搬迁由 CI 的 migration-win-to-mac 作业真做：Windows runner 导出数据目录（别名+授权文件+留档+清单），macOS runner 解包启动并回读 9 项，另加「篡改清单必须导入失败」负向对照（§18.12）。本机只验同机搬目录（T-M4-03）；登记表仍在 <本机构建产物> 占位下无法执行，故 runnable=false |
-| UC-MIG-02 | P1 | 自动可跑 | `python scripts/check-migration.py --bin <本机构建产物>` | — | T-M4-03 已实跑 11/11（换二进制后 data 保留、无迁移报错）；此处不重复执行（本机由 scripts/ci.py 的 migexport/migimport 两步覆盖同一条链路） |
+| UC-MIG-02 | P1 | 自动可跑 | `python scripts/gates/check-migration.py --bin <本机构建产物>` | — | T-M4-03 已实跑 11/11（换二进制后 data 保留、无迁移报错）；此处不重复执行（本机由 scripts/ci.py 的 migexport/migimport 两步覆盖同一条链路） |
 | UC-MIG-03 | P1 | 部分自动化 | `—` | — | 反向搬迁由 CI 的 migration-mac-to-win 作业真做（macOS 导出 → Windows 启动）；「ACL 自动修正」仍未实现（R-12/§19.5），这条不能算关 |
 
 ## 4. 未自动化原因汇总（补测试的优先级依据）

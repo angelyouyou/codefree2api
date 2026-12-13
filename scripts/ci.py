@@ -694,7 +694,7 @@ def main():
             log("%2d. %-22s %s" % (i, st.sid, st.title))
         return 0
     if args.only:
-        # --only 的用途：只重跑刚改动的那几步（例如只验 macOS 包结构），而不必等完整 17 步。
+        # --only 的用途：只重跑刚改动的那几步（例如只验 macOS 包结构），而不必等完整 43 步。
         # 未选中的步骤保留在列表里、标成 SKIP 并注明"按 --only 过滤"，避免汇总数字看起来像全跑过。
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
         unknown = wanted - {st.sid for st in steps}

@@ -46,7 +46,7 @@ ROOT = layout.ROOT
 ISS = os.path.join(ROOT, "packaging", "windows", "installer.iss")
 BUILD_PS1 = os.path.join(ROOT, "packaging", "windows", "build-installer.ps1")
 OUT_DIR = os.path.join(ROOT, "dist", "out")
-DISPLAY_NAME = "CodeFree 2API 网关"
+DISPLAY_NAME = "CodeFree 2API"
 PS = shutil.which("powershell") or shutil.which("pwsh")
 
 # 静态断言：坏样本自检时把这些替换掉，必须每条都能被报出来。
@@ -58,7 +58,7 @@ SCRIPT_RULES = [
     ("INNO-05", "带快速开始", "{#SourceDir}\\快速开始.txt", "[Files] 里没有 快速开始.txt"),
     ("INNO-06", "带配置示例", "{#SourceDir}\\config.yaml.example", "[Files] 里没有 config.yaml.example"),
     ("INNO-07", "带版本文件", "{#SourceDir}\\VERSION.txt", "[Files] 里没有 VERSION.txt"),
-    ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API 网关', "[Icons] 里没有开始菜单快捷方式"),
+    ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API', "[Icons] 里没有开始菜单快捷方式"),
     ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
     ("INNO-10", "自启默认不勾选", 'Flags: unchecked', "[Tasks] 的 autostart 默认会被勾上"),
     ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 不是 codefree2api_<ver>_windows_<arch>_desktop_setup"),

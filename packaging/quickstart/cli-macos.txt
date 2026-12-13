@@ -1,14 +1,14 @@
-CodeFree 2API 网关（CLI 形态，macOS amd64/arm64，版本 1.9.0）
+CodeFree 2API（CLI 形态，macOS amd64/arm64，版本 {version}）
 ================================================================
 
 本版本是"无界面"形态：解压后是一个命令行程序，适合终端用户与脚本部署。
-本轮**没有**提供 .app / .dmg（需要 macOS 真机跑 make app 才有，见第 9 条）。
+想要菜单栏图标、双击启动的，请用发布页的 DMG（桌面版 .app）。
 
 1. 解压
-     tar -xzf codefree2api-1.9.0-darwin-arm64.tar.gz     # Apple Silicon
-     tar -xzf codefree2api-1.9.0-darwin-amd64.tar.gz     # Intel
-     cd codefree2api-1.9.0-darwin-arm64
-   包内二进制已是 0755，解压即可执行。
+     tar -xzf codefree2api_{version}_macos_arm64.tar.gz     # Apple Silicon
+     tar -xzf codefree2api_{version}_macos_amd64.tar.gz     # Intel
+     cd codefree2api_{version}_macos_arm64
+   包内二进制已是 0755，解压即可执行。另外两份是 README.md 与本文件。
 
 2. 首次执行（Gatekeeper）
    本二进制**未签名、未公证**。如果它是用浏览器下载的（带 quarantine 标记），
@@ -26,7 +26,7 @@ CodeFree 2API 网关（CLI 形态，macOS amd64/arm64，版本 1.9.0）
 
 4. 打开控制台并登录
      open http://127.0.0.1:7864/console/
-   - 本机装过原版且已登录：网关会自动导入授权，稍等即可；
+   - 本机装过原版且已登录：会自动导入授权，稍等即可；
    - 否则点控制台里的"登录 CodeFree"完成网页授权。
    注意：与原版**不要同时使用同一份授权**——刷新令牌是一次性的，
    两边轮流刷新会把对方挤下线。
@@ -56,13 +56,14 @@ CodeFree 2API 网关（CLI 形态，macOS amd64/arm64，版本 1.9.0）
 
 8. 校验下载（推荐）
      shasum -a 256 -c checksums.txt     # 与两个 tar.gz 放在同一目录
-   或单独看：shasum -a 256 codefree2api-1.9.0-darwin-arm64.tar.gz
+   或单独看：shasum -a 256 codefree2api_{version}_macos_arm64.tar.gz
 
 9. 想要 .app（菜单栏 / 双击启动）
-   本轮未构建 .app/.dmg。可在 macOS 上从源码打：
-     make app VERSION=1.9.0            # 需要 Xcode 命令行工具、hdiutil、codesign
-   不打算签名时先跑 make app DRY=1 看它会做什么。菜单栏（AppKit）实现见
-   RTM 的 UC-WIN-01，目前仍是手工验收项。
+   发布页提供 DMG（内含 .app），本 CLI 包不含 .app。要从源码构建：
+     make app VERSION={version}        # 需 macOS + Xcode 命令行工具、hdiutil、codesign
+   不打算签名时先跑 make app DRY=1 看它会做什么（任意平台可跑的只读检查）。
+   真机出包后，菜单栏点开是「打开控制台 / 打开数据目录 / 打开日志 / 授权状态 /
+   开机自动启动 / 退出」；外观与鼠标交互仍属人工验收项。
 
 10. 排障三件套
      ./codefree2api-server -version                  # 确认跑的是哪个二进制

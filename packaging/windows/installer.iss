@@ -38,16 +38,16 @@
 [Setup]
 ; AppId 是升级识别的唯一键：换掉它，新包会被当成另一个程序（出现两份卸载项）。
 AppId={{4F0D7C9A-6B21-4A8E-9C33-5E1B7D2A8F64}
-AppName=CodeFree 2API 网关
+AppName=CodeFree 2API
 AppVersion={#AppVersion}
-AppVerName=CodeFree 2API 网关 {#AppVersion}
+AppVerName=CodeFree 2API {#AppVersion}
 AppPublisher=CodeFree2API
 AppPublisherURL=https://github.com/angelyouyou/codefree2api
 AppSupportURL=https://github.com/angelyouyou/codefree2api/issues
 AppUpdatesURL=https://github.com/angelyouyou/codefree2api/releases
 VersionInfoCompany=CodeFree2API
-VersionInfoDescription=CodeFree 2API 网关安装程序
-VersionInfoProductName=CodeFree 2API 网关
+VersionInfoDescription=CodeFree 2API安装程序
+VersionInfoProductName=CodeFree 2API
 DefaultDirName={localappdata}\Programs\codefree2api
 DefaultGroupName=CodeFree 2API
 DisableDirPage=auto
@@ -64,7 +64,7 @@ SolidCompression=yes
 ; 应用名、快捷方式、任务描述是中文（Inno 6.3 起 .iss 允许无 BOM 的 UTF-8）。
 SetupLogging=yes
 UninstallDisplayIcon={app}\codefree2api-server.exe
-UninstallDisplayName=CodeFree 2API 网关
+UninstallDisplayName=CodeFree 2API
 ; 安装包按目标架构限定可安装的机器：amd64 包允许 x64 兼容机（含 ARM64 上的 x64 模拟），
 ; arm64 包只允许原生 ARM64——否则会把 ARM64 二进制装到 x64 机器上，装完跑不起来。
 #if Arch == "arm64"
@@ -96,13 +96,13 @@ Source: "{#SourceDir}\config.yaml.example"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\CodeFree 2API 网关"; Filename: "{app}\codefree2api-server.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
-Name: "{autodesktop}\CodeFree 2API 网关"; Filename: "{app}\codefree2api-server.exe"; Tasks: desktopicon
+Name: "{autoprograms}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
+Name: "{autodesktop}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Tasks: desktopicon
 
 [Run]
 ; 自启开关交给程序自己：计划任务被拒时它会改用"启动"文件夹脚本，安装器不重复实现这套降级。
 Filename: "{app}\codefree2api-server.exe"; Parameters: "-apply-autostart on"; Flags: runhidden; Check: WizardIsTaskSelected('autostart'); StatusMsg: "正在开启开机自启…"
-Filename: "{app}\codefree2api-server.exe"; Description: "启动 CodeFree 2API 网关（通知区域运行）"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\codefree2api-server.exe"; Description: "启动 CodeFree 2API（通知区域运行）"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; 卸载前先让运行中的实例自己退出。taskkill 不带 /F 会给进程的顶层窗口发 WM_CLOSE，

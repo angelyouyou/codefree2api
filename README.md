@@ -1,4 +1,4 @@
-# CodeFree2API（跨平台网关）
+# CodeFree2API
 
 把 SRD Cloud CodeFree（`https://www.srdcloud.cn`）的模型能力暴露为 OpenAI / Responses / Anthropic 三套标准 API 的本地网关。
 
@@ -6,7 +6,7 @@
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
 > 门禁 `python scripts/ci.py` 已增至 **43 步**；macOS 本机实测 **34 通过 / 0 失败 / 9 环境跳过**（跳过的
-> 是 Windows 专属步骤、跨平台对拍、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
+> 是 Windows 专属步骤、双平台对拍、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
 > 建盘被拒——两项都记"环境跑不了"，不伪装成通过），`go test -race ./...` 16 包全绿；128 条 UC 逐条执行，
 > Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
 > **不提供任何服务担保，也不替代官方客户端**，详见文末免责声明。
@@ -23,7 +23,7 @@
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 代码质量门禁 | [docs/design/code-quality.md](docs/design/code-quality.md) | 圈复杂度 ≤10 / NBNC ≤50 的口径、工具、豁免与坏味道清单 |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起 |
-| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 39 步结果与耗时 |
+| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 43 步结果与耗时 |
 | UC 覆盖（生成物） | [docs/reports/uc-coverage.md](docs/reports/uc-coverage.md) | 128 条用例的判据、归属与最近一次结果 |
 | 构建矩阵（生成物） | [docs/reports/build-matrix.md](docs/reports/build-matrix.md) | 四平台产物的元数据校验结果 |
 
@@ -50,7 +50,7 @@ python scripts\ci.py --with-coverage  # 追加 128 条 UC 逐条执行（约 20 
 ```
 
 macOS 上用同一条命令（`python3 scripts/ci.py`）：本机能跑的那部分自动执行、跑不了的自动跳过
-并写明原因——跨平台产物只验构建与元数据，运行时必须在目标平台复核。
+并写明原因——双平台产物只验构建与元数据，运行时必须在目标平台复核。
 
 Windows 无 `make` 时：
 
@@ -99,8 +99,8 @@ Windows 先试计划任务；受管机器上普通用户常被拒（`Access is d
 
 | 场景 | 命令 |
 | --- | --- |
-| Windows 发布包 | `powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\package.ps1 -Version 1.9.0` |
-| macOS 打包（仅 macOS） | `bash packaging/macos/bundle.sh --version 1.9.0`；任意平台可加 `--dry-run` 只看结构 |
+| Windows 发布包 | `powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\package.ps1 -Version 1.34.0` |
+| macOS 打包（仅 macOS） | `bash packaging/macos/bundle.sh --version 1.34.0`；任意平台可加 `--dry-run` 只看结构 |
 | 部署脚本 | `deploy/windows/install-autostart.ps1`、`deploy/macos/{install,uninstall}-autostart.sh` |
 | 产物冒烟（解压后真跑） | `python scripts/gates/check-package-smoke.py`（Windows；48 项：包内 exe 起服务、自启落盘、**原样执行"启动"脚本看服务真起来**、**托盘自检 9 项**、**投递 WM_COMMAND 验证菜单动作真执行**、plist/Info.plist 可解析） |
 
@@ -118,16 +118,16 @@ Windows 先试计划任务；受管机器上普通用户常被拒（`Access is d
 ## 目录速览
 
 ```
-docs/        文档（analysis / requirements / design / adr / assets）
+docs/        文档（analysis / requirements / design / guides / adr / assets / reports）
 src/         源码区（Go module 根）
   cmd/         入口（含平台桌面集成，构建标签隔离）
   internal/    核心逻辑（全部平台无关）+ platform 平台抽象层
   web/         内嵌控制台前端（go:embed）
 tests/       黑盒测试（console / diff / setup / coverage，无 go.mod）
-build/       本机构建与打包（icons / macos / windows）
-deploy/      目标机部署（launchd / 安装器 / 自启 / config 样例）
+packaging/   打包脚本与随包资源（icons / macos / quickstart / windows）
+deploy/      目标机部署（launchd / 自启脚本 / config 样例）
 scripts/     门禁与开发辅助（ci.py / layout.py / gates/ build/ release/ ops/ dev/，索引见 scripts/README.md）
-dist/        产物四桶：bin/<goos>-<goarch> / stage / report / out（不入版本控制）
+dist/        产物四桶：bin/<goos>-<goarch> / staging / reports / release（不入版本控制）
 ```
 
 目录结构的权威说明只有一份：[docs/design/workspace-layout.md](docs/design/workspace-layout.md)
@@ -140,7 +140,7 @@ dist/        产物四桶：bin/<goos>-<goarch> / stage / report / out（不入�
 1. `src/cmd/server/desktop.go` + `desktop_windows.go` + `desktop_stub.go` + `desktop_darwin.go/.m/.h` —— Windows 托盘 / macOS 菜单栏（AppKit/CGO）/ 回退；
    `desktop_selftest_windows.go` + `desktop_selftest_stub.go` —— `-desktop-selftest` 自检（9 项）；`desktop_actions_windows_test.go` / `desktop_shell_open_windows_test.go` —— 命令表时序与"打开"目标字符串的回归；`src/internal/desktop/icons.go` + `scripts/build/gen-icons.py` —— 图标字节与出图脚本；
 2. `src/internal/platform/*_{windows,darwin,unix}.go` —— 数据目录、单实例锁、自启、通知、开浏览器、凭据权限（`securefile_*.go`）；
-3. `build/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
+3. `packaging/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
 
 这条约束**有门禁**，不是靠自觉：`python scripts/gates/check-package-boundary.py` 用 `go list -deps` 逐个核心包验依赖图
 （间接依赖也算），本地 `python scripts/ci.py` 的 boundary 步与 GitHub Actions 的 `platform-isolation` job 跑的是同一份实现。

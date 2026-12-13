@@ -3,7 +3,7 @@
 面向"拿到一个压缩包，想把它跑起来并接到自己的 AI 客户端"的人。开发、构建、测试流程见
 [设计与实现文档](../design/design-and-implementation.md)，需求与验收状态见 [RTM](../requirements/rtm-ir-sr-ar.md)。
 
-- 适用版本：`1.9.0`
+- 适用版本：`1.34.x`（以安装包内 `VERSION.txt` 为准）
 - 网关默认监听：`http://127.0.0.1:7864`（仅本机回环，不对外）
 - 控制台：`http://127.0.0.1:7864/console/`
 
@@ -388,7 +388,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 ## 10. 校验与重打包
 
 ```powershell
-certutil -hashfile codefree2api-1.9.0-windows-amd64.zip SHA256     # 与 checksums.txt 比对
+certutil -hashfile codefree2api-1.34.0-windows-amd64.zip SHA256     # 与 checksums.txt 比对
 ```
 
 ```bash
@@ -399,9 +399,22 @@ shasum -a 256 -c checksums.txt
 （zip/tar/gzip 时间戳已钉死）。自己重打：
 
 ```bash
-python3 scripts/release/make-release.py --version 1.9.0 --out dist/release
+python3 scripts/release/make-release.py --version 1.34.0 --out dist/release
 python3 scripts/ci.py --with-release          # 一条命令跑完全套并重打归档
 ```
 
 `make-release.py` 打完会做三件事：重新打开每个归档、解出二进制重算 sha256 与构建产物比对；
 独立解析 `checksums.txt` 逐条复核；篡改一个字节必须被验出。
+
+---
+
+## 附录 A：修订记录
+
+本指南只保留**当前有效**的安装路径；逐版本做了什么、哪些是当时的历史路径，见
+[需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-09 | 初版：Windows 绿色版 zip + macOS CLI/.app、授权、客户端接入、自启、排障 |
+| 2026-12-13 | 增补 Inno Setup 7.1 安装包与「从旧 PowerShell 安装迁移」；删除已废弃的 `install.ps1` 相关步骤 |
+| 2026-12-13 | 同步到 1.34.x：版本号、校验/重打包示例、数据目录权限收紧（v1.29 起）、目录权威说明指向工作区规划 |

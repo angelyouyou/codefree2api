@@ -6,7 +6,7 @@
 > 一并废弃）。
 > 机器可执行的版本是 `scripts/gates/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
 >
-> 版本：v1.2（2026-12-13，dist 四桶 / 安装器归位 / 报告分树 / 测试并包）
+> 版本：v1.3（2026-12-13，dist 四桶正名 staging/reports/release / packaging 改名 / 布局守卫加"脚本不得自拼 ROOT"）
 > 设计原则见《设计与实现文档》§1.2 双平台原则
 
 ---
@@ -22,7 +22,7 @@
 | P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
 | P6 | **前端无独立构建链** | `src/web/console/` 纯静态 + `go:embed`，无 npm/打包器 |
 | P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
-| P8 | **产物只有一个根、四个桶** | `dist/{bin,stage,report,out}`，见 §3；`dist/` 整体入库忽略 |
+| P8 | **产物只有一个根、四个桶** | `dist/{bin,staging,reports,release}`，见 §3；`dist/` 整体入库忽略 |
 | P9 | **"目标机执行的东西"与"打包脚本"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本与随包资源在 `packaging/` |
 
 ---
@@ -212,7 +212,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
    `scripts/layout.py`、`scripts/build/hostbin.py`、`go.work`、`go.work.sum`、本文件；
 2. **禁用路径**不存在：`deploy/linux`、`tests/ui`、`tests/go.mod`、旧 `dist/` 分桶、 <!-- layout-guard:ok -->
    `packaging/windows/{install.ps1,uninstall.ps1,config.yaml.example}`、`docs/assets/*.md` 四份报告；
-3. **旧字样**不再出现于当前有效文件（scripts / build / deploy / tests / .github / Makefile /
+3. **旧字样**不再出现于当前有效文件（scripts / packaging / deploy / tests / .github / Makefile /
    README / 本文件 / 设计文档 / 安装指南）；历史快照（`docs/analysis/`、
    `docs/design/document-audit.md`、`docs/requirements/rtm-ir-sr-ar.md` 的变更记录）不扫；
 4. **`dist/` 下只允许四个桶**（跑过构建时生效）。
@@ -253,8 +253,19 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | `packaging/windows/{install.ps1,uninstall.ps1,config.yaml.example}` | `deploy/windows/` | 目标机执行的东西归 deploy（P9）；其中两个安装脚本已在 v1.31.5 废弃 |
 | `tests/ui/` | 并入 `tests/console/` | 同一件事两套依赖 | <!-- layout-guard:ok -->
 | `docs/assets/{build-matrix,ci-report,platform-parity,uc-coverage}.md` | `docs/reports/` | 生成物与静态素材分家 |
-| `dist/<平台>/`、`dist/host/`、`dist/assemble/`、`dist/release/`、`dist/parity/`、`dist/migration/`、根下 `dist/*.json` | `dist/{bin,stage,report,out}` | 五种语义平铺 → 四桶（P8） | <!-- layout-guard:ok -->
+| `dist/<平台>/`、`dist/host/`、`dist/assemble/`、`dist/release/`、`dist/parity/`、`dist/migration/`、根下 `dist/*.json` | `dist/{bin,staging,reports,release}` | 五种语义平铺 → 四桶（P8）；四桶先叫 stage/report/out，同日正名为 staging/reports/release | <!-- layout-guard:ok -->
 
 本文件旧版 §8「落地进度」快照已删除：它逐行列 2026-12-09 的文件状态，三个月内必然过期，
 且与 `docs/requirements/rtm-ir-sr-ar.md` 重复。需要查当时状态请用
 `git log -- docs/design/workspace-layout.md` 找回历史版本。
+
+---
+
+## 11. 修订记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-12-09 | 初版：目录分层（`src/` `tests/` `docs/` `dist/`）、P1~P7 原则 |
+| v1.1 | 2026-12-10 | 报告分树（`docs/assets/` → 生成物进 `docs/reports/`）、`tests/ui/` 并入 `tests/console/`、布局守卫接入 `make lint`/CI | <!-- layout-guard:ok -->
+| v1.2 | 2026-12-13 | `dist/` 四桶（`stage`/`report`/`out`）；安装脚本归 `deploy/`（P9）；废除 `build/` 命名 |
+| v1.3 | 2026-12-13 | 四桶正名 `staging`/`reports`/`release`；`build/` 改名 `packaging/`；守卫新增"脚本不得自拼 ROOT"（`scripts/layout.py` 是唯一来源）、旧字样补反斜杠写法 |

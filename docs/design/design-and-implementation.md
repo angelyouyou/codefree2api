@@ -1,14 +1,12 @@
-# CodeFree2API 跨平台版（Windows + macOS）— 设计与实现文档
+# CodeFree2API（Windows + macOS）— 设计与实现文档
 
-> 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的跨平台本地 API 网关。
+> 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建产物与桌面集成层**。
-> 文档版本：v2.5（2026-12-09，服务装配轮：新增 §4.6 服务装配与对外路由，含真实二进制冒烟记录）
-> - v2.4（2026-12-09）：注释规范轮，§11.2 新增注释守卫，配套《代码注释审计》。
-> - v2.3（2026-12-09）：M0 代码落地轮，新增 §4.5 已落地实现与验证记录、§11.1.1 编码与换行守卫，§15.1 用例转为可执行测试。
-> - v2.2（2026-12-09）：前端落地轮，§16.9 已实现文件与自测，§16 全规格进入可执行状态。
-> - v2.1（2026-12-09）：新增 §14 架构分层、§15 测试用例、§16 前端设计、§17 黑盒审计。
-> - v2.0（2026-12-09）：扩展为 Windows + macOS 双平台单代码库。
+> 文档版本：v2.6（2026-12-13，文档结构轮：补附录 A 修订记录 / 附录 B 术语表 / 附录 C 文档地图，
+> 并把正文路径与步数校准到当前布局——`dist/{bin,staging,reports,release}` 四桶、`packaging/` 命名、门禁 43 步）
+> 历史版本见[附录 A](#附录-a修订记录)；逐轮项目变更（v1.x）的权威记录在
+> [需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
 
 ---
 
@@ -77,33 +75,22 @@
 
 ```
 codefree2api/
-├── README.md  Makefile  .gitignore
-├── docs/                                   # 文档：analysis / requirements / design / adr / assets
+├── README.md  Makefile  go.work  go.work.sum  .gitignore  .gitattributes
+├── docs/                                   # 文档：analysis / requirements / design / guides / adr / assets / reports
 ├── src/                                    # ══ 源码区（module codefree2api）══
 │   ├── go.mod
-│   ├── cmd/server/
-│   │   ├── main.go                         # 装配：config→store→catalog→upstream→api→serve
-│   │   ├── run.go                          # 启动 + 优雅关闭
-│   │   ├── desktop.go                      # 平台无关接口 Desktop{Start,Stop,SetStatus}
-│   │   ├── desktop.go                      # 无标签：desktopShell 接口 / 地址推导 / -print-autostart
-│   │   ├── desktop_windows.go              # //go:build desktop && windows：Win32 托盘
-│   │   └── desktop_stub.go                 # //go:build !(desktop && windows)：空实现
-│   ├── internal/
-│   │   ├── api/                            # app / chat / responses(_convert,_stream) /
-│   │   │                                   # anthropic(_convert) / sse / console / setup / health / errors
-│   │   ├── model/catalog.go                # 目录、别名、canonical 解析
-│   │   ├── store/store.go                  # SQLite DAO
-│   │   ├── upstream/                       # client / signature / auth / oauth / import / refresh
-│   │   ├── config/                         # config / file / load / validate
-│   │   ├── platform/                       # 数据目录、单实例锁、通知、开浏览器（分平台实现）
-│   │   └── desktop/menu.go                 # 菜单项模型（平台无关）
+│   ├── cmd/server/                         # 装配与平台壳：main / run_* / desktop_* / addrinuse_* /
+│   │                                       # authflow / autostart_darwin / firewall
+│   ├── cmd/winres/                         # .ico → PE .rsrc 的 .syso 生成与 -check 对拍
+│   ├── internal/                           # api / auth / autostart / config / desktop / logging /
+│   │                                       # model / platform / setup / store / testutil / upstream
 │   ├── web/console/                        # 内嵌前端（html/css/js + embed.go）
 │   └── testdata/                           # 包内测试夹具
-├── tests/                                  # ══ 黑盒测试（无 go.mod：console/diff/setup/coverage）══
-├── build/                                  # 本机构建与打包：icons / macos(bundle,dmg) / windows(package.ps1,installer.iss)
-├── deploy/                                 # 目标机部署：macos(launchd) / windows(install/uninstall/自启/config 样例)
-├── scripts/                                # 门禁与开发辅助（layout/ci/check-*/build-matrix/…）
-└── dist/                                   # 产物四桶：bin/<goos>-<goarch> / stage / report / out
+├── tests/                                  # ══ 黑盒测试（无 go.mod：console / coverage / diff / setup）══
+├── packaging/                              # 打包脚本与随包资源：icons / macos / quickstart / windows
+├── deploy/                                 # 目标机部署：macos / windows（自启脚本 + config 样例）
+├── scripts/                                # 门禁与开发辅助：ci.py / layout.py / gates / build / release / ops / dev
+└── dist/                                   # 产物四桶：bin/<goos>-<goarch> / staging / reports / release
 ```
 
 目录结构的**权威说明只有一份**：[workspace-layout.md](workspace-layout.md)（含四桶规则、命名规则与
@@ -2056,7 +2043,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > Linux 上没有这一行：脚本在 Linux 上直接以退出码 2 拒绝运行（ADR-0005），不再"跑一半、
 > 跳一半，最后打印一屏绿"——那是最容易让人误以为受支持的输出。
 
-"跳过"不算失败，但会在汇总里单列——**跨平台产物只验了构建与元数据，运行时行为必须在目标
+"跳过"不算失败，但会在汇总里单列——**双平台产物只验了构建与元数据，运行时行为必须在目标
 平台跑同一条命令**。每次运行写 `dist/reports/ci-report.json`，加 `--markdown docs/reports/ci-report.md`
 可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
@@ -2739,6 +2726,9 @@ Client        api/App         upstream.Client      srdcloud
 ---
 
 ## 15. 测试用例
+
+下表的 `UC-<模块>-<序号>` 就是**测试用例**（UC = Use Case），每条是一次可执行的验收检查；
+编号规则与状态机见[需求追踪矩阵 §0](../requirements/rtm-ir-sr-ar.md)，本节是定义的权威出处。
 
 编号规则：`UC-<模块>-<序号>`；优先级 P0=阻塞发布，P1=重要，P2=一般。
 通用前置：macOS 13+/arm64；已登录 codefree 或有环境凭据；网关监听 127.0.0.1:7864。
@@ -3849,3 +3839,54 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
   > 并在 v1.19 补了前向/回滚两个用例（R-13 已撤销）。真实缺口是「**跨真 schema 版本**的升级没有实测样本」，
   > 而不是「没有迁移框架」。
 - **大库迁移**：未测百 MB 级库的拷贝耗时与启动耗时。
+
+---
+
+## 附录 A：修订记录
+
+本表只记**文档结构**层面的版本；每个功能轮的实现变更（v1.x）记在
+[需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)，两处不互相抄。
+
+| 文档版本 | 日期 | 主要变更 |
+|---|---|---|
+| v2.0 | 2026-12-09 | 从 macOS 单平台扩为 Windows + macOS 单代码库 |
+| v2.1 | 2026-12-09 | 新增 §14 架构分层、§15 测试用例、§16 前端设计、§17 黑盒审计 |
+| v2.2 | 2026-12-09 | §16.9 前端已实现文件与自测，§16 全规格进入可执行状态 |
+| v2.3 | 2026-12-09 | §4.5 已落地实现与验证记录、§11.1.1 编码与换行守卫 |
+| v2.4 | 2026-12-09 | §11.2 注释守卫，配套《代码注释审计》 |
+| v2.5 | 2026-12-09 | §4.6 服务装配与对外路由（含真实二进制冒烟） |
+| v2.6 | 2026-12-13 | 新增附录 A/B/C；正文校准：`dist/` 四桶正名、`build/` → `packaging/`、门禁 43 步、§11 步骤清单与脚本路径 |
+
+## 附录 B：术语表
+
+| 术语 | 含义 | 出处 |
+|---|---|---|
+| **IR / SR / AR** | 产品需求 / 系统需求 / 模块-函数级分配，编号 `IR-001`、`SR-003-01`、`AR-013-02` | [RTM](../requirements/rtm-ir-sr-ar.md) §1~§3 |
+| **UC** | 测试用例，编号 `UC-CHAT-03`；定义权威在本文 §15，RTM §5 只是追溯索引 | §15 |
+| **A-xx** | 验收点编号（附录 A 表），与 SR/AR 交叉引用 | RTM 附录 A |
+| **T-Mx-xx** | 里程碑任务编号（M0~M5），与 §12 阶段表对应 | §12 |
+| **R-xx** | 风险编号，状态列标明开放/已闭合 | §13 |
+| **形态 B** | 桌面集成形态：Windows 托盘 + macOS 菜单栏，同一份 core 加平台壳 | §9 |
+| **cf 令牌** | 发往上游的鉴权令牌（`Authorization: Bearer …`），非本机 API key | §5 |
+| **单飞（singleflight）** | 并发请求合并为一次上游调用，其余等同一结果 | §5.5 |
+| **幂等** | 同一请求重复发送结果一致（本项目的 `Idempotency-Key` 语义） | §6 |
+| **对拍** | 双平台同一 UC 的响应逐字段比对，比较前先归一化平台差异字段 | §18 |
+| **归一化** | 对拍前抹掉时间戳、随机 id、路径等不可比字段 | §18 |
+| **桶（bucket）** | `dist/` 下的四类产物目录：`bin`/`staging`/`reports`/`release` | [工程目录规划](workspace-layout.md) §3 |
+| **门禁（gate）** | `scripts/ci.py` 的一次完整检查（默认 43 步），CI 与本机跑同一份实现 | §11 |
+| **迁移快照** | 迁移测试时对数据目录做的可回滚副本，落在 `dist/staging/migration/` | §19 |
+| **模板图（template image）** | macOS 菜单栏图标的一种渲染模式，系统按明暗主题自动着色 | §9.5 |
+
+## 附录 C：文档地图
+
+| 文档 | 职责（唯一权威范围） | 什么时候读 |
+|---|---|---|
+| 本文 | 设计与实现：协议、转换、控制台、桌面、存储、构建、测试用例、前端 | 要改代码或判断"设计上该怎么做" |
+| [需求追踪矩阵](../requirements/rtm-ir-sr-ar.md) | IR→SR→AR→UC→任务 的编号与状态、逐轮变更记录 | 要查"这条需求做到哪了" |
+| [工程目录规划](workspace-layout.md) | 目录树、P1~P9 原则、布局守卫规则、迁移映射 | 要加文件/目录、怀疑路径放错 |
+| [安装部署与使用指南](../guides/install-and-deploy.md) | 交付物位置、安装/授权/接入/自启/升级/排障 | 拿到包要装、或用户报"装不上" |
+| [文档审计记录](document-audit.md) | 历史审计结论与遗留缺口（带时效声明，非当前状态） | 想知道某轮审计查过什么 |
+| [代码质量](code-quality.md) / [注释审计](code-comment-audit.md) | 复杂度口径与注释规范的可执行判定 | 改门禁阈值或写注释前 |
+| [ADR](../adr/) | 已定型的架构决策（单代码库、CGO 隔离、纯 Go SQLite、测试黑盒、弃 Linux） | 想推翻某个结构决定前 |
+| [生成报告](../reports/) | `ci`/`build-matrix`/`uc-coverage`/`platform-parity` 的最近一次机器结果 | 想看最近一次实测数据（勿手改） |
+

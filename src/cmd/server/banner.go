@@ -40,7 +40,7 @@ func preflight(args []string, stdout io.Writer) (handled bool, code int) {
 // 参数列表与"环境变量对照"都由 config 包生成（config.WriteUsage / config.EnvSummary），
 // 而不是在这里手抄一份：手抄必然漂移，本项目已因此漏过 -log-file / -api-key。
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, "CodeFree2API 网关 —— 把 www.srdcloud.cn 的 CodeFree 能力转成 OpenAI / Anthropic / Responses API。\n\n")
+	fmt.Fprint(w, "CodeFree2API —— 把 www.srdcloud.cn 的 CodeFree 能力转成 OpenAI / Anthropic / Responses API。\n\n")
 	fmt.Fprint(w, "用法：\n  codefree2api-server [选项]\n\n")
 	config.WriteUsage(w)
 	fmt.Fprint(w, "\n")
@@ -60,7 +60,7 @@ func printUsage(w io.Writer) {
 func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	line := strings.Repeat("─", 62)
 	fmt.Fprintf(w, "%s\n", line)
-	fmt.Fprintf(w, "CodeFree2API 网关 %s  （%s/%s）\n", ver, runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(w, "CodeFree2API %s  （%s/%s）\n", ver, runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(w, "  监听      http://%s\n", cfg.ListenAddr)
 	fmt.Fprintf(w, "  控制台    http://%s/console/\n", hostForURL(cfg.ListenAddr))
 	fmt.Fprintf(w, "  数据目录  %s（来源：%s）\n", cfg.DataDir, cfg.Source(config.FieldDataDir))
