@@ -27,7 +27,7 @@
 控制台是原生 ES2020 + `go:embed`，没有构建链。jsdom 能在 CI 里以毫秒级跑完全部断言，
 并且**失败信息能精确到某个 DOM 节点**；真浏览器（Playwright 等）留给 §15 的端到端验收
 （需要真实上游账号）。控制台在真 Chromium 里的首屏回归另有
-`scripts/check-console-browser.py`（CI 一步，环境缺浏览器时记跳过）。
+`scripts/gates/check-console-browser.py`（CI 一步，环境缺浏览器时记跳过）。
 
 ## 运行
 

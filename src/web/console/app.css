@@ -294,8 +294,9 @@ p { margin: 0; }
 /* ── forms ───────────────────────────────────────────────── */
 .form { gap: 10px; }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.field > span { font-size: 12px; color: var(--ink-2); }
-.field-inline { flex-direction: row; align-items: center; gap: 8px; }
+/* 标签不换行：card-head 右侧被标题挤压时，"模型"会被逐字竖排。 */
+.field > span { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.field-inline { flex-direction: row; align-items: center; gap: 8px; flex-shrink: 0; }
 .field-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .field-row > .field { flex: 1 1 140px; }
 

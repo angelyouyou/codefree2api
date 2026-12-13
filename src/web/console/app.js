@@ -23,7 +23,9 @@
   function fmtTime(iso) {
     if (!iso) return "--";
     const d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso);
+    // 未启用保留策略时后端发的是 Go 零值（0001-01-01T00:00:00Z），按"无"显示，
+    // 不能把它渲染成 0001-01-01 08:00:00。
+    if (isNaN(d.getTime()) || d.getFullYear() < 2000) return "--";
     const p = (n) => String(n).padStart(2, "0");
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
       " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
@@ -356,7 +358,11 @@
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      buffer += decoder.decode(value, { stream: true });
+      // 归一化必须作用在整个 buffer 上：`\r` 可能落在 chunk 末尾、`\n` 落在下一
+      // chunk 开头，对每个 chunk 单独 replace 会漏掉这种跨块 CRLF，导致 `\n\n`
+      // 边界永远找不到、整段流在结束时被当成一帧解析。
+      buffer = buffer.replace(/\r\n/g, "\n");
       let boundary;
       while ((boundary = buffer.indexOf("\n\n")) >= 0) {
         const block = buffer.slice(0, boundary);
@@ -439,8 +445,10 @@
   function renderAuthView(h) {
     const authState = (h.auth_status || "").toLowerCase();
     // environment = 凭据来自环境变量，同样"能用"，不能当未授权把登录按钮点亮。
+    // expired 是明确失效：此时快照里仍带 auth_user_id（`auth.go` 的过期分支保留它），
+    // 不能用"有 user_id"兜底，否则页面显示"已授权"并把登录按钮禁用，用户无法重新登录。
     const authorized = authState === "authorized" || authState === "valid" ||
-      authState === "environment" || !!h.auth_user_id;
+      authState === "environment" || (authState === "" && !!h.auth_user_id);
     setText($("#authUser"), h.auth_user_id ? maskUser(h.auth_user_id) : "--");
     setText($("#authRefreshExpiry"), h.auth_refresh_expires_at ? fmtTime(h.auth_refresh_expires_at) : "--");
     setText($("#authDetailStatus"), authStatusLabel(h.auth_status || (authorized ? "authorized" : "unauthorized")));
@@ -656,7 +664,7 @@
         .filter(Boolean).join(" / ") || "--";
       return "<tr>" +
         '<td class="mono">' + escapeHTML(m.id) + "</td>" +
-        "<td>" + escapeHTML(m.name || "-") + "</td>" +
+        "<td>" + escapeHTML(m.display_name || m.name || "-") + "</td>" +
         "<td>" + (m.context_window || m.context_length || "--") + "</td>" +
         "<td>" + (m.max_input_tokens || "--") + "</td>" +
         "<td>" + (m.max_output_tokens || "--") + "</td>" +
@@ -993,6 +1001,15 @@
           let chunk;
           try { chunk = JSON.parse(ev.data); } catch (e) { return; }
           if (chunk.usage) els.usage.textContent = JSON.stringify(chunk.usage, null, 2);
+          // 上游中途失败时网关发的是 `{"error":{...}}` 帧（没有 choices）。这里不处理
+          // 就会被 `!choices.length` 静默吞掉，页面停在半截正文，用户以为模型卡住。
+          if (chunk.error) {
+            const err = chunk.error;
+            const detail = typeof err === "string" ? err : (err.message || JSON.stringify(err));
+            text += (text ? "\n" : "") + "[上游错误] " + detail;
+            els.content.textContent = text;
+            return;
+          }
           const choices = chunk.choices || [];
           if (!choices.length) return;
           const delta = choices[0].delta || {};

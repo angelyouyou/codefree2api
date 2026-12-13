@@ -32,6 +32,8 @@ window.open = () => ({ close() {}, location: { assign() {} } });
 
 // fetch 桩
 const calls = [];
+// 第二次 Responses 请求故意不带 `event:` 行，验证前端按 data.type 回退。
+let responsesCalls = 0;
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
@@ -44,31 +46,38 @@ window.fetch = async (path, init = {}) => {
       status: "ok", database: "ok", auth_mode: "oauth", auth_status: "authorized",
       auth_user_id: "1234567890", auth_expires_at: "2026-03-01T10:00:00Z",
       auth_refresh_expires_at: "2026-03-31T10:00:00Z",
-      response_retention: "168h", concurrency: { active: 1, limit: 8 },
+      response_retention: "168h0m0s", concurrency: { active: 1, limit: 8 },
       gateway_auth_required: false,
     });
   }
   if (path === "/v1/models" || path === "/console/api/models") {
     return json({ object: "list", data: [
-      { id: "deepseek-v4", name: "DeepSeek V4", context_length: 128000, capabilities: { tools: true, reasoning: true } },
-      { id: "glm-5", name: "GLM 5", context_length: 200000 },
+      { id: "deepseek-v4", display_name: "DeepSeek V4", context_window: 128000, max_input_tokens: 128000, max_output_tokens: 8192, capabilities: { tools: true, reasoning: true } },
+      { id: "glm-5", display_name: "GLM 5", context_window: 200000 },
     ] });
   }
   if (path.startsWith("/console/api/responses") && (init.method || "GET") === "GET") {
     return json({ data: [
-      { id: "resp_a1", model: "deepseek-v4", status: "completed", created_at: "2026-02-20T08:00:00Z", expires_at: "2026-02-27T08:00:00Z" },
-      { id: "resp_b2", model: "glm-5", status: "in_progress", created_at: "2026-02-20T09:00:00Z", previous_response_id: "resp_a1" },
+      // 未启用保留策略时后端发 Go 零值，前端必须显示 "--" 而不是 0001-01-01。
+      { id: "resp_a1", model: "deepseek-v4", status: "completed", created_at: "2026-02-20T08:00:00Z", expires_at: "0001-01-01T00:00:00Z" },
+      // 真实字段是 parent_response_id（不是请求体的 previous_response_id）。
+      { id: "resp_b2", model: "glm-5", status: "in_progress", created_at: "2026-02-20T09:00:00Z", parent_response_id: "resp_a1" },
     ], next_cursor: null });
   }
   if (path === "/console/api/model-usage") {
     return json({ data: [{ model: "deepseek-v4", count: 12 }, { model: "glm-5", count: 3 }] });
   }
   if (path === "/console/api/request-history") {
-    return json({ data: [{ bucket: "2026-02-20T08:00:00Z", count: 2 }, { bucket: "2026-02-20T08:05:00Z", count: 5 }] });
+    // 真实服务端恒为 12 个 5 分钟桶（空桶补 0）。
+    const buckets = Array.from({ length: 12 }, (_, i) => ({
+      bucket: new Date(Date.parse("2026-02-20T08:00:00Z") + i * 5 * 60000).toISOString(),
+      count: i + 1,
+    }));
+    return json({ data: buckets });
   }
   if (path === "/console/api/aliases") {
     if ((init.method || "GET") === "PUT") return json({ ok: true });
-    return json({ data: { fast: "deepseek-v4" } });
+    return json({ aliases: { fast: "deepseek-v4" }, supported: ["deepseek-v4", "glm-5"] });
   }
   if (path === "/console/api/models/refresh") return json({ data: [] });
   if (path === "/v1/chat/completions" || path === "/console/api/chat/completions") {
@@ -90,15 +99,29 @@ window.fetch = async (path, init = {}) => {
   }
   if (path === "/v1/responses" || path === "/console/api/responses") {
     const enc = new TextEncoder();
-    const ev = (name, obj) => enc.encode("event: " + name + "\ndata: " + JSON.stringify(obj) + "\n\n");
-    const body = new ReadableStream({
-      start(c) {
-        c.enqueue(ev("response.created", { response: { id: "resp_new" } }));
-        c.enqueue(ev("response.output_text.delta", { delta: "回答" }));
-        c.enqueue(ev("response.completed", { response: {
+    const ev = (name, obj) => enc.encode("event: " + name + "\ndata: " + JSON.stringify(Object.assign({ type: name }, obj)) + "\n\n");
+    responsesCalls += 1;
+    const legacy = responsesCalls > 1;
+    const frames = legacy
+      // 模拟反代/网关剥掉 event: 行：前端必须按 data.type 回退，否则正文永远不更新。
+      ? [
+        enc.encode('data: {"type":"response.created","response":{"id":"resp_legacy"}}\n\n'),
+        enc.encode('data: {"type":"response.output_text.delta","delta":"兼容"}\n\n'),
+        enc.encode('data: {"type":"response.completed","response":{"id":"resp_legacy","output_text":"兼容","usage":{"total_tokens":3}}}\n\n'),
+      ]
+      : [
+        ev("response.created", { response: { id: "resp_new" } }),
+        ev("response.output_item.added", { output_index: 0 }),
+        ev("response.output_text.delta", { delta: "回答" }),
+        ev("response.output_item.done", { output_index: 0 }),
+        ev("response.completed", { response: {
           id: "resp_new", status: "completed", output_text: "回答",
           usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 }, output: [],
-        } }));
+        } }),
+      ];
+    const body = new ReadableStream({
+      start(c) {
+        for (const f of frames) c.enqueue(f);
         c.close();
       },
     });
@@ -134,19 +157,22 @@ check("数据库状态", txt("#databaseStatus") === "ok");
 check("授权模式", txt("#authMode") === "oauth");
 check("用户脱敏", txt("#authUser") === "1***0", txt("#authUser"));
 check("并发上限", txt("#concurrencyLimit").includes("8"), txt("#concurrencyLimit"));
-check("保留期", txt("#retentionValue") === "168h");
+check("保留期", txt("#retentionValue") === "168h0m0s", txt("#retentionValue"));
 check("在线指示", $("#liveIndicator").classList.contains("is-ok"));
 
 // 3. 概览列表
 check("最近请求行", $("#recentActivity").querySelectorAll(".activity-row").length === 2,
   String($("#recentActivity").querySelectorAll(".activity-row").length));
 check("模型用量行", $("#modelUsage").querySelectorAll(".usage-row").length === 2);
-check("并发柱状图", $("#concurrencyBars").querySelectorAll("span").length === 2);
-check("峰值文案", txt("#concurrencyPeak").includes("峰值 5"), txt("#concurrencyPeak"));
+check("并发柱状图", $("#concurrencyBars").querySelectorAll("span").length === 12,
+  String($("#concurrencyBars").querySelectorAll("span").length));
+check("峰值文案", txt("#concurrencyPeak").includes("峰值 12"), txt("#concurrencyPeak"));
 
 // 4. 模型目录
 check("模型表行数", $("#modelRows").querySelectorAll("tr").length === 2);
 check("模型能力标签", $("#modelRows").textContent.includes("推理"));
+check("模型名称列用 display_name", $("#modelRows tr").querySelectorAll("td")[1].textContent === "DeepSeek V4",
+  $("#modelRows tr").querySelectorAll("td")[1].textContent);
 check("chat 模型下拉", $("#chatModel").querySelectorAll("option").length === 2);
 // 别名在进入 models 视图时加载，见下方检查
 
@@ -192,14 +218,26 @@ $("#responsesForm").dispatchEvent(new window.Event("submit", { bubbles: true, ca
 await sleep(250);
 check("responses 响应 ID", txt("#responseID") === "resp_new", txt("#responseID"));
 check("responses 正文", txt("#responseContent").includes("回答"), txt("#responseContent"));
-check("responses 事件计数", txt("#responseEvents").includes("#3"), txt("#responseEvents"));
+check("responses 事件计数", txt("#responseEvents").includes("#5") && txt("#responseEvents").includes("response.output_item.added"),
+  txt("#responseEvents"));
 check("responses usage", txt("#responseUsage").includes("total_tokens"));
 check("responses 请求体 store", (calls.find((c) => c.path === "/console/api/responses") || {}).body.store === true);
+// 14. 剥掉 event: 行的兼容路径（历史事故回归）
+$("#responseInput").value = "再来";
+$("#responsesForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+await sleep(250);
+check("无 event 行时按 data.type 回退", txt("#responseContent").includes("兼容"), txt("#responseContent"));
 
 // 11. 历史 + 详情弹窗 + 删除
 $('.nav-item[data-view="history"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 await sleep(120);
 check("历史行数", $("#historyRows").querySelectorAll("tr").length === 2);
+{
+  const row1 = $("#historyRows").querySelectorAll("tr")[0].querySelectorAll("td");
+  const row2 = $("#historyRows").querySelectorAll("tr")[1].querySelectorAll("td");
+  check("零值 expires_at 显示 --", row1[4].textContent === "--", row1[4].textContent);
+  check("父响应列用 parent_response_id", row2[5].textContent === "resp_a1", row2[5].textContent);
+}
 $("#historySearch").value = "glm";
 $("#historySearch").dispatchEvent(new window.Event("input", { bubbles: true }));
 check("历史筛选", $("#historyRows").querySelectorAll("tr").length === 1, String($("#historyRows").querySelectorAll("tr").length));

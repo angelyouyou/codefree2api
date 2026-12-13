@@ -38,6 +38,9 @@ function check(name, ok, detail) {
 const calls = [];
 const opened = [];
 let authorized = false;      // 健康状态里的授权位，随登录/退出翻转
+// 首屏刻意用 "expired"：真实快照在 token 过期后仍带 auth_user_id，
+// 旧前端用 `|| !!auth_user_id` 兜底会把它判成"已授权"，登录按钮被禁用、无法重新登录。
+let authStatusOverride = "expired";
 let statusPolls = 0;
 let statusCompleted = false; // 轮询何时返回 completed
 const pasteRequests = []; // 粘贴完成路径收到的请求体
@@ -54,7 +57,8 @@ window.fetch = async (path, init = {}) => {
     return json({
       status: "ok", database: "ok", auth_mode: "auto",
       // 用网关真实对外状态字（§18.3）：未登录是 "missing"，不是内部的 "unauthenticated"。
-      auth_user_id: authorized ? "abcdef123456" : "",
+      auth_status: authStatusOverride || (authorized ? "authorized" : "missing"),
+      auth_user_id: (authorized || authStatusOverride === "expired") ? "abcdef123456" : "",
       auth_expires_at: authorized ? "2026-12-09T17:00:00Z" : "",
       auth_refresh_expires_at: authorized ? "2027-01-08T17:00:00Z" : "",
       response_retention: "168h", concurrency: { active: 0, limit: 8 },
@@ -74,6 +78,7 @@ window.fetch = async (path, init = {}) => {
   }
   if (path.startsWith("/auth/codefree/status")) {
     statusPolls++;
+    if (statusCompleted) authStatusOverride = "";
     return json({ completed: statusCompleted });
   }
   if (path === "/auth/codefree/complete" && method === "POST") {
@@ -84,10 +89,12 @@ window.fetch = async (path, init = {}) => {
       return json({ error: { code: "auth_complete_failed", message: "没有找到授权码" } }, 400);
     }
     authorized = true;
+    authStatusOverride = "";
     return json({ completed: true });
   }
   if (path === "/auth/codefree/logout" && method === "POST") {
     authorized = false;
+    authStatusOverride = "missing";
     return json({ status: "ok" });
   }
   return json({ error: "not found" }, 404);
@@ -112,11 +119,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 window.eval(appjs);
 await sleep(150);
 
-// 1) 未授权首屏
-check("未授权标题", txt("#authPanelTitle") === "未授权", txt("#authPanelTitle"));
-check("登录可点", $("#loginButton").disabled === false);
-check("退出禁用", $("#logoutButton").disabled === true);
-check("状态字", txt("#authDetailStatus") === "未登录", txt("#authDetailStatus"));
+// 1) 授权过期首屏（user_id 仍在快照里，最容易误判成已授权）
+check("过期状态标题为未授权", txt("#authPanelTitle") === "未授权", txt("#authPanelTitle"));
+check("过期状态可重新登录", $("#loginButton").disabled === false);
+check("过期状态退出禁用", $("#logoutButton").disabled === true);
+check("过期状态文案", txt("#authDetailStatus") === "已过期，需重新登录", txt("#authDetailStatus"));
 
 // 2) 点登录 → start 被调用、弹窗导航
 $("#loginButton").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
@@ -143,6 +150,7 @@ check("命中 completed 后停止轮询", await (async () => {
 check("登录后按钮翻转", $("#loginButton").disabled === true && $("#logoutButton").disabled === false,
   "login=" + $("#loginButton").disabled + " logout=" + $("#logoutButton").disabled);
 check("用户已脱敏", txt("#authUser") === "a***6", txt("#authUser"));
+check("登录后状态字为已授权", txt("#authDetailStatus") === "已授权", txt("#authDetailStatus"));
 
 // 4) 粘贴完成：授权页只给回调 URL 时的兜底路径（§16.3 第 5 条）
 const pasteBox = $("#authPasteInput");
