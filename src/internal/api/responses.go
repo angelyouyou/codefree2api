@@ -436,7 +436,7 @@ func (s *Server) writeResponsesOnce(w http.ResponseWriter, body io.Reader, req *
 	items, outputText, status := responsesNonStreamOutput(&up)
 	out := responsesBaseResponse(s.now().Unix(), req, model, respID, status)
 	out["output"] = items
-	// 非标准便捷字段：§6.4 的控制台"Responses 测试视图"依赖它。
+	// 非标准便捷字段：§6.4 的控制台"任务调用视图"依赖它。
 	out["output_text"] = outputText
 	out["usage"] = responsesUsage(up.Usage)
 	trace.addUsage(up.Usage)

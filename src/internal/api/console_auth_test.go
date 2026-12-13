@@ -62,7 +62,7 @@ func TestConsoleStaysOpenWithGatewayAuth(t *testing.T) {
 
 // TestConsoleTestPageRoutesBypassGatewayAuth 断言控制台“测试”页的转发入口不要求凭据。
 //
-// 页面不持 api_key：这些路径若 401，Chat/Responses 测试页在开了网关鉴权的部署里
+// 页面不持 api_key：这些路径若 401，多轮对话/任务调用页在开了网关鉴权的部署里
 // 必然报“请求失败：HTTP 401”。同一个 handler 走 /v1 时仍必须 401——例外只在控制台前缀。
 func TestConsoleTestPageRoutesBypassGatewayAuth(t *testing.T) {
 	s, _ := newConsoleServer(t, nil)

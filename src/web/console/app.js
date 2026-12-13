@@ -112,7 +112,7 @@
   function applyTheme(dark) {
     document.body.classList.toggle("theme-dark", dark);
     const label = $("#themeLabel");
-    if (label) label.textContent = dark ? "浅色" : "暗色";
+    if (label) label.textContent = dark ? "浅色" : "深色";
     writeCookie("console-theme", dark ? "dark" : "light");
   }
 
@@ -131,20 +131,40 @@
   const VIEW_META = {
     overview: { crumb: "监控", title: "概览" },
     history: { crumb: "监控", title: "响应历史" },
-    chat: { crumb: "测试", title: "Chat 测试" },
-    responses: { crumb: "测试", title: "Responses 测试" },
-    auth: { crumb: "配置", title: "CodeFree 授权" },
-    models: { crumb: "配置", title: "模型目录" },
-    tools: { crumb: "配置", title: "接入工具" },
+    chat: { crumb: "调试", title: "多轮对话" },
+    responses: { crumb: "调试", title: "任务调用" },
+    auth: { crumb: "配置", title: "授权管理" },
+    models: { crumb: "配置", title: "模型管理" },
+    tools: { crumb: "配置", title: "接入管理" },
   };
+
+  // 多轮对话与任务调用共用一个"调试台"视图：导航只有一个入口，
+  // 页面内用两个 tab 切换。view 仍是路由单位（#chat / #responses 可直达、可分享），
+  // 只是渲染时都落到 #view-chat，再按 view 显示对应面板。
+  function debugBaseView(view) {
+    return view === "responses" ? "chat" : view;
+  }
+
+  function syncDebugPanel(view) {
+    const chatPanel = $("#debugChatPanel");
+    const respPanel = $("#debugResponsesPanel");
+    if (!chatPanel || !respPanel) return;
+    chatPanel.hidden = view !== "chat";
+    respPanel.hidden = view !== "responses";
+    $$("[data-debug-tab]").forEach((tab) => {
+      tab.classList.toggle("is-active", tab.dataset.debugTab === view);
+    });
+  }
 
   const ON_ENTER = {};
 
   function switchView(view) {
     if (!VIEW_META[view]) view = "overview";
     state.view = view;
-    $$(".view").forEach((el) => el.classList.toggle("is-active", el.id === "view-" + view));
-    $$(".nav-item").forEach((el) => el.classList.toggle("is-active", el.dataset.view === view));
+    const base = debugBaseView(view);
+    $$(".view").forEach((el) => el.classList.toggle("is-active", el.id === "view-" + base));
+    $$(".nav-item").forEach((el) => el.classList.toggle("is-active", el.dataset.view === base));
+    syncDebugPanel(view);
     const meta = VIEW_META[view];
     setText($("#viewCrumb"), meta.crumb);
     setText($("#viewTitle"), meta.title);
@@ -160,6 +180,9 @@
   function initRouter() {
     $$(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+    $$("[data-debug-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => switchView(tab.dataset.debugTab));
     });
     window.addEventListener("hashchange", () => {
       const hash = location.hash.slice(1);
@@ -404,8 +427,8 @@
         if (label) label.textContent = ok ? "在线" : "异常";
       }
       setText($("#healthNote"), h.gateway_auth_required
-        ? "网关鉴权已开启：请求需携带 Bearer token。"
-        : "网关鉴权未开启：本机任意 Bearer 均可通过。");
+        ? "网关鉴权已开启：请求需携带 Bearer 令牌。"
+        : "网关鉴权未开启：本机任意 Bearer 令牌都能通过。");
 
       renderAuthView(h);
     } catch (e) {
@@ -454,7 +477,7 @@
     setText($("#authDetailStatus"), authStatusLabel(h.auth_status || (authorized ? "authorized" : "unauthorized")));
     setText($("#authPanelTitle"), authorized ? "已授权" : "未授权");
     setText($("#authPanelText"), authorized
-      ? "网关已保存授权，并会在 token 到期前自动刷新；无需重启服务。"
+      ? "网关已保存授权，并会在访问令牌到期前自动刷新；无需重启服务。"
       : "点击下方按钮，在弹窗中完成研发云登录；完成后本页会自动刷新。");
     const login = $("#loginButton");
     const logout = $("#logoutButton");
@@ -602,7 +625,7 @@
   }
 
   async function deleteResponse(id) {
-    if (!confirm("删除该响应及其全部后代响应？")) return;
+    if (!confirm("删除这条响应，以及由它派生的后续响应？")) return;
     try {
       await api("/console/api/responses/" + encodeURIComponent(id), { method: "DELETE" });
       toast("已删除", "ok");
@@ -660,7 +683,7 @@
     }
     body.innerHTML = state.models.map((m) => {
       const caps = m.capabilities || {};
-      const tags = [caps.image ? "图像" : "", caps.reasoning ? "推理" : "", caps.tools ? "工具" : ""]
+      const tags = [caps.image ? "图片" : "", caps.reasoning ? "深度思考" : "", caps.tools ? "工具" : ""]
         .filter(Boolean).join(" / ") || "--";
       return "<tr>" +
         '<td class="mono">' + escapeHTML(m.id) + "</td>" +
@@ -676,7 +699,7 @@
   async function loadModels() {
     try {
       // 走控制台专用的免鉴权入口：开了 api_key 后 /v1/models 会 401，
-      // 接入工具页与模型页会整体空白（控制台请求不带 Authorization）。
+      // 接入管理页与模型管理页会整体空白（控制台请求不带 Authorization）。
       const r = await api("/console/api/models");
       state.models = (r && r.data) || [];
       renderModels();
@@ -847,7 +870,7 @@
       n++;
       if (n > 180) {
         clearInterval(pollTimer);
-        setText($("#authMessage"), "轮询超时（6 分钟）；若授权页已给出回调地址，可粘贴到上方输入框完成。");
+        setText($("#authMessage"), "等待超时（6 分钟）；若授权页已给出回调地址，可粘贴到上方输入框完成。");
         return;
       }
       try {
@@ -888,7 +911,7 @@
     if (pasteBtn) pasteBtn.addEventListener("click", completeFromPaste);
   }
 
-  // ── Chat 测试 ────────────────────────────────────────────
+  // ── 多轮对话 ────────────────────────────────────────────
   function fileToDataURL(file) {
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
@@ -947,7 +970,7 @@
     const toolsRaw = $("#chatTools").value.trim();
     if (toolsRaw) {
       try { body.tools = JSON.parse(toolsRaw); }
-      catch (e) { return toast("工具定义不是合法 JSON", "bad"); }
+      catch (e) { return toast("工具定义不是合法的 JSON 格式", "bad"); }
     }
 
     els.empty.hidden = true;
@@ -1089,7 +1112,7 @@
     });
   }
 
-  // ── Responses 测试 ───────────────────────────────────────
+  // ── 任务调用 ────────────────────────────────────────────
   async function sendResponse(ev) {
     ev.preventDefault();
     const model = $("#responseModel").value;
@@ -1260,7 +1283,7 @@
     $("#responseCopyID").addEventListener("click", () => copyText($("#responseID").textContent || ""));
   }
 
-  // ── 接入工具 ─────────────────────────────────────────────
+  // ── 接入管理 ─────────────────────────────────────────────
   function currentModel() {
     const sel = $("#integrationModel");
     const v = sel && sel.value;

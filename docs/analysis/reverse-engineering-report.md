@@ -220,7 +220,7 @@ Catalog.Refresh
 
 ### 4.6 一键接入 Codex / Claude Code（`api/setup.go`）
 
-控制台"接入工具"页请求 `/setup.ps1`（Windows）或 `/setup.sh`（macOS/Linux），脚本按当前请求 Host 动态生成（`scriptOrigin`，仅信任合法 Host，`validSetupHost`），内容为：
+控制台"接入管理"页请求 `/setup.ps1`（Windows）或 `/setup.sh`（macOS/Linux），脚本按当前请求 Host 动态生成（`scriptOrigin`，仅信任合法 Host，`validSetupHost`），内容为：
 
 - 验证 `/v1/models` 可用（失败给出 API key/授权排障提示）；
 - Claude Code：导出 `ANTHROPIC_BASE_URL=http://<host>/v1`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`、`CLAUDE_CODE_MAX_CONTEXT_TOKENS` 等（`unset ANTHROPIC_API_KEY`）；

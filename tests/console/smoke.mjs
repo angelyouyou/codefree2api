@@ -170,7 +170,7 @@ check("峰值文案", txt("#concurrencyPeak").includes("峰值 12"), txt("#concu
 
 // 4. 模型目录
 check("模型表行数", $("#modelRows").querySelectorAll("tr").length === 2);
-check("模型能力标签", $("#modelRows").textContent.includes("推理"));
+check("模型能力标签", $("#modelRows").textContent.includes("深度思考"));
 check("模型名称列用 display_name", $("#modelRows tr").querySelectorAll("td")[1].textContent === "DeepSeek V4",
   $("#modelRows tr").querySelectorAll("td")[1].textContent);
 check("chat 模型下拉", $("#chatModel").querySelectorAll("option").length === 2);
@@ -212,7 +212,7 @@ check("chat 耗时", /s$/.test(txt("#chatElapsed")), txt("#chatElapsed"));
 check("chat 请求体 stream", (calls.find((c) => c.path === "/console/api/chat/completions") || {}).body.stream === true);
 
 // 10. Responses 流式
-$('.nav-item[data-view="responses"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+$('[data-debug-tab="responses"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 $("#responseInput").value = "问一句";
 $("#responsesForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
 await sleep(250);

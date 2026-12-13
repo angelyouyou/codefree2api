@@ -76,7 +76,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 //
 // 控制台页面由服务端内嵌、请求不带 Authorization（见 console_auth_test.go 的取舍说明），
 // 所以在开了 api_key 的部署里，前端若直接请求 `/v1/models` 会拿到 401，
-// 接入工具页与模型页的动态内容全部空白。控制台 API 一律开放，模型列表也走同一条规则。
+// 接入管理页与模型管理页的动态内容全部空白。控制台 API 一律开放，模型列表也走同一条规则。
 func (s *Server) handleConsoleModels(w http.ResponseWriter, r *http.Request) {
 	s.writeModelsList(w)
 }

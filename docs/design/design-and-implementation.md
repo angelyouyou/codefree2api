@@ -1194,7 +1194,7 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
   "error":null, "incomplete_details":null, "model":"<canonical>",
   "output":[{ "id":"msg_<hex>", "role":"assistant", "status":"completed", "type":"message",
               "content":[{"type":"output_text","text":"...","annotations":[]}] }],
-  "output_text":"<拼接文本——网关便捷字段，非 OpenAI 标准，Responses 测试视图依赖它>",
+  "output_text":"<拼接文本——网关便捷字段，非 OpenAI 标准，任务调用视图依赖它>",
   "parallel_tool_calls":true, "previous_response_id":null, "store":true,
   "usage":{ "input_tokens":17, "input_tokens_details":{"cached_tokens":0},
             "output_tokens":3, "output_tokens_details":{"reasoning_tokens":0},
@@ -1336,7 +1336,7 @@ tool_update:"addition-only" }   ← Anthropic 能力元数据，§6.3 转换层�
 - **试聊**：模型下拉 + max_tokens 输入，直接调本机 `/v1/chat/completions` 与 `/v1/responses` 渲染流式回复（含 `response.reasoning_text.delta` 展示）；
 - **用量/历史**：model-usage 聚合表、request-history、responses 列表（可删除）；
 - **别名**：`/console/api/aliases` GET/PUT；
-- **接入工具**：按当前平台检测展示一键命令——macOS/Linux `curl -fsSL http://127.0.0.1:7864/setup.sh   bash`；Windows `irm http://127.0.0.1:7864/setup.ps1   iex`（或 `powershell -ExecutionPolicy Bypass -c "irm ...   iex"`）。
+- **接入管理**：按当前平台检测展示一键命令——macOS/Linux `curl -fsSL http://127.0.0.1:7864/setup.sh   bash`；Windows `irm http://127.0.0.1:7864/setup.ps1   iex`（或 `powershell -ExecutionPolicy Bypass -c "irm ...   iex"`）。
 
 ### 8.2 /setup.sh + /setup.ps1 规格（依据在线抓取的完整脚本，§17 证据链）
 
@@ -1787,15 +1787,16 @@ Windows 上的 `desktop` job 仍然只做无标签回退 + `-tags desktop` 构�
 自启配置由**程序自己生成**，打包/部署脚本只调用它，避免两处 XML/参数漂移：
 
 ```
-codefree2api-server -print-autostart plist|schtasks|status   # 打印配置 / 查询状态
+codefree2api-server -print-autostart plist|schtasks|run|status   # 打印配置 / 查询状态
 codefree2api-server -apply-autostart on|off                  # 直接开关
 ```
 
 | 平台 | 机制 | 位置 | 备注 |
 | --- | --- | --- | --- |
 | macOS | launchd LaunchAgent（`Label=com.codefree2api.agent`、`RunAtLoad=true`、`KeepAlive={SuccessfulExit:false}`） | `~/Library/LaunchAgents/com.codefree2api.agent.plist` | 日志落在 `<数据目录>/launchd.{out,err}.log`；**已在程序内落地**（`internal/autostart`，见下） |
-| Windows | 计划任务 `schtasks /Create /TN codefree2api /SC ONLOGON /RL LIMITED /F` | 任务计划程序 | 受管机器上可能 `Access is denied` |
-| Windows（兜底） | 当前用户"启动"文件夹脚本 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\codefree2api.cmd` | **不需要任何权限**；本机实测即走此路径 |
+| Windows | 注册表 Run 值（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `CodeFree2API`，数据 `"<exe>" -desktop`） | 注册表 → 登录项 | **首选**：普通用户可写，安装器/卸载删值即清理 |
+| Windows（二级兜底） | 计划任务 `schtasks /Create /TN codefree2api /SC ONLOGON /RL LIMITED /F` | 任务计划程序 | 受管机器可能禁写 Run 键，此时 schtasks 仍常可用；也可能反向，故两条都留 |
+| Windows（三级兜底） | 当前用户"启动"文件夹脚本 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\codefree2api.cmd` | **不需要任何权限**；前两层都被拒时使用 |
 
 > **macOS 侧同一轮也补成真的了**（v1.21）：此前 darwin 落回 `desktop_stub.go`，
 > `-apply-autostart on` 会报「当前构建不含桌面端」——那是 Windows 视角的判断，
@@ -1812,10 +1813,14 @@ codefree2api-server -apply-autostart on|off                  # 直接开关
 > 因此这部分能在开发机（Windows）上单测：`go test ./internal/autostart` 8 例全过（含幂等、加载失败保留 plist、
 > 状态双重判定）。真机只剩「launchctl 认不认这份 plist」这一件事。
 
-Windows 的两条路径是本轮实测后补的，不是设计时的预想：本机（普通用户、非管理员）
-执行 `schtasks /Create /SC ONLOGON` 返回 `ERROR: Access is denied`，
-若只做计划任务，"开机自启"在相当一部分机器上永远失败。现在先试计划任务，
-被拒绝则写启动脚本并在 stderr 说明；`-print-autostart status` 对两条路径一起判断。
+Windows 的三层不是一次设计出来的：最早只有计划任务，本机（普通用户、非管理员）
+执行 `schtasks /Create /SC ONLOGON` 返回 `ERROR: Access is denied`，于是加了"启动"文件夹兜底；
+后来确认 `HKCU` 的 Run 键才是 Windows 登录自启的标准位——普通用户可写、卸载删值即可清理，
+且与 Inno Setup 的"安装写、卸载删"天然对齐，所以把它提为首选，计划任务退为二级。
+三层依次降级，每次被拒都在 stderr 说明；`-print-autostart status` 对三层一起判断，
+`-print-autostart run|schtasks` 分别打印注册表命令与计划任务命令。
+安装包（`packaging/windows/installer.iss`）的 `[Registry]` 段写同一个 Run 值并带
+`uninsdeletevalue`，同时仍调 `-apply-autostart on/off`，两条路同值、幂等，不会写出两份配置。
 
 ### 9.5 本轮实测记录（Windows 主机上的真实输出）
 
@@ -2366,7 +2371,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
    结果应一致；平台专属差异（数据目录、权限位、单实例机制）显式列入白名单；
 4. **OAuth**：真实账号走完 网页授权 / codefree-o 导入（两平台各装一次并登录）/ 环境变量 三模式，验证刷新与登出；**网页授权已于 2026-12-12 用真实账号在 Edge 里点完一整遍（§5.5.2 末段），导入与登出仍未在真实账号上验收**；
 5. **平台特有**：
-   - Windows：托盘菜单、`-H windowsgui` 无控制台窗口、开机自启（计划任务或"启动"文件夹脚本）、`%APPDATA%` 数据目录、单实例互斥体；
+   - Windows：托盘菜单、`-H windowsgui` 无控制台窗口、开机自启（注册表 Run 值；被策略拒时退计划任务或"启动"文件夹脚本）、`%APPDATA%` 数据目录、单实例互斥体；
    - macOS：菜单栏、launchd 自启、深浅模式图标、`open` 路径、`~/Library/Application Support` 权限、bundle 签名与 Gatekeeper 首次放行。
 6. **脚本层守卫**：`scripts/gates/check-encoding.sh`（编码/换行）、`scripts/gates/check-traceability.py`（TC 双向
    闭合与编号规范）、`scripts/gates/check-shell-portability.py`（shell 脚本的 BSD/macOS 可移植性，见 §18.9）、
@@ -3003,7 +3008,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | 体积 | 实测四件套 **117,148 字节（114.4 KB）**：`index.html` 24,589 B / `app.css` 28,521 B / `app.js` 63,680 B / `favicon.svg` 358 B（IIFE + `"use strict"`），go:embed 内嵌 |
 | 结构 | 侧边栏（`nav-group` 三段：监控 / 测试 / 配置）+ 每视图一个 `<section class="view" id="view-*">`（`is-active` 表示当前视图）+ 顶栏（live 指示、`.theme-toggle`、`.menu-button`） |
 | 路由 | **hash 即视图名**：`#overview`…（`location.hash.slice(1)` 读取，`history.replaceState(null,"",\`#${view}\`)` 回写，`hashchange` 监听）；`/auth/codefree` 路径回落 `#auth` |
-| 视图 | overview（概览）、auth（CodeFree 授权）、models（模型目录）、chat（Chat 测试）、responses（Responses 测试）、tools（接入工具）、history（响应历史） |
+| 视图 | overview（概览）、history（响应历史）、chat（调试台：页内 tab 切换「多轮对话」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理） |
 | 状态 | 单一 `state` 对象（models/aliases/health/游标/AbortController 引用等），无响应式框架 |
 | 主题 | cookie `console-theme`（1 年、samesite=strict）+ `document.body.classList.toggle("theme-dark", dark)`；**不跟随系统 `prefers-color-scheme`**（CSS 中该媒体查询 0 处），内置 SVG 月亮/太阳图标 |
 | 错误提示 | 全局 toast（3.2s 自动隐藏）；表格空态/错误态统一 `activity-empty` |
@@ -3020,9 +3025,9 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/auth/codefree/complete` | POST | 粘贴回调 URL / 授权码完成登录，返回 `{completed:true}` | 面板内 textarea + 按钮；成功后清空输入并 `loadHealth()` |
 | `/auth/codefree/logout` | POST | 删除本地授权文件 | confirm 后调用 |
 | `/v1/models` | GET | 模型表 + 下拉填充 | data[]：id/name、context_length、max_input/output_tokens、capabilities{image,reasoning,tools} |
-| `/console/api/models` | GET | 控制台内嵌页的模型列表（**免网关凭据**，与 `/v1/models` 同构） | 同 `/v1/models`；开了 `api_key` 后前端不再直连 `/v1/models`，否则接入工具页与模型页整体空白 |
-| `/console/api/chat/completions` | POST | 控制台「Chat 测试」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
-| `/console/api/responses` | POST | 控制台「Responses 测试」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
+| `/console/api/models` | GET | 控制台内嵌页的模型列表（**免网关凭据**，与 `/v1/models` 同构） | 同 `/v1/models`；开了 `api_key` 后前端不再直连 `/v1/models`，否则接入管理页与模型管理页整体空白 |
+| `/console/api/chat/completions` | POST | 控制台「多轮对话」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
+| `/console/api/responses` | POST | 控制台「任务调用」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
 | `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
@@ -3081,7 +3086,9 @@ async function readSSE(response, onEvent) {
 
 ### 16.5 试聊视图规格
 
-**Chat 测试**：模型下拉（来自 /v1/models）、系统消息、用户消息、温度、最大输出、可选图片、流式开关；输出面板四 Tab——正文 / 推理 / 工具调用 / Usage。流式聚合规则（后端测试样本应覆盖）：
+侧边栏把两个试聊视图收在一个「调试台」入口下，页内 tab 切换「多轮对话」（`#chat`）与「任务调用」（`#responses`），两个 hash 仍可直达；每个面板顶部一句话说明适用场景。
+
+**多轮对话**（`#chat`）：模型下拉（来自 /v1/models）、系统提示、用户消息、温度、最大输出长度、可选图片、流式输出开关；输出面板四 Tab——正文 / 思考过程 / 工具调用 / 用量。流式聚合规则（后端测试样本应覆盖）：
 
 ```
 delta.content           → 追加正文
@@ -3090,7 +3097,7 @@ delta.tool_calls[]      → 按 index 合并 {id, function{name, arguments 拼�
 chunk.usage             → 最后一个覆盖显示
 ```
 
-**Responses 测试**：模型、Input、Instructions、Previous response ID、推理强度（low/medium/high）、可选图片（带图时 input 转为 `[{role:"user",content:[input_text, input_image{detail:"high"}]}]`，无图保持字符串）、工具定义 JSON、存储响应/流式事件开关。事件处理：`response.created`（取 id）→ `response.output_text.delta`（追加）→ `response.completed`（取 final/usage/function_calls）；事件流以 `事件名 #sequence_number` 尾迹显示（尾部 5000 字截断）。
+**任务调用**（`#responses`）：模型、输入内容、指令、上一条响应 ID、推理强度（低/中/高）、可选图片（带图时 input 转为 `[{role:"user",content:[input_text, input_image{detail:"high"}]}]`，无图保持字符串）、工具定义 JSON、保存响应/流式输出开关。事件处理：`response.created`（取 id）→ `response.output_text.delta`（追加）→ `response.completed`（取 final/usage/function_calls）；事件流以 `事件名 #sequence_number` 尾迹显示（尾部 5000 字截断）。
 
 ### 16.6 内置 Markdown 渲染器（安全要点）
 

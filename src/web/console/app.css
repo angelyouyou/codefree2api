@@ -212,6 +212,10 @@ p { margin: 0; }
 /* ── views ───────────────────────────────────────────────── */
 .view { display: none; flex-direction: column; gap: 18px; }
 .view.is-active { display: flex; }
+/* 调试台：对话补全与 Responses 接口共用一页，tab 只控制面板显隐。 */
+.debug-tabs { margin-bottom: -8px; }
+.debug-panel { display: flex; flex-direction: column; gap: 18px; }
+.debug-panel[hidden] { display: none; }
 
 .hero-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -229,6 +233,7 @@ p { margin: 0; }
 .section-label { font-size: 11px; color: var(--ink-3); letter-spacing: .1em; text-transform: uppercase; }
 .sub { font-size: 12px; color: var(--ink-2); }
 .hint { font-size: 12px; color: var(--ink-3); }
+.card-pad > .hint { margin: -6px 0 0; line-height: 1.5; }
 .num { display: flex; align-items: baseline; gap: 6px; }
 .num b { font-size: 30px; letter-spacing: -.02em; }
 .num small { font-size: 12px; color: var(--ink-3); }
@@ -251,7 +256,9 @@ p { margin: 0; }
   font-size: 11px;
   background: var(--panel-2);
   color: var(--ink-2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
+  pointer-events: none; /* 状态标签不是控件，避免看起来像按钮 */
+  user-select: none;
 }
 .chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .chip.bad { background: var(--err-soft); color: var(--err); border-color: transparent; }
@@ -311,6 +318,21 @@ p { margin: 0; }
   font-size: 13px;
 }
 .input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
+/* 文件选择：原生控件在浅色卡片里像一块系统灰块，换成与主题一致的按钮。 */
+.input[type="file"] { padding: 6px 8px; }
+.input::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease;
+}
+.input::file-selector-button:hover { border-color: var(--brand); color: var(--brand); }
 textarea.input { resize: vertical; line-height: 1.5; }
 .input.mono { font-family: var(--font-code); font-size: 12px; }
 select.input { cursor: pointer; }
@@ -334,12 +356,19 @@ select.input { cursor: pointer; }
 .button:disabled { opacity: .55; cursor: not-allowed; }
 .button-primary { background: var(--brand); color: #fff; }
 .button-primary:hover:not(:disabled) { background: var(--brand-ink); }
-.button-secondary { background: var(--panel); border-color: var(--line-strong); color: var(--ink); }
-.button-secondary:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
-.button-ghost { background: transparent; color: var(--ink-2); border-color: transparent; }
-.button-ghost:hover:not(:disabled) { background: var(--panel-2); color: var(--brand); }
+.button-secondary {
+  background: var(--panel);
+  border-color: var(--line-strong);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+}
+.button-secondary:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+.button-ghost { background: transparent; color: var(--brand); border-color: transparent; padding-left: 8px; padding-right: 8px; }
+.button-ghost:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand-ink); }
 .button-danger { background: transparent; border-color: transparent; color: var(--err); }
 .button-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 填入示例是辅助动作，靠右放，和主操作分开。 */
+.example-button { margin-left: auto; }
 .toolbar { display: flex; align-items: center; gap: 8px; }
 .elapsed { font-size: 12px; color: var(--ink-3); }
 .inline-message { font-size: 12px; color: var(--ink-2); min-height: 18px; }
@@ -424,6 +453,8 @@ select.input { cursor: pointer; }
 .dialog::backdrop { background: rgba(6, 12, 22, .55); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .dialog-meta { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin: 10px 0; font-size: 12px; color: var(--ink-2); }
+/* 输出卡片没有 card-pad，底部这行元信息要自己留内边距，否则"响应 ID"会贴到卡片边缘。 */
+.card.output > .dialog-meta { margin: 0; padding: 0 14px 12px; }
 .dialog pre.code-block { max-height: 60vh; overflow: auto; }
 
 .toast {

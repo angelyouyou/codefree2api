@@ -131,7 +131,7 @@ func TestModelsList(t *testing.T) {
 }
 
 // 控制台模型列表：与 `/v1/models` 同构，但开了网关鉴权后仍可直接访问。
-// 这是接入工具页与模型页动态内容的唯一数据源（内嵌页面不带 Authorization）。
+// 这是接入管理页与模型管理页动态内容的唯一数据源（内嵌页面不带 Authorization）。
 func TestConsoleModelsIgnoresGatewayAuth(t *testing.T) {
 	cat := &fakeCatalog{models: []model.Model{
 		{ID: "DeepSeek-V4.1-Flash-1017-TokenPlan",
