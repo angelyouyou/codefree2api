@@ -58,6 +58,7 @@ jobs:
 
   build:
     name: 单元测试与构建（${{ matrix.os }}）
+    needs: guard
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -427,6 +428,7 @@ jobs:
 
   desktop:
     name: 形态 B 桌面集成（${{ matrix.os }}）
+    needs: guard
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
