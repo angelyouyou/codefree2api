@@ -2455,7 +2455,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |  | T-M2-04 | 存储：留档 / 分页 / 清理 / 级联 | UC-STO-01/02 | ✅ 关闭（留档/游标/清理/级联 + 摘要记录 + 三个查询方法；§16.10） |
 |  | T-M2-05 | 并发闸、追踪 ID 与 429 退避 | UC-CHAT-05/08/09 | ✅ 关闭（§5.6.1） |
 | M3（3–4d） | T-M3-01 | 别名与目录管理 API | UC-MDL-* / UC-UI-07 | ✅ 关闭（5 个控制台端点 + 摘要落库；§16.10，真实二进制实测） |
-|  | T-M3-02 | 控制台前端（embed，§16 全规格） | UC-UI-01~03/08 | 联调（前端 44/44 jsdom 通过、后端端点已补齐；真实浏览器未测） |
+|  | T-M3-02 | 控制台前端（embed，§16 全规格） | UC-UI-01~03/08 | 联调（前端 48/48 + 异常 18/18 jsdom 通过、后端端点已补齐；真实浏览器未测） |
 |  | T-M3-03 | `/setup.sh` 接入器 | UC-SET-01~05 / UC-UI-03~06 / UC-SEC-03 | ✅ 关闭（embed + `Render` 改写 origin + 回环 Host 白名单；Go 测试 12 条 + 脚本功能测试 75 断言 + 真实二进制 serve→run 串通；§8.3） |
 |  | T-M3-04 | 网关可选鉴权 | UC-AUT-01~04 | ✅ 关闭（`requireGatewayAuth` 覆盖 7 个 `/v1` 处理器；UC-AUT-01~04 用例全绿，控制台免鉴权的取舍见 §6.1） |
 |  | T-M3-05 | `/setup.ps1`（与 sh 动作集等价） | UC-SET-06 / UC-SET-01 / UC-SET-03 / UC-SET-04 / SR-008-05 | ✅ 关闭（ps1 修 9 处缺陷后全动作集实测 80 断言；与 sh 对拍 31 断言；`parity.py` 归一化比较 TOML/JSON/env/清单/恢复；§8.3） |
@@ -3197,7 +3197,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 四件套合计 90,575 B（88.5 KB），比基线 117,148 B 小 22.7%（文案更紧凑、CSS 去重、无冗余注释），**结构等价而非字节等价**——符合 §16.8 三层对齐法。
 
-**自测（可复跑）**：`tests/console/`（jsdom，无浏览器）**44/44 通过**，覆盖：
+**自测（可复跑）**：`tests/console/`（jsdom，无浏览器）**48/48 通过**，另 `error-paths.mjs` **18/18**（异常路径），覆盖：
 
 | 组 | 关键断言 | UC |
 |---|---|---|
@@ -3506,7 +3506,7 @@ curl -s http://127.0.0.1:7864/v1/messages -H 'content-type: application/json' \
 不能为了好看改值，所以前端加了 `authStatusLabel()` 做单向映射（`missing`→"未登录"、`expired`→"已过期，
 需重新登录"、`environment`→"环境变量凭据"，未知状态原样透出）。同时把 `environment` 计入"已授权"
 ——凭据来自环境变量同样能用，若按状态字判成未授权，用户会被诱导去点登录、覆盖掉可用的环境凭据。
-`tests/console/auth-flow.mjs` 的夹具随之从内部的 `unauthenticated` 改成对外真实的 `missing`（当前 23/23 通过）。
+`tests/console/auth-flow.mjs` 的夹具随之从内部的 `unauthenticated` 改成对外真实的 `missing`（当前 24/24 通过）。
 
 第 10 条是这次最有价值的一条：用户报的 `502 upstream_auth_refresh_failed` 在原版里**只**出现在
 "有凭据但被上游拒绝"这一条路径上。我们此前既没有这个码，也没把两种失败分开，导致用户看到

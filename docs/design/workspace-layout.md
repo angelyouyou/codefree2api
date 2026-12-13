@@ -151,7 +151,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 | 目录 | 语言 | 跑法 |
 |---|---|---|
-| `tests/console/` | Node + jsdom | `cd tests/console && npm install && npm run test:all`（44 + 23 项） |
+| `tests/console/` | Node + jsdom | `cd tests/console && npm install && npm run test:all`（48 + 24 + 18 项） |
 | `tests/diff/` | Python | `make diff-test REF=/路径/原版`（逐字段对拍） |
 | `tests/setup/` | Python + sh/ps1 | `make setup-test` / `make setup-parity` |
 | `tests/coverage/` | JSON 数据 | `make uc-coverage`（`uc-coverage.py` 读它） |

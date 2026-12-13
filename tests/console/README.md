@@ -8,10 +8,11 @@
 
 | 脚本 | 覆盖 | 断言数 |
 |---|---|---|
-| `smoke.mjs` | 七个视图渲染、`/healthz` 字段消费、模型列表、别名 PUT 载荷、历史搜索与详情弹窗、SSE 测试页、主题切换 | 44 |
-| `auth-flow.mjs` | 授权链路：未授权首屏、点登录调 `start`、弹窗导航到 `/login/oauth/authorize`、2s 轮询带 `state`、`completed` 后停止、按钮翻转、用户脱敏、**粘贴回调 URL 完成登录**（成功/失败/空输入）、退出、无控制台错误 | 23 |
+| `smoke.mjs` | 七个视图渲染、`/healthz` 字段消费、模型列表、别名 PUT 载荷、历史搜索与详情弹窗、SSE 测试页、主题切换 | 48 |
+| `auth-flow.mjs` | 授权链路：未授权首屏、点登录调 `start`、弹窗导航到 `/login/oauth/authorize`、2s 轮询带 `state`、`completed` 后停止、按钮翻转、用户脱敏、**粘贴回调 URL 完成登录**（成功/失败/空输入）、退出、无控制台错误 | 24 |
+| `error-paths.mjs` | 异常路径：503/端点 5xx、流内 `error` 帧、请求中止、Markdown XSS、CRLF 跨 chunk、半帧收尾、`fetch` 抛 TypeError | 18 |
 
-两份都是"jsdom + 受控 fetch 桩"，差别只在被测行为：`smoke.mjs` 看契约面，
+三份都是"jsdom + 受控 fetch 桩"，差别只在被测行为：`smoke.mjs` 看契约面，
 `auth-flow.mjs` 看交互时序。曾经它们各自一个目录、各带一份
 `package.json`（jsdom 还一个 ^26 一个 ^27）——同一件事两份依赖，版本迟早漂移，已合并。
 

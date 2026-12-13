@@ -2,7 +2,7 @@
 
 > 落地日期：2026-12-13
 > 触发：用户要求"圈复杂度不超过 10、NBNC 不超过 50 行，注释完善，清理魔鬼数字/字符/字符串与坏味道"
-> 结论：**首轮扫描 1166 个函数、107 个超限；重构后 1898 个函数 0 超限（业务代码 883 个）**，由 `src/cmd/complexity` + `scripts/gates/check-complexity.py` 常驻把关；重复代码 0.6%（阈值 3%）
+> 结论：**首轮扫描 1166 个函数、107 个超限；重构后 0 超限（当前扫描 1920 个函数，业务代码 883 个）**，由 `src/cmd/complexity` + `scripts/gates/check-complexity.py` 常驻把关；重复代码 0.6%（阈值 3%）
 > 关联文档：《代码注释审计》（R1–R4）、《工作区布局》§8（守卫清单）、`scripts/ci.py`
 
 ---
@@ -188,5 +188,5 @@ python3 scripts/ci.py --quick
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-13 | 首版：自建 `cmd/complexity` 度量工具 + `check-complexity.py` 壳 + CI/Makefile/`ci.py` 接入；首轮 107 个超限函数全部重构（业务代码 45 个、测试 59 个、工具自身 3 个），当前 1898 个函数 0 超限、0 豁免 |
+| 2026-12-13 | 首版：自建 `cmd/complexity` 度量工具 + `check-complexity.py` 壳 + CI/Makefile/`ci.py` 接入；首轮 107 个超限函数全部重构（业务代码 45 个、测试 59 个、工具自身 3 个），当前 1920 个函数 0 超限、0 豁免 |
 | 2026-12-13 | 增加闭包度量（`#lit<行号>`），防止把逻辑塞进 goroutine/`t.Run` 回调绕过门禁；新增 `check-duplication.py`（dupl token 匹配，重复行占比 ≤3%，当前 0.59%） |
