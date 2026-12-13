@@ -2,7 +2,7 @@
 
 > 落地日期：2026-12-13
 > 触发：用户要求"圈复杂度不超过 10、NBNC 不超过 50 行，注释完善，清理魔鬼数字/字符/字符串与坏味道"
-> 结论：**首轮扫描 1166 个函数、107 个超限；重构后 1898 个函数 0 超限（业务代码 883 个）**，由 `src/cmd/complexity` + `scripts/check-complexity.py` 常驻把关；重复代码 0.6%（阈值 3%）
+> 结论：**首轮扫描 1166 个函数、107 个超限；重构后 1898 个函数 0 超限（业务代码 883 个）**，由 `src/cmd/complexity` + `scripts/gates/check-complexity.py` 常驻把关；重复代码 0.6%（阈值 3%）
 > 关联文档：《代码注释审计》（R1–R4）、《工作区布局》§8（守卫清单）、`scripts/ci.py`
 
 ---
@@ -94,7 +94,7 @@
 
 判据：`dupl -threshold 40`（约 8~12 行同构代码，变量改名骗不过 token 序列匹配）；
 占比 = **重复行 / 扫描范围非空行**，其中"重复行"是每组克隆里除首次出现外的行数之和
-（同一行被多组覆盖会重复计数，偏保守）。阈值 3%，由 `scripts/check-duplication.py` 把关。
+（同一行被多组覆盖会重复计数，偏保守）。阈值 3%，由 `scripts/gates/check-duplication.py` 把关。
 
 范围默认只算业务代码（排除 `*_test.go`）：测试里的夹具与断言是并行结构，把它们计入
 只会逼人删测试而不是消灭重复。需要看测试重复时用 `--include-tests`，仅作参考。
@@ -125,9 +125,9 @@
 |---|---|---|
 | 本地单跑 | `cd src && go run ./cmd/complexity` | 全量（含 `_test.go` 与闭包） |
 | 只看业务代码 | `cd src && go run ./cmd/complexity -production-only` | 排除测试 |
-| 仓库门禁 | `python3 scripts/check-complexity.py` | 固定工作目录、可 `--write` 落盘 Markdown |
+| 仓库门禁 | `python3 scripts/gates/check-complexity.py` | 固定工作目录、可 `--write` 落盘 Markdown |
 | 一键门禁 | `python3 scripts/ci.py`（步骤 `complexity`） | 与其它静态检查同一份报告 |
-| 重复代码 | `python3 scripts/check-duplication.py` | dupl（固定 v1.1.0）按 token 匹配，占比 ≤3% |
+| 重复代码 | `python3 scripts/gates/check-duplication.py` | dupl（固定 v1.1.0）按 token 匹配，占比 ≤3% |
 | CI | `.github/workflows/ci.yml` 的 `guard` 作业 | 推送即拦（含函数规模与重复代码两步） |
 | Makefile | `make lint` | 本地开发顺手跑 |
 
@@ -170,7 +170,7 @@
 
 ```bash
 # 1) 度量（应输出"复杂度门禁通过"，退出码 0）
-python3 scripts/check-complexity.py --top 10
+python3 scripts/gates/check-complexity.py --top 10
 
 # 2) 工具自身口径的单元测试（判定点、NBNC、超限必报、豁免清单）
 cd src && go test ./cmd/complexity/ -count=1

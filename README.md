@@ -5,7 +5,7 @@
 **单代码库，双平台产物**：Windows（amd64/arm64）+ macOS（Apple Silicon / Intel / universal）。核心逻辑 100% 平台无关，差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
-> 门禁 `python scripts/ci.py` 已增至 **39 步**；macOS 本机实测 **31 通过 / 0 失败 / 8 环境跳过**（跳过的
+> 门禁 `python scripts/ci.py` 已增至 **43 步**；macOS 本机实测 **34 通过 / 0 失败 / 9 环境跳过**（跳过的
 > 是 Windows 专属步骤、跨平台对拍、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
 > 建盘被拒——两项都记"环境跑不了"，不伪装成通过），`go test -race ./...` 16 包全绿；128 条 UC 逐条执行，
 > Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
@@ -102,7 +102,7 @@ Windows 先试计划任务；受管机器上普通用户常被拒（`Access is d
 | Windows 发布包 | `powershell -NoProfile -ExecutionPolicy Bypass -File build\windows\package.ps1 -Version 1.9.0` |
 | macOS 打包（仅 macOS） | `bash build/macos/bundle.sh --version 1.9.0`；任意平台可加 `--dry-run` 只看结构 |
 | 部署脚本 | `deploy/windows/install-autostart.ps1`、`deploy/macos/{install,uninstall}-autostart.sh` |
-| 产物冒烟（解压后真跑） | `python scripts/check-package-smoke.py`（Windows；48 项：包内 exe 起服务、自启落盘、**原样执行"启动"脚本看服务真起来**、**托盘自检 9 项**、**投递 WM_COMMAND 验证菜单动作真执行**、plist/Info.plist 可解析） |
+| 产物冒烟（解压后真跑） | `python scripts/gates/check-package-smoke.py`（Windows；48 项：包内 exe 起服务、自启落盘、**原样执行"启动"脚本看服务真起来**、**托盘自检 9 项**、**投递 WM_COMMAND 验证菜单动作真执行**、plist/Info.plist 可解析） |
 
 > **Linux 不在交付范围**（[ADR-0005](docs/adr/0005-drop-linux-support.md)）：没有构建目标、发布包、
 > systemd 单元或防火墙命令，CI 也不在 Linux 上跑。代码在 Linux 上仍能编译（仅为让依赖图检查不报
@@ -126,23 +126,23 @@ src/         源码区（Go module 根）
 tests/       黑盒测试（console / diff / setup / coverage，无 go.mod）
 build/       本机构建与打包（icons / macos / windows）
 deploy/      目标机部署（launchd / 安装器 / 自启 / config 样例）
-scripts/     门禁与开发辅助（layout.py / ci.py / check-*）
+scripts/     门禁与开发辅助（ci.py / layout.py / gates/ build/ release/ ops/ dev/，索引见 scripts/README.md）
 dist/        产物四桶：bin/<goos>-<goarch> / stage / report / out（不入版本控制）
 ```
 
 目录结构的权威说明只有一份：[docs/design/workspace-layout.md](docs/design/workspace-layout.md)
-（四桶规则、命名规则、`scripts/check-layout.py` 的判据都在那里）。
+（四桶规则、命名规则、`scripts/gates/check-layout.py` 的判据都在那里）。
 
 ## 平台差异边界（重要约束）
 
 只允许以下三处出现平台分支，其余代码必须平台无关：
 
 1. `src/cmd/server/desktop.go` + `desktop_windows.go` + `desktop_stub.go` + `desktop_darwin.go/.m/.h` —— Windows 托盘 / macOS 菜单栏（AppKit/CGO）/ 回退；
-   `desktop_selftest_windows.go` + `desktop_selftest_stub.go` —— `-desktop-selftest` 自检（9 项）；`desktop_actions_windows_test.go` / `desktop_shell_open_windows_test.go` —— 命令表时序与"打开"目标字符串的回归；`src/internal/desktop/icons.go` + `scripts/gen-icons.py` —— 图标字节与出图脚本；
+   `desktop_selftest_windows.go` + `desktop_selftest_stub.go` —— `-desktop-selftest` 自检（9 项）；`desktop_actions_windows_test.go` / `desktop_shell_open_windows_test.go` —— 命令表时序与"打开"目标字符串的回归；`src/internal/desktop/icons.go` + `scripts/build/gen-icons.py` —— 图标字节与出图脚本；
 2. `src/internal/platform/*_{windows,darwin,unix}.go` —— 数据目录、单实例锁、自启、通知、开浏览器、凭据权限（`securefile_*.go`）；
 3. `build/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
 
-这条约束**有门禁**，不是靠自觉：`python scripts/check-package-boundary.py` 用 `go list -deps` 逐个核心包验依赖图
+这条约束**有门禁**，不是靠自觉：`python scripts/gates/check-package-boundary.py` 用 `go list -deps` 逐个核心包验依赖图
 （间接依赖也算），本地 `python scripts/ci.py` 的 boundary 步与 GitHub Actions 的 `platform-isolation` job 跑的是同一份实现。
 核心包需要平台能力时**注入函数**而不是 import：例如 `internal/auth` 通过 `auth.Hardener`（`internal/auth/perms.go`）
 拿到"收紧权限"，由 `cmd/server` 用 `platform.HardenFile/HardenDir` 接线。
@@ -175,7 +175,7 @@ dist/        产物四桶：bin/<goos>-<goarch> / stage / report / out（不入�
 - 使用前提是**你自己拥有合法账号**。账号风控、服务条款（ToS）与当地法律风险由使用者自行承担；
   请勿用于绕过付费、共享账号、或对外提供公共服务。
 - 代码按现状（AS-IS）提供，不保证可用性，也不承诺跟上上游改版——上游随时可能改协议，届时本项目可能直接失效。
-- 图标等美术资源由 `scripts/gen-icons.py` 生成（本项目自有），不是上游资源的再分发。
+- 图标等美术资源由 `scripts/build/gen-icons.py` 生成（本项目自有），不是上游资源的再分发。
 
 ## 许可证
 

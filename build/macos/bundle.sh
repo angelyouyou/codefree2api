@@ -11,7 +11,7 @@
 #   * 应用图标是接上的：`build/icons/Icon.icns` 打进 `Contents/Resources/AppIcon.icns`，
 #     Info.plist 里写 `CFBundleIconFile=AppIcon`。Finder 里好不好看只能在 Mac 上看，
 #     但"图标文件在包里、plist 指向它、字节与源文件一致"这三件事任何平台都能验
-#     （`scripts/check-macos-bundle.py`，也是 CI 的一步）。
+#     （`scripts/gates/check-macos-bundle.py`，也是 CI 的一步）。
 #   * `--no-sign` 是给"非 macOS 上离线组装 + 结构校验"用的：跳过 codesign 与 DMG，
 #     产出的 .app 目录结构、Info.plist、图标、Mach-O、LaunchAgent 模板都是真的，
 #     但**没有签名**，拷到 Mac 后要先 `codesign --force --deep --sign -` 或临时
@@ -122,7 +122,7 @@ EXE_NAME="codefree2api-server"
 BUNDLE_ID="com.codefree2api.app"
 DMG_PATH="$ROOT/$OUT/codefree2api-$VERSION-macos-$ARCH.dmg"
 
-# 应用图标：真源是 `scripts/gen-icons.py` 的产物 build/icons/Icon.icns（与 .ico、模板图同
+# 应用图标：真源是 `scripts/build/gen-icons.py` 的产物 build/icons/Icon.icns（与 .ico、模板图同
 # 一张源图）。这里保留 build/macos/AppIcon.icns 作为兼容路径，但**不再静默跳过**——
 # 图标文件缺失时直接报错，因为"少一个 if 就不打包图标"正是上一版的问题。
 ICON_NAME="AppIcon"
@@ -262,7 +262,7 @@ fi
 
 if [ -z "$ICON_SRC" ]; then
     echo "错误：找不到应用图标（build/icons/Icon.icns）。" >&2
-    echo "      图标由 python3 scripts/gen-icons.py 从同一张源图生成，先跑它再打包。" >&2
+    echo "      图标由 python3 scripts/build/gen-icons.py 从同一张源图生成，先跑它再打包。" >&2
     exit 2
 fi
 
@@ -278,7 +278,7 @@ if [ -z "$BINARY" ]; then
     #  * 在非 macOS 上（只能 --no-sign）：CGO_ENABLED=0。交叉编译 cgo 需要目标平台工具链，
     #    这里本来就链不到 AppKit。产物是**结构样本**：用来验 Info.plist / 图标 /
     #    LaunchAgent 模板 / launcher.sh 的结构，不是发给用户的 .app。
-    #    scripts/check-macos-bundle.py 的 MAC-APP-04 会按宿主断言 CGO 的期望值。
+    #    scripts/gates/check-macos-bundle.py 的 MAC-APP-04 会按宿主断言 CGO 的期望值。
     if [ "$(uname -s)" = "Darwin" ]; then
         CGO_VALUE=1
         echo "==> 构建（CGO_ENABLED=1，darwin/$(go env GOARCH)，含 AppKit 菜单栏）"

@@ -32,7 +32,7 @@ ADR-0004 在做目录规划时，把 `tests/` 定为独立 Go module（`module c
      `smoke.mjs`（44 项契约）与 `auth-flow.mjs`（23 项授权交互）；
    - `tests/diff/`：Python，与原版二进制逐字段对拍；
    - `tests/setup/`：Python + sh/ps1，安装器功能测试与双胞胎对拍；
-   - `tests/coverage/uc-coverage.json`：128 条 UC 的判据与归属数据，由 `scripts/uc-coverage.py` 消费；
+   - `tests/coverage/uc-coverage.json`：128 条 UC 的判据与归属数据，由 `scripts/ops/uc-coverage.py` 消费；
 3. 新增黑盒验证**优先写脚本**，不为了"用 Go 写测试"而在 `tests/` 重新引入 module；
 4. 原本分散在两个目录的前端测试合并进 `tests/console/`（一套 jsdom 依赖、一份 lock），
    不再为同一件事维护两份 `package.json`。
@@ -43,12 +43,12 @@ ADR-0004 在做目录规划时，把 `tests/` 定为独立 Go module（`module c
   `go test ./...` 的行为不再依赖"测试 module 是否被同步"；前端测试依赖只有一份，版本不会漂移。
 - 代价：`tests/` 里如果将来真要写 Go 代码（例如需要复用 `net/http/httptest` 的进程内测试），
   得先在 `src/` 内建包级测试，或另起 ADR 论证——不能顺手加个 `go.mod` 就开工。
-- 机器守卫：`scripts/check-layout.py` 把 `tests/go.mod` 列为禁用路径，
+- 机器守卫：`scripts/gates/check-layout.py` 把 `tests/go.mod` 列为禁用路径，
   并要求 `go.work` 含 `use ./src` 且不含 `use ./tests`；`go.work.sum` 必须入库。
 
 ## 验证
 
 - `go work edit -json` 只列出 `./src`；
-- `python3 scripts/check-layout.py` 通过（含"`tests/go.mod` 不存在"一条）；
+- `python3 scripts/gates/check-layout.py` 通过（含"`tests/go.mod` 不存在"一条）；
 - `cd tests/console && npm run test:all` → 44 + 23 全通过；
 - CI 的 `console` 作业只在一个目录里安装依赖并跑 `npm run test:all`。

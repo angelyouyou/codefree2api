@@ -5,7 +5,7 @@
 | 文件 | 作用 |
 |---|---|
 | `uc-coverage.json` | 128 条逐条归属：类别 + 指向的测试函数/脚本 + 缺口备注 |
-| `../../scripts/uc-coverage.py` | 校验并执行（`--run`），生成 `docs/reports/uc-coverage.md` |
+| `../../scripts/ops/uc-coverage.py` | 校验并执行（`--run`），生成 `docs/reports/uc-coverage.md` |
 
 ## 字段约定
 
@@ -37,7 +37,7 @@
 ## 维护姿势
 
 - **加测试**：先在 §15 找到对应 UC，把 `kind` 从 `partial/creds/...` 改成 `auto`，`check` 指向新测试，跑一遍
-  `python scripts/uc-coverage.py --run --only auto`。
+  `python scripts/ops/uc-coverage.py --run --only auto`。
 - **改测试名**：必须同步改这里的 `check`，否则 `make uc-coverage` 会失败——这是设计意图，不是麻烦。
 - **不要为了提高"自动化率"把 `partial` 改成 `auto`**：`auto` 的含义是"这条用例的验收条件由该检查兑现"，
   主干断言不等于全兑现。宁可留着 `partial` 并在 `note` 里写清缺口。

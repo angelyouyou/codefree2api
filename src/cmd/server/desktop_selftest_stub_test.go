@@ -5,7 +5,7 @@
 // 所以这里断言的是退出码 3（跳过）与"handled=true"（确实认领了这个参数）。
 //
 // 真外壳的自检（Windows 托盘 7 项 / macOS 菜单栏 8 项）需要窗口系统，只能在对应平台真机上跑
-// （`scripts/check-package-smoke.py` 会调它，环境不支持时按跳过处理），
+// （`scripts/gates/check-package-smoke.py` 会调它，环境不支持时按跳过处理），
 // 因此不在带标签的构建里做单元断言——那会让 CI 变成"看机器心情"。
 //
 //go:build !((desktop && windows) || (desktop && darwin && cgo))

@@ -4,7 +4,7 @@
 > 不再各自抄一棵树——抄一份就会过期一份（v1.1 的树里 `tests/fixtures`、`scripts/lint.sh`、
 > `deploy/windows/install.ps1` 三处都已不存在；其中最后一项在 v1.31.5 随 PowerShell 安装路径
 > 一并废弃）。
-> 机器可执行的版本是 `scripts/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
+> 机器可执行的版本是 `scripts/gates/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
 >
 > 版本：v1.2（2026-12-13，dist 四桶 / 安装器归位 / 报告分树 / 测试并包）
 > 设计原则见《设计与实现文档》§1.2 双平台原则
@@ -76,13 +76,15 @@ codefree2api/
 │                                   # config.yaml.example（随包发布的配置样例）
 │                                   # （安装/卸载由 build/windows/installer.iss 的 setup.exe 承担）
 │
-├── scripts/                        # ── 开发辅助与门禁 ──────────────────────
-│   ├── dev.{sh,ps1}                # 本机热启（构建到 dist/bin + 自动开控制台）
-│   ├── layout.py  hostbin.py       # dist 分桶的唯一定义 / 给 bash 打印本机产物路径
+├── scripts/                        # ── 开发辅助与门禁（按职责分目录）──────────
 │   ├── ci.py                       # 一键门禁（静态检查→单测→构建→打包→冒烟）
-│   ├── build-matrix.py  make-release.py  probe-platform.py  uc-coverage.py
-│   ├── check-*.{py,sh,ps1}         # 各条机器判据（编码/追踪/布局/包边界/安装器/…）
-│   └── gen-icons.py  tamper-manifest.py
+│   ├── layout.py                   # dist 分桶的唯一定义（被所有脚本 import）
+│   ├── README.md                   # 目录职责、脚本索引与新增脚本约定
+│   ├── gates/                      # 只读断言：check-*.{py,sh,ps1}（编码/追踪/布局/…）
+│   ├── build/                      # build-matrix.py  hostbin.py  gen-icons.py
+│   ├── release/                    # make-release.py  tamper-manifest.py
+│   ├── ops/                        # probe-platform.py  uc-coverage.py
+│   └── dev/                        # dev.{sh,ps1}（本机热启）
 │
 ├── dist/                           # ── 产物（.gitignore，四桶，见 §3）────────
 │   ├── bin/<goos>-<goarch>/        # 编译产物
@@ -108,7 +110,7 @@ codefree2api/
 带 `-desktop` 的是托盘/菜单栏桌面包，不带的是 CLI 归档；DMG 必须带 arch
 （`codefree2api-1.9.0-macos-arm64.dmg`），不再出现无 arch 的 `...-macos.dmg`。
 
-**禁用的旧名字**（`scripts/check-layout.py` 会拦）：
+**禁用的旧名字**（`scripts/gates/check-layout.py` 会拦）：
 
 | 旧路径 | 现在 |
 |---|---|
@@ -196,11 +198,11 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 ## 8. 布局守卫
 
-`python3 scripts/check-layout.py` 检查四件事（并自带正向/负向对照 `--self-test`）：
+`python3 scripts/gates/check-layout.py` 检查四件事（并自带正向/负向对照 `--self-test`）：
 
 1. **必备路径**存在：`deploy/windows/{install-autostart.ps1,config.yaml.example}`、
    `build/windows/{package.ps1,installer.iss,build-installer.ps1}`、`docs/reports/*`、`tests/console/*`、
-   `scripts/layout.py`、`scripts/hostbin.py`、`go.work`、`go.work.sum`、本文件；
+   `scripts/layout.py`、`scripts/build/hostbin.py`、`go.work`、`go.work.sum`、本文件；
 2. **禁用路径**不存在：`deploy/linux`、`tests/ui`、`tests/go.mod`、旧 `dist/` 分桶、 <!-- layout-guard:ok -->
    `build/windows/{install.ps1,uninstall.ps1,config.yaml.example}`、`docs/assets/*.md` 四份报告；
 3. **旧字样**不再出现于当前有效文件（scripts / build / deploy / tests / .github / Makefile /
@@ -211,7 +213,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 历史文档里描述当时路径的句子已就地归一化为当前布局（语义不变）；只有上述三处快照保留原文。
 
 函数规模（圈复杂度 / NBNC）不在本守卫里：口径与工具见 `docs/design/code-quality.md`，
-由 `scripts/check-complexity.py`（`make lint` / `ci.py` / CI `guard` 作业）单独把关。
+由 `scripts/gates/check-complexity.py`（`make lint` / `ci.py` / CI `guard` 作业）单独把关。
 
 ---
 

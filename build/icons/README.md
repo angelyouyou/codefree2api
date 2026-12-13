@@ -1,9 +1,9 @@
 # 图标资源（由脚本生成，请勿手改二进制）
 
-全部产物都由 `scripts/gen-icons.py` 生成：改动只改脚本，然后重跑一遍。
+全部产物都由 `scripts/build/gen-icons.py` 生成：改动只改脚本，然后重跑一遍。
 
 ```bash
-python scripts/gen-icons.py          # .ico / .icns / 预览图 / go:embed 副本
+python scripts/build/gen-icons.py          # .ico / .icns / 预览图 / go:embed 副本
 cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
 ```
 
@@ -20,7 +20,7 @@ cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
 
 ## Windows 侧是怎么接上的
 
-1. `scripts/gen-icons.py` 同时把 `tray.ico` 复制到 `src/internal/desktop/assets/tray.ico`——
+1. `scripts/build/gen-icons.py` 同时把 `tray.ico` 复制到 `src/internal/desktop/assets/tray.ico`——
    `go:embed` 只能引用包内路径，所以必须有一份在包里（这是唯一一份"副本"，源头仍是脚本）。
 2. `src/internal/desktop/icons.go` 用 `//go:embed assets/tray.ico` 把字节打进二进制并暴露
    `desktop.TrayICO()`。
@@ -46,8 +46,8 @@ cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
 | 生成 | `src/cmd/winres/main.go` | `.ico` → `RT_ICON` + `RT_GROUP_ICON` 资源树 → `.rsrc` 段 → COFF 目标文件 |
 | 产物 | `src/cmd/server/rsrc_windows_{amd64,arm64}.syso` | 按架构分开（COFF 机器类型与重定位类型都不同），提交进仓库 |
 | 单测 | `src/cmd/winres/main_test.go` | 6 例：ICO 解析、资源树布局、重定位位置、COFF 头、对齐、`-check` 能抓不同步 |
-| 核对 | `scripts/check-exe-icon.py` | **另写一份 PE 解析器**，读链接后的 exe，逐张比对 `RT_ICON` 字节与源 `.ico` |
-| 兜底 | `scripts/check-winres.py` | CI 一步跑完：`-check`（生成物是否同步）+ 上面那份 exe 核对 |
+| 核对 | `scripts/gates/check-exe-icon.py` | **另写一份 PE 解析器**，读链接后的 exe，逐张比对 `RT_ICON` 字节与源 `.ico` |
+| 兜底 | `scripts/gates/check-winres.py` | CI 一步跑完：`-check`（生成物是否同步）+ 上面那份 exe 核对 |
 
 一个细节值得记下来：资源目录里存的 `OffsetToData` 是**最终映像的 RVA**，而 `.rsrc` 落在哪个
 RVA 要等链接才知道，所以那一格必须留 `ADDR32NB` 重定位（amd64 类型 3、arm64 类型 2）由链接器

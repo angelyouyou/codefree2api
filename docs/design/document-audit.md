@@ -151,7 +151,7 @@
 | 4 | 五平台交叉编译 | `CGO_ENABLED=0 GOOS/GOARCH` × {windows/amd64, windows/arm64, darwin/arm64, darwin/amd64, linux/amd64} | ✅ 全部 exit 0（证明 4 个 `datadir_*.go` 构建标签互斥且完整） |
 | 5 | 分层边界（§14.2） | `go list -deps ./src/internal/config \| grep internal/platform` | ✅ 无输出（CI 同款命令） |
 | 6 | 控制台资产守卫 | `go test ./src/web/console/` | ✅ 4 用例：清单齐全、可读非空、路径穿越被拒、关键标记存在（缺资产/被截断即红） |
-| 7 | 编码守卫 | `scripts/check-encoding.ps1`（PS 5.1）与 `.sh`（bash 5.3） | ✅ 双向验证：正向通过；BOM 的 `.json`、CRLF 的 `.go`/`.sh` 均被拦下；带 BOM 的 `.ps1` 正确放行 |
+| 7 | 编码守卫 | `scripts/gates/check-encoding.ps1`（PS 5.1）与 `.sh`（bash 5.3） | ✅ 双向验证：正向通过；BOM 的 `.json`、CRLF 的 `.go`/`.sh` 均被拦下；带 BOM 的 `.ps1` 正确放行 |
 
 ### 7.2 本轮发现并修复的真实缺陷（8 项）
 
@@ -162,7 +162,7 @@
 | 3 | `Makefile` 带 BOM | GNU make 报 missing separator，`make build-all` 全废 | 去 BOM |
 | 4 | `.github/workflows/ci.yml` 带 BOM | GitHub Actions 解析失败，CI 直接不触发 | 去 BOM |
 | 5 | `tests/go.mod`、`tests/console/package.json` 带 BOM | 子模块/Node 包解析失败 | 去 BOM |
-| 6 | `scripts/dev.sh` 为 CRLF | macOS/Linux 上 `bash scripts/dev.sh` 报 `bad interpreter: ...\r`，开发热启动不可用 | 转 LF |
+| 6 | `scripts/dev/dev.sh` 为 CRLF | macOS/Linux 上 `bash scripts/dev/dev.sh` 报 `bad interpreter: ...\r`，开发热启动不可用 | 转 LF |
 | 7 | 4 篇 ADR + `workspace-layout.md` + `README.md` 带 BOM | 部分渲染器/diff 工具显示异常，且与后续"禁止 BOM"约定自相矛盾 | 去 BOM（6 个文件） |
 | 8 | CI 自身不可执行：`go build ./cmd/server`、`go list ./internal/api` 引用尚不存在的包/目录 | M0 阶段 CI 必红，红灯变成噪声，真问题被淹没 | 加"目录不存在则跳过并说明"分支；`platform-isolation` 改为只检查 `go list ./internal/...` 已存在的包 |
 
@@ -170,7 +170,7 @@
 
 - `internal/config` 的 `Load()`（无注入入口）依赖 `os.UserConfigDir()`：Windows/macOS 与 `platform.DataDir` 结果一致，Linux 上 `platform` 用 `$XDG_DATA_HOME`/`~/.local/share` 而 `os.UserConfigDir` 用 `~/.config` —— 生产装配由 `cmd/server` 注入，故不影响交付，但**单独调用 `Load()` 时 Linux 路径语义不同**，已在 §4.5 注明。
 - 平台包的 4 个 `datadir_*.go` 仅 Windows 实现被本机执行覆盖（62.5%），macOS/Linux 分支只验证了**可编译**，未在真机执行；`UC-MAC-*` 仍需 macOS 实机（沿用 §11.3 验收清单）。
-- `scripts/check-encoding.sh` 在 CI 三 runner 上运行，但本机只用 Git bash 5.3（Cygwin）验证过；macOS 自带的 bash 3.2 兼容性已通过避免 `unset arr[-1]` 等 4.2+ 语法处理，未在 3.2 上实测。
+- `scripts/gates/check-encoding.sh` 在 CI 三 runner 上运行，但本机只用 Git bash 5.3（Cygwin）验证过；macOS 自带的 bash 3.2 兼容性已通过避免 `unset arr[-1]` 等 4.2+ 语法处理，未在 3.2 上实测。
 
 ---
 
@@ -607,7 +607,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 |---|---|---|---|
 | 1 | 分层门禁（`internal 核心包不得依赖 platform`） | ❌ 真违规：v1.29 让 `internal/auth` 直接 import `internal/platform`，本机门禁**没有这一条**，一推就红 | Actions job `platform-isolation`；本地 `go list -deps` 复现 |
 | 2 | 修复方式 | ✅ 改成注入：`auth.Hardener{File,Dir}` + `cmd/server` 启动早期 `SetHardener(platform.HardenFile, platform.HardenDir)`；默认实现是 POSIX `chmod`（Windows 上不足），故 `run` 用例断言 `HardenerInjected()` | `internal/auth/perms.go`、`perms_test.go`（3 例） |
-| 3 | 门禁口径对齐 | ✅ 新增 `scripts/check-package-boundary.py`（`go list -deps` 真依赖图，间接依赖也算），本地 CI 第 2 步与 Actions job **同一份实现**；默认门禁 16 → 17 步 | 本机 17 步 16 通过/1 跳过/0 失败（126.1 s）；负向对照（把 platform 重新 import 回去 → exit 1） |
+| 3 | 门禁口径对齐 | ✅ 新增 `scripts/gates/check-package-boundary.py`（`go list -deps` 真依赖图，间接依赖也算），本地 CI 第 2 步与 Actions job **同一份实现**；默认门禁 16 → 17 步 | 本机 17 步 16 通过/1 跳过/0 失败（126.1 s）；负向对照（把 platform 重新 import 回去 → exit 1） |
 | 4 | UI 契约脚本 | ❌ `tests/ui/auth-flow.mjs` 硬编码 `C:/Users/constantine/...`，Linux/macOS runner 直接 `ENOENT` | 改 `new URL(..., import.meta.url)` 相对解析 |
 | 5 | 生命周期用例 | ❌ 4 条用例写死 5 s 启动预算，`-race` 的 CI 上必超时（本机无 race ⇒ 一直绿） | 改 30 s + `CODEFREE_TEST_BOOT_TIMEOUT`，失败信息点明 race/冷缓存 |
 | 6 | ACL 负向对照 | ❌ 前提不成立：GitHub Windows runner 的 `D:\a\_temp` 是受保护 DACL，新文件**没有**继承 ACE ⇒ 判据返回空、用例假红 | 改"先用 `HardenDir` 造可继承父目录"并加前置自检 |
@@ -625,8 +625,8 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 
 | # | 复核点 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | `四平台交叉编译…本机冒烟`（windows/macos） | ❌ 就绪预算写死 15 s；runner 上"刚链接的二进制 + 冷缓存 + macOS 首次运行检查"超出预算，报出来是 `ready:false`——像产物起不来 | `scripts/build-matrix.py`：默认 60 s + `CODEFREE_WAIT_READY`，失败打印退出码与输出尾部 |
-| 2 | `数据迁移与覆盖升级`（ubuntu） | ❌ 同一类：`服务未就绪` 也是 15 s 预算 | `scripts/check-migration.py` 同步改；本机 11 项复跑通过 |
+| 1 | `四平台交叉编译…本机冒烟`（windows/macos） | ❌ 就绪预算写死 15 s；runner 上"刚链接的二进制 + 冷缓存 + macOS 首次运行检查"超出预算，报出来是 `ready:false`——像产物起不来 | `scripts/build/build-matrix.py`：默认 60 s + `CODEFREE_WAIT_READY`，失败打印退出码与输出尾部 |
+| 2 | `数据迁移与覆盖升级`（ubuntu） | ❌ 同一类：`服务未就绪` 也是 15 s 预算 | `scripts/gates/check-migration.py` 同步改；本机 11 项复跑通过 |
 | 3 | 形态 B 桌面集成（windows） | ❌ 自启只认"启动文件夹脚本"。GitHub Windows runner 上 schtasks **成功**（有权限），脚本不存在 ⇒ 假红 | 改为脚本存在性 + `schtasks /Query /TN codefree2api` 两条一起判；落在计划任务时跳过"原样执行登录脚本"；新增"关闭后计划任务已删除" |
 | 4 | 形态 B 桌面集成（macos） | ❌ `bundle.sh: line 146: VERSION）: unbound variable`——macOS 自带 bash 3.2 把紧跟的中文 `）` 当成变量名的一部分（`set -u` 直接退出）；Windows 的 Git Bash 同一行无事 | heredoc 里 `$VERSION` → `${VERSION}`；同文件另两处 `$ICON_SRC`/`$APP_DIR` 一起加花括号；`bash -n` + `--no-sign` 组装后 `快速开始.txt` 渲染为 `dev` |
 | 5 | UC 覆盖 job | ❌ 两个问题叠加：① `parity.py` 只探测 `powershell`，Linux runner 只有 `pwsh` ⇒ 直接非零退出，UC-SET-06 记成失败；② 这 128 条里的脚本检查多数按 Windows 环境写成，放 ubuntu 上本来也验不了 | `parity.py` 依次探测 `powershell→pwsh→powershell.exe`，都缺则 **exit 3**；`uc-coverage.py` 把 3 记"环境跳过"；job 改 `runs-on: windows-latest`（Linux 侧信号由三平台单测矩阵提供） |
@@ -662,7 +662,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | # | 复核点 | 结论 | 证据 |
 |---|---|---|---|
 | 1 | run `48986093610`（`b9a0144`）结论 | ✅ 10/10 job success，含「发布打包与 checksums」 | 14:33:17Z→14:39:58Z，6 分 41 秒 |
-| 2 | 修复是否只让 CI 变绿（有没有放宽检查） | ✅ 没有：检查更严了（长名/短名/两种分隔符都扫），产品侧改的是"日志不写绝对路径" | `scripts/check-migration.py`、`store.go`、`run.go` |
+| 2 | 修复是否只让 CI 变绿（有没有放宽检查） | ✅ 没有：检查更严了（长名/短名/两种分隔符都扫），产品侧改的是"日志不写绝对路径" | `scripts/gates/check-migration.py`、`store.go`、`run.go` |
 | 3 | 单测是否覆盖了同类回归 | ✅ 两条断言：`TestOpenLogsNoAbsolutePath`（store）、`TestRunLifecycle` 的"日志不得含数据目录绝对路径" | 见上 |
 | 4 | 发布产物真的产出了吗 | ✅ 4 个 artifact：release（20.0 MB）、desktop-windows（16.2 MB）、desktop-macos（20.4 MB）、uc-coverage（6.9 KB） | run artifacts API |
 
@@ -699,9 +699,9 @@ launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做�
 
 | # | 复核点 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | 「控制台只在 jsdom 里测过」 | ✅ 真实 Edge 无头回归通过（正向 5/5，负向 4/4 全红） | `scripts/check-console-browser.py`：起真服务 + `--headless=new --virtual-time-budget=8000 --dump-dom`；判据是首屏占位「正在加载最近请求…」被 app.js 换掉 |
+| 1 | 「控制台只在 jsdom 里测过」 | ✅ 真实 Edge 无头回归通过（正向 5/5，负向 4/4 全红） | `scripts/gates/check-console-browser.py`：起真服务 + `--headless=new --virtual-time-budget=8000 --dump-dom`；判据是首屏占位「正在加载最近请求…」被 app.js 换掉 |
 | 2 | 负向对照为何不用「不存在的控制台路径」 | ⚠️ 那会恒真——原版对 `/console/<任意>` 都回 index.html | `internal/api/errors.go` 的深链接 SPA 回退；改用 `/healthz` 做对照，4 项断言全红 |
-| 3 | 「干净机器解压即用」缺的那一半 | ✅ 产物只导入 `kernel32.dll`，无 CRT 依赖 | `scripts/check-pe-imports.py` 手动解析 PE 导入表；负向对照用 `python.exe`（vcruntime140 + 5 个 api-ms-win-crt）能检出 |
+| 3 | 「干净机器解压即用」缺的那一半 | ✅ 产物只导入 `kernel32.dll`，无 CRT 依赖 | `scripts/gates/check-pe-imports.py` 手动解析 PE 导入表；负向对照用 `python.exe`（vcruntime140 + 5 个 api-ms-win-crt）能检出 |
 | 4 | 链式回填/清理/120 条分页的「跨进程未测」 | ✅ 三例跨重启测试 | `src/cmd/server/restart_test.go`：同数据目录起→停→起，分别验链尾指回链首、120 条 limit=2 翻 60 页无重无漏、过期行被清而新行仍在 |
 | 5 | 「`-race` 未跑」 | ❌ 表述只对本机成立 | CI 的 `build` job **三平台**早已 `go test ./... -race -count=1`；本机无 gcc，所以订正为「结论来自 CI，本机从未执行」，不是新增 job |
 | 6 | 两个新脚本如何进门禁 | ✅ 已接入 `scripts/ci.py` | 新增 `peimports`、`console-browser` 两步；`Step.exit3_skip` 把退出码 3 映射为跳过——「本机没装浏览器」不是代码问题，不该染红门禁 |
@@ -735,7 +735,7 @@ launchctl 登录触发、`open` 双击）仍未验；代码签名/公证未做�
 | 4 | `bundle.sh` 保持 `CGO_ENABLED=0` 是「不让没装 Xcode 的 Mac 打不了包」 | ❌ 理由已失效 | 用 0 打出来的 `.app` 会静默回落到 stub——用户拿到「桌面版」却没有图标，且没有任何提示。改成 1，并把「需要 Command Line Tools」写进脚本头注释与安装指南 |
 | 5 | codefree-o 自动导入：没有真实样本，任何实现都只能靠猜 | ✅ 现在有样本，且格式已解出 | 真实样本 `~/.codefree-o/.local/share/codefree.json`；blob = `v1:<iv 12B>:<ct 13B>:<tag 16B>`，AES-256-GCM，明文 13 字节可打印（`base64` 解出后逐段验过长度） |
 | 6 | 密钥派生「逆向一下就有了」 | ❌ 1040 组 KDF 全未命中 | Go 脚本跑 PBKDF2-HMAC-SHA256（6 档迭代）× 密码 {userId `373814`、主机名、用户名、`codefree-o`、空串…} × 盐 {iv、`codefree-o`、`srvcloud`、`v1`、空…} + HKDF-SHA256 + 裸 SHA-256，nonce=iv、tag=末 16 字节：全部失败。CLI 侧 JS 被混淆（字符串数组 + 轮转解码器，目标区间内**没有 `atob`**，说明内联了自定义 base64），算法未读出 |
-| 8 | 新增 `.m` 后「本机四种组合全绿」 | ❌ 假绿：非 darwin 宿主不把 .m 算进包 | 本机 `GOOS=darwin CGO_ENABLED=0 go build` 全过，推上去 macOS runner 立刻红：`Objective-C source files not allowed when not using cgo or SWIG: desktop_darwin.m`。修法是给 .m 加 `//go:build desktop && cgo`（Go 1.17 起对 .c/.m 生效），并新增 `scripts/check-darwin-cgo-gating.py` 用 `go list` 断言四种构建的文件组合 |
+| 8 | 新增 `.m` 后「本机四种组合全绿」 | ❌ 假绿：非 darwin 宿主不把 .m 算进包 | 本机 `GOOS=darwin CGO_ENABLED=0 go build` 全过，推上去 macOS runner 立刻红：`Objective-C source files not allowed when not using cgo or SWIG: desktop_darwin.m`。修法是给 .m 加 `//go:build desktop && cgo`（Go 1.17 起对 .c/.m 生效），并新增 `scripts/gates/check-darwin-cgo-gating.py` 用 `go list` 断言四种构建的文件组合 |
 | 7 | 「格式解出来了」能不能就写代码 | ❌ 不能 | 没有密钥派生就只能猜；**猜错的解密比「明说不支持」更坏**——它会静默把用户导入到错误账号，或把「解不开」误报成「格式不对」。行为保持：横幅/日志/告警三处明说「按 oauth 处理」 |
 
 **本批改判**：第 1、3、4 条是同一类错误的三个切面——**把「我这台机器上做不到」写成「没有可验证的办法」**。

@@ -37,7 +37,7 @@
 5. **代码仍可在 Linux 上编译，但启动即拒绝**：`platform.DataDir()` 在非 Windows/macOS 上返回
    `ErrUnsupportedPlatform`，`cmd/server` 打印"当前操作系统不在交付范围内"并以配置错误退出；
 6. **文档与脚本同步**：`README`、设计文档 §1.3/§4.3/§11/§18.10、《安装指南》§9、
-   `scripts/ci.py`（在 Linux 上以退出码 2 拒绝运行）、`scripts/check-platform-parity.py`
+   `scripts/ci.py`（在 Linux 上以退出码 2 拒绝运行）、`scripts/gates/check-platform-parity.py`
    （不再把 linux/ubuntu 归一为对拍平台）。
 
 ## 理由

@@ -1,4 +1,4 @@
-# 换行与编码：与 scripts/check-encoding.sh 的守卫保持一致
+# 换行与编码：与 scripts/gates/check-encoding.sh 的守卫保持一致
 # - 文本文件统一 LF（守卫禁止 *.sh / *.go 里出现 CRLF）
 # - *.ps1 用 -text 关掉一切换行转换：仓库里既有 CRLF 的安装/打包脚本，也有 LF 的内嵌模板，
 #   git 擅自归一化会在下次 checkout 时把这份差异抹平（守卫虽只禁 BOM，但换行被改属于静默变更）
@@ -32,6 +32,6 @@
 *.db binary
 
 # 生成物：diff 里看它们没有意义
-docs/assets/ci-report.md linguist-generated=true
-docs/assets/build-matrix.md linguist-generated=true
-docs/assets/uc-coverage.md linguist-generated=true
+docs/reports/ci-report.md linguist-generated=true
+docs/reports/build-matrix.md linguist-generated=true
+docs/reports/uc-coverage.md linguist-generated=true

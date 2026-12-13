@@ -1,6 +1,11 @@
 # 剩余工作规划（清账后 30 项欠账）
 
 > 文档版本：**v1.29.6**（2026-12-12）
+>
+> ⚠️ **时效声明（v1.33 补）**：本文是 v1.29.6 的**快照**，之后 v1.30~v1.33 已关闭其中多项
+> （菜单栏、DMG 布局回读、Inno Setup 安装包、双平台对拍、控制台缺陷批）。**当前有效状态一律以
+> [需求追踪矩阵](../requirements/rtm-ir-sr-ar.md) 的状态列与《设计文档》为准**；本文只用于回看
+> "当时为什么这样排优先级"，不要按它判断某项是否仍未做。
 > 上游依据：[需求追踪矩阵 §1~§6](../requirements/rtm-ir-sr-ar.md)、[第十八~二十批复核](document-audit.md)
 > 口径：本文件只管「RTM 里仍未关闭的条目怎么关」，不重复需求正文。状态列含义与 RTM §0 一致。
 
@@ -24,9 +29,9 @@
 
 | # | 欠账 | 本轮做法 | 关闭的 RTM 条目 |
 |---|---|---|---|
-| 1 | 「控制台只在 jsdom 里测过，真实浏览器没跑」 | 新增 `scripts/check-console-browser.py`：起真服务，用本机 Edge/Chrome 无头加载 `/console/`，断言「JS 真跑完了」（加载占位被替换掉、活动列表有内容） | SR-007-01、A-17 的「真实浏览器未测」；UC-UI-08 的 Edge 侧 |
-| 2 | 「干净机器上解压即跑」只差复验 | 新增 `scripts/check-pe-imports.py`：解析 PE 导入表，断言**只依赖系统 DLL**（没有 `vcruntime*`、`msvcp*`、`api-ms-win-crt*`） | UC-BLD-03 / A-45 的「无 VC 运行库」一半 |
-| 3 | 链式回填「跨进程重启未测」、清理「跨重启未验」、留档「120 条未压测」 | 新增 `scripts/check-restart.py`：同一数据目录起→停→起，断言 `previous_response_id` 链仍在、过期留档被清、120 条分页逐页走完 | SR-002-02、SR-010-02、A-27、UC-STO-01 |
+| 1 | 「控制台只在 jsdom 里测过，真实浏览器没跑」 | 新增 `scripts/gates/check-console-browser.py`：起真服务，用本机 Edge/Chrome 无头加载 `/console/`，断言「JS 真跑完了」（加载占位被替换掉、活动列表有内容） | SR-007-01、A-17 的「真实浏览器未测」；UC-UI-08 的 Edge 侧 |
+| 2 | 「干净机器上解压即跑」只差复验 | 新增 `scripts/gates/check-pe-imports.py`：解析 PE 导入表，断言**只依赖系统 DLL**（没有 `vcruntime*`、`msvcp*`、`api-ms-win-crt*`） | UC-BLD-03 / A-45 的「无 VC 运行库」一半 |
+| 3 | 链式回填「跨进程重启未测」、清理「跨重启未验」、留档「120 条未压测」 | 新增 `scripts/gates/check-restart.py`：同一数据目录起→停→起，断言 `previous_response_id` 链仍在、过期留档被清、120 条分页逐页走完 | SR-002-02、SR-010-02、A-27、UC-STO-01 |
 | 4 | 「`-race` 跑不了（本机无 C 编译器）」 | 核查 CI 配置后发现 `build` job 的**三平台矩阵早在跑 `go test ./... -race -count=1`**，所以本轮不是新增 job，而是把这条事实写进台账；本机确实没有 gcc，如实标「只有 CI 验」 | IR-016、A-35、UC-OPS-03 |
 
 ### 1.3 只能等机器的（7 项，本轮只更新台账）
@@ -63,12 +68,12 @@ CI 的 `desktop-macos-latest` job 现在会**真的**在 macOS 上 `CGO_ENABLED=
 | macOS `codesign` + notarization | 需要 Apple Developer 账号（$99/年） |
 
 **本轮从本表移出的三项**：`IR-015 / UC-SEC-04 防火墙入站规则`、`IR-010 / SR-010-02 / A-27
-长跑与留档清理`（v1.31 的 `scripts/check-soak.py`：限速压 20 s、808 次请求 0 失败、168h/1s 双对照，
+长跑与留档清理`（v1.31 的 `scripts/gates/check-soak.py`：限速压 20 s、808 次请求 0 失败、168h/1s 双对照，
 见《设计文档》§18.11）、`IR-014 / SR-014-01 / A-32 / UC-MIG-01,03 跨平台迁移`
 （两台 runner 交换数据目录，见 §18.12）。第一项原判断是「要管理员、进程内做不了」——
 前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了原判断是「要管理员、进程内做不了」——
 前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了
-`-print-firewall-command`（横幅、安装脚本、文档取同一份文本）与 `scripts/check-firewall.py`
+`-print-firewall-command`（横幅、安装脚本、文档取同一份文本）与 `scripts/gates/check-firewall.py`
 （在 `windows-latest` 的提权 runner 上真建规则 → 回读 7 项 → 删净 → 2 项负向对照，硬门禁）。
 本机（普通用户）该脚本如实退 3，不冒充通过；macOS pf 仍只验文案，**没有**被算作已验证。
 Linux 的 ufw 文案已随 Linux 支持一并删除（ADR-0005）。

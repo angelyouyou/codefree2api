@@ -1,7 +1,7 @@
 // main_test.go 守住"手拼 COFF / PE 资源段"里最容易写错、又最难在运行时发现的部分。
 //
 // 为什么需要单测：这类字节级代码错了不会 panic，只会让资源管理器显示空白图标或在大图标
-// 视图里画成乱码，而 `go build` 依然成功。端到端证据由 `scripts/check-exe-icon.py` 提供
+// 视图里画成乱码，而 `go build` 依然成功。端到端证据由 `scripts/gates/check-exe-icon.py` 提供
 // （它另外实现一份 PE 解析器去读链接后的 exe）；这里保证生成器自身的布局、重定位位置、
 // COFF 头字段不漂。
 package main

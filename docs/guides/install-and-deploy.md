@@ -106,7 +106,7 @@
 ```powershell
 ./build/windows/package.ps1 -Version 1.9.0 -OutDir dist/out
 ./build/windows/build-installer.ps1 -Version 1.9.0 -OutDir dist/out
-python scripts/check-inno-installer.py --exe dist/out/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
+python scripts/gates/check-inno-installer.py --exe dist/out/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
 ```
 
 `build-installer.ps1` 调 ISCC 编译（`installer.iss` 用 `#if Ver` 在编译期断言 ≥7.1；`ISCC.exe` 的
@@ -394,7 +394,7 @@ shasum -a 256 -c checksums.txt
 （zip/tar/gzip 时间戳已钉死）。自己重打：
 
 ```bash
-python3 scripts/make-release.py --version 1.9.0 --out dist/out
+python3 scripts/release/make-release.py --version 1.9.0 --out dist/out
 python3 scripts/ci.py --with-release          # 一条命令跑完全套并重打归档
 ```
 

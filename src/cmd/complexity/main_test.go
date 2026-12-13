@@ -1,6 +1,6 @@
 // main_test.go 守护复杂度门禁自身的度量口径：门禁如果算错，全仓的"达标"都是假的。
 //
-// 这里不测命令行输出（那是 scripts/check-complexity.py 的事），只测三件容易写错的事：
+// 这里不测命令行输出（那是 scripts/gates/check-complexity.py 的事），只测三件容易写错的事：
 // 判定点计数（case/select 的 default 不算、&&/|| 算）、NBNC 对注释与空行的识别、
 // 以及"超限函数必须被报出来"的端到端最小用例。
 

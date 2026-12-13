@@ -107,7 +107,7 @@ codefree2api/
 ```
 
 目录结构的**权威说明只有一份**：[workspace-layout.md](workspace-layout.md)（含四桶规则、命名规则与
-`scripts/check-layout.py` 的判据）。本节只给骨架，不重复细节——上一版各自抄树，三处都过期了。
+`scripts/gates/check-layout.py` 的判据）。本节只给骨架，不重复细节——上一版各自抄树，三处都过期了。
 
 **为什么 `tests/` 没有 go.mod**：测试全部经 HTTP/进程/文件系统交互，没有任何 Go 代码 import 被测包，
 独立 module 的唯一收益已由语言边界保证；ADR-0004 的前提（`tests/` 下有 Go module）已不成立，
@@ -877,7 +877,7 @@ OAuthCredential {
    不补的话升级用户要等到下一次令牌轮换才收紧（cf 令牌 30 分钟、JWT 24 小时，可能很久）。
 
 **为什么第 2 条是"注入"而不是直接 import**（v1.29 首次上 Actions 后修正）：`internal/auth` 是核心包，§14.2 的分层约束要求
-它不依赖 `internal/platform`，且这条约束有门禁（`scripts/check-package-boundary.py`，本地 CI 与 GitHub 的
+它不依赖 `internal/platform`，且这条约束有门禁（`scripts/gates/check-package-boundary.py`，本地 CI 与 GitHub 的
 `platform-isolation` job 跑的是同一份实现）。所以 auth 侧只声明一个两函数的钩子
 （`auth.Hardener{File, Dir}`，`internal/auth/perms.go`），由 `cmd/server` 在启动早期用
 `auth.SetHardener(platform.HardenFile, platform.HardenDir)` 接线；默认实现是 POSIX `chmod`，
@@ -1614,7 +1614,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 
 **v1.21 补「打开日志」与原版托盘对齐**：原版菜单是 `状态行 / 打开控制台 / 打开日志 / 退出`，我们此前只有"打开数据目录"（还要用户自己在资源管理器里找日志文件）。现在这一项**直接打开日志文件本身**（`ShellExecuteW("open", cfg.LogFile)`），因为用户点它的目的是"看日志内容"，不是"找文件在哪"；未配置日志文件（只输出到终端）时该项**置灰**而非隐藏——点了弹"文件不存在"的系统错误框比看得见点不动更糟。菜单从 7 项变 8 项，`menu_test.go` 锁顺序与置灰、`desktop_selftest` 的 HMENU 读回自动跟着变（它按模型逐项比对，不写死项数）、`TestDispatchOpenActions_SendExactTargets` 逐字断言送出的三个目标。
 
-**图标不是外部文件**：`scripts/gen-icons.py` 画出 `tray.ico`（16/24/32/48），
+**图标不是外部文件**：`scripts/build/gen-icons.py` 画出 `tray.ico`（16/24/32/48），
 `src/internal/desktop/icons.go` 用 `//go:embed` 把字节打进二进制，
 `desktop_windows.go` 的 `iconHandle()` 落到 `<数据目录>/tray.ico` 后用
 `LoadImageW(..., IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE)` 换成 `HICON`，
@@ -1635,10 +1635,10 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
 | `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `build/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
-| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
+| 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `build/icons/Icon.icns`（`scripts/build/gen-icons.py` 产物）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
 | 双击可用性 | ✅ 设计为"启动服务→等 `/healthz`→`open` 控制台→等退出" | `launcher.sh` 由脚本生成；`stop` 脚本负责优雅停止 |
 | DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过；卷图标 = 卷根 `.VolumeIcon.icns`（与 `.app` 同一张 `Icon.icns`）+ `SetFile -a C`，Finder 卸载时会覆盖 C 位，所以在 `hdiutil convert` 前重新读写挂载再设一次并回读；`check-dmg-layout.py` 断言图标与 C 位 |
-| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
+| 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash build/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/gates/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
 | 菜单栏图标（AppKit/NSStatusItem） | ✅ 已实现，macOS CI 编译 + 8 项自检 | `desktop_darwin.go/.m/.h`；`CGO_ENABLED=1`；模板图 + `setActivationPolicy:Accessory`；自检退出码 3 = 本 runner 无图形会话 |
 
 **本轮为什么可以动手了**：此前的结论是「在 Windows 上写不出可验证的 AppKit 代码」——这条前提
@@ -1694,7 +1694,7 @@ bash build/macos/bundle.sh --version 1.29.7 --out dist/out   # .app + DMG
 
 CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1`（`--no-sign` 只跳过签名与 DMG，
 不会顺手把菜单栏去掉）；非 macOS 上一律 `0`，产物是**结构样本**（链不到 AppKit）。
-`scripts/check-macos-bundle.py` 的 MAC-APP-04 因此按宿主断言期望值——写死成 0 会让真机包红，
+`scripts/gates/check-macos-bundle.py` 的 MAC-APP-04 因此按宿主断言期望值——写死成 0 会让真机包红，
 写死成 1 会让离线样本红。这条规则是被 CI 逼出来的：最初写成「离线组装 → 0」，
 第一次真跑第 16 步就撞上 `cgo: C compiler "clang" not found`（本机没有 clang），
 说明「模式」不是决定因素，「这台机器有没有目标平台工具链」才是。
@@ -1713,7 +1713,7 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
    `Objective-C source files not allowed when not using cgo or SWIG`——这不是编译错误，是包不合法；
    连 `go test -race`（cgo 必开、但没带 desktop 标签）也会被它挡住。
    而且**在 Windows 上写代码时看不出来**（非 darwin 宿主不把 .m 算进包），只有 macOS runner 会红。
-   防回归：`scripts/check-darwin-cgo-gating.py` 用 `go list` 断言 4 种构建各自拿到 `.m`/stub 的正确组合，
+   防回归：`scripts/gates/check-darwin-cgo-gating.py` 用 `go list` 断言 4 种构建各自拿到 `.m`/stub 的正确组合，
    三个平台的 CI 都跑（它不需要 C 编译器）。
 9. **测试文件的构建约束必须和它测的实现完全一致**。`desktop_selftest_stub_test.go` 原来只写了
    `!(desktop && windows)`，于是 macOS 上「开着 cgo + desktop」的构建会用它去断言"stub 契约"，
@@ -1825,7 +1825,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 形态 A 仍可编译 | `go build ./cmd/server`（无标签） | 成功，落到 `desktop_stub.go` |
 | 运行时共存 | 桌面版二进制 + `-listen-addr 127.0.0.1:7391` | 进程存活，`/healthz` → 200，日志出现 `桌面外壳已启动`，stderr 无警告 |
 | PE 子系统 | `build/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 6 个条目、带 `.sha256` |
-| 安装包（Inno Setup 7.1） | `build/windows/build-installer.ps1` + `scripts/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 17 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程；`-Arch amd64/arm64` 各出一份，arm64 包按 `ArchitecturesAllowed=arm64` 只许原生 ARM64 安装，端到端装/卸仍只验 amd64 |
+| 安装包（Inno Setup 7.1） | `build/windows/build-installer.ps1` + `scripts/gates/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 17 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程；`-Arch amd64/arm64` 各出一份，arm64 包按 `ArchitecturesAllowed=arm64` 只许原生 ARM64 安装，端到端装/卸仍只验 amd64 |
 | 自启（真实创建） | `-apply-autostart on` → `off` | 计划任务被拒（Access denied）→ 写 `启动\codefree2api.cmd`；`off` 后文件消失；`status` 报"未开启" |
 | 菜单模型/plist/参数 | `go test ./internal/desktop ./cmd/server` | 8 例全通过（含 `TestLaunchdPlist_UC_MAC_03`、`TestScheduledTaskArgs_UC_WIN_03`） |
 | macOS 打包脚本 | `bash build/macos/bundle.sh --dry-run` | 输出应用包结构与 Info.plist；非 macOS 真跑时明确报错退出（退出码 2） |
@@ -1834,8 +1834,8 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | **"打开控制台/打开数据目录/打开日志"送出的目标** | `go test -tags desktop ./cmd/server -run 'TestDispatch'` | 把 Shell 出口 `openTarget` 换成记账函数后跑 `dispatch`：送出的正是 `/healthz` 同源的 `…/console/`、数据目录本身、以及日志文件本身（三者含空格与中文也逐字一致）；负向对照："授权状态"与不存在的命令 ID **一次 Shell 都不调** |
 | **菜单命令真派发（外部投递）** | 冒烟脚本：`FindWindowW("CodeFree2APITray")` → `PostMessageW(WM_COMMAND, id)` | 命令 ID 取自自检 JSON（不在脚本里硬编码）。`toggle_autostart`：另一个进程 `-print-autostart status` 从「未开启」变「已开启」，再投一次回到「未开启」（不留副作用）；`quit`：进程**自己**退出、`exit=0`、端口释放、日志出现「从桌面菜单退出」 |
 | **这条检查的负向对照** | 摘掉 `Run` 里的 `initActions()` 重新构建后跑同一检查 | **4 项失败**：自启状态不变（`未开启 → 未开启`）、`exit=None`、端口仍占用、日志无退出行——证明它测的是真行为，不是"投了就算过" |
-| **打包产物冒烟** | `python scripts/check-package-smoke.py` | **48/48 通过**（上一轮 44 项，本轮 +4：包内文本文件逐条断言无 BOM）：解压 zip → 包内 exe 起服务 `/healthz=200`、`/console/` 回 HTML → 自启开/关真落盘真删除 → 原样执行"启动"脚本 → `-desktop-selftest` → **投递 `WM_COMMAND`（自启翻转+复原、quit 退出、端口释放、日志行）** → plist 被 `plistlib` 解析 → `Info.plist` 合法 → `launcher.sh` 过 `bash -n` |
-| **DMG 窗口布局（机器可判定）** | `python scripts/check-dmg-layout.py dist/out` | 旧交付包（17:02 生成的 `codefree2api-dev-macos-arm64.dmg`）挂载后**没有 `.DS_Store`**，Finder 退回默认视图——与用户看到的"布局不对"一致；先挂一个同名卷再打包可复现：新盘挂成 "CodeFree 2API 1"，osascript 把布局写进旧卷仍返回 0，脚本 `|| true` 吞掉错误。修复后重建的包解析出 app (150,200)/Applications (450,200)、`WindowBounds {600,422}`、`backgroundType=2`、96px、背景 alias 指向 `.background/dmg-bg.png`、背景图 600×400；负向对照（坐标跑偏/窗口变宽/背景退回纯色）三类坏样本都会被报红 |
+| **打包产物冒烟** | `python scripts/gates/check-package-smoke.py` | **48/48 通过**（上一轮 44 项，本轮 +4：包内文本文件逐条断言无 BOM）：解压 zip → 包内 exe 起服务 `/healthz=200`、`/console/` 回 HTML → 自启开/关真落盘真删除 → 原样执行"启动"脚本 → `-desktop-selftest` → **投递 `WM_COMMAND`（自启翻转+复原、quit 退出、端口释放、日志行）** → plist 被 `plistlib` 解析 → `Info.plist` 合法 → `launcher.sh` 过 `bash -n` |
+| **DMG 窗口布局（机器可判定）** | `python scripts/gates/check-dmg-layout.py dist/out` | 旧交付包（17:02 生成的 `codefree2api-dev-macos-arm64.dmg`）挂载后**没有 `.DS_Store`**，Finder 退回默认视图——与用户看到的"布局不对"一致；先挂一个同名卷再打包可复现：新盘挂成 "CodeFree 2API 1"，osascript 把布局写进旧卷仍返回 0，脚本 `|| true` 吞掉错误。修复后重建的包解析出 app (150,200)/Applications (450,200)、`WindowBounds {600,422}`、`backgroundType=2`、96px、背景 alias 指向 `.background/dmg-bg.png`、背景图 600×400；负向对照（坐标跑偏/窗口变宽/背景退回纯色）三类坏样本都会被报红 |
 | darwin 交叉编译（带标签） | `GOOS=darwin GOARCH=arm64 go build -tags desktop` | 成功，产物是 Mach-O；二进制内**不含** `Shell_NotifyIconW`/`TrackPopupMenu`/`NOTIFYICONDATA` 字符串，证实 darwin 确实落到 stub 而非带托盘代码 |
 | 自启载荷真跑 | 冒烟脚本：执行"启动"文件夹里的 `codefree2api.cmd` | 本机默认端口 7864 被常驻实例占用，改用隔离端口跑同一 exe + 同一参数：服务起来、`/healthz` 200；默认端口那条按"跳过并注明"记录，不写成通过 |
 | `-desktop` 参数可解析 | 打包版 `-desktop -listen-addr 127.0.0.1:7865` | 修前：`启动失败：flag provided but not defined: -desktop`（**开机自启命令里写的就是 `-desktop`，等于自启写了永远起不来**）；修后正常起服务。`TestDesktopFlagAccepted` 守住回归，拼错仍报错 |
@@ -1867,11 +1867,11 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 6 | 点"打开日志"：系统默认程序打开日志文件（与原版托盘同名项对齐） | ✅ 动作在派发表里；✅ 同一个用例断言送出的是**日志文件路径本身**（不是目录）；✅ 未配置日志文件时该项置灰（`TestBuildMenuLogItemDisabledWithoutPath_UC_WIN_01`） | 默认程序是否真的打开、内容是否最新 |
 | 7 | 点"开机自动启动"：勾选变化，重开菜单仍保持；注销重登后服务自动起来 | ✅ 勾选位读回一致；✅ 冒烟**投递 toggle 命令**后另一个进程读到状态真的翻转并复原；✅ 冒烟执行"启动"文件夹里的 `.cmd` 后服务真起来 | 注销→重登这个动作本身；菜单弹出时手点的观感 |
 | 8 | 点"退出"：进程结束，日志末行是"从桌面菜单退出"，端口释放 | ✅ 冒烟**投递 quit 命令**后进程自己退出、`exit=0`、端口释放、日志含该行 | 用鼠标从菜单里点这一下 |
-| 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `build/icons/app.ico` 逐字节一致（`scripts/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
+| 9 | 资源管理器里看 `codefree2api-server.exe` 的**文件图标**：应是品牌蓝底 + 白箭头，切到"大图标/超大图标"仍清晰；Alt+Tab 与任务栏也用同一张 | ✅ PE `.rsrc` 段里 `RT_GROUP_ICON` 1 组 / `RT_ICON` 7 张（16~256），每张字节与 `build/icons/app.ico` 逐字节一致（`scripts/gates/check-exe-icon.py`，58 项断言） | 图标的实际观感与缩放效果（Explorer 的取图策略、深色主题下的表现） |
 
 macOS 侧的清单与 Windows 同形，且**菜单栏本身也已进入机器判定**（§9.3 的 8 项自检）：
-`bash build/macos/bundle.sh --no-sign --out dist/stage/macos` + `python scripts/check-macos-bundle.py --app …` 一次给出
-7 项机器判定（见 §9.3 表）。DMG 的**窗口布局**也已进机器判定：`python scripts/check-dmg-layout.py <dmg>`
+`bash build/macos/bundle.sh --no-sign --out dist/stage/macos` + `python scripts/gates/check-macos-bundle.py --app …` 一次给出
+7 项机器判定（见 §9.3 表）。DMG 的**窗口布局**也已进机器判定：`python scripts/gates/check-dmg-layout.py <dmg>`
 挂载后直接解析 `.DS_Store`，断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、
 图片背景与 600×400 背景图、`/Applications` 链接。真机上仍需人做的只剩视觉两类：Finder 里的图标观感、
 双击启动后的控制台是否自己打开（DMG 背景图与文字的观感同样只能人眼，但"背景挂没挂上、图标在不在
@@ -1983,7 +1983,7 @@ CREATE TABLE requests(            -- recordRequest
 
 ### 11.1 构建入口
 
-根目录 `Makefile`（Windows 无 make 时用 `scripts/dev.ps1`、`scripts/build-matrix.py` 或直接 `go build`）：
+根目录 `Makefile`（Windows 无 make 时用 `scripts/dev/dev.ps1`、`scripts/build/build-matrix.py` 或直接 `go build`）：
 
 ```make
 build:          # 本平台 CLI → dist/bin/<os>-<arch>/codefree2api-server[.exe]
@@ -1998,7 +1998,7 @@ test:           # cd src && go test ./... -race
 diff-test:      # 与原版逐字段对拍（REF 指向原版可执行文件，§18.7）
 setup-test / setup-test-ps1 / setup-parity   # 安装器功能测试与两脚本等价性对拍（§8.3）
 lint:           # 编码守卫 + 追踪矩阵守卫 + 布局守卫 + vet + 注释守卫 + staticcheck + gofmt
-trace-check:    # scripts/check-traceability.py：UC 双向闭合 / 编号零填充 / §15.N 连续
+trace-check:    # scripts/gates/check-traceability.py：UC 双向闭合 / 编号零填充 / §15.N 连续
 tidy / clean / help
 ```
 
@@ -2049,20 +2049,20 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 平台跑同一条命令**。每次运行写 `dist/report/ci-report.json`，加 `--markdown docs/reports/ci-report.md`
 可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
-实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 静态检查与单测全过约 15 s；
-默认全量 **39 步**（本机 31 通过 / 0 失败 / 8 跳过，64 s；跳过项按平台与宿主能力判定，见下），
-加 `--with-coverage` 变 **40 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
+实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 22 步、静态检查与单测全过约 15 s；
+默认全量 **43 步**（本机 34 通过 / 0 失败 / 9 跳过，85 s；跳过项按平台与宿主能力判定，见下），
+加 `--with-coverage` 变 **44 步**、约 1200 s（UC 覆盖那一步独占 980 s 左右）。
 "> **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 39**（新增 4 步、删掉旧的「安装/卸载脚本」1 步），
 > 新增「安装包脚本语义自检」「安装包脚本语义」（任意平台）与「Windows 安装包（Inno Setup 7.1）」
 > 「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」（Windows）。直接原因是用户要求 Windows 交付
 > Inno Setup 7.1 安装包：zip 是绿色版，装完在「设置 → 应用」里找不到；PowerShell 安装脚本能补，
 > 但要先解压再开窗口。新增 `build/windows/installer.iss`（按用户装、与旧安装同目录、
 > 卸载前关自启、自启默认不勾）、`build/windows/build-installer.ps1`（定位 ISCC；7.1+ 由 `#if Ver` 在编译期断言 → 编译 →
-> 回读 PE 头 + `.sha256`）、`scripts/check-inno-installer.py`（静态 17 条 + 4 个负向对照；
+> 回读 PE 头 + `.sha256`）、`scripts/gates/check-inno-installer.py`（静态 17 条 + 4 个负向对照；
 > Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载并确认
 > `%APPDATA%\codefree2api` 没被动过）。升级通道由固定 `AppId` 保证（换掉会出现两份卸载项）。
 > **同轮废弃 PowerShell 安装**：`deploy/windows/{install,uninstall}.ps1` 与
-> `scripts/check-installer.py` 删除，zip 由 8 条降到 6 条；老用户用手里旧 zip 的脚本卸掉旧安装后
+> `scripts/gates/check-installer.py` 删除，zip 由 8 条降到 6 条；老用户用手里旧 zip 的脚本卸掉旧安装后
 > 再装 setup.exe（安装包会检测旧卸载项并提示）。**诚实边界**：安装向导正文英文（官方发行版不含
 > 简体中文 `.isl`，本轮不引第三方语言包）；未代码签名（SmartScreen 提示）；本机 macOS 没有
 > `ISCC.exe`，真编译与真装/卸只在 Windows CI 上跑，本机只做静态语义与负向对照。
@@ -2074,7 +2074,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > 卷时新盘会挂成 "CodeFree 2API 1"，布局被写进旧卷，而 osascript 仍返回 0，脚本又用 `|| true`
 > 吞掉错误，最终 UDZO 里没有 `.DS_Store`，Finder 退回默认视图。修法四条：① 建盘前卸载同名残留卷；
 > ② 卷名从实际挂载点取、由 argv 传给 AppleScript，不再写死；③ 布局没落进 `.DS_Store`（或卷卸不掉、
-> 转换后 `.DS_Store` 丢失）就**失败退出**，不再交付布局缺失的 DMG；④ 新增 `scripts/check-dmg-layout.py`：
+> 转换后 `.DS_Store` 丢失）就**失败退出**，不再交付布局缺失的 DMG；④ 新增 `scripts/gates/check-dmg-layout.py`：
 > 直接解析 `.DS_Store` 的 Bud1 容器与 B 树，断言 Iloc 坐标、窗口尺寸、背景类型/alias、图标大小与
 > 排列方式，再把背景图尺寸与 `/Applications` 链接一起验——负向对照覆盖"坐标跑偏 / 窗口变宽 /
 > 背景退回纯色"三类坏样本。**诚实边界**：本机按"挂同名卷"复现了坏包并验证修复，但 GitHub
@@ -2092,7 +2092,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > 上 `SyntaxError: invalid syntax. Perhaps you forgot a comma?` 才炸。`python -m compileall`
 > 只编译不执行、秒级、任何平台可跑，这类错误不该留给 3 分钟的冒烟或远端去发现。
 > **v1.29 变化**：默认步数 **16 → 17**，新增第 2 步「包边界（internal 核心包不依赖 platform 层）」——
-> 判据来自 `go list -deps` 的真实依赖图（间接依赖也算），实现为 `scripts/check-package-boundary.py`，
+> 判据来自 `go list -deps` 的真实依赖图（间接依赖也算），实现为 `scripts/gates/check-package-boundary.py`，
 > 与 GitHub Actions 的 `platform-isolation` job **同源**（一份实现两处调用，避免本地绿、CI 红的漂移）。
 > 加这一步的直接原因：v1.29 首版让 `internal/auth` 直接 import `internal/platform`，本地门禁没有这条，
 > 一推到 GitHub 就被拦下。
@@ -2117,7 +2117,7 @@ Windows 上 `go test ./...` 会在收尾报 `go: unlinkat … Access is denied` 
 
 **为什么单有 `build-all` 不够**：它只证明"命令没报错"。产物是不是真对应 `GOOS/GOARCH`、是不是真
 `CGO_ENABLED=0`、是不是真能起来，需要另算——四个产物其实是同一个架构、某个目标悄悄用了 cgo，
-这两类事故都只在目标平台才炸。`scripts/build-matrix.py` 因此做三件事：读 `go version -m` 断言
+这两类事故都只在目标平台才炸。`scripts/build/build-matrix.py` 因此做三件事：读 `go version -m` 断言
 内嵌 `GOOS/GOARCH/CGO_ENABLED=0`、按文件头魔数确认格式（Windows `MZ`、macOS Mach-O）、对本机可
 运行的目标做真冒烟（`-version` → 起服务 → `/healthz` 200 → `/v1/models` 非空 → 退出）。
 
@@ -2148,16 +2148,16 @@ gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时�
 
 | 约定 | 原因 | 守卫 |
 |---|---|---|
-| 除 `*.ps1` 外的文本文件**不得带 UTF-8 BOM** | `go.work`/Makefile 带 BOM 会让 `go` 报 `unexpected input character '\ufeff'`、`make` 报 missing separator；JSON 直接解析失败 | `scripts/check-encoding.sh` / `.ps1` |
+| 除 `*.ps1` 外的文本文件**不得带 UTF-8 BOM** | `go.work`/Makefile 带 BOM 会让 `go` 报 `unexpected input character '\ufeff'`、`make` 报 missing separator；JSON 直接解析失败 | `scripts/gates/check-encoding.sh` / `.ps1` |
 | `*.ps1` **允许且建议带 BOM** | Windows PowerShell 5.1 会把无 BOM 脚本按 ANSI 解码，中文注释与提示变乱码 | 同上（显式豁免） |
 | `*.sh`、`*.go` 必须 **LF** | CRLF 会让 shebang 变成 `bash\r`，脚本无法执行；`gofmt` 也会改写整文件 | 同上（按字节数比对 `tr -d '\r'`） |
 
-- 入口：`make lint` 首步执行守卫；CI `build` job 第一步执行 `bash scripts/check-encoding.sh`（三个 runner 都跑）。
-- 本轮守卫首次运行即抓出**真实缺陷 7 处**：4 篇 ADR + `workspace-layout.md` + `README.md` 带 BOM，`scripts/dev.sh` 为 CRLF（在 macOS/Linux 上根本起不来）。已全部修复。
+- 入口：`make lint` 首步执行守卫；CI `build` job 第一步执行 `bash scripts/gates/check-encoding.sh`（三个 runner 都跑）。
+- 本轮守卫首次运行即抓出**真实缺陷 7 处**：4 篇 ADR + `workspace-layout.md` + `README.md` 带 BOM，`scripts/dev/dev.sh` 为 CRLF（在 macOS/Linux 上根本起不来）。已全部修复。
 
 ### 11.1.2 发布打包与摘要校验（UC-BLD-05）
 
-`make release VERSION=1.9.0`（或 `python3 scripts/make-release.py --version 1.9.0`）把四平台二进制打成
+`make release VERSION=1.9.0`（或 `python3 scripts/release/make-release.py --version 1.9.0`）把四平台二进制打成
 用户能直接下载的归档，并生成可校验的摘要：
 
 | 归档 | 格式 | 内容 |
@@ -2206,7 +2206,7 @@ gcc/clang）都仍属未验证项（UC-OPS-03、UC-BLD-02 的跨平台运行时�
 另用**独立实现**复核了一遍摘要（PowerShell `Get-FileHash` 对 `checksums.txt` 四行全 `OK`），并把
 `windows-amd64` 归档解压到全新目录直接运行：`-version` 输出 `1.9.0 (windows/amd64, go1.26.12)`、
 `/healthz` 200、`/v1/models` 4 条——说明产物静态链接、不依赖 VC 运行库或 Go 环境（`UC-BLD-03` 的
-"解压即用"部分：无控制台窗口已验（PE 子系统），托盘图标已内嵌（自检证明非默认句柄），**exe 文件图标本轮也进了 PE `.rsrc` 段**（`RT_GROUP_ICON` 1 组 + `RT_ICON` 7 张，`scripts/check-exe-icon.py` 逐字节比对源图，见 §11.1.4），但"长什么样/点了有没有反应"仍属人工，见 R-12）。
+"解压即用"部分：无控制台窗口已验（PE 子系统），托盘图标已内嵌（自检证明非默认句柄），**exe 文件图标本轮也进了 PE `.rsrc` 段**（`RT_GROUP_ICON` 1 组 + `RT_ICON` 7 张，`scripts/gates/check-exe-icon.py` 逐字节比对源图，见 §11.1.4），但"长什么样/点了有没有反应"仍属人工，见 R-12）。
 
 **边界**：归档**未签名、未公证**（Windows 无 Authenticode，macOS 无 codesign/notarization），
 Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B，T-M5-02）；`checksums.txt` 用来让用户
@@ -2220,13 +2220,13 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 | --- | --- | --- |
 | `build/windows/package.ps1` | `-tags desktop -H windowsgui` 构建；exe 图标来自包目录里已提交的 `rsrc_windows_{amd64,arm64}.syso`（`cmd/winres` 生成，`check-winres.py` 保证与 `build/icons/app.ico` 字节一致），`go build` 自动链进 PE `.rsrc`；打包后额外断言 `.rsrc` 节存在（防 syso 被误删后交付空白图标）→ 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
 | `build/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前先结束运行中的实例（`taskkill` 不带 `/F`，发 WM_CLOSE 让程序自己收尾）再关自启；`CloseApplications=force`；版本/架构/源目录/输出目录全由 `/D` 传入 | `check-inno-installer.py --script` 钉住 17 条语义（按用户装 / 目录与旧安装一致 / 卸载前关实例 / 卸载关自启 / 自启默认不勾 / 7.1+ 编译期断言），4 个负向对照证明断言真会报错 |
-| `build/windows/build-installer.ps1` | 定位 ISCC（7.1+ 由 `installer.iss` 的 `#if Ver` 在编译期断言；ISCC.exe 的 FileVersion 官方没填）→ 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
+| `build/windows/build-installer.ps1` | 定位 ISCC（7.1+ 由 `installer.iss` 的 `#if Ver` 在编译期断言；ISCC.exe 的 FileVersion 官方没填）→ 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/gates/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
 | `build/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
-| `scripts/check-dmg-layout.py` | 挂载 DMG 并解析 `.DS_Store`（Bud1 容器 + B 树），断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、图片背景 alias、排列方式 none；同时验 600×400 背景图与 `Applications→/Applications` | 布局字段任何一项不符退 1；解析不了 `.DS_Store` 退 1；非 macOS/挂载失败退 3；`--self-test` 用合成坏样本（坐标跑偏/窗口变宽/背景退回纯色）证明断言会报错 |
-| `scripts/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **4 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
+| `scripts/gates/check-dmg-layout.py` | 挂载 DMG 并解析 `.DS_Store`（Bud1 容器 + B 树），断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、图片背景 alias、排列方式 none；同时验 600×400 背景图与 `Applications→/Applications` | 布局字段任何一项不符退 1；解析不了 `.DS_Store` 退 1；非 macOS/挂载失败退 3；`--self-test` 用合成坏样本（坐标跑偏/窗口变宽/背景退回纯色）证明断言会报错 |
+| `scripts/gates/check-macos-bundle.py` | 校验 `.app` 结构 7 项：骨架 / Info.plist 关键键（含 `CFBundleIconFile`）/ ICNS 魔数+长度自洽+与源文件逐字节一致 / Mach-O 且 `GOOS=darwin`+`CGO_ENABLED=0` / LaunchAgent 模板字段 / `launcher.sh` 等 `/healthz` + `stop` 发 SIGTERM / `快速开始.txt` 不吹没有的菜单栏 | 内置 **4 个负向对照**（砍 `CFBundleIconFile`、图标裁成 1 张、二进制换成文本），每个都必须报红，否则判校验器失效；只验结构，Finder 观感仍属人工 |
 | `deploy/{windows,macos}` | 自启安装/卸载 | 自启配置由二进制 `-print-autostart` 生成，脚本不重复实现；Linux 的 systemd 单元已删除（ADR-0005） |
-| `scripts/check-package-smoke.py` | **开跑前先清 `%TEMP%\\pkg-smoke-*` 里上一轮残留的实例**（脚本被杀时子进程会变孤儿：既占端口，又会把**托盘图标**留在通知区域，让人分不清看到的是哪个程序；清理判据只看 exe 路径前缀，绝不按进程名乱杀）→ 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按「窗口类名 + 子进程 PID」投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
-| `scripts/gen-icons.py` | 用 Pillow 确定性画出 `tray.ico` / `IconTemplate*.png` / `Icon.icns` / 预览图，并把 `.ico` 复制进 `src/internal/desktop/assets/` 供 `go:embed` | 输出后可直接肉眼看 `preview-128.png`；同一份几何定义保证四份产物不漂移 |
+| `scripts/gates/check-package-smoke.py` | **开跑前先清 `%TEMP%\\pkg-smoke-*` 里上一轮残留的实例**（脚本被杀时子进程会变孤儿：既占端口，又会把**托盘图标**留在通知区域，让人分不清看到的是哪个程序；清理判据只看 exe 路径前缀，绝不按进程名乱杀）→ 解压发布 zip → 跑包内 exe → 查 `/healthz` 与 `/console/` → 自启开/关 → 原样执行"启动"脚本 → `-desktop-selftest` → **按「窗口类名 + 子进程 PID」投递 `WM_COMMAND`，验证菜单动作真执行** → 验 plist/Info.plist 可解析、`launcher.sh` 过 `bash -n` | 逐条 OK/FAIL，任一失败退出 1；自检退出码 3 记"跳过"而非失败；`--skip-menu-actions` 可跳过投递实验（找不到窗口站时用），**只支持 Windows 执行**（非 Windows 打印跳过原因并退出 0，便于 CI 无条件调用） |
+| `scripts/build/gen-icons.py` | 用 Pillow 确定性画出 `tray.ico` / `IconTemplate*.png` / `Icon.icns` / 预览图，并把 `.ico` 复制进 `src/internal/desktop/assets/` 供 `go:embed` | 输出后可直接肉眼看 `preview-128.png`；同一份几何定义保证四份产物不漂移 |
 
 `package.ps1` 只能证明"包的结构对"，证明不了"包里的 exe 起得来"——这两件事经常一起被当成"打包通过"。
 `check-package-smoke.py` 就是补这一段的：它跑的是**解压后的产物**，不是 `dist/` 里的中间文件。
@@ -2239,7 +2239,7 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
 2. Windows PowerShell 5.1 读**无 BOM** 的 UTF-8 脚本会按 ANSI 解码，中文注释被打乱后还会连带
    把 here-string 解析坏掉（报的是"Unexpected token"这种完全不相干的错）。所以 `*.ps1` 一律带 BOM
    （与 §11.1.1 的编码策略一致，守卫脚本按扩展名放行）；
-3. 桌面包名必须带 `-desktop`。`scripts/make-release.py` 的 CLI 归档已经占了
+3. 桌面包名必须带 `-desktop`。`scripts/release/make-release.py` 的 CLI 归档已经占了
    `codefree2api-<ver>-windows-amd64.zip`，两个脚本都往 `dist/out` 写，同名时**双方都成功**、
    后跑的静默覆盖前一个——这种错在 CI 里完全看不出来；
 4. **GUI 参数必须真的被 `flag` 解析器接受**。开机自启命令写的是 `exe -desktop`，而 `-desktop`
@@ -2280,7 +2280,7 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
     `stop_process()`：`terminate → kill → taskkill /F /T` 逐级加码，最后**用端口是否释放**判"真收干净"，
     并把它做成断言（`主实例已清理（端口释放）` / `自启载荷实例已清理`）。残留从此是显式红项，
     而不是"看起来是别的东西坏了"。
-11. **就绪预算别写死 15 s**。`scripts/build-matrix.py` 与 `scripts/check-migration.py` 原来都只等 15 s，
+11. **就绪预算别写死 15 s**。`scripts/build/build-matrix.py` 与 `scripts/gates/check-migration.py` 原来都只等 15 s，
     本机够、runner 上不够（刚链接出来的二进制 + 冷缓存 + macOS 首次运行检查）。表现是一条
     `ready:false`，读起来像"产物起不来"。现在默认 60 s，可用 `CODEFREE_WAIT_READY` 再放宽，并且失败时
     打印子进程的退出码与输出尾部——"崩了"和"只是慢"必须能分开。
@@ -2294,7 +2294,7 @@ CI 的 Windows 作业在打包之后立刻调用它（真实跑，断言数随�
     `${VERSION}`——这是"本机能跑 ≠ 目标平台能跑"最便宜的一个例子。
 14. **日志里不要写绝对路径，而且检查要能识破 8.3 短名**。"留档库已就绪"原来把库文件的
     绝对路径写进 `gateway.log`，而日志本身就在数据目录里——目录一搬，旧机器的路径就跟着过去了；
-    `scripts/check-migration.py` 按"数据目录里不该出现旧绝对路径"扫字节，于是 Linux/macOS 上红、
+    `scripts/gates/check-migration.py` 按"数据目录里不该出现旧绝对路径"扫字节，于是 Linux/macOS 上红、
     Windows 上绿：Windows 上进程把临时目录解析成 `CONSTA~1` 短名，长路径的字节扫描扫不到。
     两处都改：① 产品侧只记文件名（`file` 字段），绝对路径会顺带泄露用户名，本来就不该进日志；
     ② 检查侧把路径的长名/短名/两种分隔符都当针，扫不到短名就说明检查自己是瞎的。
@@ -2326,10 +2326,10 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |---|---|---|
 | 生成器 | `src/cmd/winres/main.go` | `.ico` → `RT_ICON` + `RT_GROUP_ICON` 资源树 → `.rsrc` 段 → COFF 目标文件 |
 | 产物 | `src/cmd/server/rsrc_windows_amd64.syso`、`…_arm64.syso` | 按架构分开：COFF 机器类型（`0x8664` / `0xAA64`）与重定位类型（`ADDR32NB` 3 / 2）都不同 |
-| 源图 | `build/icons/app.ico`（16/24/32/48/64/128/256） | 由 `scripts/gen-icons.py` 画；托盘那份 `tray.ico` 不含 256，两者分开 |
+| 源图 | `build/icons/app.ico`（16/24/32/48/64/128/256） | 由 `scripts/build/gen-icons.py` 画；托盘那份 `tray.ico` 不含 256，两者分开 |
 | 单测 | `src/cmd/winres/main_test.go` | 6 例：ICO 解析（含坏输入）、资源树布局、重定位位置与对齐、COFF 头/符号表字段、`-check` 能抓"改了图没重新生成" |
-| 核对 | `scripts/check-exe-icon.py` | **另写一份 PE 解析器**读链接后的 exe，逐张比对 `RT_ICON` 字节与源 `.ico` |
-| CI | `scripts/check-winres.py`（`ci.py` 第 9 步） | 一步两件事：`go run ./cmd/winres -check`（生成物同步）+ exe 内 `.rsrc` 核对 |
+| 核对 | `scripts/gates/check-exe-icon.py` | **另写一份 PE 解析器**读链接后的 exe，逐张比对 `RT_ICON` 字节与源 `.ico` |
+| CI | `scripts/gates/check-winres.py`（`ci.py` 第 9 步） | 一步两件事：`go run ./cmd/winres -check`（生成物同步）+ exe 内 `.rsrc` 核对 |
 
 两个关键点，写在这里是因为它们**错了也不会导致构建失败**：
 
@@ -2364,23 +2364,23 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 5. **平台特有**：
    - Windows：托盘菜单、`-H windowsgui` 无控制台窗口、开机自启（计划任务或"启动"文件夹脚本）、`%APPDATA%` 数据目录、单实例互斥体；
    - macOS：菜单栏、launchd 自启、深浅模式图标、`open` 路径、`~/Library/Application Support` 权限、bundle 签名与 Gatekeeper 首次放行。
-6. **脚本层守卫**：`scripts/check-encoding.sh`（编码/换行）、`scripts/check-traceability.py`（UC 双向
-   闭合与编号规范）、`scripts/check-shell-portability.py`（shell 脚本的 BSD/macOS 可移植性，见 §18.9）、
-   `scripts/build-matrix.py`（四平台产物元数据与本机冒烟）、
-   `scripts/check-package-smoke.py`（发布 zip 解压后真跑），前三个接入 `make lint`/`scripts/ci.py`/
+6. **脚本层守卫**：`scripts/gates/check-encoding.sh`（编码/换行）、`scripts/gates/check-traceability.py`（UC 双向
+   闭合与编号规范）、`scripts/gates/check-shell-portability.py`（shell 脚本的 BSD/macOS 可移植性，见 §18.9）、
+   `scripts/build/build-matrix.py`（四平台产物元数据与本机冒烟）、
+   `scripts/gates/check-package-smoke.py`（发布 zip 解压后真跑），前三个接入 `make lint`/`scripts/ci.py`/
    CI 的 `guard` 作业，最后一个接入 CI 的 Windows 桌面作业；
 7. **注释规范守卫**（`cd src && go test ./internal/docaudit/ -run TestCommentRules`）：R1 文件头、R2 导出符号与结构体字段、R3 常量组、R4 测试函数四条硬规则；守卫自带负向用例（合成源码必须报出 4 处违规），避免"检查器永远通过"。详见《代码注释审计》。
-8. **UC 覆盖报告**（`python scripts/uc-coverage.py --run`，`make uc-coverage`）：把 §15 的 128 条用例逐条标注"自动可跑 / 部分自动化 / 需真凭据 / 需真机 / 需界面 / 依赖未实现功能"，并**真的把可执行的那些跑一遍**，详见 §11.2.1。
+8. **UC 覆盖报告**（`python scripts/ops/uc-coverage.py --run`，`make uc-coverage`）：把 §15 的 128 条用例逐条标注"自动可跑 / 部分自动化 / 需真凭据 / 需真机 / 需界面 / 依赖未实现功能"，并**真的把可执行的那些跑一遍**，详见 §11.2.1。
 
 ### 11.2.1 UC 覆盖报告（T-M4-05）
 
 `go test ./...` 全绿只说明"测试都过了"，不说明 **128 条 UC 里有多少条真被这些测试证明过**。这一层过去是空的：
-用例写在 §15，测试写的是别的断言，两者靠人脑维系。`scripts/uc-coverage.py` 把它变成可审的机器数据：
+用例写在 §15，测试写的是别的断言，两者靠人脑维系。`scripts/ops/uc-coverage.py` 把它变成可审的机器数据：
 
 | 组成 | 文件 | 作用 |
 |---|---|---|
 | 登记表 | `tests/coverage/uc-coverage.json` | 128 条逐条声明归属类别 + 指向的测试函数/脚本 |
-| 校验器 | `scripts/uc-coverage.py` | 闭合校验 + 引用校验 + 真跑（`--run`）+ 生成 Markdown |
+| 校验器 | `scripts/ops/uc-coverage.py` | 闭合校验 + 引用校验 + 真跑（`--run`）+ 生成 Markdown |
 | 报告 | `docs/reports/uc-coverage.md` | 总览、按模块分布、128 条明细、未自动化原因汇总 |
 
 三重校验，缺一条这层就会退化成"文档里写着有测试"：
@@ -2461,7 +2461,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 |  | T-M3-05 | `/setup.ps1`（与 sh 动作集等价） | UC-SET-06 / UC-SET-01 / UC-SET-03 / UC-SET-04 / SR-008-05 | ✅ 关闭（ps1 修 9 处缺陷后全动作集实测 80 断言；与 sh 对拍 31 断言；`parity.py` 归一化比较 TOML/JSON/env/清单/恢复；§8.3） |
 | M4（3–4d） | T-M4-01 | 与原版逐字段对拍 | UC-DIFF-01~04 | 待开发 |
 |  | T-M4-02 | `make build/build-all` + `make matrix`（四平台产物元数据与本机冒烟） | UC-BLD-01, UC-BLD-02 | 联调（四产物构建/元数据/格式已实测，宿主冒烟通过；跨平台运行时与 `-race` 待目标平台） |
-|  | T-M4-03 | 双平台数据迁移 + 覆盖升级（`scripts/check-migration.py`） | UC-MIG-01~03 | 联调（11 项同机异路径+换二进制检查全通过，§19；真实 macOS 双向与 ACL 待目标平台） |
+|  | T-M4-03 | 双平台数据迁移 + 覆盖升级（`scripts/gates/check-migration.py`） | UC-MIG-01~03 | 联调（11 项同机异路径+换二进制检查全通过，§19；真实 macOS 双向与 ACL 待目标平台） |
 |  | T-M4-04 | 产物矩阵 + checksums + CI 矩阵（`make release`、`.github/workflows/ci.yml` 七作业） | UC-BLD-02/04/05 | ✅ 关闭（§11.1/§11.1.2：四归档 + `checksums.txt` 三重校验 + 解压即用；CI 七作业；v1.19 起 `desktop_stub` 已落地，本行原先的保留条件消失） |
 |  | T-M4-05 | UC 覆盖报告：128 条逐条归属 + 可执行检查真跑 + 双平台归一化对拍 | UC-DIFF-06 | 联调（§11.2.1：单平台 **107/107 可执行检查通过**，128 条全部登记、`blocked` 清零；v1.31 补上采集/相减两段流水线，见 §18.9。`UC-DIFF-01~03` 仍需真实凭据与 mitmproxy） |
 | M5（4–5d） | T-M5-01 | macOS 菜单栏 + bundle + DMG | UC-MAC-01~07 | 验收（§9.3/§11.1.3：`.app`/DMG/`stop`/LaunchAgent 模板与 macOS CI 出包均已跑；**菜单栏（AppKit）已实现**并在 macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项；剩余为真机人眼四项） |
@@ -2488,9 +2488,9 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-09 | 两平台路径/编码差异（大小写敏感、GBK 控制台、长路径） | 文件/日志异常 | 路径一律走 `filepath` 且支持 `\\?\` 长路径；日志固定 UTF-8；控制台输出避免依赖代码页 | 已缓解 |
 | R-10 | Windows 命名互斥体跨会话（`Global\` 需权限） | 单实例失效 | 默认用 `Local\` 作用域；仅当配置为跨用户单实例时用 `Global\` 并处理权限失败 | 已缓解 |
 | R-11 | 法律/授权 | — | 仅分析自有授权账号，遵循上游服务条款；网关不提供破解或绕过付费能力 | — |
-| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
+| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份产物）、`build/windows/package.ps1`、`build/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`UC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 产物真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
 | R-13 | ~~库结构没有按 `user_version` 递增的迁移函数~~ | — | **已撤销（v1.19）：这条判断本身是错的**。`internal/store/schema.go` 一直有 `schema_migrations` 表 + `migrations []string` 顺序迁移 + 事务化 `migrate()` + "版本超前则拒绝启动"；本轮补了 `TestMigrateForwardAppliesNewVersion`（注入 v2 迁移：加列、保数据、二次启动不重跑）与 `TestMigrateFailureRollsBack`（坏 SQL 整体回滚、版本不前进、不留半截列），并把 `currentSchemaVersion` 从 `const` 改成 `var` **仅供测试注入**（生产代码只读，注释里写明）。教训：写风险清单前要先读代码，否则会把"我没看到"写成"不存在"，让真正该做的事被一条假风险挡住。 | **已关闭（v1.19，原判断有误）** |
-| R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包产物冒烟（`scripts/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面外壳的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面外壳，已按无界面方式运行" | **已关闭（v1.20）** |
+| R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包产物冒烟（`scripts/gates/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面外壳的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面外壳，已按无界面方式运行" | **已关闭（v1.20）** |
 | R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_UC_WIN_01` 守住契约 | **已关闭（v1.20）** |
 | R-16 | **授权文件里的过期时间单位与原版不同**：原版 `codefree-auth.json` 的 `access_token_expires_at` / `refresh_token_expires_at` 是 **Unix 毫秒整数**（如 `1796893570952`），我们最初按 Go 的 `time.Time`（RFC3339 字符串）读写。两边共用同一个 `data` 目录时，原版读到我们的字符串会解析失败并判"未授权"，我们读到原版的整数会当成零值 `1970-01-01` 瞬间过期——**表现为"刚登录完就过期"，且两边互相覆盖** | 与原版交替启动时反复掉登录态；用户被迫每次重新登录 | 改 `internal/auth/store.go`：**写出用 Unix 毫秒**（与原版逐字节同形），读取**同时接受**毫秒整数、秒整数、RFC3339 字符串（历史文件不废）；`MarshalJSON` 输出裸整数。`store_interop_test.go` 用原版真实值 `1796893570952` ↔ `2026-12-10T09:06:10.952Z` 双向断言 | **已关闭（v1.21）** |
 | R-17 | **数据目录与配置文件的定位假设与原版不同**：我们按"用户数据目录"（`%LOCALAPPDATA%`）读写，原版是**可执行文件同目录**（绿色解压即用）。用户把我们的 exe 放进原版的文件夹、或把文件夹整体搬到 U 盘/另一台机器时，程序会去用户目录找配置与库，**看不到就在身边的 `config.json`/`data`**，表现为"配置改了不生效""日志和历史记录全空" | 便携使用（U 盘、覆盖升级、多份并存）直接失效；用户以为是"配置丢了" | 改为**三级**定位：① 显式 `-data-dir` ② 用户数据目录 ③ **exe 同目录 `<exe>\\data`**（存在才用）；配置缺失时同样探测 `<exe>\\config.yaml` 并在启动日志写明「配置文件取自可执行文件同目录：…」。`internal/platform/datadir_test.go` 用可替换的 `userDataDir`/`exeDirOf`/`isDir` 三道缝覆盖"用户目录可用/不可用/两处都没有（`ErrNoDataDir`）" | **已关闭（v1.21）** |
@@ -2907,7 +2907,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 单测覆盖目标：转换层 ≥90%（对拍表）；命令 `make test`（-race）+ `make lint`（vet+staticcheck）为 CI 门禁。
 ### 15.12 平台集成与跨平台构建用例（UC-WIN / UC-OPS / UC-BLD / UC-MIG / UC-SET / UC-AUT / UC-STO / UC-UI）
 
-> §15.1~15.11 为协议与功能基线（94 条，v1.14 实测复核：10+13+9+12+12+11+6+7+7+7）；本节为平台集成、构建打包、迁移、鉴权与统计补充用例（34 条）。全库 UC 合计 **128 条**，机器校验见 `scripts/check-traceability.py`。
+> §15.1~15.11 为协议与功能基线（94 条，v1.14 实测复核：10+13+9+12+12+11+6+7+7+7）；本节为平台集成、构建打包、迁移、鉴权与统计补充用例（34 条）。全库 UC 合计 **128 条**，机器校验见 `scripts/gates/check-traceability.py`。
 > 除标注 **[Win]** / **[mac]** 外，**每条须在两平台各执行一次**（SR-019-01）；归一化对拍规则见 §11.2-3。
 
 **安装器等价性**
@@ -3543,7 +3543,7 @@ harness 细节（32 个用例怎么加、白名单怎么写、比较规则）见
 都不会让测试变红，只会让人对着同一行问"到底测哪个"。因此新增守卫：
 
 ```bash
-python3 scripts/check-traceability.py    # make trace-check，已并入 make lint
+python3 scripts/gates/check-traceability.py    # make trace-check，已并入 make lint
 ```
 
 它做三件事：UC 双向闭合（§15 定义的每一条都被 RTM 引用、RTM 引用的每一条都有定义，
@@ -3578,11 +3578,11 @@ v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口
 
 | 段 | 命令 | 产物 | 缺口时怎么办 |
 |---|---|---|---|
-| 采集（Windows） | `python3 scripts/uc-coverage.py --run --json dist/report/parity/uc-windows.json` | 逐条 UC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
+| 采集（Windows） | `python3 scripts/ops/uc-coverage.py --run --json dist/report/parity/uc-windows.json` | 逐条 UC 的 `pass/fail/skip` | 单条跑不起来记 `ok=null` + 原因，不冒充通过 |
 | 采集（macOS） | 同上，CI 的 `coverage-macos` 作业 | `uc-macos.json` | 同上 |
-| 相减 | `python3 scripts/check-platform-parity.py --dir dist/report/parity --write docs/reports/platform-parity.md` | 《双平台一致性对拍》 | 少于两份快照退出码 **3**（"本机验不了"），门禁记跳过 |
+| 相减 | `python3 scripts/gates/check-platform-parity.py --dir dist/report/parity --write docs/reports/platform-parity.md` | 《双平台一致性对拍》 | 少于两份快照退出码 **3**（"本机验不了"），门禁记跳过 |
 
-除 UC 结果，还要比**响应本身**：`scripts/probe-platform.py` 在每台 runner 上用同一个二进制、
+除 UC 结果，还要比**响应本身**：`scripts/ops/probe-platform.py` 在每台 runner 上用同一个二进制、
 同一份临时数据目录起一次服务，跑 `tests/diff/probe.py` 的 32 例矩阵，产出
 `probe-<平台>.json`；`check-platform-parity.py` 用 §18.3 里那套 `compare_case`（**同一份实现，
 不另写一套归一化**）比：状态码、媒体类型、响应体类别、JSON 键集合，外加
@@ -3630,14 +3630,14 @@ arm64 runner 上通过**（`arch -x86_64`，Rosetta 2），与原生 darwin/arm6
 | 设置用例 `UC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
 | 同上（安装器侧） | `cp -p -- "$target" "$backup"` 在 macOS 上被当成非法选项 | 去掉 `--`（路径都是绝对路径，不会以 `-` 开头） |
 | `UC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
-| 设置用例仍报「mock 网关未启动」，`gw.log` 一个字都没有 | `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn()` 做反向 DNS；这台 runner 的反向解析被黑洞，进程卡在 bind 里既不写端口文件也不打印（Windows/Linux 上秒过） | 自建 `LoopbackHTTPServer` 覆盖 `server_bind`，跳过 `getfqdn`；`scripts/check-soak.py` 的假上游同样处理 |
+| 设置用例仍报「mock 网关未启动」，`gw.log` 一个字都没有 | `http.server.HTTPServer.server_bind` 会调 `socket.getfqdn()` 做反向 DNS；这台 runner 的反向解析被黑洞，进程卡在 bind 里既不写端口文件也不打印（Windows/Linux 上秒过） | 自建 `LoopbackHTTPServer` 覆盖 `server_bind`，跳过 `getfqdn`；`scripts/gates/check-soak.py` 的假上游同样处理 |
 | 设置用例改完仍红，报 `port_file…: unbound variable` | `echo "…（port-file=$port_file）…"`：变量名后面紧跟全角括号，**macOS 的 bash 3.2 把 UTF-8 高位字节算进变量名**（Git Bash 的 bash 5 不算） | 统一写成 `${port_file}`；同类写法在 `setup.sh` 里还有 4 处，一并改掉 |
 
 这四处的共同点：**检查本身是"机器无关"的写法，但只在一种机器上被执行过**。所以
 
 - `uc-coverage.py --run` 现在会把每条失败的最后 6 行输出压成一行摘要（原先只列 ID，
   CI 日志里只能靠猜；只留"最后一行"又被 bash 的 `Terminated: 15` 作业通知顶掉过一次）；
-- 新增 `scripts/check-shell-portability.py`，把这三类静态钉住：**变量紧跟非 ASCII**、
+- 新增 `scripts/gates/check-shell-portability.py`，把这三类静态钉住：**变量紧跟非 ASCII**、
   `stat -c`（GNU）、`cp -p --`（GNU）、`readlink -f`、`sed -i '…'`。它自带负向对照
   （`--self-test` 的坏样本必须被报出来），接入 `scripts/ci.py` 与 CI 的 `guard` 作业；
   确实需要 GNU 写法的地方用行尾 `# noqa: shell-portability` 显式豁免（`run.sh` 的
@@ -3656,7 +3656,7 @@ v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一�
 |---|---|---|
 | 启动横幅 | `printBanner` 内 `cfg.ExposedToNetwork()` + `desktop.FirewallAdvice(port)` | `go test ./cmd/server -run Banner`（非回环出现、回环不出现） |
 | 安装脚本/文档 | `codefree2api-server -print-firewall-command -listen-addr 0.0.0.0:7864` | `go test ./cmd/server -run Firewall`（端口优先级、非法输入非零退出） |
-| CI 门禁 | `python scripts/check-firewall.py --bin <本机产物>` | 真建规则 → 回读 7 项 → 删净 |
+| CI 门禁 | `python scripts/gates/check-firewall.py --bin <本机产物>` | 真建规则 → 回读 7 项 → 删净 |
 
 命令生成放在 `src/internal/desktop/firewall.go`（纯文本生成，不 import `internal/platform`，
 不违反 §14.2），两个交付平台各一条，**都带来源限制**：
@@ -3668,7 +3668,7 @@ v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一�
 > Linux 的 `ufw` 那一条已随 Linux 支持一并删除（ADR-0005）：一条没人执行过、也没人回读过
 > 的命令，留在 `-print-firewall-command` 里就是在暗示"Linux 可用"。
 
-`scripts/check-firewall.py` 只执行 `-print-firewall-command` **打印出来的那一行**，不另写一份
+`scripts/gates/check-firewall.py` 只执行 `-print-firewall-command` **打印出来的那一行**，不另写一份
 命令——验的是"用户会复制的东西"。7 项回读断言（`Direction=Inbound`、`Action=Allow`、
 `Enabled=True`、`Protocol=TCP`、`LocalPort`、`RemoteAddress=LocalSubnet`、`Profile=Private`）
 加 2 项负向对照（建之前查不到同名规则；删之后查不到）。退出码 3 = 本机验不了（非 Windows 或
@@ -3699,7 +3699,7 @@ macOS 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewal
 
 上一轮 RTM 给 SR-010-02 的结论是「清理与级联单测通过；跨重启清理由
 `TestRestartCleanupDropsExpired` 实测；**长期运行仍未验**」。这里的"长期"没法靠 CI 等一周，
-但可以拆成三件**今天就能判**的事（`scripts/check-soak.py`）：
+但可以拆成三件**今天就能判**的事（`scripts/gates/check-soak.py`）：
 
 | 判据 | 做法 | 不成立时的样子 |
 |---|---|---|
@@ -3763,7 +3763,7 @@ build（三平台矩阵）──► 各自 --export dist/stage/migration/fixture
 
 ## 19. 数据迁移与覆盖升级实测（T-M4-03 / UC-MIG-01、UC-MIG-02、UC-MIG-03）
 
-> 入口：`python3 scripts/check-migration.py --bin <网关二进制>`（Windows 无 `make` 时直接用这条命令；
+> 入口：`python3 scripts/gates/check-migration.py --bin <网关二进制>`（Windows 无 `make` 时直接用这条命令；
 > 有 `make` 时 `make migrate-test`）。脚本产物：`dist/report/migration-check.json`。
 
 ### 19.1 要防的两类事故

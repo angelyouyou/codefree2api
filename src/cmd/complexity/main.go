@@ -5,7 +5,7 @@
 // "NBNC（非空、非注释行）"，而本项目要的正是这组口径组合。口径写在这里，
 // 任何人 `go run ./cmd/complexity` 都能复现同一组数字。
 //
-// 口径定义（与 scripts/check-complexity.py 的说明一致）：
+// 口径定义（与 scripts/gates/check-complexity.py 的说明一致）：
 //
 //   - 圈复杂度：函数体基线 1，加上 if、for、range、每个非 default 的 case 分支、
 //     每个非 default 的 select 分支、每个 && 与 ||。命中即 +1，不做嵌套加权。
