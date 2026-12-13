@@ -1644,6 +1644,10 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
     移除后先 `cf_macos_pump(0.5)` 转半秒运行循环，等主线程收尾事务做完再读，避免把时序问题
     记成功能问题。失败时 `cf_macos_status_item_probe` 会把 `state/button/window/windowVisible/
     windowClass` 原样打出来——上一次只报 "FAIL"，看不出到底哪一步不对，白跑一轮 CI。
+    修完之后的 runner 实测把这件事钉死了：在栏里时
+    `state=3 windowVisible=1 windowClass=NSStatusBarWindow isVisibleProperty=1`，
+    `removeStatusItem:` 之后 `state=2 windowVisible=0 … isVisibleProperty=1`——**窗口真的不可见了，
+    而 `isVisible` 这个属性照样是 1**。这就是"判据必须落在系统侧事实上"的直接证据。
 12. **`CGO_ENABLED=0 go build …` 只作用于那一条命令；同一段脚本里下一行的 `go test` 会退回宿主默认值**。
     macOS runner 的 `CGO_ENABLED` 默认是 **1**，于是"desktop 构建与单测"那一步里的
     `go test -tags desktop ./cmd/server` 编出的是**真 AppKit**，而 `lifecycle_test` 是从普通
@@ -1654,6 +1658,14 @@ CGO 的取值由**宿主平台**决定，不由模式决定：macOS 上一律 `1
     「macOS 菜单栏构建」与「`-desktop-selftest`」两步在真主线程上单独验；② `macMenuBar.Run`
     开头查 `cf_macos_is_main_thread()`，不是主线程就打印一句并返回（`cf_macos_run` 里再兜一次），
     把"用错线程"从 abort 降级成"没有菜单栏、服务继续跑"。
+13. **本机联调时别把网关当"工具会话的子进程"起**。把 `codefree2api-server.exe` 挂在
+    PowerShell/终端会话下（`Start-Process`、`& exe`、后台作业都算）时，Windows 的作业对象
+    会在宿主退出时**级联终止**整棵进程树。实测：宿主（DeepSeek Harness）重启后，7897 那台实例
+    直接消失，而 `gateway.log` 里**没有**"服务已停止"——因为没有优雅关闭，是硬杀；紧接着
+    上游客户端就报 `Connection error`（连 TCP 都建不起来）。判据很好用：**日志里没有停止行
+    就是被杀了，不是自己退的**。脱离办法：用 WMI 创建进程
+    （`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`），父进程变成 `WmiPrvSE.exe`，
+    与宿主进程树无关；`schtasks` 更稳但在受管机器上常 `Access is denied`（本机实测就是）。
 
 **CI 增量（已落地）**：`desktop` job 内新增两步，均 `if: runner.os == 'macOS'`：
 「macOS 菜单栏构建（CGO + AppKit）」（`CGO_ENABLED=1 go build` + `CGO_ENABLED=1 go vet`）与
