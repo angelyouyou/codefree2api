@@ -522,9 +522,11 @@ jobs:
           Start-Process -FilePath $exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/NOICONS","/DIR=$dir" -Wait
           $iscc = Join-Path $dir "ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "安装后找不到 $iscc" }
+          # ISCC.exe 的 FileVersion 资源官方没填（7.1.1 读出来是 0.0.0.0），不能当判据：
+          # 版本由 installer.iss 的 `#if Ver < EncodeVer(7, 1, 0)` 在编译期断言，
+          # 而"装的是不是 7.1.1"由上面钉死的 SHA-256 保证（14,336,568 B 的官方 x64 安装器）。
           $ver = (Get-Item $iscc).VersionInfo.FileVersion
-          if (-not $ver.StartsWith("7.1.")) { throw "ISCC 版本不是 7.1.x：$ver" }
-          Write-Host "ISCC $ver OK"
+          Write-Host "ISCC 已就位：$iscc（FileVersion=$ver；版本以编译期 #if Ver 为准）"
 
       # setup.exe 与 zip 是两种交付物：zip 是绿色版，setup.exe 是"下载 → 双击 → 下一步"。
       # 编译完由 build-installer.ps1 回读 PE 头并写 .sha256。

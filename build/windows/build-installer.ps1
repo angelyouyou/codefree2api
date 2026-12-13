@@ -7,7 +7,8 @@
 #      绿色版 zip 的构建不受影响（开发机 macOS/Linux 也能继续打 zip）。
 #
 # 它做的事（每一步都回读，不信任"命令没报错"）：
-#   1) 找 ISCC.exe 并**断言版本是 7.1.x**——6.x 也能编，但用户要求的是 7.1；
+#   1) 找 ISCC.exe（版本由 installer.iss 的 `#if Ver` 在编译期断言 7.1+；ISCC.exe 的
+#      FileVersion 资源官方没填，读出是 0.0.0.0，不能作为判据）；
 #   2) 确认源码目录里确有安装包要带的文件；
 #   3) 调 ISCC 编译 build/windows/installer.iss（版本/架构/源目录/输出目录全部由 /D 传入）；
 #   4) 回读 setup.exe：存在、MZ 头、文件版本信息里有产品名、算 sha256 写 .sha256。
@@ -68,12 +69,10 @@ function Find-ISCC([string]$Hint) {
 }
 
 $iscc = Find-ISCC $InnoSetupDir
+# ISCC.exe 的 FileVersion 资源官方没填（实测 7.1.1 读出来是 0.0.0.0），版本只能交给
+# installer.iss 里的 `#if Ver < EncodeVer(7, 1, 0)` 在编译期断言；这里只把它打出来留痕。
 $isccVersion = (Get-Item $iscc).VersionInfo.FileVersion
-Write-Step "ISCC: $iscc（$isccVersion）"
-# 用户要求 7.1：6.x 编出来的包能装，但没有 7.1 的路径/安全修正，不能拿"编过了"冒充"7.1 编的"。
-if (-not $isccVersion.StartsWith("7.1.")) {
-    throw "Inno Setup 版本不符：期望 7.1.x，实际 $isccVersion（$iscc）。请安装 7.1.x 或升级后重试。"
-}
+Write-Host "ISCC：$iscc（FileVersion=$isccVersion，以 installer.iss 的 #if Ver 为准）"
 
 # 2) 源码目录：package.ps1 的暂存目录。少一个文件就说明打包链路没跑对，别让 ISCC 报一句
 #    "无法读取文件"了事。
@@ -90,7 +89,7 @@ Write-Step "源码目录：$SourceDir"
 # 3) 编译。/Qp 打印进度但不弹交互；参数用数组传，避免路径带空格时被拆开。
 New-Item -ItemType Directory -Path $OutPath -Force | Out-Null
 if (Test-Path $SetupPath) { Remove-Item $SetupPath -Force }
-Write-Step "编译安装包（Inno Setup $isccVersion）"
+Write-Step "编译安装包（Inno Setup 7.1+，版本由 #if Ver 断言）"
 $isccArgs = @(
     "/Qp",
     "/DAppVersion=$Version",

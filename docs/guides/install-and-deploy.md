@@ -105,9 +105,14 @@
 python scripts/check-inno-installer.py --exe dist/out/codefree2api-1.9.0-windows-amd64-desktop-setup.exe
 ```
 
-`build-installer.ps1` 会断言 `ISCC.exe` 的版本是 7.1.x、回读 setup.exe 的 PE 头并写 `.sha256`；
+`build-installer.ps1` 调 ISCC 编译（`installer.iss` 用 `#if Ver` 在编译期断言 ≥7.1；`ISCC.exe` 的
+FileVersion 资源官方没填，读出来是 0.0.0.0，不能当判据）、回读 setup.exe 的 PE 头并写 `.sha256`；
 `check-inno-installer.py` 在 Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载
 并确认数据目录没被动过（非 Windows 只跑 `--script` 静态语义）。
+
+已在 Windows 11 + Inno Setup 7.1.1 实机验证过：编译出 6.3 MB 的 setup.exe，静默装到临时目录后
+四个文件、开始菜单快捷方式、卸载项（名称/位置/版本）全对，静默卸载后目录、快捷方式、注册表键
+全消失而 `%APPDATA%\codefree2api` 原样保留。
 
 ### 2.1.1 从旧的 PowerShell 安装迁移（该路径已废弃）
 

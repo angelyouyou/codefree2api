@@ -234,7 +234,7 @@ def build_steps(args, go, bash, py):
     # 一改就变味的东西，静态钉住；真编译与真装真卸只在 Windows 上做（见后面的 inno-* 步骤）。
     add(Step("inno-script-selftest", "安装包脚本语义自检（坏样本必须被报出来）",
              [py, "scripts/check-inno-installer.py", "--self-test"]))
-    add(Step("inno-script", "安装包脚本语义（按用户装 / 目录一致 / 卸载关自启 / 7.1.x）",
+    add(Step("inno-script", "安装包脚本语义（按用户装 / 目录一致 / 卸载关自启 / 7.1+ 编译期断言）",
              [py, "scripts/check-inno-installer.py", "--script"]))
     add(
         Step(

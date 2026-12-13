@@ -7,7 +7,7 @@
 
   * **静态（任意平台）**：把 `installer.iss` 与 `build-installer.ps1` 里那些"一改就变味"
     的语义钉住——按用户装（不要管理员）、沿用旧安装的同一目录（升级/迁移不搬家）、卸载前关自启、
-    自启默认不勾、版本/源目录由参数传入、编译器必须是 7.1.x。`--self-test` 用三类坏样本
+    自启默认不勾、版本/源目录由参数传入、编译期断言编译器 7.1+。`--self-test` 用四类坏样本
     证明这些断言真的会报错。
   * **端到端（仅 Windows）**：把 setup.exe 静默装到临时目录，逐项查文件/开始菜单/卸载项，
     再静默卸载并确认目录、快捷方式、注册表键都不在了，而 `%APPDATA%\\codefree2api`
@@ -49,13 +49,13 @@ SCRIPT_RULES = [
     ("INNO-10", "自启默认不勾选", 'Flags: unchecked', "[Tasks] 的 autostart 默认会被勾上"),
     ("INNO-11", "产物名可识别", "OutputBaseFilename=codefree2api-{#AppVersion}-windows-{#Arch}-desktop-setup", "OutputBaseFilename 不是 codefree2api-<ver>-windows-<arch>-desktop-setup"),
     ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
+    ("INNO-20", "编译器版本守卫（7.1+）", "#if Ver < EncodeVer(7, 1, 0)", "installer.iss 没有 7.1+ 的编译期版本守卫"),
 ]
 
 # INNO-10 要更精确：只认 autostart 那一行的 unchecked，别的任务也有 unchecked 不算。
 AUTOSTART_LINE = 'Name: "autostart"; Description: "开机自动启动（登录后在通知区域运行）"; GroupDescription: "附加任务："; Flags: unchecked'
 
 PS1_RULES = [
-    ("INNO-20", "编译器版本必须是 7.1.x", "StartsWith(\"7.1.\")", "build-installer.ps1 没有断言 ISCC 7.1.x"),
     ("INNO-21", "版本由参数传入", "/DAppVersion=$Version", "没有把版本传给 ISCC"),
     ("INNO-22", "源目录由参数传入", "/DSourceDir=$SourceDir", "没有把源目录传给 ISCC"),
     ("INNO-23", "回读产物 PE 头", "0x4D", "没有回读 setup.exe 的 MZ 头"),
@@ -91,7 +91,7 @@ def self_test(iss_text, ps1_text):
         ("把管理员要求打开", iss_text.replace("PrivilegesRequired=lowest", "PrivilegesRequired=admin"), ps1_text, "INNO-02"),
         ("卸载前不关自启", iss_text.replace('Parameters: "-apply-autostart off"', 'Parameters: "-apply-autostart on"'), ps1_text, "INNO-09"),
         ("自启默认勾选", iss_text.replace(AUTOSTART_LINE, AUTOSTART_LINE.replace("; Flags: unchecked", "")), ps1_text, "INNO-10"),
-        ("编译器版本不钉", iss_text, ps1_text.replace('StartsWith("7.1.")', 'StartsWith("6.")'), "INNO-20"),
+        ("编译器版本不钉", iss_text.replace("#if Ver < EncodeVer(7, 1, 0)", "#if Ver < EncodeVer(6, 3, 0)"), ps1_text, "INNO-20"),
     ]
     bad = []
     for name, bad_iss, bad_ps1, want_id in cases:
@@ -292,7 +292,7 @@ def main():
             for rule_id, desc, message in fails:
                 print("  [%s] %s：%s" % (rule_id, desc, message))
             return 1
-        print("✓ 安装包脚本语义通过（%d 条规则：按用户装、目录一致、卸载关自启、自启默认不勾、版本/路径参数化、7.1.x 断言）"
+        print("✓ 安装包脚本语义通过（%d 条规则：按用户装、目录一致、卸载关自启、自启默认不勾、版本/路径参数化、7.1+ 编译期断言）"
               % (len(SCRIPT_RULES) + len(PS1_RULES)))
         return 0
 

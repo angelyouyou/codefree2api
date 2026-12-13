@@ -1,8 +1,8 @@
 ; installer.iss —— Windows 桌面版安装包（Inno Setup 7.1）。
 ;
 ; 为什么要有这个文件：zip 是"绿色版"，双击 exe 就能用，但用户装完在"设置 → 应用"里
-; 找不到它、开始菜单也没有入口；install.ps1 能补上这些，却要求用户先解压再开 PowerShell。
-; 安装包把"下载 → 双击 → 下一步"变成一条路，同时保持 install.ps1 的语义：
+; 找不到它、开始菜单也没有入口。旧的 PowerShell 安装（install.ps1，已废弃）能补上这些，
+; 却要求用户先解压再开窗口。安装包把"下载 → 双击 → 下一步"变成一条路，语义与它一致：
 ;   * 按当前用户安装到 %LOCALAPPDATA%\Programs\codefree2api（不要管理员）；
 ;   * 开始菜单建快捷方式，卸载项由安装器自己登记（"设置 → 应用"可见）；
 ;   * 卸载默认**不删数据**（授权、留档、日志在 %APPDATA%\codefree2api）；
@@ -13,8 +13,8 @@
 ;     /DSourceDir=<仓库>\dist\stage\win-package-amd64 /DOutputDir=<仓库>\dist\out \
 ;     build\windows\installer.iss
 ;
-; 编译器版本必须 7.1.x：build-installer.ps1 会先断言 ISCC 的 FileVersion，
-; 不匹配直接报错——用 6.x 编出来的包也能装，但 7.1 的路径/安全修正就悄悄没了。
+; 编译器版本必须 7.1+：下面的 #if Ver 在编译期断言（ISCC.exe 的 FileVersion 资源官方
+; 没填，用 PowerShell 读出是 0.0.0.0；CI 另外用 SHA-256 钉死 7.1.1 的官方安装器）。
 
 #ifndef AppVersion
   #define AppVersion "dev"
@@ -27,6 +27,12 @@
 #endif
 #ifndef OutputDir
   #define OutputDir "..\..\dist\out"
+#endif
+
+; 编译器版本守卫：Ver 是 ISPP 内置的编译器版本数值，EncodeVer 把它编码成可比较的整数。
+; 6.x 也能编出可安装的包，但 v1.31.4 交付的是 7.1 的安装器，版本不符时当场失败而不是悄悄降级。
+#if Ver < EncodeVer(7, 1, 0)
+  #error 需要 Inno Setup 7.1 或更高版本
 #endif
 
 [Setup]
