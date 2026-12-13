@@ -45,6 +45,21 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find . \( -type d \( "${prune_args[@]}" \) \) -prune -o -type f \( "${name_args[@]}" \) -print0)
 
+# 1b) *.ps1 的 BOM 不是"可选"：Windows PowerShell 5.1 没有 BOM 就按 ANSI(cp936) 解码，
+#     含中文注释的脚本会乱码到"引号/大括号被吃掉"，报 "Missing closing '}'"。
+#     本轮就真踩了：批量改路径时用 Python 重写 package.ps1，BOM 被静默丢掉，本机全绿、
+#     Windows 上 UC-BLD-03/UC-WIN-02 连片红。判据：含非 ASCII 字节就必须带 BOM。
+while IFS= read -r -d '' f; do
+  if [ "$(head -c 3 "$f" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
+    continue
+  fi
+  nonascii=$(LC_ALL=C tr -d '\000-\177' < "$f" | wc -c | tr -d ' ')
+  if [ "$nonascii" != "0" ]; then
+    echo "BOM 缺失（含非 ASCII 的 *.ps1 必须带 BOM）：${f#./}" >&2
+    fail=1
+  fi
+done < <(find . \( -type d \( "${prune_args[@]}" \) \) -prune -o -type f -name '*.ps1' -print0)
+
 # 2) CRLF：针对 shell / Go / Python 源码（PowerShell 脚本允许 CRLF；*.py 带 shebang，CRLF 会让它无法直接执行）
 #    用字节数比较判断，避免 grep 在 CR/二进制文件上的平台差异。
 while IFS= read -r -d '' f; do
@@ -60,7 +75,7 @@ if [ "$fail" -ne 0 ]; then
   cat >&2 <<'EOF'
 
 编码守卫失败。修复方式：
-  - BOM：用编辑器另存为 "UTF-8（无 BOM）"，或
+  - BOM：用编辑器另存为 "UTF-8（无 BOM）"（*.ps1 相反：要带 BOM），或
          PowerShell: [IO.File]::WriteAllText($p, (Get-Content -Raw $p), (New-Object Text.UTF8Encoding($false)))
   - CRLF：git config core.autocrlf false 后重新检出，或 dos2unix <file>
 EOF
