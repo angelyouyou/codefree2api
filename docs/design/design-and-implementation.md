@@ -3539,6 +3539,22 @@ v1.31 把它拆成三段，每段都有"这台机器验不了"时的诚实出口
 这是设计如此，不是漏跑。真正的相减发生在 CI 的 `parity` 作业（`needs: build, coverage,
 coverage-macos`，三平台 probe 快照 + 两份 UC 快照相减，报告作为 `platform-parity` 产物上传）。
 
+#### 第一次在 macOS 上跑，红出来的是**测试自己**的三个可移植性缺陷（v1.31.1）
+
+第一次接上 `coverage-macos` 作业时，macOS 侧 9 条 UC 失败（`UC-SET-01..06`、`UC-UI-03/04/05`）。
+逐条查下去，没有一条是产品缺陷，全是"只在 Windows 上跑过"留下的假设：
+
+| 症状 | 真实原因 | 修法 |
+|---|---|---|
+| `go test ./cmd/server -run Firewall` 在 macOS 红 5 例：`输出含占位符` | 占位符判据写成"出现 `<` 就算"，而 macOS 的 pf 命令用 heredoc（`<<'EOF'`）装锚点 | 先去掉 `<<` 再查剩余 `<`；同时把同一条判据补进 `FirewallAdviceFor` 的三平台单测，Windows 上也能提前拦住 |
+| 设置用例 `UC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
+| 同上（安装器侧） | `cp -p -- "$target" "$backup"` 在 macOS 上被当成非法选项 | 去掉 `--`（路径都是绝对路径，不会以 `-` 开头） |
+| `UC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
+
+这三处的共同点：**检查本身是"机器无关"的写法，但只在一种机器上被执行过**。所以
+`uc-coverage.py --run` 现在会把每条失败的最后一行的摘要一起打印（原先只列 ID，CI 日志里
+只能靠猜）。
+
 ### 18.10 防火墙入站规则的"命令即真相"（IR-015 / UC-SEC-04 / A-34，v1.31）
 
 UC-SEC-04 的验收口径是「绑定 `0.0.0.0` 时功能可用但**告警提示**；文档明示需防火墙/反代」。

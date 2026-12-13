@@ -56,6 +56,13 @@ func TestFirewallAdvice_UC_SEC_04(t *testing.T) {
 					t.Fatalf("命令里出现了危险写法 %q：\n%s", bad, advice.Command)
 				}
 			}
+			// 用户会原样粘贴，所以不能留「示例」占位符。注意 `<` 不能一概禁：macOS 的
+			// heredoc（`<<'EOF'`）本身就有 `<<`——那条误判曾在 macOS runner 上把三平台的
+			// 打印路径测试打成红。先去掉 `<<` 再查剩余的 `<`。
+			squeezed := strings.ReplaceAll(advice.Command, "<<", "")
+			if strings.Contains(squeezed, "<") || strings.Contains(advice.Command, "…") {
+				t.Fatalf("%s 命令含占位符，用户照抄会失败：\n%s", tc.goos, advice.Command)
+			}
 		})
 	}
 }

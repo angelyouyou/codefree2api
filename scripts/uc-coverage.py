@@ -425,6 +425,10 @@ def main():
         print(f"  结果：通过 {passed}，失败 {len(failed)}，环境跳过 {len(skipped)}")
         if failed:
             print("  失败：" + "、".join(sorted(failed)))
+            # 只列 ID 等于让下一个人去猜。把每条失败的最后一行输出带上：CI 日志里
+            # 一眼能看出是断言红了、还是环境缺东西。
+            for uid in sorted(failed):
+                print(f"    · {uid}：{results[uid][1]}")
         if skipped:
             print("  跳过：" + "、".join(sorted(skipped)))
     elapsed = time.time() - started

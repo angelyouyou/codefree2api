@@ -1,6 +1,6 @@
 # UC 覆盖报告（§15 全量 128 条）
 
-> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-13 11:41，耗时 0.0s。
+> 由 `scripts/uc-coverage.py` 生成，登记表在 `tests/coverage/uc-coverage.json`。生成时间：2026-12-13 12:08，耗时 0.0s。
 
 > 判定口径：`自动可跑` = 指向的测试/脚本执行通过即认为该用例通过；`部分自动化` = 主干已断言、缺口写在备注里；其余四类是**当前无法在 CI 里证明**的用例，按原因分类，不做"已通过"表述。
 
@@ -147,7 +147,7 @@
 | UC-SET-03 | P0 | 自动可跑 | `bash tests/setup/run.sh` | ⏭ 未执行 |  |
 | UC-SET-04 | P0 | 自动可跑 | `bash tests/setup/run.sh` | ⏭ 未执行 |  |
 | UC-SET-05 | P1 | 部分自动化 | `bash tests/setup/run.sh` | ⏭ 未执行 | `omo` 用替身覆盖调用契约；真实 omo 二进制未测 |
-| UC-SET-06 | P0 | 自动可跑 | `python tests/setup/parity.py` | ⏭ 未执行 |  |
+| UC-SET-06 | P0 | 自动可跑 | `python tests/setup/parity.py` | ⏭ 未执行 | `setup.sh` 与 `setup.ps1` 的对拍只在 Windows 上有意义（ps1 安装器专为 Windows 写，`$env:USERPROFILE`/`-Action` 那套在 macOS 上比出来的全是平台差异）。macOS/Linux 上脚本如实退 3，覆盖率记「环境跳过」而不是失败。 |
 | UC-AUT-01 | P0 | 自动可跑 | `go test ./internal/api -run ^TestModelsNoGatewayAuthByDefault$` | ⏭ 未执行 |  |
 | UC-AUT-02 | P0 | 自动可跑 | `go test ./internal/api -run ^TestModelsGatewayAuth$` | ⏭ 未执行 |  |
 | UC-AUT-03 | P0 | 自动可跑 | `go test ./internal/api -run ^TestHealthReportsGatewayAuthWhenEnabled$` | ⏭ 未执行 |  |

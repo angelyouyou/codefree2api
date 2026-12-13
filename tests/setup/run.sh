@@ -53,7 +53,9 @@ expect_not_contains() {
 expect_eq() { [[ "$1" == "$2" ]] && ok "$3" || bad "$3（期望 $2，实际 $1）"; }
 expect_mode() {
   local actual
-  actual="$(stat -c '%a' "$1" 2>/dev/null || echo missing)"
+  # GNU: stat -c %a；BSD/macOS: stat -f %Lp。只用 GNU 写法会让 macOS 上所有权限断言
+  # 读成 "missing" 而假红——这条就是这么被 macOS runner 抓出来的。
+  actual="$(stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null || echo missing)"
   expect_eq "$actual" "$2" "$3"
 }
 # Windows 不实现 POSIX 权限位：MSYS 下 stat 一律回报 644，chmod 只影响只读属性。

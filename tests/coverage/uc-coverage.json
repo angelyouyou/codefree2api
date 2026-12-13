@@ -685,7 +685,11 @@
       "id": "UC-SET-06",
       "kind": "auto",
       "check": "python tests/setup/parity.py",
-      "runnable": true
+      "runnable": true,
+      "platforms": [
+        "windows"
+      ],
+      "note": "`setup.sh` 与 `setup.ps1` 的对拍只在 Windows 上有意义（ps1 安装器专为 Windows 写，`$env:USERPROFILE`/`-Action` 那套在 macOS 上比出来的全是平台差异）。macOS/Linux 上脚本如实退 3，覆盖率记「环境跳过」而不是失败。"
     },
     {
       "id": "UC-AUT-01",

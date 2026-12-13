@@ -35,7 +35,12 @@ func TestPrintFirewallCommand_UC_SEC_04(t *testing.T) {
 				t.Fatalf("输出里应出现端口 %s：\n%s", tc.wantPort, out.String())
 			}
 			// 2026-12 的机器实测口径：命令必须能被原样执行，所以不能带「示例」占位符。
-			if strings.Contains(out.String(), "<") || strings.Contains(out.String(), "…") {
+			//
+			// 判据不能用「出现 `<` 就算占位符」：macOS 的 pf 命令用 heredoc 装锚点，
+			// `pfctl -a com.codefree2api -f - <<'EOF'` 里天然有 `<<`。这条在 Windows 上
+			// 永远跑不出来（走的不是 darwin 分支），是 macOS runner 红的第一个真原因。
+			squeezed := strings.ReplaceAll(out.String(), "<<", "")
+			if strings.Contains(squeezed, "<") || strings.Contains(out.String(), "…") {
 				t.Fatalf("输出含占位符，无法原样执行：\n%s", out.String())
 			}
 		})

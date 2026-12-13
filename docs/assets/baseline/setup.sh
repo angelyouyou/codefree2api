@@ -161,7 +161,7 @@ record_original() {
   local backup="-"
   if [[ -e "$target" ]]; then
     backup="$STATE_DIR/backups/$(date '+%Y%m%d-%H%M%S')-$(printf '%s' "$target" | cksum | awk '{print $1}').bak"
-    cp -p -- "$target" "$backup"
+    cp -p "$target" "$backup"
     chmod 600 "$backup"
     printf '%s\texisted\t%s\n' "$target" "$backup" >>"$MANIFEST"
   else
@@ -676,7 +676,7 @@ restore() {
     if [[ "$state" == "existed" ]]; then
       [[ -f "$backup" ]] || fail "备份缺失：$backup"
       mkdir -p "$(dirname "$target")"
-      cp -p -- "$backup" "$target"
+      cp -p "$backup" "$target"
       say "已恢复：$target"
     elif [[ "$state" == "absent" ]]; then
       rm -f -- "$target"

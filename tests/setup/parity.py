@@ -317,6 +317,13 @@ def main():
         print("跳过：本环境缺少 " + "、".join(missing) + "，无法做 sh/ps1 对等验证")
         raise SystemExit(3)
 
+    if os.name != "nt":
+        # sh/ps1 对拍的前提是两个安装器**都**面向当前系统。ps1 是给 Windows 的
+        # （`$env:USERPROFILE`、`-Action` 参数、PowerShell 启动器），在 macOS 上跑它
+        # 得到的差异全是平台差异，不是"两个安装器不一致"。所以本机跑不了，如实退 3。
+        print("跳过：sh/ps1 对等只在 Windows 上有意义，当前系统 %s 无 ps1 目标环境" % sys.platform)
+        raise SystemExit(3)
+
     work = Path(tempfile.mkdtemp(prefix="cf2api-parity-"))
     gateway, origin = start_gateway(work)
     print(f"mock 网关：{origin}")
