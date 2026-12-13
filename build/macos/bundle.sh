@@ -18,8 +18,8 @@
 #     `xattr -d com.apple.quarantine`（见《安装指南》§5）。
 #
 # 为什么用 launcher.sh 而不是直接把 binary 当 CFBundleExecutable：
-# 没有菜单栏时，双击后用户看不到任何反馈；launcher 至少把控制台打开，
-# 让"应用启动了"这件事可被观测。
+# launcher 负责"起服务 → 等 /healthz 就绪 → 首次打开控制台"；菜单栏图标由二进制
+# 自身提供（desktop+CGO 的 NSStatusItem），双击后在状态栏出现。
 #
 # 用法：
 #   bash build/macos/bundle.sh                      # 构建 + 打包 + 尝试出 DMG
@@ -66,6 +66,18 @@ done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP_NAME="CodeFree 2API.app"
+# OUT 归一化为「相对 ROOT 的前缀」：本脚本内部一律用 "$ROOT/$OUT/..." 拼路径。
+# 若调用方传绝对路径，直接拼会变成 "$ROOT//abs/path" 跑到错误位置（ci.py 第 20 步踩过）。
+# 这里把绝对 OUT 折成相对 ROOT；不在 ROOT 之下则直接报错，避免把产物写到仓库外。
+case "$OUT" in
+  /*)
+    if [ "${OUT#"$ROOT"/}" = "$OUT" ]; then
+      echo "错误：--out 的绝对路径必须位于仓库根之下：$OUT" >&2
+      exit 2
+    fi
+    OUT="${OUT#"$ROOT"/}"
+    ;;
+esac
 APP_DIR="$ROOT/$OUT/$APP_NAME"
 EXE_NAME="codefree2api-server"
 BUNDLE_ID="com.codefree2api.app"
@@ -83,8 +95,9 @@ else
     ICON_SRC=""
 fi
 
-# Info.plist：LSUIElement=1 表示"不出现在 Dock、没有菜单栏"，
-# 这与当前形态一致（菜单栏未实现），不是随手抄来的默认值。
+# Info.plist：LSUIElement=1 让 app 不出现在 Dock、只在菜单栏显示一个状态图标
+# （菜单栏外壳由 desktop_darwin.m 的 NSStatusItem 提供，已实现）；这是菜单栏应用的标配，
+# 不是随手抄来的默认值。
 info_plist() {
     cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -132,7 +145,7 @@ wait "$pid"
 LAUNCHER
 }
 
-# stop：没有菜单栏时，这是唯一"正常退出"的入口。
+# stop：脚本化退出入口（菜单栏里也有「退出」）；无 GUI 会话时用它兜底。
 stop_script() {
     cat <<'STOP'
 #!/bin/sh
@@ -263,10 +276,24 @@ else
     echo "==> 编译本机 plist 生成器（不能执行包内 darwin 二进制）"
     ( cd "$ROOT/src" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$PLIST_BIN" ./cmd/server )
 fi
+# 先把模板写进临时文件，校验非空后再 cp 进包，原因有两条：
+#   1. 某些 macOS（本机实测 26/27 + arm64）首次把 AppKit 二进制的 stdout 直接重定向到
+#      `.app` 内的新文件时会丢失输出，得到一个 0 字节 plist，却退出码仍是 0——静默出坏包。
+#      写临时文件再 cp 可以绕开这条"执行产物直连 .app 内路径"的怪癖。
+#   2. `-print-autostart` 若因任何原因没有输出，这里必须报错退出，而不是留下空模板
+#      等结构校验（另一步）去兜——打包脚本自己要对自己的产物负责。
+PLIST_TMP="$(mktemp "${TMPDIR:-/tmp}/cf2api-agent.XXXXXX")"
 "$PLIST_BIN" -print-autostart plist \
     -exe "$APP_DIR/Contents/MacOS/$EXE_NAME" \
     -data-dir "$HOME/Library/Application Support/codefree2api" \
-    > "$APP_DIR/Contents/Resources/com.codefree2api.agent.plist"
+    > "$PLIST_TMP"
+if [ ! -s "$PLIST_TMP" ]; then
+    echo "错误：-print-autostart 未产出 LaunchAgent 模板（临时文件为空）。" >&2
+    rm -f "$PLIST_TMP"
+    exit 1
+fi
+cp "$PLIST_TMP" "$APP_DIR/Contents/Resources/com.codefree2api.agent.plist"
+rm -f "$PLIST_TMP"
 [ "$(uname -s)" = "Darwin" ] || rm -rf "$PLIST_HELPER_DIR"
 
 echo "==> 打入图标（$ICON_NAME.icns，源：$(basename "$(dirname "$ICON_SRC")")/$(basename "$ICON_SRC")）"
@@ -283,10 +310,73 @@ else
 fi
 
 if [ "$MAKE_DMG" -eq 1 ]; then
-    echo "==> 生成 DMG"
+    echo "==> 生成 DMG（Applications 快捷方式 + 拖动布局）"
     mkdir -p "$(dirname "$DMG_PATH")"
     rm -f "$DMG_PATH"
-    hdiutil create -volname "CodeFree 2API" -srcfolder "$APP_DIR" -ov -format UDZO "$DMG_PATH" >/dev/null
+    DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/cf2api-dmg.XXXXXX")"
+    cp -R "$APP_DIR" "$DMG_STAGE/"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    # 背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）随仓库提供，
+    # CI 无需装 ImageMagick；图缺失时仍能出 DMG，只是没有背景示意。
+    DMG_BG_SRC="$ROOT/build/macos/dmg-background.png"
+    if [ -f "$DMG_BG_SRC" ]; then
+        mkdir -p "$DMG_STAGE/.background"
+        cp "$DMG_BG_SRC" "$DMG_STAGE/.background/dmg-bg.png"
+    fi
+    DMG_RW="${DMG_STAGE}.rw.dmg"
+    hdiutil create -volname "CodeFree 2API" -srcfolder "$DMG_STAGE" -fs HFS+ -ov -format UDRW "$DMG_RW" >/dev/null
+    # 必须挂到默认 /Volumes/<卷名>：Finder 用卷名（disk "CodeFree 2API"）访问，挂到
+    # 自定义 mountpoint 时 Finder 认不到卷，.DS_Store 就写不出来。-noautoopen 阻止 Finder
+    # 自动弹窗，由下面的 osascript 自己 open 再布局。
+    MNT="$(hdiutil attach "$DMG_RW" -noautoopen -readwrite 2>/dev/null | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -n 1)"
+    if [ -n "${MNT:-}" ] && [ -d "$MNT" ]; then
+        # 窗口内容 600x400（与背景图等大）；app {150,200} 与 Applications {450,200} 关于
+        # 窗口中点 x=300 左右对称、y=200 垂直居中——这就是「图标居中」的判据。
+        # 背景图里的箭头横跨 x≈212→412，正好落在两图标之间的空档、指向右侧 Applications。
+        osascript >/dev/null 2>&1 <<'APPLESCRIPT' || true
+tell application "Finder"
+    -- 卷的 POSIX 路径必须在 tell disk 之外取：在 tell disk 内再写 disk "<name>"
+    -- 会被解析成 "disk of disk"，as alias 直接 -1700 抛错。
+    set volPath to POSIX path of (disk "CodeFree 2API" as alias)
+    tell disk "CodeFree 2API"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {200, 100, 800, 522}
+        set opts to the icon view options of container window
+        set arrangement of opts to not arranged
+        set icon size of opts to 96
+        -- 背景必须用「卷内相对路径」(file ".background:...")，不能用 POSIX 绝对 alias：
+        -- 后者存的是绝对 bookmark，UDRW→UDZO 换卷后 inode/UUID 变化会让它失效，
+        -- Finder 于是退回纯白背景（用户「看不到背景」的真因）。相对 alias 转换后仍可解析。
+        set bgDone to false
+        try
+            set background picture of opts to file ".background:dmg-bg.png"
+            set bgDone to true
+        end try
+        if not bgDone then
+            try
+                set background picture of opts to (POSIX file (volPath & ".background/dmg-bg.png") as alias)
+            end try
+        end if
+        set position of item "CodeFree 2API.app" of container window to {150, 200}
+        set position of item "Applications" of container window to {450, 200}
+        update without registering applications
+        delay 2
+        close
+        open
+        update without registering applications
+        delay 1
+    end tell
+end tell
+APPLESCRIPT
+        sync
+        hdiutil detach "$MNT" >/dev/null 2>&1 || true
+    fi
+    hdiutil convert "$DMG_RW" -format UDZO -ov -o "${DMG_PATH%.dmg}" >/dev/null
+    rm -rf "$DMG_STAGE"
+    rm -f "$DMG_RW"
     ( cd "$(dirname "$DMG_PATH")" && shasum -a 256 "$(basename "$DMG_PATH")" > "$(basename "$DMG_PATH").sha256" )
 fi
 

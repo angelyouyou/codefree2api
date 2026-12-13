@@ -166,8 +166,8 @@ def main():
         "windows": os.path.join(ROOT, "build", "quickstart", "cli-windows.txt"),
         "darwin": os.path.join(ROOT, "build", "quickstart", "cli-macos.txt"),
     }
-    # macOS 的自启只能靠脚本落地（darwin 上 -apply-autostart 尚未实现），必须随包发，
-    # 否则用户拿到 tar.gz 后要去仓库翻脚本，等于没有。
+    # macOS 的 `-apply-autostart on|off` 已由 autostart_darwin.go 落地（写 plist + launchctl），
+    # 归档仍附脚本，作为不记命令、或用无该子命令的旧构建时的显式入口。
     autostart_scripts = {
         "darwin": [
             ("install-autostart.sh", os.path.join(ROOT, "deploy", "macos", "install-autostart.sh")),

@@ -40,8 +40,8 @@ universal: build-all
 	  -output $(DIST)/darwin-universal/codefree2api-server
 
 ## macOS .app + DMG（真打包仅 macOS；其他平台用 DRY=1 检查脚本逻辑）
-## 注意：CGO_ENABLED=1 只影响 macOS 上能否链接系统框架；现有 tray 实现是 Windows 专用，
-## macOS 菜单栏尚未实现（R-12），.app 里跑的是形态 A 服务 + 浏览器控制台。
+## 注意：macOS 菜单栏已实现（desktop_darwin.m / AppKit NSStatusItem，需 CGO_ENABLED=1）；
+## 在 macOS 上打包会用 CGO=1 编出「带菜单栏、无 Dock」的 .app，并出 DMG（ad-hoc 签名、未公证）。
 app:
 	bash build/macos/bundle.sh --version "$(VERSION)" --out "$(DIST)/release" $(if $(DRY),--dry-run,)
 

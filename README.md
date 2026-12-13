@@ -5,8 +5,9 @@
 **单代码库，双平台产物**：Windows（amd64/arm64）+ macOS（Apple Silicon / Intel / universal）。核心逻辑 100% 平台无关，差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
-> CI 17 步本机全绿（**16 通过 / 1 跳过**，跳过项是 macOS 签名与 DMG，需 macOS 真机）；128 条 UC 逐条执行
-> **108 通过 / 0 失败 / 0 环境跳过**（其余条目需要真机、真实凭据或人工目视）。
+> 门禁 `python scripts/ci.py` 已增至 **21 步**；macOS 真机实测 **16 通过 / 0 失败 / 5 环境跳过**（第 20 步
+> `.app` 签名 + DMG 现场真跑通过，不再计入跳过），`go test -race ./...` 16 包全绿；128 条 UC 逐条执行，
+> Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
 > **不提供任何服务担保，也不替代官方客户端**，详见文末免责声明。
 
 ## 文档索引
@@ -20,7 +21,7 @@
 | 工程目录规划 | [docs/design/workspace-layout.md](docs/design/workspace-layout.md) | 本仓库目录职责、准入规则、构建入口 |
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起 |
-| CI 报告（生成物） | [docs/assets/ci-report.md](docs/assets/ci-report.md) | 每次门禁跑的 17 步结果与耗时 |
+| CI 报告（生成物） | [docs/assets/ci-report.md](docs/assets/ci-report.md) | 每次门禁跑的 21 步结果与耗时 |
 | UC 覆盖（生成物） | [docs/assets/uc-coverage.md](docs/assets/uc-coverage.md) | 128 条用例的判据、归属与最近一次结果 |
 | 构建矩阵（生成物） | [docs/assets/build-matrix.md](docs/assets/build-matrix.md) | 四平台产物的元数据校验结果 |
 
@@ -63,7 +64,7 @@ go build -trimpath -ldflags "-s -w" -o ..\dist\windows-amd64\codefree2api-server
 | `codefree2api-server` | Windows amd64/arm64 | 0 | 无（形态 A，控制台窗口） | 任意（交叉编译） |
 | `codefree2api-server.exe`（GUI 子系统） | Windows amd64 | 0 | 托盘，无控制台窗口（形态 B） | 任意（`-tags desktop` + `-ldflags "-H windowsgui"`） |
 | `codefree2api-server` | macOS arm64/amd64/universal | 0 | 无（形态 A） | 任意（`universal` 需 macOS 的 `lipo`） |
-| `CodeFree 2API.app` | macOS | 0 | 服务 + 打开控制台（菜单栏待实现） | 真打包仅 macOS |
+| `CodeFree 2API.app` | macOS | 1（AppKit 菜单栏） | 服务 + 菜单栏 + 打开控制台 | 真打包仅 macOS |
 | `codefree2api-<ver>-windows-amd64-desktop.zip` | Windows | 0 | 托盘 exe + 自启脚本 + 快速开始 | 任意（需 PowerShell） |
 | `codefree2api-<ver>.dmg` | macOS | 0 | 拖拽安装 | 仅 macOS |
 
@@ -128,13 +129,13 @@ dist/        构建产物（不入版本控制）
 
 只允许以下三处出现平台分支，其余代码必须平台无关：
 
-1. `src/cmd/server/desktop.go` + `desktop_windows.go` + `desktop_stub.go` —— 托盘 / 回退（macOS 菜单栏待实现）；
+1. `src/cmd/server/desktop.go` + `desktop_windows.go` + `desktop_stub.go` + `desktop_darwin.go/.m/.h` —— Windows 托盘 / macOS 菜单栏（AppKit/CGO）/ 回退；
    `desktop_selftest_windows.go` + `desktop_selftest_stub.go` —— `-desktop-selftest` 自检（9 项）；`desktop_actions_windows_test.go` / `desktop_shell_open_windows_test.go` —— 命令表时序与"打开"目标字符串的回归；`src/internal/desktop/icons.go` + `scripts/gen-icons.py` —— 图标字节与出图脚本；
 2. `src/internal/platform/*_{windows,darwin,unix}.go` —— 数据目录、单实例锁、自启、通知、开浏览器、凭据权限（`securefile_*.go`）；
 3. `build/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
 
 这条约束**有门禁**，不是靠自觉：`python scripts/check-package-boundary.py` 用 `go list -deps` 逐个核心包验依赖图
-（间接依赖也算），本地 `python scripts/ci.py` 第 2 步与 GitHub Actions 的 `platform-isolation` job 跑的是同一份实现。
+（间接依赖也算），本地 `python scripts/ci.py` 的 boundary 步与 GitHub Actions 的 `platform-isolation` job 跑的是同一份实现。
 核心包需要平台能力时**注入函数**而不是 import：例如 `internal/auth` 通过 `auth.Hardener`（`internal/auth/perms.go`）
 拿到"收紧权限"，由 `cmd/server` 用 `platform.HardenFile/HardenDir` 接线。
 

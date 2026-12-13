@@ -6,7 +6,10 @@
 
 package main
 
-import "os"
+import (
+	"os"
+	"runtime"
+)
 
 // version 是构建版本号，由 `-ldflags "-X main.version=$(VERSION)"` 注入；
 // 未注入时为 "dev"（本地 go build / go run 的常见情形）。
@@ -17,5 +20,11 @@ var version = "dev"
 // 退出码约定（便于脚本判断）：0 正常退出（含 -h/-version 与服务被信号停止）；
 // 2 配置或监听失败；1 运行期错误。
 func main() {
+	// macOS 菜单栏（AppKit/NSStatusItem）只能在**进程主线程**上运行。Go 的 main goroutine
+	// 启动时在主线程，但调度器可能在 run() 走到 desk.Run 之前把它迁到别的 OS 线程，于是
+	// `cf_macos_is_main_thread()` 返回 0，菜单栏静默降级为无界面；双击 .app 时 stderr 被
+	// LaunchServices 丢弃，用户只会看到「网页打开了但没有菜单栏图标」。
+	// 在入口就钉住主线程，保证后续 desk.Run 仍在主线程；对其他平台无副作用。
+	runtime.LockOSThread()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
