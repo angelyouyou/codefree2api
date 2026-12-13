@@ -337,7 +337,16 @@
       else if (field === "id") id = value;
     });
     if (!data.length) return null;
-    return { event: event, id: id, data: data.join("\n") };
+    const payload = data.join("\n");
+    // OpenAI Responses 的规范帧带 `event:` 行；被代理剥掉时从 data.type 回退——
+    // 否则页面把 response.* 全当成 message，正文永远不更新（看起来像“卡住”）。
+    if (event === "message") {
+      try {
+        const obj = JSON.parse(payload);
+        if (obj && typeof obj.type === "string") event = obj.type;
+      } catch (e) { /* 非 JSON 的 data 保持 message */ }
+    }
+    return { event: event, id: id, data: payload };
   }
 
   async function readSSE(response, onEvent) {
@@ -577,7 +586,7 @@
     setText($("#historyDetail"), "加载中…");
     dlg.showModal();
     try {
-      const r = await api("/v1/responses/" + encodeURIComponent(id));
+      const r = await api("/console/api/responses/" + encodeURIComponent(id));
       setText($("#historyDetail"), JSON.stringify(r, null, 2));
     } catch (e) {
       setText($("#historyDetail"), "加载失败：" + e.message);
@@ -587,7 +596,7 @@
   async function deleteResponse(id) {
     if (!confirm("删除该响应及其全部后代响应？")) return;
     try {
-      await api("/v1/responses/" + encodeURIComponent(id), { method: "DELETE" });
+      await api("/console/api/responses/" + encodeURIComponent(id), { method: "DELETE" });
       toast("已删除", "ok");
       loadHistory(true);
     } catch (e) {
@@ -952,7 +961,7 @@
     const mdOn = () => $("#chatMarkdownToggle").checked;
 
     try {
-      const res = await fetch("/v1/chat/completions", {
+      const res = await fetch("/console/api/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -1134,7 +1143,7 @@
     const mdOn = () => $("#responseMarkdownToggle").checked;
 
     try {
-      const res = await fetch("/v1/responses", {
+      const res = await fetch("/console/api/responses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

@@ -65,8 +65,13 @@ SolidCompression=yes
 SetupLogging=yes
 UninstallDisplayIcon={app}\codefree2api-server.exe
 UninstallDisplayName=CodeFree 2API 网关
-; 64 位 Windows 上装 x64 版；ARM64 Windows 走 x64 模拟（与 zip 版一致）。
-ArchitecturesAllowed=x64compatible arm64
+; 安装包按目标架构限定可安装的机器：amd64 包允许 x64 兼容机（含 ARM64 上的 x64 模拟），
+; arm64 包只允许原生 ARM64——否则会把 ARM64 二进制装到 x64 机器上，装完跑不起来。
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+#else
+ArchitecturesAllowed=x64compatible
+#endif
 ; 安装/卸载前让 Restart Manager 关闭占用文件的程序：yes 在静默模式下关不掉就直接失败
 ; （真机手工卸载时踩过：程序在跑 → 卸载中止，目录/开始菜单/卸载项全留着），改成 force 强制关。
 CloseApplications=force

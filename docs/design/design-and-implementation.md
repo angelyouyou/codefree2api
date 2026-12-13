@@ -1195,6 +1195,7 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
 - `previous_response_id` → `Store.Chain` 取回历史 items 拼接上下文（存 SQLite，支持跨请求）；
 - `store:true` 时 `saveResponse` 留档，`GET/DELETE /v1/responses/{id}` 可回查；
 - 流式 `responseStream` 事件：`response.created` → `response.output_item.added` → `response.output_text.delta`（reasoning 走 `response.reasoning_text.delta`）→ `response.output_item.done` → `response.completed`（含 usage、`id`、`previous_response_id` 链）；
+- 帧格式按 OpenAI 规范写成 `event: <type>` + `data: <json>`（`data.type` 同时保留、与事件名一致）：只发 `data:` 时，按事件名分派的客户端（官方 SDK、控制台）会把所有事件当成 `message`，控制台表现为点“发送”后正文不更新、看起来像卡住；chat 面不适用——它本来就没有事件名，不能共用这条写出路径。
 - 内置工具（web_search 等）：`convertResponseTools`/`hostedResponseTool` 把 Responses 内置工具映射为上游可理解的定义，不支持的返回 invalid_request。
 
 **v1.3 实测定稿字段集**（2026-12-09 `POST /v1/responses`（store=true）→ `GET /v1/responses/{id}` 全链路验证）：
@@ -1824,7 +1825,7 @@ Windows 的两条路径是本轮实测后补的，不是设计时的预想：本
 | 形态 A 仍可编译 | `go build ./cmd/server`（无标签） | 成功，落到 `desktop_stub.go` |
 | 运行时共存 | 桌面版二进制 + `-listen-addr 127.0.0.1:7391` | 进程存活，`/healthz` → 200，日志出现 `桌面外壳已启动`，stderr 无警告 |
 | PE 子系统 | `build/windows/package.ps1` | PE `Subsystem=2`（GUI），zip 6 个条目、带 `.sha256` |
-| 安装包（Inno Setup 7.1） | `build/windows/build-installer.ps1` + `scripts/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 16 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程 |
+| 安装包（Inno Setup 7.1） | `build/windows/build-installer.ps1` + `scripts/check-inno-installer.py` | 本机 macOS 无 `ISCC.exe`：静态语义 17 条 + 4 个负向对照通过；2026-12-13 已在 Windows 11 + Inno Setup 7.1.1 实机真编译 + 静默装/卸 PASS（四文件、开始菜单、卸载项、数据保留），CI 跑同一流程；`-Arch amd64/arm64` 各出一份，arm64 包按 `ArchitecturesAllowed=arm64` 只许原生 ARM64 安装，端到端装/卸仍只验 amd64 |
 | 自启（真实创建） | `-apply-autostart on` → `off` | 计划任务被拒（Access denied）→ 写 `启动\codefree2api.cmd`；`off` 后文件消失；`status` 报"未开启" |
 | 菜单模型/plist/参数 | `go test ./internal/desktop ./cmd/server` | 8 例全通过（含 `TestLaunchdPlist_UC_MAC_03`、`TestScheduledTaskArgs_UC_WIN_03`） |
 | macOS 打包脚本 | `bash build/macos/bundle.sh --dry-run` | 输出应用包结构与 Info.plist；非 macOS 真跑时明确报错退出（退出码 2） |
@@ -2057,7 +2058,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > Inno Setup 7.1 安装包：zip 是绿色版，装完在「设置 → 应用」里找不到；PowerShell 安装脚本能补，
 > 但要先解压再开窗口。新增 `build/windows/installer.iss`（按用户装、与旧安装同目录、
 > 卸载前关自启、自启默认不勾）、`build/windows/build-installer.ps1`（定位 ISCC；7.1+ 由 `#if Ver` 在编译期断言 → 编译 →
-> 回读 PE 头 + `.sha256`）、`scripts/check-inno-installer.py`（静态 16 条 + 4 个负向对照；
+> 回读 PE 头 + `.sha256`）、`scripts/check-inno-installer.py`（静态 17 条 + 4 个负向对照；
 > Windows 上静默装到临时目录、查文件/开始菜单/卸载项，再静默卸载并确认
 > `%APPDATA%\codefree2api` 没被动过）。升级通道由固定 `AppId` 保证（换掉会出现两份卸载项）。
 > **同轮废弃 PowerShell 安装**：`deploy/windows/{install,uninstall}.ps1` 与
@@ -2806,7 +2807,7 @@ UC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**UC-CH
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
 | UC-RSP-01 | P0 | 非流式 create（input=字符串） | 200，含 id/status=completed（截断时 `incomplete`+`max_output_tokens`）/output[]/usage；**2026-12-12 真实账号已实测** |
-| UC-RSP-02 | P0 | 流式 create | 事件经 `data:` 的 `type` 字段区分：`response.created` → `response.reasoning_text.delta`* → `response.output_item.added` → `response.output_text.delta`* → `response.output_item.done` → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 42 个事件**（2026-12-12 第二轮；v1.24 首轮是 15 个事件，因为当时推理段吃满预算、没有正文增量，`output_item.added/done` 只在真有正文块时才发） |
+| UC-RSP-02 | P0 | 流式 create | 每帧 `event: <type>` 与 `data.type` 一致（双写兼容）：`response.created` → `response.reasoning_text.delta`* → `response.output_item.added` → `response.output_text.delta`* → `response.output_item.done` → `response.completed`（带 `sequence_number`）→ `[DONE]`；**真实账号实测 42 个事件**（2026-12-12 第二轮；v1.24 首轮是 15 个事件，因为当时推理段吃满预算、没有正文增量，`output_item.added/done` 只在真有正文块时才发） |
 | UC-RSP-03 | P0 | store=true 记录 id → GET /v1/responses/{id} | 取回与 create 响应一致；**真实账号实测**（200 → DELETE 200 → 再 GET 404 `response_not_found`） |
 | UC-RSP-04 | P0 | DELETE /v1/responses/{id} → 再 GET | 删除成功（204/200），再取 404 |
 | UC-RSP-05 | P0 | create 带 previous_response_id | Chain 拼接历史，上游 body 含上下文（对拍）；**真实账号实测**：`store:true` 建立父响应后追问"我刚才让你说的是哪两个字"，回答 `收到`（响应回填父 id）；父响应是 `store:false` 时返回 400 `previous_response_id "…" 不存在` |
@@ -3013,6 +3014,9 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/auth/codefree/logout` | POST | 删除本地授权文件 | confirm 后调用 |
 | `/v1/models` | GET | 模型表 + 下拉填充 | data[]：id/name、context_length、max_input/output_tokens、capabilities{image,reasoning,tools} |
 | `/console/api/models` | GET | 控制台内嵌页的模型列表（**免网关凭据**，与 `/v1/models` 同构） | 同 `/v1/models`；开了 `api_key` 后前端不再直连 `/v1/models`，否则接入工具页与模型页整体空白 |
+| `/console/api/chat/completions` | POST | 控制台「Chat 测试」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
+| `/console/api/responses` | POST | 控制台「Responses 测试」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
+| `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
 | `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count} |
@@ -3232,6 +3236,9 @@ go build ./cmd/server        # 前端"构建"到此结束
 | 端点 | 方法 | 实现 | 数据来源 |
 |---|---|---|---|
 | `/console/api/models` | GET | `models.go: handleConsoleModels`（复用 `writeModelsList`） | `model.Catalog.List()` / `Aliases()` |
+| `/console/api/chat/completions` | POST | `models.go: consoleRoute` 包装 `handleChatCompletions` | 同上（上下文标记跳过网关鉴权） |
+| `/console/api/responses` | POST | 同上包装 `handleResponses` | 同上 |
+| `/console/api/responses/{id}` | GET / DEL | 同上包装 `handleResponseByID` / `handleDeleteResponse` | 同上 |
 | `/console/api/aliases` | GET / PUT | `console_api.go: handleConsoleAliases` | `model.Catalog`（`Aliases` / `SetAlias` / `DeleteAlias`） |
 | `/console/api/responses` | GET | `handleConsoleResponses` | `store.ListResponses(limit, cursor)` |
 | `/console/api/model-usage` | GET | `handleConsoleModelUsage` | `store.ModelUsage()` |

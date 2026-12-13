@@ -64,10 +64,10 @@ go build -trimpath -ldflags "-s -w" -o ..\dist\windows-amd64\codefree2api-server
 | 产物 | 平台 | CGO | 桌面集成 | 构建机 |
 |---|---|---|---|---|
 | `codefree2api-server` | Windows amd64/arm64 | 0 | 无（形态 A，控制台窗口） | 任意（交叉编译） |
-| `codefree2api-server.exe`（GUI 子系统） | Windows amd64 | 0 | 托盘，无控制台窗口（形态 B） | 任意（`-tags desktop` + `-ldflags "-H windowsgui"`） |
+| `codefree2api-server.exe`（GUI 子系统） | Windows amd64/arm64 | 0 | 托盘，无控制台窗口（形态 B） | 任意（`-tags desktop` + `-ldflags "-H windowsgui"`） |
 | `codefree2api-server` | macOS arm64/amd64/universal | 0 | 无（形态 A） | 任意（`universal` 需 macOS 的 `lipo`） |
 | `CodeFree 2API.app` | macOS | 1（AppKit 菜单栏） | 服务 + 菜单栏 + 打开控制台 | 真打包仅 macOS |
-| `codefree2api-<ver>-windows-amd64-desktop.zip` | Windows | 0 | 托盘 exe + 自启脚本 + 快速开始 | 任意（需 PowerShell） |
+| `codefree2api-<ver>-windows-<arch>-desktop.zip` | Windows | 0 | 托盘 exe + 自启脚本 + 快速开始 | 任意（需 PowerShell） |
 | `codefree2api-<ver>-windows-<arch>-desktop-setup.exe` | Windows | 0 | 托盘 exe 的 Inno Setup 7.1 安装包（按用户装、开始菜单、卸载项；界面英文、未签名） | Windows + Inno Setup 7.1.x（CI 预装 7.1.1） |
 | `codefree2api-<ver>.dmg` | macOS | 0 | 拖拽安装 | 仅 macOS |
 

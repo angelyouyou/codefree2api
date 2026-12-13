@@ -50,12 +50,35 @@ func TestConsoleStaysOpenWithGatewayAuth(t *testing.T) {
 		}
 	}
 
-	// 4) 对照组：/v1/models 必须被挡住，且错误信封可读。
+	// 5) 对照组：/v1/models 必须被挡住，且错误信封可读。
 	r := do(t, s, http.MethodGet, "/v1/models")
 	if r.Code != http.StatusUnauthorized {
 		t.Fatalf("/v1/models 缺凭据应为 401，实际 %d", r.Code)
 	}
 	if body := r.Body.String(); !strings.Contains(body, "invalid_api_key") {
 		t.Fatalf("401 信封应含 invalid_api_key，实际 %s", body)
+	}
+}
+
+// TestConsoleTestPageRoutesBypassGatewayAuth 断言控制台“测试”页的转发入口不要求凭据。
+//
+// 页面不持 api_key：这些路径若 401，Chat/Responses 测试页在开了网关鉴权的部署里
+// 必然报“请求失败：HTTP 401”。同一个 handler 走 /v1 时仍必须 401——例外只在控制台前缀。
+func TestConsoleTestPageRoutesBypassGatewayAuth(t *testing.T) {
+	s, _ := newConsoleServer(t, nil)
+	s.opts.Config.APIKey = "sk-console-test"
+
+	for _, tc := range []struct{ method, target string }{
+		{http.MethodPost, "/console/api/chat/completions"},
+		{http.MethodPost, "/console/api/responses"},
+		{http.MethodGet, "/console/api/responses/resp_x"},
+		{http.MethodDelete, "/console/api/responses/resp_x"},
+	} {
+		if r := do(t, s, tc.method, tc.target); r.Code == http.StatusUnauthorized {
+			t.Fatalf("%s %s 不应要求网关凭据，实际 401：%s", tc.method, tc.target, r.Body.String())
+		}
+	}
+	if r := do(t, s, http.MethodPost, "/v1/chat/completions"); r.Code != http.StatusUnauthorized {
+		t.Fatalf("/v1/chat/completions 缺凭据应为 401，实际 %d", r.Code)
 	}
 }

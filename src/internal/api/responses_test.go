@@ -104,20 +104,39 @@ type responsesEvent struct {
 }
 
 // collectResponsesEvents 读完整个 Responses SSE 文本并返回事件序列。
-// [DONE] 与非 data 行被跳过；事件不是合法 JSON 即让测试失败。
+//
+// 帧格式按 OpenAI 规范钉死为“event: <type> + data: <json>”：只发 data 行时，
+// 按事件名分派的客户端（SDK/控制台）会把所有事件当成 message。这里顺带断言
+// event 行存在且与 data.type 一致，避免格式悄悄退化。
+// [DONE] 与非 data 帧被跳过；事件不是合法 JSON 即让测试失败。
 func collectResponsesEvents(t *testing.T, body string) []responsesEvent {
 	t.Helper()
 	var out []responsesEvent
-	for _, line := range strings.Split(body, "\n\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "data: ") || strings.Contains(line, "[DONE]") {
+	for _, frame := range strings.Split(body, "\n\n") {
+		frame = strings.TrimSpace(frame)
+		if frame == "" {
+			continue
+		}
+		var name, payload string
+		for _, line := range strings.Split(frame, "\n") {
+			if v, ok := strings.CutPrefix(line, "event: "); ok {
+				name = v
+			}
+			if v, ok := strings.CutPrefix(line, "data: "); ok {
+				payload = v
+			}
+		}
+		if payload == "" || strings.Contains(payload, "[DONE]") {
 			continue
 		}
 		var ev map[string]any
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev); err != nil {
-			t.Fatalf("事件非法 JSON: %v（%s）", err, line)
+		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+			t.Fatalf("事件非法 JSON: %v（%s）", err, frame)
 		}
 		typ, _ := ev["type"].(string)
+		if name != typ {
+			t.Fatalf("event: %q 与 data.type=%q 不一致（帧：%s）", name, typ, frame)
+		}
 		out = append(out, responsesEvent{Type: typ, Data: ev})
 	}
 	return out

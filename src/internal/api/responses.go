@@ -638,7 +638,8 @@ func newResponsesStreamState(s *Server, w http.ResponseWriter, flusher http.Flus
 // 否则新增一条事件时极容易忘记 seq++ 而让 SDK 判序号断裂。
 func (st *responsesStreamState) emit(event map[string]any) {
 	event["sequence_number"] = st.seq
-	_ = writeSSEEvent(st.w, st.flusher, event)
+	name, _ := event[fieldType].(string)
+	_ = writeSSENamedEvent(st.w, st.flusher, name, event)
 	st.seq++
 }
 

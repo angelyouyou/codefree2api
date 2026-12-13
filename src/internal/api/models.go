@@ -12,6 +12,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"sort"
@@ -126,10 +127,30 @@ func (s *Server) writeModelsList(w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, modelsResponse{Object: "list", Data: items})
 }
 
+// ctxKeyConsoleRequest 标记“由控制台内嵌页发起”的请求。
+//
+// 只由 consoleRoute 写入；requireGatewayAuth 见到它就跳过校验。这样做而不是让页面
+// 自己带密钥：控制台页面由服务端内嵌、请求不带 Authorization（见 console_auth_test.go
+// 的取舍），要求页面持有 api_key 等于把密钥再教一遍前端，收益低于“控制台与 /v1 分开”。
+type ctxKeyConsoleRequest struct{}
+
+// consoleRoute 把控制台路径交给同一个 handler，但跳过网关鉴权。
+//
+// 复用原 handler 而不是复制一份：聊天/Responses 的流式、留档、错误信封全部一致，
+// 差异只有“要不要凭据”这一件事。
+func (s *Server) consoleRoute(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r.WithContext(context.WithValue(r.Context(), ctxKeyConsoleRequest{}, true)))
+	}
+}
+
 // requireGatewayAuth 在配置了 api_key 时校验请求；未通过时写好 401 并返回 false。
 //
 // 比较用 constant-time：即使是本机网关，也没有理由把密钥比较写成可计时侧信道。
 func (s *Server) requireGatewayAuth(w http.ResponseWriter, r *http.Request) bool {
+	if bypass, _ := r.Context().Value(ctxKeyConsoleRequest{}).(bool); bypass {
+		return true
+	}
 	key := strings.TrimSpace(s.opts.Config.APIKey)
 	if key == "" {
 		return true

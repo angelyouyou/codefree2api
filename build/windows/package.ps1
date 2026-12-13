@@ -49,15 +49,18 @@ $PackageName = "codefree2api-$Version-windows-$Arch-desktop"
 $ZipPath = Join-Path $OutPath "$PackageName.zip"
 
 # 1) 找 go：优先参数，其次 PATH。找不到就明确报错，不让后面出现"凭空失败"。
-if (-not $Go) {
-    $cmd = Get-Command go -ErrorAction SilentlyContinue
-    if (-not $cmd) {
-        throw "找不到 go：请把 Go 加入 PATH，或用 -Go 指定路径。"
+# -SkipBuild 时完全不需要 go（无 go 的机器上复用已交叉编译的产物），所以这段只在构建时执行。
+if (-not $SkipBuild) {
+    if (-not $Go) {
+        $cmd = Get-Command go -ErrorAction SilentlyContinue
+        if (-not $cmd) {
+            throw "找不到 go：请把 Go 加入 PATH，或用 -Go 指定路径。"
+        }
+        $Go = $cmd.Source
     }
-    $Go = $cmd.Source
+    Write-Step "go: $Go"
+    & $Go version | Write-Host
 }
-Write-Step "go: $Go"
-& $Go version | Write-Host
 
 if (-not $SkipBuild) {
     Write-Step "构建桌面版（-tags desktop -H windowsgui）"

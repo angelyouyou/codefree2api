@@ -123,6 +123,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /console/api/models/refresh", s.handleModelsRefresh)
 	// 控制台模型列表：与 `/v1/models` 同构但免网关凭据，供内嵌页面直接消费。
 	s.mux.HandleFunc("GET /console/api/models", s.handleConsoleModels)
+	// 控制台“测试”页：复用同一批 handler，但不要求网关凭据（页面本身不持密钥）。
+	// 具体取舍与“控制台 API 一律开放”一致，见 console_auth_test.go。
+	s.mux.HandleFunc("POST /console/api/chat/completions", s.consoleRoute(s.handleChatCompletions))
+	s.mux.HandleFunc("POST /console/api/responses", s.consoleRoute(s.handleResponses))
+	s.mux.HandleFunc("GET /console/api/responses/{id}", s.consoleRoute(s.handleResponseByID))
+	s.mux.HandleFunc("DELETE /console/api/responses/{id}", s.consoleRoute(s.handleDeleteResponse))
 	// 控制台背景页消费的只读数据 + 别名读写（§16.2）。
 	s.mux.HandleFunc("/console/api/aliases", s.handleConsoleAliases)
 	s.mux.HandleFunc("GET /console/api/responses", s.handleConsoleResponses)

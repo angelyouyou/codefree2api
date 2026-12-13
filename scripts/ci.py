@@ -450,34 +450,44 @@ def build_steps(args, go, bash, py):
     # Inno Setup 7.1 安装包：真正编出 setup.exe 再静默装/卸一遍。
     # 没有 ISCC 的机器（大多数 macOS/Linux，以及没装 Inno 的 Windows）记"跳过"，
     # 不让"我这里没装工具"变成代码错。
-    add(
-        Step(
-            "inno-setup",
-            "Windows 安装包（Inno Setup 7.1，setup.exe）",
-            [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                os.path.join(ROOT, "build", "windows", "build-installer.ps1"),
-                "-Version",
-                args.version,
-                "-Arch",
-                "amd64",
-                "-OutDir",
-                layout.OUT,
-            ],
-            platforms="win",
-            note="需要 Inno Setup 7.1.x 的 ISCC.exe（没装时退出码 3 记跳过）",
-            exit3_skip=True,
+    # 两个架构都出安装包（arm64 交叉编译在 amd64 机器上完成）；端到端装/卸只做 amd64——
+    # arm64 安装包在 x64 机器上会被 ArchitecturesAllowed 拒绝，冒烟跑不了。
+    for arch in ("amd64", "arm64"):
+        add(
+            Step(
+                f"inno-setup-{arch}",
+                f"Windows {arch} 安装包（Inno Setup 7.1，setup.exe）",
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    os.path.join(ROOT, "build", "windows", "build-installer.ps1"),
+                    "-Version",
+                    args.version,
+                    "-Arch",
+                    arch,
+                    "-OutDir",
+                    layout.OUT,
+                ],
+                platforms="win",
+                note="需要 Inno Setup 7.1.x 的 ISCC.exe（没装时退出码 3 记跳过）",
+                exit3_skip=True,
+            )
         )
-    )
     add(
         Step(
             "inno-installer",
             "安装包端到端（静默装/卸 + 卸载项 + 数据保留）",
-            [py, "scripts/check-inno-installer.py", "--version", args.version],
+            [
+                py,
+                "scripts/check-inno-installer.py",
+                "--version",
+                args.version,
+                "--exe",
+                os.path.join(layout.OUT, f"codefree2api-{args.version}-windows-amd64-desktop-setup.exe"),
+            ],
             platforms="win",
             note="需要上一步先产出 setup.exe；没有则退出码 3 记跳过",
             exit3_skip=True,

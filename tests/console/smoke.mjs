@@ -54,7 +54,7 @@ window.fetch = async (path, init = {}) => {
       { id: "glm-5", name: "GLM 5", context_length: 200000 },
     ] });
   }
-  if (path.startsWith("/console/api/responses")) {
+  if (path.startsWith("/console/api/responses") && (init.method || "GET") === "GET") {
     return json({ data: [
       { id: "resp_a1", model: "deepseek-v4", status: "completed", created_at: "2026-02-20T08:00:00Z", expires_at: "2026-02-27T08:00:00Z" },
       { id: "resp_b2", model: "glm-5", status: "in_progress", created_at: "2026-02-20T09:00:00Z", previous_response_id: "resp_a1" },
@@ -71,7 +71,7 @@ window.fetch = async (path, init = {}) => {
     return json({ data: { fast: "deepseek-v4" } });
   }
   if (path === "/console/api/models/refresh") return json({ data: [] });
-  if (path === "/v1/chat/completions") {
+  if (path === "/v1/chat/completions" || path === "/console/api/chat/completions") {
     const chunks = [
       { choices: [{ delta: { role: "assistant", reasoning_content: "先想" }, finish_reason: "" }] },
       { choices: [{ delta: { role: "assistant", content: "你好" }, finish_reason: "" }] },
@@ -88,7 +88,7 @@ window.fetch = async (path, init = {}) => {
     });
     return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   }
-  if (path === "/v1/responses") {
+  if (path === "/v1/responses" || path === "/console/api/responses") {
     const enc = new TextEncoder();
     const ev = (name, obj) => enc.encode("event: " + name + "\ndata: " + JSON.stringify(obj) + "\n\n");
     const body = new ReadableStream({
@@ -183,7 +183,7 @@ check("chat 正文聚合", txt("#chatContent") === "你好世界", JSON.stringif
 check("chat reasoning 仅一个别名", txt("#chatReasoning") === "先想", JSON.stringify(txt("#chatReasoning")));
 check("chat usage 渲染", txt("#chatUsage").includes("total_tokens"));
 check("chat 耗时", /s$/.test(txt("#chatElapsed")), txt("#chatElapsed"));
-check("chat 请求体 stream", (calls.find((c) => c.path === "/v1/chat/completions") || {}).body.stream === true);
+check("chat 请求体 stream", (calls.find((c) => c.path === "/console/api/chat/completions") || {}).body.stream === true);
 
 // 10. Responses 流式
 $('.nav-item[data-view="responses"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
@@ -194,7 +194,7 @@ check("responses 响应 ID", txt("#responseID") === "resp_new", txt("#responseID
 check("responses 正文", txt("#responseContent").includes("回答"), txt("#responseContent"));
 check("responses 事件计数", txt("#responseEvents").includes("#3"), txt("#responseEvents"));
 check("responses usage", txt("#responseUsage").includes("total_tokens"));
-check("responses 请求体 store", (calls.find((c) => c.path === "/v1/responses") || {}).body.store === true);
+check("responses 请求体 store", (calls.find((c) => c.path === "/console/api/responses") || {}).body.store === true);
 
 // 11. 历史 + 详情弹窗 + 删除
 $('.nav-item[data-view="history"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));

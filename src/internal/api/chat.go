@@ -533,9 +533,28 @@ func nullableFinish(v string) any {
 
 // writeSSEEvent 把对象序列化后写成一条 SSE 事件。
 func writeSSEEvent(w io.Writer, flusher http.Flusher, event any) error {
+	return writeSSEFrame(w, flusher, "", event)
+}
+
+// writeSSENamedEvent 写带 `event:` 行的 SSE 帧。
+//
+// Responses 流的 OpenAI 官方格式是“event: <type>\ndata: <json>”，SDK 按事件名分派；
+// 只发 data 行时，按规范解析的客户端（以及我们的控制台）会把事件当成 message。
+// chat 流不同——它本来就没有事件名，不能共用这条路径（加 event 行会破坏 chat 解析）。
+func writeSSENamedEvent(w io.Writer, flusher http.Flusher, name string, event any) error {
+	return writeSSEFrame(w, flusher, name, event)
+}
+
+// writeSSEFrame 是两条 SSE 写出路径的共用实现；name 为空时只写 data 行。
+func writeSSEFrame(w io.Writer, flusher http.Flusher, name string, event any) error {
 	raw, err := json.Marshal(event)
 	if err != nil {
 		return err
+	}
+	if name != "" {
+		if _, err := w.Write([]byte("event: " + name + "\n")); err != nil {
+			return err
+		}
 	}
 	if _, err := w.Write([]byte(sseDataPrefix)); err != nil {
 		return err
