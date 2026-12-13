@@ -39,6 +39,7 @@ func TestInitActions_TC_WIN_01(t *testing.T) {
 	}
 	for _, want := range []string{
 		desktop.ActionOpenConsole,
+		desktop.ActionPortSettings,
 		desktop.ActionOpenDataDir,
 		desktop.ActionOpenLog,
 		desktop.ActionToggleAutostart,

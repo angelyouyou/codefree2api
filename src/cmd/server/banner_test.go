@@ -248,3 +248,13 @@ func TestRunReportsPortInUse(t *testing.T) {
 		}
 	}
 }
+
+// 横幅对 :0 要说"自动"，不能把 http://127.0.0.1:0 直接打给用户看。
+func TestListenDescriptionAutoPort(t *testing.T) {
+	if got := listenDescription("127.0.0.1:0"); !strings.Contains(got, "自动") {
+		t.Fatalf(":0 应显示自动选端口，实际 %q", got)
+	}
+	if got := listenDescription("127.0.0.1:7864"); got != "http://127.0.0.1:7864" {
+		t.Fatalf("固定端口应保持 URL 形式，实际 %q", got)
+	}
+}

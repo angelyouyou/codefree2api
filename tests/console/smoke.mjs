@@ -50,6 +50,15 @@ window.fetch = async (path, init = {}) => {
       gateway_auth_required: false,
     });
   }
+  if (path === "/console/api/settings") {
+    if ((init.method || "GET") === "PUT") {
+      // 回显保存结果：前端据此提示"重启生效"并刷新表单。
+      return json({ port_mode: body.port_mode, port: body.port, configurable: true, restart_required: true,
+        default_port: 7864, min_port: 1024, max_port: 65535 });
+    }
+    return json({ port_mode: "fixed", port: 7864, configurable: true,
+      default_port: 7864, min_port: 1024, max_port: 65535 });
+  }
   if (path === "/v1/models" || path === "/console/api/models") {
     return json({ object: "list", data: [
       { id: "deepseek-v4", display_name: "DeepSeek V4", context_window: 128000, max_input_tokens: 128000, max_output_tokens: 8192, capabilities: { tools: true, reasoning: true } },
@@ -251,6 +260,21 @@ $("#saveAliases").dispatchEvent(new window.MouseEvent("click", { bubbles: true }
 await sleep(80);
 const put = calls.find((c) => c.method === "PUT" && c.path === "/console/api/aliases");
 check("别名 PUT 载荷", put && put.body && put.body.aliases && put.body.aliases.fast === "deepseek-v4", JSON.stringify(put && put.body));
+
+// 15. 设置页：端口自动/手动（桌面端）
+$('.nav-item[data-view="settings"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(80);
+check("设置页表单可见", !$("#settingsForm").hidden && $("#settingsUnsupported").hidden);
+check("设置页回显 fixed", $("#portModeFixed").checked === true);
+check("设置页回显端口", $("#portValue").value === "7864", $("#portValue").value);
+$("#portModeAuto").checked = true;
+$("#portModeAuto").dispatchEvent(new window.Event("change", { bubbles: true }));
+check("选自动后端口框禁用", $("#portValue").disabled === true);
+$("#settingsSave").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+await sleep(80);
+const setPut = calls.find((c) => c.method === "PUT" && c.path === "/console/api/settings");
+check("设置保存 PUT 载荷 auto", setPut && setPut.body && setPut.body.port_mode === "auto", JSON.stringify(setPut && setPut.body));
+check("设置保存提示重启", txt("#toast").includes("重启"), txt("#toast"));
 
 // 13. 错误处理：fetch 失败不应崩溃
 check("无控制台错误", errors.length === 0, errors.join(" | "));

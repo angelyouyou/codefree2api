@@ -23,6 +23,7 @@ func assertMenuIDs(t *testing.T, menu Menu) {
 	t.Helper()
 	wantIDs := []string{
 		ActionOpenConsole,
+		ActionPortSettings,
 		ActionOpenDataDir,
 		ActionOpenLog,
 		"", // 分隔线
@@ -39,21 +40,21 @@ func assertMenuIDs(t *testing.T, menu Menu) {
 			t.Fatalf("第 %d 项 ID 应为 %q，实际 %q", i, want, menu.Items[i].ID)
 		}
 	}
-	if !menu.Items[3].Separator || !menu.Items[6].Separator {
-		t.Fatal("第 4、7 项应为分隔线")
+	if !menu.Items[4].Separator || !menu.Items[7].Separator {
+		t.Fatal("第 5、8 项应为分隔线")
 	}
 }
 
 // assertMenuFlags 断言各菜单项的置灰、勾选与文案内容。
 func assertMenuFlags(t *testing.T, menu Menu) {
 	t.Helper()
-	if !menu.Items[4].Disabled {
+	if !menu.Items[5].Disabled {
 		t.Fatal("授权状态行必须置灰（只读展示，点了没用）")
 	}
-	if !strings.Contains(menu.Items[4].Label, "authorized") {
+	if !strings.Contains(menu.Items[5].Label, "authorized") {
 		t.Fatalf("授权状态行应包含当前状态：%q", menu.Items[4].Label)
 	}
-	if !menu.Items[5].Checked {
+	if !menu.Items[6].Checked {
 		t.Fatal("自启开启时该项应显示勾选")
 	}
 	// 菜单只写动作名：每条都拼一遍 URL 会把菜单撑长、也难扫；地址在控制台页可查。
@@ -73,7 +74,7 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 			t.Fatalf("菜单项 %q 缺少图标标识", item.Label)
 		}
 	}
-	if menu.Items[2].Disabled {
+	if menu.Items[3].Disabled {
 		t.Fatal("配了日志文件时「打开日志」应可点")
 	}
 }
@@ -82,10 +83,10 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 // 比"看得见但点不动"更糟。这一条同时锁住"置灰而不是隐藏"的选择。
 func TestBuildMenuLogItemDisabledWithoutPath_TC_WIN_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:1/", "  ", "missing", false)
-	if !menu.Items[2].Disabled {
+	if !menu.Items[3].Disabled {
 		t.Fatal("没有日志文件时「打开日志」应置灰")
 	}
-	if menu.Items[2].ID != ActionOpenLog {
+	if menu.Items[3].ID != ActionOpenLog {
 		t.Fatalf("第 3 项应是打开日志，实际 %q", menu.Items[2].ID)
 	}
 }
@@ -93,10 +94,10 @@ func TestBuildMenuLogItemDisabledWithoutPath_TC_WIN_01(t *testing.T) {
 // 自启勾选状态必须跟着入参走；未知授权状态要有可读兜底，不能出现空白。
 func TestBuildMenuState_TC_MAC_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:1/", "", "  ", false)
-	if menu.Items[5].Checked {
+	if menu.Items[6].Checked {
 		t.Fatal("自启关闭时不应显示勾选")
 	}
-	if !strings.Contains(menu.Items[4].Label, "unknown") {
+	if !strings.Contains(menu.Items[5].Label, "unknown") {
 		t.Fatalf("空状态应兜底成 unknown：%q", menu.Items[4].Label)
 	}
 }

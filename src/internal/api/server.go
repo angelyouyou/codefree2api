@@ -50,6 +50,8 @@ type Options struct {
 	Catalog Catalog
 	// ModelSync 拉取一次上游目录并落库；nil 表示不支持（刷新端点返回 501）。
 	ModelSync ModelSync
+	// DesktopSettings 是桌面端端口设置读写口；nil 表示非桌面形态（设置端点返回 501）。
+	DesktopSettings DesktopSettings
 	// Chat 是上游 chat 能力；nil 表示未装配（`/v1/chat/completions` 返回 501）。
 	Chat ChatBackend
 	// Limiter 是上游并发闸门；nil 表示不限制。
@@ -123,6 +125,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /console/api/models/refresh", s.handleModelsRefresh)
 	// 控制台模型列表：与 `/v1/models` 同构但免网关凭据，供内嵌页面直接消费。
 	s.mux.HandleFunc("GET /console/api/models", s.handleConsoleModels)
+	// 控制台设置页：桌面端端口自动/手动（写入数据目录，重启生效）。
+	s.mux.HandleFunc("GET /console/api/settings", s.handleGetSettings)
+	s.mux.HandleFunc("PUT /console/api/settings", s.handlePutSettings)
 	// 控制台“测试”页：复用同一批 handler，但不要求网关凭据（页面本身不持密钥）。
 	// 具体取舍与“控制台 API 一律开放”一致，见 console_auth_test.go。
 	s.mux.HandleFunc("POST /console/api/chat/completions", s.consoleRoute(s.handleChatCompletions))

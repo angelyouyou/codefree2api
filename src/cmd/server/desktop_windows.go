@@ -517,6 +517,9 @@ func (t *windowsTray) dispatch(id uintptr) {
 	switch action {
 	case desktop.ActionOpenConsole:
 		openTarget(t.cfg.ConsoleURL)
+	case desktop.ActionPortSettings:
+		// 直达控制台「设置」页：菜单是最短路径，不必让用户自己找导航。
+		openTarget(t.cfg.ConsoleURL + "#settings")
 	case desktop.ActionOpenDataDir:
 		openTarget(t.cfg.DataDir)
 	case desktop.ActionOpenLog:

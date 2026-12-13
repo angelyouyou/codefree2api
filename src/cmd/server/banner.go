@@ -53,6 +53,18 @@ func printUsage(w io.Writer) {
 `)
 }
 
+// listenDescription 把监听地址写成给人看的文案。
+//
+// `:0` 是"自动选端口"的写法（桌面端设置页选「自动」时用）。直接把
+// http://127.0.0.1:0 打到横幅上，用户会以为地址坏了，所以换成一句说明，
+// 实际端口在监听成功后的日志与控制台菜单里都有。
+func listenDescription(addr string) string {
+	if _, port, err := net.SplitHostPort(addr); err == nil && port == "0" {
+		return "自动（由系统挑空闲端口，实际地址见日志或菜单「打开控制台」）"
+	}
+	return "http://" + addr
+}
+
 // printBanner 打印启动信息与全部配置告警。
 //
 // 参数 cfg 必须已经通过 config.Validate（LoadWith 保证），因此这里的告警
@@ -61,7 +73,7 @@ func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	line := strings.Repeat("─", 62)
 	fmt.Fprintf(w, "%s\n", line)
 	fmt.Fprintf(w, "CodeFree2API %s  （%s/%s）\n", ver, runtime.GOOS, runtime.GOARCH)
-	fmt.Fprintf(w, "  监听      http://%s\n", cfg.ListenAddr)
+	fmt.Fprintf(w, "  监听      %s\n", listenDescription(cfg.ListenAddr))
 	fmt.Fprintf(w, "  控制台    http://%s/console/\n", hostForURL(cfg.ListenAddr))
 	fmt.Fprintf(w, "  数据目录  %s（来源：%s）\n", cfg.DataDir, cfg.Source(config.FieldDataDir))
 	fmt.Fprintf(w, "  配置文件  %s\n", configFileDescription(cfg))

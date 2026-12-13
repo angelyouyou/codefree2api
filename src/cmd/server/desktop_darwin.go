@@ -238,6 +238,9 @@ func (b *macMenuBar) perform(id string, quit func()) {
 	switch id {
 	case desktop.ActionOpenConsole:
 		openWithSystem(b.cfg.ConsoleURL)
+	case desktop.ActionPortSettings:
+		// 直达控制台「设置」页：菜单是最短路径，不必让用户自己找导航。
+		openWithSystem(b.cfg.ConsoleURL + "#settings")
 	case desktop.ActionOpenDataDir:
 		openWithSystem(b.cfg.DataDir)
 	case desktop.ActionOpenLog:

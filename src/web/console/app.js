@@ -136,6 +136,7 @@
     auth: { crumb: "配置", title: "授权管理" },
     models: { crumb: "配置", title: "模型管理" },
     tools: { crumb: "配置", title: "接入管理" },
+    settings: { crumb: "配置", title: "设置" },
   };
 
   // 多轮对话与任务调用共用一个"调试台"视图：导航只有一个入口，
@@ -1406,6 +1407,81 @@
     });
   }
 
+  // ── 设置（桌面端端口）──────────────────────────────────
+  // 后端 GET/PUT /console/api/settings；非桌面形态 configurable=false，
+  // 页面只显示一句"这里不接管"，不假装能保存。
+  function applySettingsView(data) {
+    const form = $("#settingsForm");
+    const unsupported = $("#settingsUnsupported");
+    if (!form || !unsupported) return;
+    if (!data.configurable) {
+      form.hidden = true;
+      unsupported.hidden = false;
+      return;
+    }
+    form.hidden = false;
+    unsupported.hidden = true;
+    const auto = data.port_mode === "auto";
+    const autoInput = $("#portModeAuto");
+    const fixedInput = $("#portModeFixed");
+    if (autoInput) autoInput.checked = auto;
+    if (fixedInput) fixedInput.checked = !auto;
+    const portInput = $("#portValue");
+    if (portInput) {
+      portInput.value = data.port;
+      portInput.disabled = auto;
+    }
+    setText($("#settingsCurrent"), "当前页面端口 " + (location.port || "80") +
+      "；默认端口 " + data.default_port + "。");
+  }
+
+  async function loadSettingsView() {
+    try {
+      const res = await fetch("/console/api/settings", { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      applySettingsView(await res.json());
+    } catch (err) {
+      toast("读取设置失败：" + err.message, "bad");
+    }
+  }
+
+  async function saveSettings() {
+    const auto = $("#portModeAuto") && $("#portModeAuto").checked;
+    const port = Number($("#portValue") && $("#portValue").value);
+    if (!auto && (!Number.isInteger(port) || port < 1024 || port > 65535)) {
+      toast("端口要在 1024–65535 之间；不确定就选「自动」", "bad");
+      return;
+    }
+    const body = { port_mode: auto ? "auto" : "fixed", port: Number.isInteger(port) ? port : 0 };
+    try {
+      const res = await fetch("/console/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast((data.error && data.error.message) || "保存失败（HTTP " + res.status + "）", "bad");
+        return;
+      }
+      applySettingsView(data);
+      toast("已保存，重启程序后生效", "ok");
+    } catch (err) {
+      toast("保存失败：" + err.message, "bad");
+    }
+  }
+
+  function initSettings() {
+    ON_ENTER.settings = loadSettingsView;
+    const save = $("#settingsSave");
+    if (save) save.addEventListener("click", saveSettings);
+    $$("input[name=portMode]").forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if ($("#portValue")) $("#portValue").disabled = $("#portModeAuto").checked;
+      });
+    });
+  }
+
   // ── 输出面板 Tab ────────────────────────────────────────
   const TAB_PANELS = {
     "chatOutputPanel": {
@@ -1453,6 +1529,7 @@
     initChat();
     initResponses();
     initTools();
+    initSettings();
     initTabs();
 
     // 初始视图：hash 优先；/auth/codefree 回落 auth（§16.1）

@@ -209,6 +209,10 @@ func bootstrap(args []string, stdout, stderr io.Writer) (*application, int) {
 	}
 	app.cfg = cfg
 
+	// 3.05) 桌面形态读用户设置（端口自动/手动）。必须在横幅与监听之前：
+	//       横幅要显示真实监听地址，监听要绑对端口。`-listen-addr` 显式给出时以参数为准。
+	applyDesktopPortSettings(cfg, args, stderr)
+
 	// 3) 横幅与告警：配置来源、数据目录回退、无鉴权暴露等都必须在第一时间可见。
 	printBanner(stdout, cfg, version)
 

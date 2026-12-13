@@ -3008,7 +3008,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | 体积 | 实测四件套 **117,148 字节（114.4 KB）**：`index.html` 24,589 B / `app.css` 28,521 B / `app.js` 63,680 B / `favicon.svg` 358 B（IIFE + `"use strict"`），go:embed 内嵌 |
 | 结构 | 侧边栏（`nav-group` 三段：监控 / 测试 / 配置）+ 每视图一个 `<section class="view" id="view-*">`（`is-active` 表示当前视图）+ 顶栏（live 指示、`.theme-toggle`、`.menu-button`） |
 | 路由 | **hash 即视图名**：`#overview`…（`location.hash.slice(1)` 读取，`history.replaceState(null,"",\`#${view}\`)` 回写，`hashchange` 监听）；`/auth/codefree` 路径回落 `#auth` |
-| 视图 | overview（概览）、history（响应历史）、chat（调试台：页内 tab 切换「多轮对话」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理） |
+| 视图 | overview（概览）、history（响应历史）、chat（调试台：页内 tab 切换「多轮对话」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理）、settings（设置：桌面端端口自动/手动，桌面菜单「端口设置…」直达 `#settings`） |
 | 状态 | 单一 `state` 对象（models/aliases/health/游标/AbortController 引用等），无响应式框架 |
 | 主题 | cookie `console-theme`（1 年、samesite=strict）+ `document.body.classList.toggle("theme-dark", dark)`；**不跟随系统 `prefers-color-scheme`**（CSS 中该媒体查询 0 处），内置 SVG 月亮/太阳图标 |
 | 错误提示 | 全局 toast（3.2s 自动隐藏）；表格空态/错误态统一 `activity-empty` |
@@ -3029,6 +3029,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/console/api/chat/completions` | POST | 控制台「多轮对话」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
 | `/console/api/responses` | POST | 控制台「任务调用」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
 | `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
+| `/console/api/settings` | GET/PUT | 桌面端端口设置（**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port；PUT 同构回显并带 `restart_required:true`；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
 | `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count} |
@@ -3303,6 +3304,56 @@ go build ./cmd/server        # 前端"构建"到此结束
 `count` 映射、12 桶补零与窗口过滤、三协议记账、写库失败不影响响应、未装配 recorder 不 panic。
 
 > 仍未验证：真实浏览器渲染（jsdom 只验证逻辑）、记录表在长期运行下的清理与体积、`-race`。
+
+### 16.11 桌面端端口设置（v2.4 落地记录）
+
+**问题**：桌面版双击图标启动，没有命令行可加；端口固定 7864 时，一旦被别的程序占用，用户只能
+去翻文档找 `-listen-addr`。控制台里又没有改端口的地方。
+
+**方案**：菜单加「端口设置…」→ 打开控制台 `#settings` 页 → 选「自动 / 手动」→ 保存到数据目录
+`desktop.json` → **重启生效**。
+
+| 取舍 | 决定 | 理由 |
+|---|---|---|
+| 谁能写 | 只有桌面形态（`-desktop`）注入读写口；其余 GET 回 `configurable:false`、PUT 回 501 | 命令行/服务形态的端口由 `-listen-addr` 或 `config.yaml` 决定，多一个来源会让"到底谁覆盖了谁"说不清 |
+| 是否热切换 | **不**，保存后提示"重启程序后生效" | 换端口要重建监听器，热切换会牵动单实例锁、菜单 URL、在途请求；收益不抵风险 |
+| 与 `-listen-addr` 的优先级 | **显式参数优先**，设置页的值被忽略 | 用户临时换端口排障时，不该被上次保存的值抢回去 |
+| 未保存过设置 | 沿用 `config.yaml`/默认值，不拿 `desktop.json` 的默认端口覆盖 | 否则"我在 config.yaml 改了端口却不生效"会变成新的坑 |
+| 文件损坏 | 回默认值 + stderr 一句告警，**不阻断启动** | 一个坏 JSON 不该让桌面应用起不来；用户可在设置页重存 |
+
+**数据文件**（`internal/desktop/settings.go`）
+
+| 项 | 规格 |
+|---|---|
+| 路径 | `<数据目录>/desktop.json` |
+| 字段 | `port_mode`：`auto`/`fixed`（未知值归一成 `fixed`）；`port`：`fixed` 时 1024–65535，越界/缺省回 7864 |
+| 写入 | 临时文件 + `rename` 原子替换，文件 `0600`、目录 `0700` |
+| 监听换算 | `auto` → `127.0.0.1:0`（内核挑空闲端口）；`fixed` → `127.0.0.1:<port>`；桌面端始终只绑回环 |
+
+**启动顺序**：`bootstrap` 第 3.05 阶段（`app.cfg = cfg` 之后、横幅与监听之前）调用
+`applyDesktopPortSettings`，因此横幅与 `/healthz` 用的就是最终地址；实际端口在监听成功后由
+`newDesktopShell`/`consoleURL` 回填进菜单与控制台 URL，横幅对 `:0` 显示"自动（实际地址见日志或菜单）"。
+
+**端点**：`GET/PUT /console/api/settings`（`internal/api/settings.go`），免网关凭据，与其余
+`/console/api/*` 同一取舍；错误码：坏 JSON 400 `settings_bad_json`、端口越界 400
+`settings_invalid_port`、落盘失败 500 `settings_write_failed`、非桌面形态 501 `settings_not_supported`。
+
+**实测（真实二进制，2026-12-13，macOS arm64）**
+
+| 场景 | 结果 |
+|---|---|
+| `-desktop` + `desktop.json{"port_mode":"auto"}` | 监听 `127.0.0.1:63093`（随机空闲端口），`GET /console/api/settings` 回 `port_mode:"auto"`、`configurable:true` |
+| 页面保存 `fixed/18080` | `PUT` 回 `restart_required:true`，`desktop.json` 落盘 `{"port_mode":"fixed","port":18080}` |
+| 重启 | 监听 `127.0.0.1:18080`，`/healthz` 200 |
+| 显式 `-listen-addr 127.0.0.1:18081` | 监听 18081（设置页的 18080 被忽略） |
+
+**测试**：`internal/api/settings_test.go` 9 组（GET 默认/注入、PUT 405/坏 JSON/越界/写失败/成功）、
+`internal/desktop/settings_test.go` 8 组（默认值、归一化、校验、监听换算、读写原子性）、
+`cmd/server/desk_settings_test.go` 7 组（auto/fixed/无文件/显式优先/非桌面/坏文件/注入条件）、
+`tests/console/smoke.mjs` 新增 6 条设置页断言（回显、禁用联动、保存载荷、重启提示）。
+
+> 未验证：Windows 真机托盘点击（两端派发代码同构，`desktop_shell_open_windows_test.go` 已断言目标
+> 为 `ConsoleURL + "#settings"`）、macOS 真机菜单栏点击。
 
 ---
 
@@ -3870,6 +3921,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.4 | 2026-12-09 | §11.2 注释守卫，配套《代码注释审计》 |
 | v2.5 | 2026-12-09 | §4.6 服务装配与对外路由（含真实二进制冒烟） |
 | v2.6 | 2026-12-13 | 新增附录 A/B/C；正文校准：`dist/` 四桶正名、`build/` → `packaging/`、门禁 43 步、§11 步骤清单与脚本路径 |
+| v2.7 | 2026-12-13 | §16.1/§16.2 补「设置」视图与 `/console/api/settings`；新增 §16.11 桌面端端口设置落地记录（desktop.json、启动顺序、实测） |
 
 ## 附录 B：术语表
 

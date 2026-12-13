@@ -12,10 +12,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"codefree2api/internal/api"
 	"codefree2api/internal/auth"
 	"codefree2api/internal/config"
+	"codefree2api/internal/desktop"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
 	"codefree2api/internal/platform"
@@ -38,6 +40,43 @@ func loadStartupConfig(args []string, stderr io.Writer) (cfg *config.Config, don
 		return nil, true, exitConfig
 	}
 	return cfg, false, exitOK
+}
+
+// applyDesktopPortSettings 在桌面形态下用 dataDir/desktop.json 覆盖监听地址。
+//
+// 为什么只在桌面形态生效：命令行/服务形态的端口由 `-listen-addr` 或 config.yaml
+// 决定，多一个来源会让排障时"到底谁覆盖了谁"说不清。桌面端用户双击图标启动，
+// 没有命令行可加，设置页就是唯一入口。
+//
+// 显式 `-listen-addr` 永远优先：用户临时换端口排障时，不该被设置页里的值抢回去。
+func applyDesktopPortSettings(cfg *config.Config, args []string, stderr io.Writer) {
+	if !desktopModeRequested(args) {
+		return
+	}
+	if listenAddrExplicit(args) {
+		return
+	}
+	s, found, err := desktop.LoadSettingsFile(cfg.DataDir)
+	if err != nil {
+		// 文件坏了不是启动失败：回默认值并留一句人话，用户可以在设置页重新保存。
+		fmt.Fprintf(stderr, "警告：%v，本次仍用配置里的端口（%s）。\n", err, cfg.ListenAddr)
+	}
+	if !found {
+		// 没保存过：沿用 config.yaml / 默认值，不拿 desktop 的默认端口去覆盖。
+		return
+	}
+	cfg.ListenAddr = s.ListenAddr()
+}
+
+// listenAddrExplicit 判断命令行是否显式给了 -listen-addr（含 -- 与 = 两种写法）。
+func listenAddrExplicit(args []string) bool {
+	for _, a := range args {
+		if a == "-listen-addr" || a == "--listen-addr" ||
+			strings.HasPrefix(a, "-listen-addr=") || strings.HasPrefix(a, "--listen-addr=") {
+			return true
+		}
+	}
+	return false
 }
 
 // openLogger 按配置打开结构化日志；失败时退回 stderr，但必须让用户看见这件事。
@@ -318,11 +357,13 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 	}
 
 	srv, err := api.New(api.Options{
-		Config:      cfg,
-		Console:     console.FS(),
-		Logger:      lg,
-		Catalog:     catalog,
-		AuthControl: app.aud.control,
+		Config:  cfg,
+		Console: console.FS(),
+		Logger:  lg,
+		// 桌面形态才接管端口：设置页保存后，下次以 -desktop 启动时生效。
+		DesktopSettings: desktopSettingsFor(app),
+		Catalog:         catalog,
+		AuthControl:     app.aud.control,
 		ModelSync: func(ctx context.Context) (int, error) {
 			return syncCatalog(ctx, up, catalog, lg)
 		},

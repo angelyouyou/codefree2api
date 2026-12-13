@@ -53,25 +53,31 @@ func TestDispatchOpenActions_SendExactTargets(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "数据 目录 with space")
 	tray := testTray(dataDir, map[uintptr]string{
 		1: desktop.ActionOpenConsole,
-		2: desktop.ActionOpenDataDir,
+		2: desktop.ActionPortSettings,
+		3: desktop.ActionOpenDataDir,
 		4: desktop.ActionOpenLog,
 	})
 	tray.dispatch(1)
 	tray.dispatch(2)
+	tray.dispatch(3)
 	tray.dispatch(4)
 
-	if len(*got) != 3 {
-		t.Fatalf("期望 3 次 Shell 调用，实际 %d 次：%v", len(*got), *got)
+	if len(*got) != 4 {
+		t.Fatalf("期望 4 次 Shell 调用，实际 %d 次：%v", len(*got), *got)
 	}
 	if (*got)[0] != tray.cfg.ConsoleURL {
 		t.Errorf("控制台目标错误：%q ≠ %q", (*got)[0], tray.cfg.ConsoleURL)
 	}
-	if (*got)[1] != dataDir {
-		t.Errorf("数据目录目标错误：%q ≠ %q", (*got)[1], dataDir)
+	// 「端口设置…」必须直达设置页：只开首页会让用户自己找导航，菜单的快捷意义就没了。
+	if want := tray.cfg.ConsoleURL + "#settings"; (*got)[1] != want {
+		t.Errorf("端口设置目标错误：%q ≠ %q", (*got)[1], want)
+	}
+	if (*got)[2] != dataDir {
+		t.Errorf("数据目录目标错误：%q ≠ %q", (*got)[2], dataDir)
 	}
 	// 「打开日志」打开的是**文件本身**（与原版托盘一致），不是再用资源管理器定位一次。
-	if (*got)[2] != tray.cfg.LogPath {
-		t.Errorf("日志目标错误：%q ≠ %q", (*got)[2], tray.cfg.LogPath)
+	if (*got)[3] != tray.cfg.LogPath {
+		t.Errorf("日志目标错误：%q ≠ %q", (*got)[3], tray.cfg.LogPath)
 	}
 }
 

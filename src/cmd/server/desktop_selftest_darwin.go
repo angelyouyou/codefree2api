@@ -275,6 +275,7 @@ func macRemovalCheck(rec *selfTestRecorder, item unsafe.Pointer) {
 func isKnownMacAction(id string) bool {
 	switch id {
 	case desktop.ActionOpenConsole,
+		desktop.ActionPortSettings,
 		desktop.ActionOpenDataDir,
 		desktop.ActionOpenLog,
 		desktop.ActionToggleAutostart,

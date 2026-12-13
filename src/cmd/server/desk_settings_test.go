@@ -1,0 +1,114 @@
+// desk_settings_test.go 覆盖桌面端端口设置与启动流程的衔接：
+// 桌面形态读 desktop.json，显式 -listen-addr 优先，命令行形态完全不碰。
+
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"codefree2api/internal/config"
+	"codefree2api/internal/desktop"
+)
+
+// 桌面形态 + auto：监听地址应折成 :0（内核挑空闲端口）。
+func TestApplyDesktopPortSettingsAuto(t *testing.T) {
+	dir := t.TempDir()
+	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
+	var stderr bytes.Buffer
+	applyDesktopPortSettings(cfg, []string{"-desktop"}, &stderr)
+	if cfg.ListenAddr != "127.0.0.1:0" {
+		t.Fatalf("监听地址 = %q，期望 127.0.0.1:0", cfg.ListenAddr)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("合法设置不该告警：%s", stderr.String())
+	}
+}
+
+// 桌面形态 + fixed：用文件里的端口。
+func TestApplyDesktopPortSettingsFixed(t *testing.T) {
+	dir := t.TempDir()
+	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeFixed, Port: 18080}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
+	applyDesktopPortSettings(cfg, []string{"-desktop"}, &bytes.Buffer{})
+	if cfg.ListenAddr != "127.0.0.1:18080" {
+		t.Fatalf("监听地址 = %q", cfg.ListenAddr)
+	}
+}
+
+// 没写过设置文件：保持 config 的默认端口，不硬塞 7864（用户可能在 config.yaml 里改过）。
+func TestApplyDesktopPortSettingsNoFileKeepsConfig(t *testing.T) {
+	cfg := &config.Config{DataDir: t.TempDir(), ListenAddr: "127.0.0.1:19000"}
+	applyDesktopPortSettings(cfg, []string{"-desktop"}, &bytes.Buffer{})
+	if cfg.ListenAddr != "127.0.0.1:19000" {
+		t.Fatalf("无设置文件时应保持 config 值，实际 %q", cfg.ListenAddr)
+	}
+}
+
+// 显式 -listen-addr 优先（= 号写法与分开写法都算）。
+func TestApplyDesktopPortSettingsExplicitFlagWins(t *testing.T) {
+	dir := t.TempDir()
+	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-desktop", "-listen-addr", "127.0.0.1:19999"},
+		{"-desktop", "-listen-addr=127.0.0.1:19998"},
+	} {
+		cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:19999"}
+		applyDesktopPortSettings(cfg, args, &bytes.Buffer{})
+		if cfg.ListenAddr != "127.0.0.1:19999" {
+			t.Fatalf("args=%v 时设置页不应覆盖显式参数，实际 %q", args, cfg.ListenAddr)
+		}
+	}
+}
+
+// 非桌面形态：设置文件存在也不生效（避免"设置了却不按它来"的困惑）。
+func TestApplyDesktopPortSettingsIgnoresNonDesktop(t *testing.T) {
+	dir := t.TempDir()
+	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
+	applyDesktopPortSettings(cfg, []string{"-listen-addr", "127.0.0.1:7864"}, &bytes.Buffer{})
+	if cfg.ListenAddr != "127.0.0.1:7864" {
+		t.Fatalf("命令行形态不该读 desktop.json，实际 %q", cfg.ListenAddr)
+	}
+}
+
+// 坏文件：回默认端口 + 一句人话，不阻断启动。
+func TestApplyDesktopPortSettingsCorruptWarns(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, desktop.SettingsFileName), []byte("{oops"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
+	var stderr bytes.Buffer
+	applyDesktopPortSettings(cfg, []string{"-desktop"}, &stderr)
+	if cfg.ListenAddr != desktop.DefaultSettings().ListenAddr() {
+		t.Fatalf("坏文件应回默认端口，实际 %q", cfg.ListenAddr)
+	}
+	if !strings.Contains(stderr.String(), "警告") {
+		t.Fatalf("坏文件应留告警，实际 %q", stderr.String())
+	}
+}
+
+// 设置口只注入桌面形态。
+func TestDesktopSettingsForOnlyDesktop(t *testing.T) {
+	app := &application{cfg: &config.Config{DataDir: t.TempDir()}, args: []string{"-listen-addr", "127.0.0.1:7864"}}
+	if got := desktopSettingsFor(app); got != nil {
+		t.Fatalf("命令行形态应返回 nil，实际 %T", got)
+	}
+	app.args = []string{"-desktop"}
+	if got := desktopSettingsFor(app); got == nil {
+		t.Fatal("桌面形态应注入设置读写口")
+	}
+}
