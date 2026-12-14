@@ -59,7 +59,7 @@ func TestMenuFor_TC_MAC_01(t *testing.T) {
 			statusLabel = item.Label
 		}
 	}
-	if !strings.Contains(statusLabel, "authorized") {
+	if !strings.Contains(statusLabel, "已授权") {
 		t.Fatalf("状态行应反映入参：%q", statusLabel)
 	}
 	// 未配置日志文件时，cmd 层必须把「打开日志」传成置灰（而不是让菜单层自己猜）。

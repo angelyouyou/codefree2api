@@ -82,15 +82,28 @@ type Menu struct {
 	Items []Item
 }
 
+// FormatAuthStatus 将内部授权状态枚举格式化为菜单与悬停提示使用的中文文案。
+func FormatAuthStatus(authStatus string) string {
+	switch strings.ToLower(strings.TrimSpace(authStatus)) {
+	case "authorized":
+		return "已授权"
+	case "missing":
+		return "未授权"
+	case "expired":
+		return "已过期"
+	case "", "unknown":
+		return "未知"
+	default:
+		return strings.TrimSpace(authStatus)
+	}
+}
+
 // BuildMenu 按当前运行状态生成菜单。
 //
 // 顺序固定为：打开控制台 → 系统设置… → 打开数据目录 → 打开日志 → 分隔线 → 授权状态（置灰）
 // → 版本（置灰）→ 开机自启（可勾选）→ 分隔线 → 退出。
 func BuildMenu(consoleURL, logPath, authStatus string, autostart bool, version ...string) Menu {
-	status := strings.TrimSpace(authStatus)
-	if status == "" {
-		status = "unknown"
-	}
+	status := FormatAuthStatus(authStatus)
 	ver := "dev"
 	if len(version) > 0 && strings.TrimSpace(version[0]) != "" {
 		ver = strings.TrimSpace(version[0])

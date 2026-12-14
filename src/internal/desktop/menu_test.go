@@ -68,7 +68,7 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 
 func assertMenuStatusAndVersion(t *testing.T, menu Menu) {
 	t.Helper()
-	if !menu.Items[5].Disabled || !strings.Contains(menu.Items[5].Label, "authorized") {
+	if !menu.Items[5].Disabled || !strings.Contains(menu.Items[5].Label, "已授权") {
 		t.Fatalf("授权状态行应置灰且包含当前状态：%q", menu.Items[5].Label)
 	}
 	if !menu.Items[6].Disabled || !strings.Contains(menu.Items[6].Label, "v1.9.0") {
@@ -111,8 +111,8 @@ func TestBuildMenuState_TC_MAC_01(t *testing.T) {
 	if !strings.Contains(menu.Items[6].Label, "dev") {
 		t.Fatalf("未传版本时应兜底成 dev：%q", menu.Items[6].Label)
 	}
-	if !strings.Contains(menu.Items[5].Label, "unknown") {
-		t.Fatalf("空状态应兜底成 unknown：%q", menu.Items[4].Label)
+	if !strings.Contains(menu.Items[5].Label, "未知") {
+		t.Fatalf("空状态应兜底成 未知：%q", menu.Items[5].Label)
 	}
 }
 

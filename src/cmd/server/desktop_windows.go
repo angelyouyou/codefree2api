@@ -89,6 +89,17 @@ const (
 
 	// cpOEMCP 是控制台输出用的 OEM 代码页（中文 Windows = 936）。
 	cpOEMCP = 1
+
+	// Win32 菜单图标与位图常量。
+	miimBitmap    = 0x00000080
+	colorMenuText = 7
+	colorGrayText = 17
+	dibRGBColors  = 0
+	biRGB         = 0
+	bitsPerPixel  = 32
+	colorMaskByte = 0xff
+	shiftGreen    = 8
+	shiftBlue     = 16
 )
 
 // Win32 函数（LazyDLL：缺符号时报错而不是启动即崩）。
@@ -96,6 +107,7 @@ var (
 	user32   = syscall.NewLazyDLL("user32.dll")
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
 
 	procRegisterClassEx     = user32.NewProc("RegisterClassExW")
 	procCreateWindowEx      = user32.NewProc("CreateWindowExW")
@@ -127,7 +139,44 @@ var (
 	procGetMenuItemCount       = user32.NewProc("GetMenuItemCount")
 	procGetMenuString          = user32.NewProc("GetMenuStringW")
 	procGetMenuState           = user32.NewProc("GetMenuState")
+	procSetMenuItemInfo        = user32.NewProc("SetMenuItemInfoW")
+	procGetSysColor            = user32.NewProc("GetSysColor")
+	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
+	procDeleteObject           = gdi32.NewProc("DeleteObject")
 )
+
+// menuItemInfo 对应 Win32 MENUITEMINFOW（64 位布局）。
+type menuItemInfo struct {
+	cbSize        uint32
+	fMask         uint32
+	fType         uint32
+	fState        uint32
+	wID           uint32
+	_             uint32
+	hSubMenu      uintptr
+	hbmpChecked   uintptr
+	hbmpUnchecked uintptr
+	dwItemData    uintptr
+	dwTypeData    uintptr
+	cch           uint32
+	_             uint32
+	hbmpItem      uintptr
+}
+
+// bitmapInfoHeader 对应 Win32 BITMAPINFOHEADER。
+type bitmapInfoHeader struct {
+	biSize          uint32
+	biWidth         int32
+	biHeight        int32
+	biPlanes        uint16
+	biBitCount      uint16
+	biCompression   uint32
+	biSizeImage     uint32
+	biXPelsPerMeter int32
+	biYPelsPerMeter int32
+	biClrUsed       uint32
+	biClrImportant  uint32
+}
 
 // point 对应 Win32 POINT。
 type point struct {
@@ -441,10 +490,7 @@ func (t *windowsTray) tipText() string {
 	t.mu.Lock()
 	auth := t.auth
 	t.mu.Unlock()
-	if auth == "" {
-		auth = "unknown"
-	}
-	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", t.cfg.Version, auth)
+	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", t.cfg.Version, desktop.FormatAuthStatus(auth))
 }
 
 // refreshTip 把新的提示文字推给通知区域。
@@ -503,6 +549,8 @@ func (t *windowsTray) showMenu() {
 		return
 	}
 	defer func() { _, _, _ = procDestroyMenu.Call(hMenu) }()
+	bitmaps := attachMenuIcons(hMenu, menu)
+	defer destroyMenuBitmaps(bitmaps)
 
 	t.actions = actions
 
@@ -515,6 +563,72 @@ func (t *windowsTray) showMenu() {
 		uintptr(pt.x), uintptr(pt.y), 0, t.hwnd, 0)
 	if cmd != 0 {
 		t.dispatch(cmd)
+	}
+}
+
+// sysColorRGB 读取 Win32 系统颜色并拆出 RGB 分量。
+func sysColorRGB(index uintptr) (uint8, uint8, uint8) {
+	c, _, _ := procGetSysColor.Call(index)
+	return uint8(c & colorMaskByte), uint8((c >> shiftGreen) & colorMaskByte), uint8((c >> shiftBlue) & colorMaskByte)
+}
+
+// createMenuBitmap 为指定符号创建 16×16 预乘 BGRA 的 Win32 HBITMAP。
+func createMenuBitmap(symbol string, disabled bool) uintptr {
+	colorIdx := uintptr(colorMenuText)
+	if disabled {
+		colorIdx = uintptr(colorGrayText)
+	}
+	r, g, b := sysColorRGB(colorIdx)
+	buf := desktop.RenderMenuIconBGRA(symbol, r, g, b)
+	if len(buf) == 0 {
+		return 0
+	}
+	bmi := bitmapInfoHeader{
+		biSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
+		biWidth:       desktop.MenuIconSize,
+		biHeight:      -desktop.MenuIconSize,
+		biPlanes:      1,
+		biBitCount:    bitsPerPixel,
+		biCompression: biRGB,
+	}
+	var bitsPtr unsafe.Pointer
+	hBmp, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bmi)), dibRGBColors, uintptr(unsafe.Pointer(&bitsPtr)), 0, 0)
+	if hBmp == 0 || bitsPtr == nil {
+		return 0
+	}
+	dst := unsafe.Slice((*byte)(bitsPtr), len(buf))
+	copy(dst, buf)
+	return hBmp
+}
+
+// attachMenuIcons 为非勾选菜单项挂载 16×16 透明位图图标，并返回待释放的 HBITMAP 列表。
+func attachMenuIcons(hMenu uintptr, menu desktop.Menu) []uintptr {
+	var bitmaps []uintptr
+	for pos, item := range menu.Items {
+		if item.Separator || item.Checked {
+			continue
+		}
+		hBmp := createMenuBitmap(item.Symbol, item.Disabled)
+		if hBmp == 0 {
+			continue
+		}
+		mii := menuItemInfo{
+			cbSize:   uint32(unsafe.Sizeof(menuItemInfo{})),
+			fMask:    miimBitmap,
+			hbmpItem: hBmp,
+		}
+		_, _, _ = procSetMenuItemInfo.Call(hMenu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mii)))
+		bitmaps = append(bitmaps, hBmp)
+	}
+	return bitmaps
+}
+
+// destroyMenuBitmaps 释放弹出菜单关闭后不再使用的 GDI HBITMAP 句柄。
+func destroyMenuBitmaps(bitmaps []uintptr) {
+	for _, hBmp := range bitmaps {
+		if hBmp != 0 {
+			_, _, _ = procDeleteObject.Call(hBmp)
+		}
 	}
 }
 

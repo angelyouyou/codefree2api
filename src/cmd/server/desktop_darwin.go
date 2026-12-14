@@ -288,10 +288,7 @@ func (b *macMenuBar) tipText() string {
 	b.mu.Lock()
 	auth := b.auth
 	b.mu.Unlock()
-	if auth == "" {
-		auth = "unknown"
-	}
-	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", b.cfg.Version, auth)
+	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", b.cfg.Version, desktop.FormatAuthStatus(auth))
 }
 
 // cfMacAction 由 AppKit 在主线程调用，转给 Go 侧派发。
