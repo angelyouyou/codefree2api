@@ -6,7 +6,6 @@
  */
 import {
   ApiOutlined,
-  CheckOutlined,
   CodeOutlined,
   ControlOutlined,
   DashboardOutlined,
@@ -23,10 +22,10 @@ import {
   SettingOutlined,
   SunOutlined,
 } from '@ant-design/icons';
-import { Breadcrumb, Button, Drawer, Dropdown, Grid, Layout, Menu, Tooltip, type MenuProps } from 'antd';
+import { Breadcrumb, Button, Drawer, Grid, Layout, Menu, Tooltip, type MenuProps } from 'antd';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DRAWER_WIDTH, LANG_EN_US, LANG_ZH_CN, SIDER_COLLAPSED_WIDTH, SIDER_WIDTH_EN, SIDER_WIDTH_ZH } from '@/constants';
+import { DRAWER_WIDTH, LANG_EN_US, SIDER_COLLAPSED_WIDTH, SIDER_WIDTH_EN, SIDER_WIDTH_ZH } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
 import { AboutModal } from '@/pages/about/AboutPage';
 import { ROUTES, type RouteKey } from '@/router/routes';
@@ -129,30 +128,17 @@ function SiderBody({ collapsed, isDark, route, openKeys, onOpenChange, menuItems
   );
 }
 
-/** 构造语言切换下拉菜单配置。 */
-function buildLangMenu(lang: string, setLang: (next: string) => void, t: (k: string) => string): MenuProps {
-  return {
-    selectedKeys: [lang],
-    items: [
-      { key: LANG_ZH_CN, label: t('header.langZh'), icon: lang === LANG_ZH_CN ? <CheckOutlined /> : undefined },
-      { key: LANG_EN_US, label: t('header.langEn'), icon: lang === LANG_EN_US ? <CheckOutlined /> : undefined },
-    ],
-    onClick: ({ key }) => setLang(key),
-  };
-}
-
 /** 顶部毛玻璃导航栏。 */
 function HeaderBar({ collapsed, isMobile, route, liveStatus, onToggleSider, onOpenAbout }: {
   collapsed: boolean; isMobile: boolean; route: RouteKey; liveStatus: LiveStatus; onToggleSider: () => void; onOpenAbout: () => void;
 }) {
   const { t } = useTranslation();
-  const { isDark, toggleTheme, lang, setLang, toggleLang } = useTheme();
+  const { isDark, toggleTheme, toggleLang } = useTheme();
   const meta = ROUTES.find((r) => r.key === route) ?? ROUTES[0];
   const tip = collapsed ? t('header.expandSider') : t('header.collapseSider');
   const themeTip = isDark ? t('header.themeLight') : t('header.themeDark');
   const aboutTip = liveStatus.version ? `${t('nav.items.about')} (${liveStatus.version})` : t('nav.items.about');
   const icon = collapsed || isMobile ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />;
-  const langMenu = buildLangMenu(lang, setLang, t);
 
   return (
     <Header className={styles.header}>
@@ -168,9 +154,9 @@ function HeaderBar({ collapsed, isMobile, route, liveStatus, onToggleSider, onOp
         <Tooltip title={themeTip}>
           <Button type="text" icon={isDark ? <SunOutlined /> : <MoonOutlined />} onClick={toggleTheme} aria-label={themeTip} data-testid="theme-toggle" />
         </Tooltip>
-        <Dropdown menu={langMenu} placement="bottomRight" trigger={['hover']}>
+        <Tooltip title={t('header.switchLang')}>
           <Button type="text" icon={<GlobalOutlined />} onClick={toggleLang} aria-label={t('header.switchLang')} data-testid="lang-toggle" />
-        </Dropdown>
+        </Tooltip>
         <Tooltip title={aboutTip}>
           <Button type="text" icon={<InfoCircleOutlined />} onClick={onOpenAbout} aria-label={t('nav.items.about')} data-testid="about-toggle" />
         </Tooltip>

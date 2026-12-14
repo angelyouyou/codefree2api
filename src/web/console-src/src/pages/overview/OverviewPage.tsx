@@ -27,7 +27,7 @@ import {
 import { useTheme } from '@/contexts/ThemeContext';
 import { ResponseDetailModal } from '@/pages/history/ResponseDetailModal';
 import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, ResponseItem } from '@/types/api';
-import { formatDurationHuman, formatLocalTime, resolveAuthStatusMeta } from '@/utils/format';
+import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 import { QuotaCard } from './QuotaCard';
 import { TrafficBarCard } from './TrafficBarCard';
 
@@ -87,7 +87,7 @@ function buildAuthKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
   return {
     title: t('overview.upstreamAuth'),
     value: t(meta.labelKey),
-    badge: { text: h?.auth_mode ?? 'auto', color: badgeColor },
+    badge: { text: t(resolveAuthModeLabelKey(h?.auth_mode)), color: badgeColor },
     sub: h?.auth_expires_at ? t('overview.tokenExpireAt', { time: formatLocalTime(h.auth_expires_at) }) : '—',
     icon: <SafetyCertificateOutlined />,
   };
@@ -100,7 +100,7 @@ function buildKpiItems(h: HealthzResponse | null, t: TFunction, isEn: boolean): 
     buildAuthKpi(h, t),
     {
       title: t('overview.inFlight'),
-      value: String(h?.in_flight ?? 0),
+      value: t('overview.inFlightValue', { count: h?.in_flight ?? 0 }),
       badge: { text: t('overview.limitCap', { cap: h?.max_concurrent ?? DEFAULT_MAX_CONCURRENT }), color: 'processing' },
       sub: t('overview.peakHint', { peak: h?.peak_5m ?? 0 }),
       icon: <ThunderboltOutlined />,

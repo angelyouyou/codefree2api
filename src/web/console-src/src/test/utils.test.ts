@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { apiFetch, consoleApi, copyToClipboard } from '@/api/client';
 import { customFetch } from '@/api/mutator';
 import { resolveRouteFromLocation } from '@/router/routes';
-import { formatDurationHuman, formatInt, formatLocalTime, formatQuotaTokens } from '@/utils/format';
+import { formatDurationHuman, formatInt, formatLocalTime, formatQuotaTokens, resolveAuthModeLabelKey } from '@/utils/format';
 import { renderSafeMarkdown } from '@/utils/markdown';
 import { streamSseRequest } from '@/utils/sse';
 
@@ -38,6 +38,11 @@ describe('utils/format', () => {
     expect(formatLocalTime('')).toBe('—');
     expect(formatLocalTime('not-a-date')).toBe('not-a-date');
     expect(formatLocalTime('2026-12-14T01:02:03Z')).toMatch(/^2026-12-14/);
+    expect(resolveAuthModeLabelKey('auto')).toBe('auth.modeAuto');
+    expect(resolveAuthModeLabelKey('oauth')).toBe('auth.modeOauth');
+    expect(resolveAuthModeLabelKey('environment')).toBe('auth.modeEnv');
+    expect(resolveAuthModeLabelKey('codefree-o')).toBe('auth.modeImport');
+    expect(resolveAuthModeLabelKey(undefined)).toBe('auth.modeAuto');
   });
 
   it('throws on non-ok SSE response', async () => {

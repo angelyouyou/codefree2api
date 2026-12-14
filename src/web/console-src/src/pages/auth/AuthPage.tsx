@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { AUTH_POLL_MS, SPACING_XL } from '@/constants';
 import type { HealthzResponse } from '@/types/api';
-import { formatLocalTime, resolveAuthStatusMeta } from '@/utils/format';
+import { formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 
 interface AuthPageProps {
   healthz: HealthzResponse | null;
@@ -27,7 +27,7 @@ function buildAuthDescriptions(healthz: HealthzResponse | null, t: (k: string) =
       label: t('auth.statusLabel'),
       children: <Tag color={meta.color}>{t(meta.labelKey)}</Tag>,
     },
-    { key: 'mode', label: t('auth.modeLabel'), children: healthz?.auth_mode ?? 'auto' },
+    { key: 'mode', label: t('auth.modeLabel'), children: t(resolveAuthModeLabelKey(healthz?.auth_mode)) },
     { key: 'expire', label: t('auth.expireLabel'), children: <span className="mono">{formatLocalTime(healthz?.auth_expires_at)}</span> },
     { key: 'account', label: t('auth.accountLabel'), children: healthz?.auth_account ?? '—' },
   ];

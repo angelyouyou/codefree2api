@@ -87,9 +87,9 @@ describe('Console business pages', () => {
     fireEvent.click(screen.getByText('打开授权登录页'));
     await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://auth.example/login', '_blank', 'noopener,noreferrer'));
 
-    const input = screen.getByPlaceholderText(/oauth2callback/i);
+    const input = screen.getByPlaceholderText(/粘贴登录成功后跳转的页面地址或授权码/);
     fireEvent.change(input, { target: { value: 'http://127.0.0.1:7864/oauth2callback?code=1&state=2' } });
-    fireEvent.click(screen.getByText('提交回调'));
+    fireEvent.click(screen.getByText('提交授权'));
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
   });
 

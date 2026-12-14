@@ -3915,6 +3915,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.9 | 2026-12-14 | §16 控制台 UI 视觉与布局升级（参考现代 SaaS 控制台令牌：概览首行 4 列 KPI 卡片、毛玻璃顶栏、无嵌套分割线列表、Segmented 分段器、语义边框 Tag 与 `#0B0D12` 纯净深色模式）；`theme_test.go` 扩展主画布与高亮态 WCAG ≥ 4.5:1 对比度检查 |
 | v2.10 | 2026-12-14 | §16.11 桌面端系统设置支持保存后进程内热切换监听端口（`Options.SwitchPort` + `desk.SetConsoleURL`），前端轮询新端口就绪后自动跳转 |
 | v2.11 | 2026-12-14 | 控制台二期易用性与视觉打磨：新增「关于软件」页与全站表格序号/token 单位；消除深色模式刷新白闪；概览首行 4 卡等高与最近请求直达详情；模型 ID 复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空/Tab 角标、详情弹窗复制 JSON、设置页目标地址实时预览 |
+| v2.12 | 2026-12-14 | 控制台 React+AntD 6 重构与工程化闭环：接入 OpenAPI 3.0.3（`GET /console/api/openapi.json`、`src/cmd/openapi/`）+ Orval 强类型客户端、`check:i18n` / `depcruise`（禁止 `..`）/ 单文件 ≥ 90% 覆盖率门禁；补充调试台多模态上传、模型自动同步时间戳、中英文一键切换、关于软件弹窗及全站用户可见文案去研发化治理 |
 
 ## 附录 B：术语表
 

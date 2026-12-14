@@ -26,6 +26,19 @@ export function resolveAuthStatusMeta(status?: string) {
   return AUTH_STATUS_META[status ?? ''] ?? { labelKey: 'overview.missingAuth', color: 'warning' };
 }
 
+const AUTH_MODE_KEYS: Record<string, string> = {
+  auto: 'auth.modeAuto',
+  oauth: 'auth.modeOauth',
+  environment: 'auth.modeEnv',
+  env: 'auth.modeEnv',
+  'codefree-o': 'auth.modeImport',
+};
+
+/** 将后端 auth_mode 枚举映射为用户可读的 i18n 文案键。 */
+export function resolveAuthModeLabelKey(mode?: string | null): string {
+  return AUTH_MODE_KEYS[(mode ?? '').toLowerCase()] ?? 'auth.modeAuto';
+}
+
 /** 千分位格式化整数，缺省返回占位符。 */
 export function formatInt(value?: number | null): string {
   if (typeof value !== 'number' || Number.isNaN(value)) return '—';

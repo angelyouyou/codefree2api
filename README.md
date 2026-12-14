@@ -234,7 +234,7 @@ flowchart LR
 
 ### 2.2 认证与授权
 
-- **OAuth PKCE 网页授权**：控制台点「登录 CodeFree」后走浏览器授权回调；
+- **OAuth PKCE 网页授权**：控制台「授权管理」页点「打开授权登录页」后走浏览器授权回调（远程或无浏览器环境支持手动粘贴授权页地址/授权码）；
 - **自动导入本机登录态（默认关闭）**：在 `config.yaml` 里设 `import_local_auth: true` 后，若本机装过原版 `codefree-o` 且已登录，启动时读取其登录态，免二次登录；
 - **环境变量凭据**：适合无浏览器的服务器/容器场景；
 - **令牌自动刷新**：刷新令牌一次性，程序内部串行处理，避免与原版互相把对方挤下线（两侧不要同时用同一份授权）；
@@ -242,8 +242,11 @@ flowchart LR
 
 ### 2.3 控制台与接入
 
-- `/console/`：请求列表与详情（含原始响应）、模型别名、用量统计、授权状态、日志入口；
-- 一键接入：控制台「接入管理」页可复制命令，也可直接下载 `/setup.sh`（Windows 为 `/setup.ps1`）；
+- `/console/`：基于 React + TypeScript + Ant Design 6 的单页控制台，提供中英文一键切换、深/浅色主题与「关于软件」弹窗：
+  - **监控**：概览页（服务/授权/并发/留档 4 列 KPI、5 小时与 7 天双窗口配额环形图、近 1 小时请求趋势面积图、最近请求与 24 小时模型用量，支持 1 分钟自动刷新）与响应历史检索/详情弹窗；
+  - **测试**：调试台支持「对话补全」（`/v1/chat/completions`）与「任务调用」（`/v1/responses`）、流式 SSE 输出、多模态图片上传、`Cmd/Ctrl+Enter` 快捷发送与结果复制；
+  - **配置**：授权管理、模型管理（展示同步时间与周期、自动同步上游目录、模型别名映射）、接入管理（模型与客户端代码生成、`curl`/`PowerShell` 一键配置脚本 `/setup.sh`、`/setup.ps1`）与系统设置（桌面端端口自动/固定热切换）；
+- OpenAPI 契约：`GET /console/api/openapi.json` 导出 OpenAPI 3.0.3 规范，前端通过 Orval 生成强类型客户端；
 - 深链接回退：`/console/任意路径` 都返回控制台入口，便于前端路由；
 - 控制台是内嵌静态资源（`go:embed`），不需要单独的 Web 服务器。
 
@@ -448,7 +451,7 @@ Run 键，才依次退到后两层，每次降级都会在 stderr 写一行说�
 | --- | --- | --- |
 | Go | 1.26+（`src/go.mod` 要求 1.26.0；本机用 1.27.5 验证） | 编译 |
 | Python | 3.10+ | 门禁脚本、打包、冒烟 |
-| Node.js | 22（仅前端测试 `tests/console`） | 控制台黑盒测试 |
+| Node.js | 22+ | 控制台前端（React + Vite + Orval）构建、契约生成、单元测试与黑盒测试 |
 | PowerShell | Windows 10+ 自带 5.1 | Windows 打包与安装器测试 |
 | Inno Setup | 7.1.x（仅 Windows 出安装包） | `..._desktop_setup.exe` |
 | Xcode 命令行工具 + `hdiutil` | 仅 macOS | `.app` / DMG（菜单栏需 CGO） |
@@ -483,7 +486,9 @@ flowchart LR
 
 | 命令 | 制品 | 说明 |
 | --- | --- | --- |
-| `make build` | `dist/bin/<goos>-<goarch>/codefree2api-server` | 本平台 CLI |
+| `make console-build` | `src/web/console/dist/` | 构建前端静态资源（`npm run build`） |
+| `make gen-api` | `src/web/console-src/src/api/generated/` | 导出 OpenAPI 3.0.3 规范并通过 Orval 生成前端强类型客户端 |
+| `make build` | `dist/bin/<goos>-<goarch>/codefree2api-server` | 本平台 CLI（依赖前端构建产物） |
 | `make build-all` | 四平台二进制 | CGO=0，任意平台交叉编译 |
 | `make universal` | macOS universal 二进制 | 仅 macOS（`lipo`） |
 | `make app VERSION=<version>` | `.app` + DMG | 仅 macOS 真打包；`DRY=1` 只检查脚本逻辑 |
@@ -513,6 +518,7 @@ make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 | `make trace-check` | 需求追踪矩阵守卫（TC 双向闭合、编号格式、章节号连续） |
 | `python3 scripts/gates/check-layout.py` | 目录布局守卫（必备/禁用路径、dist 四个制品目录） |
 | `make diff-test REF=/path/to/original` | 与原版逐字段比对（需要原版可执行文件） |
+| `npm --prefix src/web/console-src run ...` | 前端专项门禁：`check:i18n`（双语对齐）、`typecheck`、`lint`、`lint:deps`（禁止 `..` 与循环依赖）、`check:comments`、`check:dup`、`test:coverage`（单文件语句/分支 ≥ 90%）、`audit` |
 
 报告生成物在 `docs/reports/`：`ci-report.md`、`build-matrix.md`、`coverage.md`、`platform-parity.md`。
 
@@ -564,17 +570,18 @@ codefree2api/
 ```
 src/
 ├── cmd/server/          # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
+├── cmd/openapi/         # OpenAPI 3.0.3 规范导出工具（供 Orval 生成前端客户端）
 ├── cmd/winres/          # PE 资源段生成器（图标入库）
 ├── cmd/complexity/      # 函数规模门禁（圈复杂度 / NBNC）
 ├── internal/            # 核心逻辑（平台无关）+ platform/（唯一平台差异层）
-│   ├── api/             # 路由、鉴权、SSE、协议转换、控制台 API
+│   ├── api/             # 路由、鉴权、SSE、协议转换、控制台 API、OpenAPI 导出
 │   ├── upstream/        # 上游私有协议与 SSE 解析
 │   ├── auth/            # OAuth PKCE、令牌刷新、凭据权限收紧
 │   ├── store/           # SQLite schema 与查询
 │   ├── config/          # 配置加载、校验、优先级
 │   ├── platform/        # 数据目录、单实例、自启、通知、开浏览器
 │   └── ...              # model / obs / docaudit 等
-├── web/console-src/     # 控制台前端源码（React + TypeScript + Vite + Ant Design 6 + i18n）
+├── web/console-src/     # 控制台前端源码（React + TypeScript + Vite + Ant Design 6 + Orval + i18n）
 ├── web/console/         # Go embed 包装（all:dist）与嵌入/主题单测
 └── testdata/            # 就近测试样例
 ```
@@ -770,4 +777,5 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | 2026-12-13 | 校准文档事实：构建产物在 `dist/bin/<goos>-<goarch>/`；控制台 hash 路由与 12 个 `/console/api/*` 端点、`api_key` 只保护 `/v1/*`；自动导入登录态默认关闭；Windows 自启首选注册表 Run；配置文件名 `config.yaml`；CI 用时按 `docs/reports/ci-report.md` 改为约 70–75 秒 |
 | 2026-12-14 | 概览页新增「上游额度」卡片：等级、5H/7D 双窗口进度（按 warningPercent 转橙、耗尽转红）、重置时刻与生效时段；数据来自 `GET /console/api/quota`（20 秒缓存）。设置页更名「系统设置」，并显示当前运行端口 |
 | 2026-12-14 | 控制台 UI 升级（4 列 KPI、树形导航、Segmented、语义 Tag、一键复制、顶部居中 Toast）；桌面端系统设置支持保存后在线热切换端口并自动跳转新地址 |
+| 2026-12-14 | 同步控制台与工程演进：补充调试台多模态/任务调用、模型自动同步、OpenAPI 3.0.3 + Orval 契约生成（`make gen-api` / `src/cmd/openapi/`）、Node.js 22 构建要求与前端门禁说明，校准「打开授权登录页」等用户可见文案 |
 | 2026-12-14 | 新增「关于软件」页面、全站表格序号列与 token 单位、暗色模式防白闪、模型 ID 一键复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空、设置页目标地址实时预览 |
