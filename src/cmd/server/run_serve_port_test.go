@@ -11,6 +11,7 @@ import (
 	"codefree2api/internal/logging"
 )
 
+// TestListenForService_PortFallback 验证端口被占用时桌面端自动回退空闲端口、命令行端报冲突退出的行为。
 func TestListenForService_PortFallback(t *testing.T) {
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
