@@ -143,6 +143,7 @@
     "copyOutput": "复制输出",
     "clearOutput": "清空输出",
     "emptyOutput": "发送请求后将在此展示回复内容",
+    "imageLabel": "图片附件",
     "attachImage": "上传图片",
     "removeImage": "移除图片",
     "imageUnsupported": "当前模型不支持图片输入"

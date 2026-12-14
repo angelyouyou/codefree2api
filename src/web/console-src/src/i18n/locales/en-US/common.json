@@ -143,6 +143,7 @@
     "copyOutput": "Copy Output",
     "clearOutput": "Clear Output",
     "emptyOutput": "Send a request to view output here",
+    "imageLabel": "Image Attachment",
     "attachImage": "Attach Image",
     "removeImage": "Remove Image",
     "imageUnsupported": "Current model does not support images"

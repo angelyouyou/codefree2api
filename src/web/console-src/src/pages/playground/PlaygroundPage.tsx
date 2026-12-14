@@ -69,7 +69,7 @@ function ImageAttachmentField({ imageUrl, supported, onChange }: { imageUrl: str
     return false;
   };
   return (
-    <Space align="center" wrap style={{ marginBottom: SPACING_LG }}>
+    <Space align="center" wrap>
       <Upload accept="image/*" showUploadList={false} disabled={!supported} beforeUpload={handleFile}>
         <Button icon={<PictureOutlined />} disabled={!supported}>{t('playground.attachImage')}</Button>
       </Upload>
@@ -188,9 +188,10 @@ export function PlaygroundPage() {
   }, [model]);
 
   return (
-    <Row gutter={GUTTER_LG}>
+    <Row gutter={GUTTER_LG} align="stretch">
       <Col {...COL_FORM}>
         <Card
+          style={{ height: '100%' }}
           title={
             <div>
               <Segmented value={mode} onChange={(v) => setMode(v as PlaygroundMode)} options={[{ label: t('playground.chatMode'), value: 'chat' }, { label: t('playground.responsesMode'), value: 'responses' }]} />
@@ -204,9 +205,9 @@ export function PlaygroundPage() {
             <Form.Item label={t('playground.model')}><Select showSearch optionFilterProp="value" value={model || undefined} onChange={setModel} options={models.map((m) => ({ value: m.id, label: <ModelBadge modelId={m.id} /> }))} /></Form.Item>
             <Form.Item label={t('playground.systemPrompt')}><Input.TextArea rows={PROMPT_ROWS_SYSTEM} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} placeholder={t('playground.systemPlaceholder')} /></Form.Item>
             <Form.Item label={t('playground.prompt')}><Input.TextArea rows={PROMPT_ROWS_INPUT} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('playground.promptPlaceholder')} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void runner.handleSend(); } }} /></Form.Item>
-            <ImageAttachmentField imageUrl={imageUrl} supported={supportsImage} onChange={setImageUrl} />
-            <Collapse ghost items={[{ key: 'adv', label: t('playground.advanced'), children: <AdvancedFields mode={mode} stream={stream} temperature={temperature} maxTokens={maxTokens} prevRespId={prevRespId} onStream={setStream} onTemperature={setTemperature} onMaxTokens={setMaxTokens} onPrevRespId={setPrevRespId} /> }]} />
-            <Space style={{ marginTop: SPACING_LG }} wrap>
+            <Form.Item label={t('playground.imageLabel')}><ImageAttachmentField imageUrl={imageUrl} supported={supportsImage} onChange={setImageUrl} /></Form.Item>
+            <Collapse ghost size="small" items={[{ key: 'adv', label: t('playground.advanced'), children: <AdvancedFields mode={mode} stream={stream} temperature={temperature} maxTokens={maxTokens} prevRespId={prevRespId} onStream={setStream} onTemperature={setTemperature} onMaxTokens={setMaxTokens} onPrevRespId={setPrevRespId} /> }]} />
+            <Space style={{ width: '100%', marginTop: SPACING_LG, paddingTop: SPACING_LG, borderTop: '1px solid var(--ui-border)' }} wrap>
               <Button type="primary" icon={<SendOutlined />} loading={runner.sending} disabled={!prompt.trim()} onClick={() => void runner.handleSend()}>{runner.sending ? t('playground.sending') : t('playground.send')}</Button>
               <Button onClick={() => { setSystemPrompt(t('playground.sampleSystem')); setPrompt(t('playground.samplePrompt')); }}>{t('playground.fillSample')}</Button>
               <Button onClick={() => { setSystemPrompt(''); setPrompt(''); setPrevRespId(''); setImageUrl(''); runner.clearOutput(); }}>{t('common.clear')}</Button>

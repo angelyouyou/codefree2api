@@ -31,7 +31,9 @@ function buildTabItems(
       children: hasOutput ? (
         <div style={{ minHeight: PREVIEW_HEIGHT_SM, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: safeHtml }} />
       ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('playground.emptyOutput')} />
+        <div style={{ minHeight: PREVIEW_HEIGHT_SM, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('playground.emptyOutput')} />
+        </div>
       ),
     },
     {
