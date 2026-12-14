@@ -321,4 +321,13 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     fireEvent.click(screen.getByText('复制 JSON'));
     await waitFor(() => expect(screen.getByText(/复制失败/)).toBeInTheDocument());
   });
+
+  it('PlaygroundPage disables image attachment for non-multimodal models', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      data: [{ id: 'Xing4.1-Preview', capabilities: { tools: true, reasoning: true, image: false } }],
+    }), { status: 200 })));
+    wrap(<PlaygroundPage />);
+    await waitFor(() => expect(screen.getByText('当前模型不支持图片输入')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /上传图片/ })).toBeDisabled();
+  });
 });

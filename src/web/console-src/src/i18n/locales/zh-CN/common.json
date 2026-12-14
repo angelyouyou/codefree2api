@@ -144,7 +144,8 @@
     "clearOutput": "清空输出",
     "emptyOutput": "发送请求后将在此展示回复内容",
     "attachImage": "上传图片",
-    "removeImage": "移除图片"
+    "removeImage": "移除图片",
+    "imageUnsupported": "当前模型不支持图片输入"
   },
   "auth": {
     "title": "授权管理",

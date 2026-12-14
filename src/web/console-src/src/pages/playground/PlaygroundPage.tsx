@@ -59,8 +59,8 @@ function buildPayload(mode: PlaygroundMode, model: string, stream: boolean, temp
   return { model, stream, temperature, max_tokens: maxTokens, messages: [...sys, { role: 'user', content: userContent }] };
 }
 
-/** 可选图片附件上传与缩略图预览移除控件。 */
-function ImageAttachmentField({ imageUrl, onChange }: { imageUrl: string; onChange: (url: string) => void }) {
+/** 可选图片附件上传与缩略图预览移除控件（非多模态模型自动禁用）。 */
+function ImageAttachmentField({ imageUrl, supported, onChange }: { imageUrl: string; supported: boolean; onChange: (url: string) => void }) {
   const { t } = useTranslation();
   const handleFile = (file: File) => {
     const reader = new FileReader();
@@ -70,10 +70,11 @@ function ImageAttachmentField({ imageUrl, onChange }: { imageUrl: string; onChan
   };
   return (
     <Space align="center" wrap style={{ marginBottom: SPACING_LG }}>
-      <Upload accept="image/*" showUploadList={false} beforeUpload={handleFile}>
-        <Button icon={<PictureOutlined />}>{t('playground.attachImage')}</Button>
+      <Upload accept="image/*" showUploadList={false} disabled={!supported} beforeUpload={handleFile}>
+        <Button icon={<PictureOutlined />} disabled={!supported}>{t('playground.attachImage')}</Button>
       </Upload>
-      {imageUrl && (
+      {!supported && <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{t('playground.imageUnsupported')}</Typography.Text>}
+      {supported && imageUrl && (
         <Space size={6} align="center">
           <img src={imageUrl} alt="attachment" style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 'var(--ui-radius-sm)', border: '1px solid var(--ui-border)' }} />
           <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={t('playground.removeImage')} onClick={() => onChange('')} />
@@ -158,6 +159,14 @@ function usePlaygroundRunner(mode: PlaygroundMode, model: string, stream: boolea
   return { sending, outputText, rawEvents, errorText, clearOutput, handleSend, abort: () => abortRef.current?.abort() };
 }
 
+/** 判断模型是否支持图片输入（未声明能力时默认放行，避免影响兼容性）。 */
+function supportsModelImage(m?: ModelInfo): boolean {
+  const caps = m?.capabilities;
+  if (!caps) return true;
+  if (Array.isArray(caps)) return caps.includes('image');
+  return caps.image !== false;
+}
+
 /** 调试台页面。 */
 export function PlaygroundPage() {
   const { t } = useTranslation();
@@ -171,7 +180,8 @@ export function PlaygroundPage() {
   const [maxTokens, setMaxTokens] = useState(DEFAULT_MAX_TOKENS);
   const [prevRespId, setPrevRespId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
-  const runner = usePlaygroundRunner(mode, model, stream, temperature, maxTokens, systemPrompt, prompt, prevRespId, imageUrl);
+  const supportsImage = supportsModelImage(models.find((m) => m.id === model));
+  const runner = usePlaygroundRunner(mode, model, stream, temperature, maxTokens, systemPrompt, prompt, prevRespId, supportsImage ? imageUrl : '');
 
   useEffect(() => {
     consoleApi.getModels().then((res) => { const l = res.data ?? []; setModels(l); if (l.length && !model) setModel(l[0].id); }).catch(() => {});
@@ -194,7 +204,7 @@ export function PlaygroundPage() {
             <Form.Item label={t('playground.model')}><Select showSearch optionFilterProp="value" value={model || undefined} onChange={setModel} options={models.map((m) => ({ value: m.id, label: <ModelBadge modelId={m.id} /> }))} /></Form.Item>
             <Form.Item label={t('playground.systemPrompt')}><Input.TextArea rows={PROMPT_ROWS_SYSTEM} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} placeholder={t('playground.systemPlaceholder')} /></Form.Item>
             <Form.Item label={t('playground.prompt')}><Input.TextArea rows={PROMPT_ROWS_INPUT} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('playground.promptPlaceholder')} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void runner.handleSend(); } }} /></Form.Item>
-            <ImageAttachmentField imageUrl={imageUrl} onChange={setImageUrl} />
+            <ImageAttachmentField imageUrl={imageUrl} supported={supportsImage} onChange={setImageUrl} />
             <Collapse ghost items={[{ key: 'adv', label: t('playground.advanced'), children: <AdvancedFields mode={mode} stream={stream} temperature={temperature} maxTokens={maxTokens} prevRespId={prevRespId} onStream={setStream} onTemperature={setTemperature} onMaxTokens={setMaxTokens} onPrevRespId={setPrevRespId} /> }]} />
             <Space style={{ marginTop: SPACING_LG }} wrap>
               <Button type="primary" icon={<SendOutlined />} loading={runner.sending} disabled={!prompt.trim()} onClick={() => void runner.handleSend()}>{runner.sending ? t('playground.sending') : t('playground.send')}</Button>

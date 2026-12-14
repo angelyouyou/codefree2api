@@ -144,7 +144,8 @@
     "clearOutput": "Clear Output",
     "emptyOutput": "Send a request to view output here",
     "attachImage": "Attach Image",
-    "removeImage": "Remove Image"
+    "removeImage": "Remove Image",
+    "imageUnsupported": "Current model does not support images"
   },
   "auth": {
     "title": "Authorization",
