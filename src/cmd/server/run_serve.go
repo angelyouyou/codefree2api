@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -34,8 +35,8 @@ func (a *application) serve() int {
 		return code
 	}
 
-	// 7) 先占端口，把"端口冲突"变成能读懂的一句话。
-	ln, done, code := listenForService(a.cfg, a.lg, a.stderr)
+	// 7) 先占端口，把"端口冲突"变成能读懂的一句话；桌面端未显式指定端口时自动换空闲端口。
+	ln, done, code := listenForService(a.cfg, a.lg, a.stderr, desktopShellEnabled && !listenAddrExplicit(a.args))
 	if done {
 		return code
 	}
@@ -72,20 +73,57 @@ func (a *application) serve() int {
 	return runDesktopOrAwait(desk, a, quitFn, consoleAddr)
 }
 
-// listenForService 监听配置地址；失败时打印冲突提示，能查到 PID 就把话说到底。
-func listenForService(cfg *config.Config, lg *logging.Logger, stderr io.Writer) (ln net.Listener, done bool, code int) {
+// listenForService 监听配置地址；桌面端未显式指定端口且默认端口被占用时自动分配空闲端口，
+// 其余情况打印冲突提示并退出。
+func listenForService(cfg *config.Config, lg *logging.Logger, stderr io.Writer, allowPortFallback bool) (ln net.Listener, done bool, code int) {
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
 		addrInUse := isAddrInUse(err)
+		if addrInUse && allowPortFallback {
+			if fallbackLn, fbErr := listenFallbackPort(cfg.ListenAddr); fbErr == nil {
+				lg.Warn("默认端口已被占用，桌面端自动分配空闲端口",
+					"wanted", cfg.ListenAddr,
+					"actual", fallbackLn.Addr().String(),
+				)
+				return fallbackLn, false, exitOK
+			}
+		}
 		lg.Error("监听失败", "listen_addr", cfg.ListenAddr, "addr_in_use", addrInUse, "err", err)
 		fmt.Fprintf(stderr, "监听 %s 失败：%v\n", cfg.ListenAddr, err)
 		if addrInUse {
 			fmt.Fprintf(stderr, "提示：端口已被占用，可能已有实例在运行；用 -listen-addr 换端口或先结束旧进程。\n")
 			reportListenerPID(cfg.ListenAddr, stderr)
+			if desktopShellEnabled {
+				msg := fmt.Sprintf("监听 %s 失败：端口已被占用。\n请关闭占用该端口的程序，或改用其他端口后重试。", cfg.ListenAddr)
+				if pid, pidErr := listenerPID(cfg.ListenAddr); pidErr == nil {
+					msg += fmt.Sprintf("\n\n当前占用进程 PID：%d", pid)
+				}
+				showDesktopStartupError("CodeFree 2API 启动失败", msg)
+			}
 		}
 		return nil, true, exitConfig
 	}
 	return ln, false, exitOK
+}
+
+// listenFallbackPort 在原端口被占用时依次尝试后续 10 个端口，最后回退到系统随机空闲端口（:0）。
+func listenFallbackPort(listenAddr string) (net.Listener, error) {
+	host, portStr, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return nil, err
+	}
+	if port, convErr := strconv.Atoi(portStr); convErr == nil && port > 0 {
+		for offset := 1; offset <= 10; offset++ {
+			candidate := port + offset
+			if candidate > 65535 {
+				break
+			}
+			if ln, listenErr := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(candidate))); listenErr == nil {
+				return ln, nil
+			}
+		}
+	}
+	return net.Listen("tcp", net.JoinHostPort(host, "0"))
 }
 
 // reportListenerPID 打印占用端口的 PID；查不到（lsof 缺失、权限不足等）就少这一行，不编造。

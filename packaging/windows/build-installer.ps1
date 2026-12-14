@@ -26,11 +26,18 @@ param(
     [string]$Arch = "amd64",
     [string]$OutDir = "dist/release",
     [string]$SourceDir = "",
-    [string]$InnoSetupDir = ""
+    [string]$InnoSetupDir = "",
+    [string]$SignCertPath = "",
+    [string]$SignCertPassword = "",
+    [string]$SignCertThumbprint = "",
+    [string]$SignTimestampUrl = "",
+    [string]$SignToolPath = ""
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+. (Join-Path $PSScriptRoot "sign.ps1")
 
 function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
@@ -95,9 +102,17 @@ $isccArgs = @(
     "/DAppVersion=$Version",
     "/DArch=$Arch",
     "/DSourceDir=$SourceDir",
-    "/DOutputDir=$OutPath",
-    $IssPath
+    "/DOutputDir=$OutPath"
 )
+$signCfg = Resolve-SignConfig -CertPath $SignCertPath -CertPassword $SignCertPassword `
+    -CertThumbprint $SignCertThumbprint -TimestampUrl $SignTimestampUrl -SignToolPath $SignToolPath
+$innoSignCmd = Get-InnoSignToolCommand -Config $signCfg
+if ($innoSignCmd) {
+    Write-Step "启用 Inno Setup 代码签名（signtool.exe + SignedUninstaller）"
+    $isccArgs += "/DSignTool=1"
+    $isccArgs += "/Ssigntool=$innoSignCmd"
+}
+$isccArgs += $IssPath
 & $iscc @isccArgs
 if ($LASTEXITCODE -ne 0) {
     throw "ISCC 编译失败（退出码 $LASTEXITCODE）；脚本：$IssPath"
@@ -106,6 +121,11 @@ if ($LASTEXITCODE -ne 0) {
 # 4) 回读：编译成功也可能没产出（ISCC 曾在"输出目录不可写"时只打印警告就退出 0）。
 if (-not (Test-Path $SetupPath)) {
     throw "ISCC 报告成功，但产物不存在：$SetupPath"
+}
+if ($signCfg.Enabled -and -not $innoSignCmd) {
+    Write-Step "使用 PowerShell Set-AuthenticodeSignature 签名安装包"
+    Invoke-CodeSign -FilePath $SetupPath -CertPath $SignCertPath -CertPassword $SignCertPassword `
+        -CertThumbprint $SignCertThumbprint -TimestampUrl $SignTimestampUrl -SignToolPath $SignToolPath | Out-Null
 }
 $bytes = [System.IO.File]::ReadAllBytes($SetupPath)
 if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {

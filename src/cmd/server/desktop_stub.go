@@ -50,6 +50,9 @@ func (s *stubDesktop) SetConsoleURL(_ string) {}
 // openInBrowser 在无 GUI 构建里是空实现（形态 A 没有菜单可点）。
 func openInBrowser(_ string) {}
 
+// showDesktopStartupError 在无 GUI 构建里为空操作（命令行端已有 stderr 输出）。
+func showDesktopStartupError(_, _ string) {}
+
 // desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。
 // 无 GUI 的构建里没有窗口系统，Run 立刻返回，主线程归属无所谓。
 const desktopNeedsMainThread = false

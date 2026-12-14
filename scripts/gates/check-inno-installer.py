@@ -60,15 +60,12 @@ SCRIPT_RULES = [
     ("INNO-07", "带版本文件", "{#SourceDir}\\VERSION.txt", "[Files] 里没有 VERSION.txt"),
     ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API', "[Icons] 里没有开始菜单快捷方式"),
     ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
-    ("INNO-10", "自启默认不勾选", 'Flags: unchecked', "[Tasks] 的 autostart 默认会被勾上"),
+    ("INNO-10", "安装器不提供开机自启选项", 'Name: "autostart"', "[Tasks] 里不应该再有开机自启选项"),
     ("INNO-11", "制品名可识别", "OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 不是 codefree2api_<ver>_windows_<arch>_desktop_setup"),
     ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
     ("INNO-20", "编译器版本守卫（7.1+）", "#if Ver < EncodeVer(7, 1, 0)", "installer.iss 没有 7.1+ 的编译期版本守卫"),
     ("INNO-21", "卸载前关闭运行中的实例", "taskkill /IM codefree2api-server.exe", "installer.iss 卸载前没有先关闭运行中的实例（exe 被占用会留残目录）"),
 ]
-
-# INNO-10 要更精确：只认 autostart 那一行的 unchecked，别的任务也有 unchecked 不算。
-AUTOSTART_LINE = 'Name: "autostart"; Description: "开机自动启动（登录后在通知区域运行）"; GroupDescription: "附加任务："; Flags: unchecked'
 
 PS1_RULES = [
     ("INNO-21", "版本由参数传入", "/DAppVersion=$Version", "没有把版本传给 ISCC"),
@@ -87,7 +84,7 @@ def check_script(iss_text, ps1_text):
     fails = []
     for rule_id, desc, needle, message in SCRIPT_RULES:
         if rule_id == "INNO-10":
-            if AUTOSTART_LINE not in iss_text:
+            if needle in iss_text or "-apply-autostart on" in iss_text:
                 fails.append((rule_id, desc, message))
             continue
         if needle not in iss_text:
@@ -105,7 +102,7 @@ def self_test(iss_text, ps1_text):
     cases = [
         ("把管理员要求打开", iss_text.replace("PrivilegesRequired=lowest", "PrivilegesRequired=admin"), ps1_text, "INNO-02"),
         ("卸载前不关自启", iss_text.replace('Parameters: "-apply-autostart off"', 'Parameters: "-apply-autostart on"'), ps1_text, "INNO-09"),
-        ("自启默认勾选", iss_text.replace(AUTOSTART_LINE, AUTOSTART_LINE.replace("; Flags: unchecked", "")), ps1_text, "INNO-10"),
+        ("安装器带回开机自启选项", iss_text + '\nName: "autostart"', ps1_text, "INNO-10"),
         ("编译器版本不钉", iss_text.replace("#if Ver < EncodeVer(7, 1, 0)", "#if Ver < EncodeVer(6, 3, 0)"), ps1_text, "INNO-20"),
     ]
     bad = []

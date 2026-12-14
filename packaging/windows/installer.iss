@@ -78,6 +78,13 @@ CloseApplications=force
 RestartApplications=no
 AllowNoIcons=yes
 SetupIconFile=..\icons\app.ico
+; 本安装包按当前用户装入 %LOCALAPPDATA%（PrivilegesRequired=lowest），不写公共系统目录；
+; 关闭 RedirectionGuard 可避免用户 %TEMP% / %LOCALAPPDATA% 存在目录联接时触发 Error 5。
+RedirectionGuard=no
+#ifdef SignTool
+SignTool=signtool
+SignedUninstaller=yes
+#endif
 
 [Languages]
 ; 只声明英文：Default.isl 随编译器发行，不引入外部语言包（见上面 SetupLogging 下的说明）。
@@ -85,9 +92,6 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: unchecked
-; 默认不勾选：与 install.ps1 一致（不加 -Autostart 就不写计划任务/启动脚本），
-; 静默安装时也不会悄悄改用户的登录项。
-Name: "autostart"; Description: "开机自动启动（登录后在通知区域运行）"; GroupDescription: "附加任务："; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\codefree2api-server.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -99,14 +103,7 @@ Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
 Name: "{autodesktop}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Parameters: "-desktop"; Tasks: desktopicon
 
-[Registry]
-; 自启写 HKCU 的 Run 键，由 Inno 负责"安装时写、卸载时删"；值与程序内 -apply-autostart 同源
-; （同一键名、同一数据）。程序内开关再写一次是幂等的，两条路不会写出两份配置。
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CodeFree2API"; ValueData: """{app}\codefree2api-server.exe"" -desktop"; Tasks: autostart; Flags: uninsdeletevalue
-
 [Run]
-; 自启的降级链在程序里：注册表 Run 写不了 → 计划任务 → "启动"文件夹脚本；安装器只调一次开关。
-Filename: "{app}\codefree2api-server.exe"; Parameters: "-apply-autostart on"; Flags: runhidden; Check: WizardIsTaskSelected('autostart'); StatusMsg: "正在开启开机自启…"
 Filename: "{app}\codefree2api-server.exe"; Description: "启动 CodeFree 2API（通知区域运行）"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

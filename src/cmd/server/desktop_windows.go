@@ -118,6 +118,7 @@ var (
 	procShellNotifyIcon     = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecute        = shell32.NewProc("ShellExecuteW")
 	procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
+	procMessageBox          = user32.NewProc("MessageBoxW")
 
 	// 自检用的查询接口：能问出"Shell 侧到底有没有这个图标"和"菜单里到底有什么"。
 	procLoadImage              = user32.NewProc("LoadImageW")
@@ -271,12 +272,23 @@ func (t *windowsTray) Run(ctx context.Context, quit func()) {
 	}()
 
 	if err := t.createWindow(); err != nil {
-		// GUI 起不来不能拖垮服务：记录后直接返回，进程继续以形态 A 运行。
-		fmt.Fprintf(os.Stderr, "警告：托盘创建失败（%v），继续以无界面方式运行。\n", err)
+		// 桌面端起不来托盘时退出服务，避免留下无图标、无法通过托盘管理的孤儿后台进程。
+		fmt.Fprintf(os.Stderr, "错误：托盘创建失败（%v），退出桌面端。\n", err)
+		if quit != nil {
+			quit()
+		}
 		return
 	}
 	if err := t.addIcon(); err != nil {
-		fmt.Fprintf(os.Stderr, "警告：托盘图标添加失败（%v），继续以无界面方式运行。\n", err)
+		fmt.Fprintf(os.Stderr, "错误：托盘图标添加失败（%v），退出桌面端。\n", err)
+		if t.hwnd != 0 {
+			_, _, _ = procDestroyWindow.Call(t.hwnd)
+			t.hwnd = 0
+		}
+		if quit != nil {
+			quit()
+		}
+		return
 	}
 
 	// ctx 结束时投递 WM_CLOSE，让消息循环自然退出（不能直接 DestroyWindow 跨线程）。
@@ -872,6 +884,17 @@ func decodeConsole(raw []byte) string {
 		return string(raw)
 	}
 	return string(utf16.Decode(buf))
+}
+
+// showDesktopStartupError 在无控制台的 Windows 桌面端弹窗提示致命启动错误。
+func showDesktopStartupError(title, message string) {
+	const mbOKIconError = 0x00000000 | 0x00000010
+	tPtr, err1 := syscall.UTF16PtrFromString(title)
+	mPtr, err2 := syscall.UTF16PtrFromString(message)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	_, _, _ = procMessageBox.Call(0, uintptr(unsafe.Pointer(mPtr)), uintptr(unsafe.Pointer(tPtr)), mbOKIconError)
 }
 
 // desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。

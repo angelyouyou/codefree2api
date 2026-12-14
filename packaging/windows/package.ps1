@@ -22,11 +22,17 @@ param(
     [string]$Go = "",
     [ValidateSet("amd64", "arm64")]
     [string]$Arch = "amd64",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [string]$SignCertPath = "",
+    [string]$SignCertPassword = "",
+    [string]$SignCertThumbprint = "",
+    [string]$SignTimestampUrl = ""
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+. (Join-Path $PSScriptRoot "sign.ps1")
 
 function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
@@ -149,6 +155,11 @@ if ($secNames -notcontains ".rsrc") {
     throw ("exe 没有 .rsrc 节：图标没嵌进去（开始菜单与「设置 → 应用」里会显示空白）。当前节：" + ($secNames -join "," ))
 }
 Write-Step "图标校验通过：exe 含 .rsrc 节（app.ico 已由 rsrc 嵌入）"
+
+if (Invoke-CodeSign -FilePath $ExePath -CertPath $SignCertPath -CertPassword $SignCertPassword `
+        -CertThumbprint $SignCertThumbprint -TimestampUrl $SignTimestampUrl) {
+    Write-Step "代码签名完成：$ExeName"
+}
 
 # 3) 组装发布包内容：exe + 安装/卸载脚本 + 自启开关脚本 + 快速开始 + 配置示例 + VERSION.txt。
 # 统一按"无 BOM 的 UTF-8"落盘：PowerShell 5.1 的 -Encoding UTF8 会写 BOM，

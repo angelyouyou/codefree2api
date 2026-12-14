@@ -314,6 +314,9 @@ func cfMacRebuildMenu() {
 	}
 }
 
+// showDesktopStartupError 在 macOS 上保留为空实现（错误已输出到日志/stderr）。
+func showDesktopStartupError(_, _ string) {}
+
 // desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。
 // AppKit 只能用在主线程；`runtime.LockOSThread` 只能"钉住当前线程"，从 goroutine 里钉住的
 // 并不是主线程——第一次真跑就是这样崩的（NSException → SIGABRT，栈里是
