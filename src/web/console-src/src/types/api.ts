@@ -11,6 +11,7 @@ export interface HealthzResponse {
   auth_status?: 'authorized' | 'missing' | 'expired' | string;
   auth_mode?: string;
   auth_expires_at?: string;
+  auth_user_id?: string;
   auth_account?: string;
   db_ok?: boolean;
   gateway_auth_required?: boolean;
