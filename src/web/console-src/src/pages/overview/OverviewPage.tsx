@@ -57,10 +57,15 @@ function StatCard({ title, value, badge, sub, icon }: KpiItem) {
   );
 }
 
+/** 判定留档库是否就绪（优先读取 /healthz.database，兼容旧版 db_ok）。 */
+function resolveDbOk(h: HealthzResponse | null): boolean {
+  return h?.database !== undefined ? h.database === 'ok' : h?.db_ok !== false;
+}
+
 /** 构造网关服务健康状态 KPI 项。 */
 function buildGatewayKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
   const ok = h?.status === 'ok' || h?.auth_status === 'authorized';
-  const dbOk = h?.db_ok !== false;
+  const dbOk = resolveDbOk(h);
   return {
     title: t('overview.gatewayService'),
     value: ok ? t('overview.serviceRunning') : t('overview.serviceStopped'),
@@ -84,20 +89,20 @@ function buildAuthKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
 }
 
 /** 聚合概览页顶部四张 KPI 卡片数据。 */
-function buildKpiItems(h: HealthzResponse | null, t: TFunction, isEn: boolean): KpiItem[] {
+function buildKpiItems(h: HealthzResponse | null, peak5m: number, t: TFunction, isEn: boolean): KpiItem[] {
   return [
     buildGatewayKpi(h, t),
     buildAuthKpi(h, t),
     {
       title: t('overview.inFlight'),
-      value: t('overview.inFlightValue', { count: h?.in_flight ?? 0 }),
-      badge: { text: t('overview.limitCap', { cap: h?.max_concurrent ?? DEFAULT_MAX_CONCURRENT }), color: 'processing' },
-      sub: t('overview.peakHint', { peak: h?.peak_5m ?? 0 }),
+      value: t('overview.inFlightValue', { count: h?.concurrency?.active ?? 0 }),
+      badge: { text: t('overview.limitCap', { cap: h?.concurrency?.limit ?? DEFAULT_MAX_CONCURRENT }), color: 'processing' },
+      sub: t('overview.peakHint', { peak: peak5m }),
       icon: <ThunderboltOutlined />,
     },
     {
       title: t('overview.retention'),
-      value: formatDurationHuman(h?.retention ?? '168h0m0s', isEn),
+      value: formatDurationHuman(h?.response_retention || '168h0m0s', isEn),
       badge: { text: t('overview.autoClean'), color: 'default' },
       sub: t('overview.retentionHint'),
       icon: <ClockCircleOutlined />,
@@ -144,10 +149,11 @@ export function OverviewPage({ healthz }: { healthz: HealthzResponse | null }) {
   const { quota, quotaLoading, traffic, recent, usage, refreshQuota } = useOverviewData();
   const [detailId, setDetailId] = useState<string | null>(null);
   const isEn = lang === LANG_EN_US;
+  const peak5m = traffic.reduce((max, pt) => Math.max(max, pt.count || 0), 0);
 
   return (
     <div data-testid="overview-page">
-      <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, t, isEn).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
+      <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, peak5m, t, isEn).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
         <Col {...HALF_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} /></Col>
         <Col {...HALF_LG}><TrafficBarCard points={traffic} /></Col>

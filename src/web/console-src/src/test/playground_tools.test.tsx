@@ -167,9 +167,12 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
         );
       }),
     );
-    wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'authorized', retention: '48h0m0s', db_ok: false, gateway_auth_required: true }} />);
+    wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'authorized', response_retention: '48h0m0s', database: 'uninitialized', concurrency: { active: 2, limit: 16 }, gateway_auth_required: true }} />);
     await waitFor(() => expect(screen.getByText('resp_9')).toBeInTheDocument());
     expect(screen.getByText('2 天')).toBeInTheDocument();
+    expect(screen.getByText('2 个')).toBeInTheDocument();
+    expect(screen.getByText('最多同时 16 个')).toBeInTheDocument();
+    expect(screen.getByText(/峰值 3 次 \/ 5 分钟/)).toBeInTheDocument();
     expect(screen.getByText('峰值 3 次/5分')).toBeInTheDocument();
     expect(screen.getByText('已完成')).toBeInTheDocument();
     expect(screen.getByText('进行中')).toBeInTheDocument();

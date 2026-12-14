@@ -13,11 +13,14 @@ export interface HealthzResponse {
   auth_expires_at?: string;
   auth_user_id?: string;
   auth_account?: string;
+  database?: string;
   db_ok?: boolean;
   gateway_auth_required?: boolean;
+  concurrency?: { active?: number; limit?: number };
   in_flight?: number;
   max_concurrent?: number;
   peak_5m?: number;
+  response_retention?: string;
   retention?: string;
 }
 
