@@ -21,6 +21,7 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/binary"
 	"errors"
 	"flag"
@@ -29,11 +30,15 @@ import (
 	"path/filepath"
 )
 
-// 资源类型 ID（与 WinUser.h 的 RT_ICON / RT_GROUP_ICON 数值一致）。
+// 资源类型 ID（与 WinUser.h 的 RT_ICON / RT_GROUP_ICON / RT_MANIFEST 数值一致）。
 const (
 	rtIcon      = 3
 	rtGroupIcon = 14
+	rtManifest  = 24
 )
+
+//go:embed app.manifest
+var appManifestXML []byte
 
 // COFF 机器类型与对应的"32 位 RVA 无基址"重定位类型。
 //
@@ -262,7 +267,9 @@ type resourceLayout struct {
 	iconTypeDir int
 	// groupTypeDir 是 RT_GROUP_ICON 类型目录起点。
 	groupTypeDir int
-	// leafDirs 是每个名字目录（语言表）的起点，最后一项属于组图标。
+	// manifestTypeDir 是 RT_MANIFEST 类型目录起点。
+	manifestTypeDir int
+	// leafDirs 是每个名字目录（语言表）的起点，最后两项依次属于组图标与清单。
 	leafDirs []int
 	// dataEntries 是每个 IMAGE_RESOURCE_DATA_ENTRY 的起点，顺序与 leafDirs 一致。
 	dataEntries []int
@@ -273,22 +280,25 @@ type resourceLayout struct {
 // planResourceLayout 按 PE 资源树的固定顺序排布整段：
 // 根目录 → 类型目录 → 名字目录 → 数据项 → 数据本体。
 //
-// blobs 长度必须是 imageCount+1（最后一项是 GRPICONDIR）；每个数据块之后都按
+// blobs 长度必须是 imageCount+2（最后两项是 GRPICONDIR 与 RT_MANIFEST）；每个数据块之后都按
 // DWORD 对齐，因为 PE 资源数据要求 4 字节对齐。
 func planResourceLayout(imageCount int, blobs [][]byte) resourceLayout {
 	layout := resourceLayout{
-		leafDirs:    make([]int, imageCount+1),
-		dataEntries: make([]int, imageCount+1),
-		blobOffsets: make([]int, imageCount+1),
+		leafDirs:    make([]int, imageCount+2),
+		dataEntries: make([]int, imageCount+2),
+		blobOffsets: make([]int, imageCount+2),
 	}
 	off := 0
 	layout.rootDir = off
-	// 根目录固定两项：RT_ICON(3) 与 RT_GROUP_ICON(14)，按 ID 升序排列。
-	off += resourceDirHeaderSize + 2*resourceDirEntrySize
+	// 根目录固定三项：RT_ICON(3)、RT_GROUP_ICON(14)、RT_MANIFEST(24)，按 ID 升序排列。
+	const rootTypeCount = 3
+	off += resourceDirHeaderSize + rootTypeCount*resourceDirEntrySize
 	layout.iconTypeDir = off
 	off += resourceDirHeaderSize + imageCount*resourceDirEntrySize
 	layout.groupTypeDir = off
-	// RT_GROUP_ICON 类型目录只有一项。
+	// RT_GROUP_ICON 与 RT_MANIFEST 类型目录各有一项。
+	off += resourceDirHeaderSize + resourceDirEntrySize
+	layout.manifestTypeDir = off
 	off += resourceDirHeaderSize + resourceDirEntrySize
 	for i := range layout.leafDirs {
 		layout.leafDirs[i] = off
@@ -308,24 +318,26 @@ func planResourceLayout(imageCount int, blobs [][]byte) resourceLayout {
 	return layout
 }
 
-// resourceBlobs 按资源树里的顺序排列数据本体：每张图标一份，最后是组图标目录。
+// resourceBlobs 按资源树里的顺序排列数据本体：每张图标一份，随后是组图标目录与清单 XML。
 func resourceBlobs(images []iconImage) [][]byte {
-	blobs := make([][]byte, 0, len(images)+1)
+	blobs := make([][]byte, 0, len(images)+2)
 	for _, im := range images {
 		blobs = append(blobs, im.data)
 	}
-	return append(blobs, buildGroupIconDir(images))
+	return append(blobs, buildGroupIconDir(images), appManifestXML)
 }
 
-// writeResourceTree 写根目录、两个类型目录与每个名字目录。
+// writeResourceTree 写根目录、三个类型目录与每个名字目录。
 //
 // 目录项里的 target 是"另一个目录的段内偏移"（最高位置 1）或"数据项的段内偏移"；
 // 两种目标共用同一个字段，所以 writeDirEntry 必须知道它写的是哪一种。
 func writeResourceTree(buf []byte, layout resourceLayout, imageCount int) {
-	// 根目录：两个类型项，按 ID 升序（3 < 14）。
-	writeDirHeader(buf, layout.rootDir, 2)
+	// 根目录：三个类型项，按 ID 升序（3 < 14 < 24）。
+	const rootTypeCount = 3
+	writeDirHeader(buf, layout.rootDir, rootTypeCount)
 	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize, rtIcon, layout.iconTypeDir, true)
 	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+resourceDirEntrySize, rtGroupIcon, layout.groupTypeDir, true)
+	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+2*resourceDirEntrySize, rtManifest, layout.manifestTypeDir, true)
 
 	// RT_ICON：图像 ID 从 1 开始，与组图标目录里的 nID 一一对应。
 	writeDirHeader(buf, layout.iconTypeDir, imageCount)
@@ -336,6 +348,9 @@ func writeResourceTree(buf []byte, layout resourceLayout, imageCount int) {
 	// RT_GROUP_ICON：只有一项，ID 固定 1。
 	writeDirHeader(buf, layout.groupTypeDir, 1)
 	writeDirEntry(buf, layout.groupTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount], true)
+	// RT_MANIFEST：只有一项，ID 固定 1（CREATEPROCESS_MANIFEST_RESOURCE_ID）。
+	writeDirHeader(buf, layout.manifestTypeDir, 1)
+	writeDirEntry(buf, layout.manifestTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount+1], true)
 
 	// 名字目录：每个资源一项，指向自己的数据项（这里 target 不带最高位）。
 	for i, leafOff := range layout.leafDirs {
@@ -344,11 +359,11 @@ func writeResourceTree(buf []byte, layout resourceLayout, imageCount int) {
 	}
 }
 
-// leafResourceID 返回名字目录项的 ID：图标依次是 1..n，组图标固定 1。
+// leafResourceID 返回名字目录项的 ID：图标依次是 1..n，组图标与清单固定 1。
 //
-// 组图标的 ID 与第 1 张图标可以重名，因为两者位于不同的类型目录下。
+// 组图标与清单的 ID 可以和第 1 张图标重名，因为它们位于不同的类型目录下。
 func leafResourceID(index, imageCount int) uint32 {
-	if index == imageCount {
+	if index >= imageCount {
 		return 1
 	}
 	return uint32(index + 1)

@@ -108,8 +108,8 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildResourceSection：%v", err)
 	}
-	iconTypeOff, groupTypeOff := assertResourceRoot(t, section)
-	dataEntryOffs := assertResourceLeafEntries(t, section, iconTypeOff, groupTypeOff, len(images))
+	iconTypeOff, groupTypeOff, manifestTypeOff := assertResourceRoot(t, section)
+	dataEntryOffs := assertResourceLeafEntries(t, section, iconTypeOff, groupTypeOff, manifestTypeOff, len(images))
 	assertResourceDataEntries(t, section, dataEntryOffs, images)
 	assertResourceRelocations(t, relocs, dataEntryOffs, len(images))
 	assertGroupIconDirectory(t, section, dataEntryOffs, images)
@@ -120,16 +120,16 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	}
 }
 
-// assertResourceRoot 核对资源根目录，并返回两个类型目录在段内的偏移。
-// 根目录：2 个 ID 项，分别指向 RT_ICON(3) 与 RT_GROUP_ICON(14)。
-func assertResourceRoot(t *testing.T, section []byte) (iconTypeOff, groupTypeOff int) {
+// assertResourceRoot 核对资源根目录，并返回三个类型目录在段内的偏移。
+// 根目录：3 个 ID 项，分别指向 RT_ICON(3)、RT_GROUP_ICON(14) 与 RT_MANIFEST(24)。
+func assertResourceRoot(t *testing.T, section []byte) (iconTypeOff, groupTypeOff, manifestTypeOff int) {
 	t.Helper()
 	le := binary.LittleEndian
 	if got := le.Uint16(section[12:]); got != 0 {
 		t.Errorf("根目录命名项应为 0，实际 %d", got)
 	}
-	if got := le.Uint16(section[14:]); got != 2 {
-		t.Errorf("根目录 ID 项应为 2，实际 %d", got)
+	if got := le.Uint16(section[14:]); got != 3 {
+		t.Errorf("根目录 ID 项应为 3，实际 %d", got)
 	}
 	if got := le.Uint32(section[16:]); got != rtIcon {
 		t.Errorf("第一项类型应为 %d，实际 %d", rtIcon, got)
@@ -137,11 +137,14 @@ func assertResourceRoot(t *testing.T, section []byte) (iconTypeOff, groupTypeOff
 	if got := le.Uint32(section[24:]); got != rtGroupIcon {
 		t.Errorf("第二项类型应为 %d，实际 %d", rtGroupIcon, got)
 	}
-	return int(le.Uint32(section[20:]) & 0x7FFFFFFF), int(le.Uint32(section[28:]) & 0x7FFFFFFF)
+	if got := le.Uint32(section[32:]); got != rtManifest {
+		t.Errorf("第三项类型应为 %d，实际 %d", rtManifest, got)
+	}
+	return int(le.Uint32(section[20:]) & 0x7FFFFFFF), int(le.Uint32(section[28:]) & 0x7FFFFFFF), int(le.Uint32(section[36:]) & 0x7FFFFFFF)
 }
 
 // assertResourceLeafEntries 核对类型目录项数、每个名字目录的语言项，并返回全部数据项偏移。
-func assertResourceLeafEntries(t *testing.T, section []byte, iconTypeOff, groupTypeOff, imageCount int) []int {
+func assertResourceLeafEntries(t *testing.T, section []byte, iconTypeOff, groupTypeOff, manifestTypeOff, imageCount int) []int {
 	t.Helper()
 	le := binary.LittleEndian
 	// RT_ICON 目录：每张图一项。
@@ -152,14 +155,21 @@ func assertResourceLeafEntries(t *testing.T, section []byte, iconTypeOff, groupT
 	if got := le.Uint16(section[groupTypeOff+14:]); got != 1 {
 		t.Errorf("RT_GROUP_ICON 目录项应为 1，实际 %d", got)
 	}
+	// RT_MANIFEST 目录：只有一项。
+	if got := le.Uint16(section[manifestTypeOff+14:]); got != 1 {
+		t.Errorf("RT_MANIFEST 目录项应为 1，实际 %d", got)
+	}
 
 	// 每个名字目录只有 1 个语言项，并且指向数据项。
-	dataEntryOffs := make([]int, 0, imageCount+1)
-	for i := 0; i <= imageCount; i++ {
+	dataEntryOffs := make([]int, 0, imageCount+2)
+	for i := 0; i < imageCount+2; i++ {
 		typOff := iconTypeOff
 		idx := i
 		if i == imageCount {
 			typOff = groupTypeOff
+			idx = 0
+		} else if i == imageCount+1 {
+			typOff = manifestTypeOff
 			idx = 0
 		}
 		leafOff := int(le.Uint32(section[typOff+16+8*idx+4:]) & 0x7FFFFFFF)
@@ -180,6 +190,8 @@ func assertResourceDataEntries(t *testing.T, section []byte, dataEntryOffs []int
 		wantLen := 6 + 14*len(images) // GRPICONDIR
 		if i < len(images) {
 			wantLen = len(images[i].data)
+		} else if i == len(images)+1 {
+			wantLen = len(appManifestXML)
 		}
 		if got := int(le.Uint32(section[off+4:])); got != wantLen {
 			t.Errorf("第 %d 个数据项长度应为 %d，实际 %d", i+1, wantLen, got)
@@ -194,8 +206,8 @@ func assertResourceDataEntries(t *testing.T, section []byte, dataEntryOffs []int
 // 重定位：每个数据项一处，升序、4 字节对齐。
 func assertResourceRelocations(t *testing.T, relocs, dataEntryOffs []int, imageCount int) {
 	t.Helper()
-	if len(relocs) != imageCount+1 {
-		t.Fatalf("重定位应有 %d 处，实际 %d", imageCount+1, len(relocs))
+	if len(relocs) != imageCount+2 {
+		t.Fatalf("重定位应有 %d 处，实际 %d", imageCount+2, len(relocs))
 	}
 	for i, r := range relocs {
 		if r%4 != 0 {

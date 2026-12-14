@@ -248,7 +248,7 @@ def main():
     # Windows 托盘 .ico：多尺寸放进同一个文件，系统按 DPI 自己挑
     ico_path = os.path.join(OUT, "tray.ico")
     sizes = [16, 24, 32, 48]
-    imgs = [draw(n) for n in sizes]
+    imgs = [draw(n, app_icon=True, rounded_clip=True) for n in sizes]
     # 以最大的那张为基底：Pillow 的 ICO 写入只对「不大于基底」的 sizes 生效，
     # 用 16px 当基底时 24/32/48 会被静默丢掉，托盘就只剩一个尺寸。
     imgs[-1].save(ico_path, format="ICO", sizes=[(n, n) for n in sizes])
