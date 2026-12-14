@@ -1,34 +1,28 @@
 /**
  * 概览页（OverviewPage）：KPI 卡片（带图标徽章）、上游额度、并发趋势柱状图、最近请求与模型用量占比图。
  */
-import { ApiOutlined, ClockCircleOutlined, EyeOutlined, SafetyCertificateOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, Col, Empty, Progress, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
+import { ApiOutlined, ClockCircleOutlined, SafetyCertificateOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { Card, Col, Row, Space, Tag, Typography } from 'antd';
 import type { TFunction } from 'i18next';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
-import { ModelBadge } from '@/components/ModelVendorIcon';
 import {
-  COLUMN_WIDTH_ACTION,
-  COLUMN_WIDTH_INDEX,
-  COLUMN_WIDTH_STATUS,
   DEFAULT_MAX_CONCURRENT,
   FONT_SIZE_SM,
   LANG_EN_US,
   OVERVIEW_POLL_MS,
-  PERCENT_FULL,
   RECENT_RESPONSES_LIMIT,
-  SPACING_BASE,
   SPACING_MD,
   SPACING_XL,
-  SPACING_XXS,
 } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
 import { ResponseDetailModal } from '@/pages/history/ResponseDetailModal';
 import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, ResponseItem } from '@/types/api';
-import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta, resolveResponseStatusMeta } from '@/utils/format';
+import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
+import { ModelUsageCard } from './ModelUsageCard';
 import { QuotaCard } from './QuotaCard';
+import { RecentRequestsCard } from './RecentRequestsCard';
 import { TrafficBarCard } from './TrafficBarCard';
 
 interface KpiItem {
@@ -44,9 +38,7 @@ const KPI_SPAN = { xs: 24, sm: 12, xl: 6 };
 const SPLIT_LEFT = { xs: 24, lg: 14 };
 const SPLIT_RIGHT = { xs: 24, lg: 10 };
 const HALF_LG = { xs: 24, lg: 12 };
-const SHARE_BAR_HEIGHT = 10;
 const ICON_BOX_SIZE = 28;
-const SHARE_COLORS = ['var(--ui-primary)', 'var(--ui-success)', 'var(--ui-warning)', '#8b5cf6'];
 
 /** 渲染单个 KPI 统计卡片。 */
 function StatCard({ title, value, badge, sub, icon }: KpiItem) {
@@ -113,108 +105,6 @@ function buildKpiItems(h: HealthzResponse | null, t: TFunction, isEn: boolean): 
       icon: <ClockCircleOutlined />,
     },
   ];
-}
-
-/** 构造最近请求表格列定义。 */
-function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): ColumnsType<ResponseItem> {
-  return [
-    { title: t('common.index'), width: COLUMN_WIDTH_INDEX, align: 'center', render: (_v, _r, idx) => idx + 1 },
-    {
-      title: t('common.status'),
-      dataIndex: 'status',
-      width: COLUMN_WIDTH_STATUS,
-      render: (s: string) => {
-        const meta = resolveResponseStatusMeta(s);
-        return <Tag color={meta.color}>{t(meta.labelKey)}</Tag>;
-      },
-    },
-    { title: t('history.id'), dataIndex: 'id', ellipsis: true, render: (id: string) => <Typography.Text className="mono">{id}</Typography.Text> },
-    { title: t('history.model'), dataIndex: 'model', ellipsis: true, render: (m: string) => <ModelBadge modelId={m} /> },
-    {
-      title: t('common.actions'),
-      width: COLUMN_WIDTH_ACTION,
-      align: 'center',
-      render: (_v, row) => (
-        <Button size="small" type="link" icon={<EyeOutlined />} onClick={(e) => { e.stopPropagation(); onSelect(row.id); }}>
-          {t('common.detail')}
-        </Button>
-      ),
-    },
-  ];
-}
-
-/** 渲染本机最近请求列表卡片。 */
-function RecentRequestsCard({ recent, onSelect }: { recent: ResponseItem[]; onSelect: (id: string) => void }) {
-  const { t } = useTranslation();
-  return (
-    <Card style={{ height: '100%' }} title={t('overview.recentTitle')} extra={<Typography.Text type="secondary">{t('overview.recentSub')}</Typography.Text>}>
-      {recent.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('overview.noRecent')} />
-      ) : (
-        <Table<ResponseItem>
-          rowKey="id"
-          size="small"
-          pagination={false}
-          dataSource={recent}
-          columns={buildRecentColumns(t, onSelect)}
-          onRow={(row) => ({ onClick: () => onSelect(row.id), style: { cursor: 'pointer' } })}
-        />
-      )}
-    </Card>
-  );
-}
-
-/** 渲染近 24 小时模型调用占比堆叠条。 */
-function UsageShareBar({ usage, total }: { usage: ModelUsageItem[]; total: number }) {
-  if (total <= 0 || usage.length <= 1) return null;
-  return (
-    <div style={{ display: 'flex', height: SHARE_BAR_HEIGHT, borderRadius: SHARE_BAR_HEIGHT, overflow: 'hidden', gap: 2, marginBottom: SPACING_XL }}>
-      {usage.map((u, idx) => {
-        const pct = ((u.count || 0) / total) * PERCENT_FULL;
-        return (
-          <Tooltip key={u.model} title={`${u.model}: ${pct.toFixed(1)}%`}>
-            <div style={{ width: `${pct}%`, background: SHARE_COLORS[idx % SHARE_COLORS.length] }} />
-          </Tooltip>
-        );
-      })}
-    </div>
-  );
-}
-
-/** 渲染近 24 小时模型用量排行卡片。 */
-function ModelUsageCard({ usage }: { usage: ModelUsageItem[] }) {
-  const { t } = useTranslation();
-  const total = usage.reduce((acc, u) => acc + (u.count || 0), 0);
-
-  return (
-    <Card style={{ height: '100%' }} title={t('overview.usageTitle')} extra={<Typography.Text type="secondary">{t('overview.usageSub')}</Typography.Text>}>
-      {usage.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('overview.noUsage')} />
-      ) : (
-        <div>
-          <UsageShareBar usage={usage} total={total} />
-          <Space orientation="vertical" style={{ width: '100%' }} size={SPACING_BASE}>
-            {usage.map((u, idx) => {
-              const pct = total > 0 ? Math.round((u.count / total) * PERCENT_FULL) : 0;
-              const share = total > 0 ? ((u.count / total) * PERCENT_FULL).toFixed(1) : '0.0';
-              return (
-                <div key={u.model}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: SPACING_XXS }}>
-                    <Space size={SPACING_MD}>
-                      <Badge count={idx + 1} color={SHARE_COLORS[idx % SHARE_COLORS.length]} />
-                      <ModelBadge modelId={u.model} className="mono" />
-                    </Space>
-                    <Typography.Text strong className="mono">{`${u.count} (${share}%)`}</Typography.Text>
-                  </div>
-                  <Progress percent={pct} showInfo={false} size="small" strokeColor={SHARE_COLORS[idx % SHARE_COLORS.length]} />
-                </div>
-              );
-            })}
-          </Space>
-        </div>
-      )}
-    </Card>
-  );
 }
 
 /** 定期轮询并聚合概览页额度、流量分布、最近请求与模型用量。 */

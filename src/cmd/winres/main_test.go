@@ -113,10 +113,24 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	assertResourceDataEntries(t, section, dataEntryOffs, images)
 	assertResourceRelocations(t, relocs, dataEntryOffs, len(images))
 	assertGroupIconDirectory(t, section, dataEntryOffs, images)
+	assertManifestResource(t, section, dataEntryOffs, len(images))
 
 	// 段长度按 4 字节对齐（PE 资源数据要求 DWORD 对齐）。
 	if len(section)%4 != 0 {
 		t.Errorf("段长度 %d 未按 4 字节对齐", len(section))
+	}
+}
+
+// assertManifestResource 验证 RT_MANIFEST 数据本体包含 PerMonitorV2 高 DPI 声明。
+func assertManifestResource(t *testing.T, section []byte, dataEntryOffs []int, imageCount int) {
+	t.Helper()
+	le := binary.LittleEndian
+	ent := dataEntryOffs[imageCount+1]
+	rva := int(le.Uint32(section[ent:]))
+	size := int(le.Uint32(section[ent+4:]))
+	got := section[rva : rva+size]
+	if !bytes.Equal(got, appManifestXML) || !bytes.Contains(got, []byte("PerMonitorV2")) {
+		t.Fatalf("RT_MANIFEST 内容异常，未包含预期 PerMonitorV2 清单")
 	}
 }
 

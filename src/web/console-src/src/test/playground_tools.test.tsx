@@ -159,15 +159,21 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
           return new Response(JSON.stringify({ data: [{ bucket: '2026-12-14T01:00:00Z', count: 3 }, { bucket: '2026-12-14T01:05:00Z', count: 0 }] }), { status: 200 });
         }
         if (s.includes('/model-usage')) {
-          return new Response(JSON.stringify({ data: [{ model: 'GLM-5.3', count: 10 }] }), { status: 200 });
+          return new Response(JSON.stringify({ data: [{ model: 'GLM-5.3', count: 3 }, { model: 'DeepSeek-V4.1', count: 1 }] }), { status: 200 });
         }
-        return new Response(JSON.stringify({ data: [{ id: 'resp_9', model: 'GLM-5.3', status: 'completed' }] }), { status: 200 });
+        return new Response(
+          JSON.stringify({ data: [{ id: 'resp_9', model: 'GLM-5.3', status: 'completed' }, { id: 'resp_10', model: 'GLM-5.3', status: 'in_progress' }] }),
+          { status: 200 },
+        );
       }),
     );
     wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'authorized', retention: '48h0m0s', db_ok: false, gateway_auth_required: true }} />);
     await waitFor(() => expect(screen.getByText('resp_9')).toBeInTheDocument());
     expect(screen.getByText('2 天')).toBeInTheDocument();
     expect(screen.getByText('峰值 3 次/5分')).toBeInTheDocument();
+    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(screen.getByText('进行中')).toBeInTheDocument();
+    expect(screen.getByText('3 (75.0%)')).toBeInTheDocument();
 
     wrap(<TrafficBarCard points={[]} />);
     expect(screen.getByText('暂无数据')).toBeInTheDocument();
@@ -178,6 +184,18 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     expect(screen.getByText(/非工作时段/)).toBeInTheDocument();
     wrap(<QuotaCard quota={{ available: true, quota: { vip: true } }} loading={false} onRefresh={() => { }} />);
     expect(screen.getByText(/VIP/)).toBeInTheDocument();
+    wrap(
+      <QuotaCard
+        quota={{
+          available: true,
+          quota: { status: 'ACTIVE', seven_day: { status: 'EXHAUSTED', usage_percent: 100, used: 600, limit: 600 } },
+        }}
+        loading={false}
+        onRefresh={() => { }}
+      />,
+    );
+    expect(screen.getByText('已用尽')).toBeInTheDocument();
+    expect(screen.getByText('100%')).toBeInTheDocument();
   });
 
   it('ResponseDetailModal loads and copies response JSON', async () => {

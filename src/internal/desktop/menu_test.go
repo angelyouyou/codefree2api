@@ -116,6 +116,23 @@ func TestBuildMenuState_TC_MAC_01(t *testing.T) {
 	}
 }
 
+// TestFormatAuthStatus 验证授权状态枚举到中文展示文案的完整映射。
+func TestFormatAuthStatus(t *testing.T) {
+	cases := map[string]string{
+		"authorized": "已授权",
+		"MISSING":    "未授权",
+		"expired":    "已过期",
+		"unknown":    "未知",
+		"  ":         "未知",
+		"custom":     "custom",
+	}
+	for in, want := range cases {
+		if got := FormatAuthStatus(in); got != want {
+			t.Fatalf("FormatAuthStatus(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // launchd plist 必须包含启动所需的键，且路径里的 XML 元字符要转义。
 func TestLaunchdPlist_TC_MAC_03(t *testing.T) {
 	spec := AutostartSpec{
