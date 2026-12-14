@@ -30,10 +30,10 @@ function getStrokeColor(pct: number): string | undefined {
 }
 
 /** 解析当前额度工作时段与 VIP 状态标签。 */
-function resolveStatusTag(q: QuotaSnapshot, schedule: string, t: TFunction) {
+function resolveStatusTag(q: QuotaSnapshot, t: TFunction) {
   if (q.vip) return { color: 'gold', text: t('overview.quotaVipTag') };
-  if (q.status === 'BYPASSED') return { color: 'default', text: t('overview.quotaBypassedTag', { schedule }) };
-  return { color: 'blue', text: t('overview.quotaActiveTag', { schedule }) };
+  if (q.status === 'BYPASSED') return { color: 'default', text: t('overview.quotaBypassedTag') };
+  return { color: 'blue', text: t('overview.quotaActiveTag') };
 }
 
 const HIGH_USAGE_PCT = 90;
@@ -78,13 +78,16 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
   const isEn = lang === LANG_EN_US;
   const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
   const tz = q.work_time_zone || 'Asia/Shanghai';
-  const statusTag = resolveStatusTag(q, schedule, t);
+  const statusTag = resolveStatusTag(q, t);
 
   return (
     <Card
       style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' } }}
-      title={<div><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
+      styles={{
+        header: { flexWrap: 'wrap', rowGap: SPACING_SM, columnGap: SPACING_MD },
+        body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' },
+      }}
+      title={<div style={{ minWidth: 0 }}><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
       extra={
         <Space size={SPACING_SM} wrap>
           {q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
