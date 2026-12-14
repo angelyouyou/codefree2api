@@ -65,14 +65,10 @@ jobs:
         run: python scripts/gates/check-duplication.py
 
   build:
-    name: 单元测试与构建（${{ matrix.os }}）
+    name: 单元测试与构建（windows-latest）
     needs: [guard, platform-isolation, console]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -131,11 +127,11 @@ jobs:
         shell: bash
         run: |
           bin=$(python scripts/build/hostbin.py)
-          python scripts/gates/check-migration.py --bin "$bin" --export "dist/staging/migration/fixture-${{ matrix.os }}.tar.gz"
+          python scripts/gates/check-migration.py --bin "$bin" --export "dist/staging/migration/fixture-windows-latest.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
-          name: migration-${{ matrix.os }}
-          path: dist/staging/migration/fixture-${{ matrix.os }}.tar.gz*
+          name: migration-windows-latest
+          path: dist/staging/migration/fixture-windows-latest.tar.gz*
 
       # 跨平台对拍的第一步：在**本平台**真起一次服务，跑同一份黑盒请求矩阵。
       # 两个 runner 各产一份 probe-<平台>.json，最后由 parity 作业相减。
@@ -147,7 +143,7 @@ jobs:
           python scripts/ops/probe-platform.py --bin "$bin"
       - uses: actions/upload-artifact@v4
         with:
-          name: probe-${{ matrix.os }}
+          name: probe-windows-latest
           path: dist/reports/parity/probe-*.json
           if-no-files-found: error
 
@@ -199,15 +195,130 @@ jobs:
           fi
           exit "$code"
 
-  # IR-014 / SR-014-01 / A-32 / TC-MIG-01,03：Windows 造的数据目录，macOS 上直接启动。
-  #
-  # 为什么必须是两个 job 而不是一个 job 里拷目录：同机拷贝只能证明"数据里没有绝对路径绑定"，
-  # 证明不了"换个操作系统还能读"。这里的数据目录是真的从 Windows runner 传过来的：
-  # config.yaml / auth.json / sqlite 库 / 日志全部跨平台搬一次，然后逐项回读。
-  # `migration-win-to-mac` 已并入 `desktop` 的 macOS 侧执行，避免额外排队申请第 3 台 macOS runner。
+  # 全流水线仅申请 1 台 macOS runner：把 macOS 的构建、单测、长跑、浏览器回归、桌面打包、
+  # 覆盖率与 Windows→macOS 迁移全部留在同一台 runner 上顺序执行，彻底避免二次排队被 GitHub 队列取消。
+  macos:
+    name: macOS 全量验证与桌面打包（单 runner）
+    needs: [guard, platform-isolation, console, build]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: migration-windows-latest
+          path: dist/staging/migration
+      - name: 单元测试（含 -race）与覆盖率门禁
+        shell: bash
+        run: |
+          cd src && go test ./... -race -count=1
+          cd .. && python scripts/gates/check-go-coverage.py
+      - name: 静态检查与 CGO 门控
+        shell: bash
+        run: |
+          cd src && go vet ./... && test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          cd .. && python scripts/gates/check-darwin-cgo-gating.py
+      - name: 四平台交叉编译 + 产物元数据校验 + 本机冒烟
+        shell: bash
+        run: python scripts/build/build-matrix.py --version "ci-${{ github.sha }}"
+      - name: 数据迁移导出与黑盒探测（macOS）
+        shell: bash
+        run: |
+          bin=$(python scripts/build/hostbin.py)
+          test -f "$bin" || { echo "::error::矩阵步骤没有产出 $bin"; exit 1; }
+          python scripts/gates/check-migration.py --bin "$bin"
+          python scripts/gates/check-migration.py --bin "$bin" --export "dist/staging/migration/fixture-macos-latest.tar.gz"
+          python scripts/ops/probe-platform.py --bin "$bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migration-macos-latest
+          path: dist/staging/migration/fixture-macos-latest.tar.gz*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-macos-latest
+          path: dist/reports/parity/probe-*.json
+          if-no-files-found: error
+      - name: 长跑与留档清理 + 控制台真实浏览器回归
+        shell: bash
+        run: |
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-soak.py --bin "$bin" --duration 30 --rps 40 --concurrency 6
+          set +e
+          python scripts/gates/check-console-browser.py --go go
+          code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "::notice::这台 runner 上没有 Edge/Chrome/Chromium（退出码 3），记为环境跳过"
+            exit 0
+          fi
+          exit "$code"
+      - name: 桌面端无标签回退、desktop 单测与 AppKit 构建自检
+        shell: bash
+        run: |
+          cd src
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/staging/desktop/plain/codefree2api-server ./cmd/server
+          CGO_ENABLED=0 go test ./cmd/server -run 'TestStubDesktopRunReturnsImmediately' -count=1
+          CGO_ENABLED=0 go build -trimpath -tags desktop -ldflags "-s -w" -o ../dist/staging/desktop/tagged/codefree2api-server ./cmd/server
+          CGO_ENABLED=0 go vet -tags desktop ./...
+          CGO_ENABLED=0 go test -tags desktop ./cmd/server ./internal/desktop -count=1
+          CGO_ENABLED=1 go build -trimpath -tags desktop -ldflags "-s -w" -o ../dist/staging/desktop/macos/codefree2api-server ./cmd/server
+          CGO_ENABLED=1 go vet -tags desktop ./...
+          cd ..
+          set +e
+          ./dist/staging/desktop/macos/codefree2api-server -desktop-selftest
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then exit "$code"; fi
+      - name: 打包（macOS .app + DMG）与布局校验
+        shell: bash
+        run: |
+          bash packaging/macos/bundle.sh --version "ci-${{ github.run_number }}" --out dist/release --stage dist/staging/macos
+          python scripts/gates/check-dmg-layout.py dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-latest
+          path: |
+            dist/release/*
+            dist/staging/desktop/**
+          if-no-files-found: error
+      - name: 全量覆盖校验并真跑（macOS 侧，供双平台对拍）
+        shell: bash
+        run: |
+          (cd src/web/console-src && npm ci --no-audit --no-fund)
+          python scripts/ops/coverage.py --run --json dist/reports/parity/coverage-macos.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-macos
+          path: dist/reports/parity/coverage-macos.json
+          if-no-files-found: error
+      - name: 跨平台迁移（Windows 数据 → macOS 启动与负向对照）
+        shell: bash
+        run: |
+          bin=$(python scripts/build/hostbin.py)
+          python scripts/gates/check-migration.py --bin "$bin" \
+            --import "dist/staging/migration/fixture-windows-latest.tar.gz"
+          cp "dist/staging/migration/fixture-windows-latest.tar.gz" "dist/staging/migration/tampered.tar.gz"
+          cp "dist/staging/migration/fixture-windows-latest.tar.gz.json" "dist/staging/migration/tampered.tar.gz.json"
+          python scripts/release/tamper-manifest.py "dist/staging/migration/tampered.tar.gz.json"
+          python scripts/gates/check-migration.py --bin "$bin" \
+            --import "dist/staging/migration/tampered.tar.gz" --expect-fail
+
   migration-mac-to-win:
     name: 跨平台迁移（macOS 数据 → Windows 启动）
-    needs: build
+    needs: macos
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -288,7 +399,7 @@ jobs:
   parity:
     name: 双平台一致性对拍（IR-019）
     runs-on: ubuntu-latest
-    needs: [build, coverage, desktop]
+    needs: [build, coverage, macos]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -324,7 +435,7 @@ jobs:
   release:
     name: 发布打包与 checksums
     runs-on: ubuntu-latest
-    needs: [guard, build, desktop, console, parity]
+    needs: [guard, build, desktop, macos, console, parity]
     timeout-minutes: 25
     permissions:
       contents: write
@@ -433,14 +544,10 @@ jobs:
         run: python scripts/gates/check-package-boundary.py --go go
 
   desktop:
-    name: 形态 B 桌面集成（${{ matrix.os }}）
+    name: 形态 B 桌面集成（windows-latest）
     needs: [build]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
+    runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -589,7 +696,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.os }}
+          name: desktop-windows-latest
           path: |
             dist/release/*
             dist/staging/desktop/**
