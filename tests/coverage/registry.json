@@ -469,7 +469,7 @@
     {
       "id": "TC-UI-01",
       "kind": "auto",
-      "check": "node tests/console/smoke.mjs",
+      "check": "node src/web/console-src/scripts/run-console-tests.mjs",
       "runnable": true
     },
     {
@@ -508,7 +508,7 @@
     {
       "id": "TC-UI-07",
       "kind": "auto",
-      "check": "node tests/console/smoke.mjs",
+      "check": "node src/web/console-src/scripts/run-console-tests.mjs",
       "runnable": true
     },
     {
