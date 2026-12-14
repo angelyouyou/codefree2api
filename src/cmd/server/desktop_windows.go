@@ -199,7 +199,8 @@ func (t *windowsTray) createWindow() error {
 		hIconSm:       icon,
 	}
 	wc.cbSize = uint32(unsafe.Sizeof(wc))
-	if ret, _, callErr := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); ret == 0 {
+	const errClassAlreadyExists syscall.Errno = 1410
+	if ret, _, callErr := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); ret == 0 && callErr != errClassAlreadyExists {
 		return fmt.Errorf("RegisterClassEx 失败：%v", callErr)
 	}
 	hwnd, _, callErr := procCreateWindowEx.Call(
