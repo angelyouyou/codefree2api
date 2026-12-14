@@ -16,9 +16,9 @@ env:
 jobs:
   guard:
     name: 仓库守卫（编码 / 编号 / 注释）
-    # 交付平台只有 Windows 与 macOS（ADR-0005），CI 也不再在 Linux 上跑任何作业：
-    # 跑得越多，"Linux 看起来能用"这个错觉越强。
-    runs-on: macos-latest
+    # 静态守卫（编码/文档/复杂度）与前端构建均无平台依赖，使用 ubuntu-latest 秒级调度，
+    # 避免与 macOS 桌面构建/对拍抢占稀缺的 macOS runner。
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -461,7 +461,7 @@ jobs:
 
   console:
     name: 控制台前端质量门禁与构建（React + Ant Design 6）
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -496,7 +496,7 @@ jobs:
 
   platform-isolation:
     name: 平台无关包边界检查
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
