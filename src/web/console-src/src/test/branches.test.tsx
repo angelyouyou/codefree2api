@@ -75,6 +75,7 @@ describe('Branch coverage for App routes, Auth, Models, History, Settings', () =
     const onRefresh = vi.fn();
     wrap(<AuthPage healthz={{ auth_status: 'authorized', auth_mode: 'auto', auth_user_id: '3***4', auth_account: 'z***n@chinatelecom.cn' }} onRefreshHealthz={onRefresh} />);
     expect(screen.getByText('z***n@chinatelecom.cn (3***4)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /重新授权登录/ })).toBeInTheDocument();
     fireEvent.click(screen.getByText('清除本地授权'));
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
   });

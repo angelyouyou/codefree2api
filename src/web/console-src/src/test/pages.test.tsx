@@ -111,10 +111,10 @@ describe('Console business pages', () => {
       }),
     );
     wrap(<AuthPage healthz={{ auth_status: 'authorized' }} onRefreshHealthz={onRefresh} />);
-    fireEvent.click(screen.getByText('打开授权登录页'));
+    fireEvent.click(screen.getByText('重新授权登录'));
     await vi.advanceTimersByTimeAsync(2200);
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
-    fireEvent.click(screen.getByText('打开授权登录页'));
+    fireEvent.click(screen.getByText('重新授权登录'));
     await vi.advanceTimersByTimeAsync(2200);
     await waitFor(() => expect(screen.getByText('oauth denied')).toBeInTheDocument());
     fireEvent.click(screen.getByText('清除本地授权'));

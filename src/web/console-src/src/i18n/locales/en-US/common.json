@@ -163,6 +163,7 @@
     "step2": "Browser Consent",
     "step3": "Authorized",
     "startLogin": "Open OAuth Login",
+    "relogin": "Re-authorize",
     "polling": "Waiting for browser authorization...",
     "loginSuccess": "Authorization completed",
     "callbackLabel": "Manual Callback URL (for headless / SSH environments)",

@@ -163,6 +163,7 @@
     "step2": "浏览器确认",
     "step3": "授权生效",
     "startLogin": "打开授权登录页",
+    "relogin": "重新授权登录",
     "polling": "正在等待浏览器完成授权...",
     "loginSuccess": "授权已完成并自动同步",
     "callbackLabel": "手动完成授权（远程或无浏览器环境适用）",

@@ -143,8 +143,8 @@ export function AuthPage({ healthz, onRefreshHealthz }: AuthPageProps) {
         <Descriptions bordered size="small" column={DESCR_COLUMNS} items={buildAuthDescriptions(healthz, t)} />
         <Steps style={{ margin: '20px 0' }} current={authed ? STEP_COMPLETE : polling ? 1 : 0} items={[{ title: t('auth.step1') }, { title: t('auth.step2') }, { title: t('auth.step3') }]} />
         <Space wrap>
-          <Button type="primary" icon={<LoginOutlined />} loading={starting} onClick={() => void handleStart()}>
-            {polling ? t('auth.polling') : t('auth.startLogin')}
+          <Button type={authed ? 'default' : 'primary'} icon={<LoginOutlined />} loading={starting} onClick={() => void handleStart()}>
+            {polling ? t('auth.polling') : authed ? t('auth.relogin') : t('auth.startLogin')}
           </Button>
           {authed && <Button danger icon={<LogoutOutlined />} onClick={() => void handleLogout()}>{t('auth.logout')}</Button>}
         </Space>
