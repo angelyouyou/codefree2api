@@ -57,15 +57,10 @@ function StatCard({ title, value, badge, sub, icon }: KpiItem) {
   );
 }
 
-/** 判定留档库是否就绪（优先读取 /healthz.database，兼容旧版 db_ok）。 */
-function resolveDbOk(h: HealthzResponse | null): boolean {
-  return h?.database !== undefined ? h.database === 'ok' : h?.db_ok !== false;
-}
-
 /** 构造网关服务健康状态 KPI 项。 */
 function buildGatewayKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
   const ok = h?.status === 'ok' || h?.auth_status === 'authorized';
-  const dbOk = resolveDbOk(h);
+  const dbOk = h?.database === 'ok';
   return {
     title: t('overview.gatewayService'),
     value: ok ? t('overview.serviceRunning') : t('overview.serviceStopped'),

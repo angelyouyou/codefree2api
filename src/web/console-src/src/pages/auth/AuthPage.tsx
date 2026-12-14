@@ -29,7 +29,7 @@ function buildAuthDescriptions(healthz: HealthzResponse | null, t: (k: string) =
     },
     { key: 'mode', label: t('auth.modeLabel'), children: t(resolveAuthModeLabelKey(healthz?.auth_mode)) },
     { key: 'expire', label: t('auth.expireLabel'), children: <span className="mono">{formatLocalTime(healthz?.auth_expires_at)}</span> },
-    { key: 'account', label: t('auth.accountLabel'), children: <span className="mono">{healthz?.auth_user_id || healthz?.auth_account || '—'}</span> },
+    { key: 'account', label: t('auth.accountLabel'), children: <span className="mono">{healthz?.auth_user_id || '—'}</span> },
   ];
 }
 

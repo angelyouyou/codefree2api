@@ -9,7 +9,7 @@ function mockApiFetch() {
   return vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
     const url = String(input);
     const body = url.includes('/healthz')
-      ? { status: 'ok', auth_status: 'authorized', version: 'v1.0.0', platform: 'darwin/arm64', db_ok: true }
+      ? { status: 'ok', auth_status: 'authorized', version: 'v1.0.0', platform: 'darwin/arm64', database: 'ok' }
       : url.includes('/settings')
         ? { configurable: true, port_mode: 'fixed', port: 7864, listen_addr: '127.0.0.1:7864', version: 'v1.0.50', platform: 'darwin/arm64' }
         : { data: [], aliases: {} };
