@@ -52,14 +52,15 @@ Windows 上若 `node` 不在 PATH，可直接用任意 Node ≥ 20 执行。
 |---|---|
 | 壳与路由 | 初始视图、`#overview` 归一化、导航高亮、视图切换后 hash |
 | 概览 | `/healthz` 字段渲染、chip 状态、用户 id 脱敏、并发/保留期、在线指示、最近请求、模型用量、并发柱状图与峰值文案 |
-| 模型目录 | `/v1/models` 表行与能力标签、三个下拉填充、别名表加载 |
+| 模型目录 | `/v1/models` 表行与能力标签、三个下拉填充、别名表加载、模型 ID 一键复制按钮 |
 | 授权 | 已授权态标题、登录禁用/退出可用 |
-| 主题 | `body.theme-dark` 与 `console-theme` cookie |
+| 主题 | `html.theme-dark` / `body.theme-dark` 与 `console-theme` cookie |
 | 工具页 | 命令包含归一化基址、Codex 配置含模型、Windows 安装命令 |
-| Chat | SSE 增量聚合、**仅消费 `reasoning_content`（三别名去重）**、usage 渲染、耗时、请求体 `stream:true` |
+| Chat | SSE 增量聚合、**仅消费 `reasoning_content`（三别名去重）**、usage 渲染、耗时、请求体 `stream:true`、思考过程角标与清空输出 |
 | Responses | `response.created` 取 ID、`output_text.delta` 聚合、事件计数、usage、请求体 `store:true` |
-| 历史 | 行数、搜索筛选、详情 dialog 打开 |
+| 历史 | 行数、搜索筛选、详情 dialog 打开与复制内容按钮 |
 | 别名 | `PUT /console/api/aliases` 载荷形状 |
+| 设置与关于 | 端口设置回显/保存/热切换跳转、目标地址实时预览、关于软件页版本/平台/本地构建时间 |
 | 健壮性 | 全程无 `console.error`/jsdomError |
 
 ## 维护约定

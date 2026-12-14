@@ -3220,7 +3220,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 四件套合计 90,575 B（88.5 KB），比基线 117,148 B 小 22.7%（文案更紧凑、CSS 去重、无冗余注释），**结构等价而非字节等价**——符合 §16.8 三层对齐法。
 
-**自测（可复跑）**：`tests/console/`（jsdom，无浏览器）**`smoke.mjs` 66/66、`auth-flow.mjs` 24/24、`error-paths.mjs` 18/18** 通过，覆盖：
+**自测（可复跑）**：`tests/console/`（jsdom，无浏览器）**`smoke.mjs` 75/75、`auth-flow.mjs` 24/24、`error-paths.mjs` 18/18** 通过，覆盖：
 
 | 组 | 关键断言 | TC |
 |---|---|---|
@@ -3939,6 +3939,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.8 | 2026-12-14 | 新增上游额度端点 E-07 与 `/console/api/quota`；概览页加「上游额度」卡片（5H/7D 双窗口）；`/console/api/settings` 补 `listen_addr`；「端口设置…」统一改「系统设置…」 |
 | v2.9 | 2026-12-14 | §16 控制台 UI 视觉与布局升级（参考现代 SaaS 控制台令牌：概览首行 4 列 KPI 卡片、毛玻璃顶栏、无嵌套分割线列表、Segmented 分段器、语义边框 Tag 与 `#0B0D12` 纯净深色模式）；`theme_test.go` 扩展主画布与高亮态 WCAG ≥ 4.5:1 对比度检查 |
 | v2.10 | 2026-12-14 | §16.11 桌面端系统设置支持保存后进程内热切换监听端口（`Options.SwitchPort` + `desk.SetConsoleURL`），前端轮询新端口就绪后自动跳转 |
+| v2.11 | 2026-12-14 | 控制台二期易用性与视觉打磨：新增「关于软件」页与全站表格序号/token 单位；消除深色模式刷新白闪；概览首行 4 卡等高与最近请求直达详情；模型 ID 复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空/Tab 角标、详情弹窗复制 JSON、设置页目标地址实时预览 |
 
 ## 附录 B：术语表
 

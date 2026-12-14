@@ -214,6 +214,7 @@ check("额度说明含工作时时段", txt("#quotaNote").includes("08:30"), txt
 
 // 4. 模型目录
 check("模型表行数", $("#modelRows").querySelectorAll("tr").length === 2);
+check("模型 ID 复制按钮存在", Boolean($("#modelRows [data-copy-text='deepseek-v4']")));
 check("模型能力标签", $("#modelRows").textContent.includes("深度思考"));
 check("模型名称列用 display_name", $("#modelRows tr").querySelectorAll("td")[2].textContent === "DeepSeek V4",
   $("#modelRows tr").querySelectorAll("td")[2].textContent);
@@ -236,6 +237,7 @@ check("退出按钮可用", $("#logoutButton").disabled === false);
 // 7. 主题切换
 $("#themeToggle").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 check("暗色类生效", window.document.body.classList.contains("theme-dark"));
+check("html 同步暗色类", window.document.documentElement.classList.contains("theme-dark"));
 check("主题 cookie 写入", window.document.cookie.includes("console-theme=dark"), window.document.cookie);
 
 // 8. 工具页命令包含 origin
@@ -254,6 +256,9 @@ check("chat reasoning 仅一个别名", txt("#chatReasoning") === "先想", JSON
 check("chat usage 渲染", txt("#chatUsage").includes("total_tokens"));
 check("chat 耗时", /s$/.test(txt("#chatElapsed")), txt("#chatElapsed"));
 check("chat 请求体 stream", (calls.find((c) => c.path === "/console/api/chat/completions") || {}).body.stream === true);
+check("chat 思考过程 Tab 有数据角标", $('#chatOutputPanel .tab[data-tab="reasoning"]').classList.contains("has-data"));
+$("#chatClearOutput").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+check("chat 清空输出后正文为空", txt("#chatContent") === "", txt("#chatContent"));
 
 // 10. Responses 流式
 $('[data-debug-tab="responses"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
@@ -288,6 +293,7 @@ check("历史筛选", $("#historyRows").querySelectorAll("tr").length === 1, Str
 $("#historyRows [data-detail]").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 await sleep(120);
 check("详情弹窗打开", dialogs.includes("historyDialog"), JSON.stringify(dialogs));
+check("详情弹窗含复制内容按钮", Boolean($("#copyResponseJSON")));
 
 // 12. 别名保存载荷
 $('.nav-item[data-view="models"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
@@ -333,6 +339,8 @@ check("端口占用时显示后端提示", txt("#toast").includes("被占用"), 
 let redirectedTo = "";
 window.__cfNavigate = (u) => { redirectedTo = u; };
 $("#portValue").value = "7865";
+$("#portValue").dispatchEvent(new window.Event("input", { bubbles: true }));
+check("端口预览实时更新", txt("#portPreview").includes("127.0.0.1:7865/console/"), txt("#portPreview"));
 $("#settingsSave").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 await sleep(620);
 check("热切换提示新端口", txt("#toast").includes("7865"), txt("#toast"));

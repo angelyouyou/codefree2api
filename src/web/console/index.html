@@ -7,7 +7,8 @@
 <title>CodeFree 2API 控制台</title>
 <!-- ?v=2：Chrome 会把标签页图标缓存在自己的库里，Cache-Control 管不到，只能换 URL -->
 <link rel="icon" href="/console/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/console/app.css?v=12">
+<script>if(/(?:^|;\s*)console-theme=dark(?:;|$)/.test(document.cookie))document.documentElement.classList.add("theme-dark");</script>
+<link rel="stylesheet" href="/console/app.css?v=13">
 </head>
 <body>
 <div class="shell">
@@ -233,7 +234,10 @@
           </div>
           <div class="dialog-meta">
             <span class="mono" id="historyDetailID">--</span>
-            <button class="button button-ghost" id="copyResponseID" type="button">复制 ID</button>
+            <div class="button-row">
+              <button class="button button-ghost button-sm" id="copyResponseID" type="button">复制 ID</button>
+              <button class="button button-ghost button-sm" id="copyResponseJSON" type="button">复制内容</button>
+            </div>
           </div>
           <pre class="code-block" id="historyDetail">--</pre>
         </dialog>
@@ -279,11 +283,17 @@
           </form>
 
           <div class="card output" id="chatOutputPanel">
-            <div class="tabs" role="tablist">
-              <button class="tab is-active" data-tab="content" type="button">正文</button>
-              <button class="tab" data-tab="reasoning" type="button">思考过程</button>
-              <button class="tab" data-tab="tools" type="button">工具调用</button>
-              <button class="tab" data-tab="usage" type="button">用量</button>
+            <div class="output-head">
+              <div class="tabs" role="tablist">
+                <button class="tab is-active" data-tab="content" type="button">正文</button>
+                <button class="tab" data-tab="reasoning" type="button">思考过程</button>
+                <button class="tab" data-tab="tools" type="button">工具调用</button>
+                <button class="tab" data-tab="usage" type="button">用量</button>
+              </div>
+              <div class="button-row">
+                <button class="button button-ghost button-sm" id="chatCopyOutput" type="button">复制正文</button>
+                <button class="button button-ghost button-sm" id="chatClearOutput" type="button">清空</button>
+              </div>
             </div>
             <div class="output-scroll" id="chatOutputScroll">
               <div class="activity-empty" id="chatEmptyState">发送一次请求后，这里显示流式增量</div>
@@ -336,11 +346,17 @@
           </form>
 
           <div class="card output" id="responseOutputPanel">
-            <div class="tabs" role="tablist">
-              <button class="tab is-active" data-tab="content" type="button">正文</button>
-              <button class="tab" data-tab="tools" type="button">工具调用</button>
-              <button class="tab" data-tab="usage" type="button">用量</button>
-              <button class="tab" data-tab="events" type="button">事件流</button>
+            <div class="output-head">
+              <div class="tabs" role="tablist">
+                <button class="tab is-active" data-tab="content" type="button">正文</button>
+                <button class="tab" data-tab="tools" type="button">工具调用</button>
+                <button class="tab" data-tab="usage" type="button">用量</button>
+                <button class="tab" data-tab="events" type="button">事件流</button>
+              </div>
+              <div class="button-row">
+                <button class="button button-ghost button-sm" id="responseCopyOutput" type="button">复制正文</button>
+                <button class="button button-ghost button-sm" id="responseClearOutput" type="button">清空</button>
+              </div>
             </div>
             <div class="output-scroll" id="responseOutputScroll">
               <div class="activity-empty" id="responseEmptyState">发送一次请求后，这里显示返回的事件流</div>
@@ -481,6 +497,7 @@
 
             <label class="field field-narrow" for="portValue"><span>端口（1024–65535）</span>
               <input class="input mono" id="portValue" inputmode="numeric" placeholder="7864">
+              <small class="hint" id="portPreview"></small>
             </label>
 
             <div class="button-row">

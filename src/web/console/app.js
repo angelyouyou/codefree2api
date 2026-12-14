@@ -110,6 +110,7 @@
   }
 
   function applyTheme(dark) {
+    document.documentElement.classList.toggle("theme-dark", dark);
     document.body.classList.toggle("theme-dark", dark);
     const label = $("#themeLabel");
     if (label) label.textContent = dark ? "浅色" : "深色";
@@ -192,6 +193,14 @@
     });
     const menu = $("#menuButton");
     if (menu) menu.addEventListener("click", () => document.body.classList.toggle("nav-open"));
+    document.addEventListener("click", (ev) => {
+      if (!document.body.classList.contains("nav-open")) return;
+      if (ev.target.closest("#sidebar") || ev.target.closest("#menuButton")) return;
+      document.body.classList.remove("nav-open");
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") document.body.classList.remove("nav-open");
+    });
   }
 
   // ── 手写 Markdown 渲染器（先全量转义，再解析；§16.6）──────
@@ -543,7 +552,8 @@
       const items = (r && r.data) || [];
       if (!items.length) { box.innerHTML = '<div class="activity-empty">暂无记录</div>'; return; }
       box.innerHTML = items.map((it) =>
-        '<div class="activity-row"><span class="chip ' + (it.status === "completed" ? "ok" : "") + '">' +
+        '<div class="activity-row is-clickable" data-detail="' + escapeHTML(it.id || "") + '">' +
+        '<span class="chip ' + (it.status === "completed" ? "ok" : "") + '">' +
         escapeHTML(it.status || "-") + "</span>" +
         '<span class="id">' + escapeHTML(it.id || "") + "</span>" +
         '<span class="model">' + escapeHTML(it.model || "") + "</span></div>").join("");
@@ -778,6 +788,11 @@
     $("#historySearch").addEventListener("input", renderHistory);
     $("#historyClose").addEventListener("click", () => $("#historyDialog").close());
     $("#copyResponseID").addEventListener("click", () => copyText($("#historyDetailID").textContent || ""));
+    $("#copyResponseJSON").addEventListener("click", () => copyText($("#historyDetail").textContent || ""));
+    $("#recentActivity").addEventListener("click", (ev) => {
+      const row = ev.target.closest("[data-detail]");
+      if (row && row.dataset.detail) showDetail(row.dataset.detail);
+    });
     $("#historyRows").addEventListener("click", (ev) => {
       const d = ev.target.closest("[data-detail]");
       if (d) return showDetail(d.dataset.detail);
@@ -827,7 +842,7 @@
         .filter(Boolean).join(" / ") || "--";
       return "<tr>" +
         '<td class="col-idx">' + (idx + 1) + "</td>" +
-        '<td class="mono">' + escapeHTML(m.id) + "</td>" +
+        '<td class="mono"><span class="model-id-cell"><span>' + escapeHTML(m.id) + '</span><button class="button button-ghost button-sm mini-copy" type="button" data-copy-text="' + escapeHTML(m.id) + '">复制</button></span></td>' +
         "<td>" + escapeHTML(m.display_name || m.name || "-") + "</td>" +
         "<td>" + fmtNum(m.context_window || m.context_length) + "</td>" +
         "<td>" + fmtNum(m.max_input_tokens) + "</td>" +
@@ -1220,6 +1235,10 @@
       abort.disabled = true;
       state.chatAbort = null;
       if (elapsed) elapsed.textContent = ((performance.now() - started) / 1000).toFixed(2) + "s";
+      syncPanelBadges("chatOutputPanel", {
+        reasoning: !!els.reasoning.textContent.trim(),
+        tools: !!els.tools.textContent.trim(),
+      });
     }
   }
 
@@ -1238,8 +1257,45 @@
 
   ON_ENTER.chat = () => { if (!state.models.length) loadModels(); };
 
+  function syncPanelBadges(panelID, checks) {
+    const panel = document.getElementById(panelID);
+    if (!panel) return;
+    Object.keys(checks).forEach((name) => {
+      const tab = panel.querySelector('.tab[data-tab="' + name + '"]');
+      if (tab) tab.classList.toggle("has-data", !!checks[name]);
+    });
+  }
+
+  function bindSubmitShortcut(inputID, formID) {
+    const el = document.getElementById(inputID);
+    const form = document.getElementById(formID);
+    if (!el || !form) return;
+    el.addEventListener("keydown", (ev) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+        ev.preventDefault();
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
+    });
+  }
+
   function initChat() {
     $("#chatForm").addEventListener("submit", sendChat);
+    bindSubmitShortcut("chatUser", "chatForm");
+    $("#chatCopyOutput").addEventListener("click", () => copyText($("#chatContent").textContent || ""));
+    $("#chatClearOutput").addEventListener("click", () => {
+      const els = chatEls();
+      els.content.textContent = "";
+      els.rendered.innerHTML = "";
+      els.rendered.hidden = true;
+      els.content.hidden = false;
+      els.reasoning.textContent = "";
+      els.tools.textContent = "";
+      els.usage.textContent = "";
+      els.empty.hidden = false;
+      setText($("#chatElapsed"), "");
+      syncPanelBadges("chatOutputPanel", { reasoning: false, tools: false });
+    });
     $("#chatAbort").addEventListener("click", () => { if (state.chatAbort) state.chatAbort.abort(); });
     $("#chatMarkdownToggle").addEventListener("change", (ev) => {
       const els = chatEls();
@@ -1377,6 +1433,9 @@
       abort.disabled = true;
       state.respAbort = null;
       setText($("#responseElapsed"), ((performance.now() - started) / 1000).toFixed(2) + "s");
+      syncPanelBadges("responseOutputPanel", {
+        tools: !!els.tools.textContent.trim(),
+      });
     }
   }
 
@@ -1417,6 +1476,23 @@
 
   function initResponses() {
     $("#responsesForm").addEventListener("submit", sendResponse);
+    bindSubmitShortcut("responseInput", "responsesForm");
+    $("#responseCopyOutput").addEventListener("click", () => copyText($("#responseContent").textContent || ""));
+    $("#responseClearOutput").addEventListener("click", () => {
+      const els = respEls();
+      els.content.textContent = "";
+      els.rendered.innerHTML = "";
+      els.rendered.hidden = true;
+      els.content.hidden = false;
+      els.tools.textContent = "";
+      els.usage.textContent = "";
+      els.events.textContent = "";
+      els.empty.hidden = false;
+      setText($("#responseElapsed"), "");
+      setText($("#responseID"), "--");
+      $("#responseCopyID").hidden = true;
+      syncPanelBadges("responseOutputPanel", { tools: false });
+    });
     $("#responseAbort").addEventListener("click", () => { if (state.respAbort) state.respAbort.abort(); });
     $("#responseExampleBtn").addEventListener("click", () => {
       $("#responseInput").value = "用一句话说明 Responses API 与 Chat Completions 的区别。";
@@ -1589,6 +1665,23 @@
     setText($("#aboutPlatform"), data.platform || "--");
     setText($("#aboutBuildTime"), data.build_time && data.build_time !== "unknown" ? fmtTime(data.build_time) : "--");
     setText($("#aboutListenAddr"), addr || "--");
+    updatePortPreview();
+  }
+
+  function updatePortPreview() {
+    const el = $("#portPreview");
+    if (!el) return;
+    const auto = $("#portModeAuto") && $("#portModeAuto").checked;
+    if (auto) {
+      el.textContent = "保存后将自动挑选空闲端口并跳转到新地址";
+      return;
+    }
+    const val = Number($("#portValue") && $("#portValue").value);
+    if (Number.isInteger(val) && val >= 1024 && val <= 65535) {
+      el.textContent = "目标地址：" + location.protocol + "//" + location.hostname + ":" + val + "/console/";
+    } else {
+      el.textContent = "请输入 1024–65535 之间的端口";
+    }
   }
 
   async function loadSettingsView() {
@@ -1682,7 +1775,10 @@
         if (!t || t.name !== "portMode") return;
         const portInput = $("#portValue");
         if (portInput) portInput.disabled = $("#portModeAuto") ? $("#portModeAuto").checked : false;
+        updatePortPreview();
       });
+      const portInput = $("#portValue");
+      if (portInput) portInput.addEventListener("input", updatePortPreview);
     }
   }
 
@@ -1738,10 +1834,13 @@
 
     document.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-copy]");
-      if (!btn) return;
-      const target = document.getElementById(btn.dataset.copy);
-      if (!target) return;
-      copyText(("value" in target ? target.value : target.textContent) || "");
+      if (btn) {
+        const target = document.getElementById(btn.dataset.copy);
+        if (target) copyText(("value" in target ? target.value : target.textContent) || "");
+        return;
+      }
+      const txtBtn = ev.target.closest("[data-copy-text]");
+      if (txtBtn) copyText(txtBtn.dataset.copyText || "");
     });
 
     // 初始视图：hash 优先；/auth/codefree 回落 auth（§16.1）
