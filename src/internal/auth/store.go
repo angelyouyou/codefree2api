@@ -60,6 +60,7 @@ var expiryLayouts = []string{
 type authFile struct {
 	Version     int    `json:"version"`
 	UserID      string `json:"user_id,omitempty"`
+	Account     string `json:"account,omitempty"`
 	ClientID    string `json:"client_id,omitempty"`
 	ProjectID   string `json:"project_id,omitempty"`
 	AccessToken string `json:"access_token,omitempty"`
@@ -193,6 +194,7 @@ func LoadFile(path string) (Credential, bool, error) {
 		CfRefreshToken:        f.CfRefreshToken,
 		RefreshToken:          f.RefreshToken,
 		UserID:                f.UserID,
+		Account:               f.Account,
 		ProjectID:             f.ProjectID,
 		ClientID:              f.ClientID,
 		AccessTokenExpiresAt:  f.AccessTokenExpiresAt.Time(),
@@ -252,6 +254,7 @@ func marshalAuthFile(cred Credential) ([]byte, error) {
 	payload := authFile{
 		Version:               fileVersion,
 		UserID:                cred.UserID,
+		Account:               cred.Account,
 		ClientID:              cred.ClientID,
 		ProjectID:             cred.ProjectID,
 		AccessToken:           cred.AccessToken,

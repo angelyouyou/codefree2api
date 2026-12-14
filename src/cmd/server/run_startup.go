@@ -238,6 +238,7 @@ func setupAuthorization(ctx context.Context, cfg *config.Config, lg *logging.Log
 		ClientSecret: os.Getenv(auth.EnvClientSecret),
 		TokenURL:     authTokenURL,
 		UserInfoURL:  authUserInfoURL,
+		Logger:       lg,
 	})
 	control := newAuthController(loginFlow, authMgr)
 	return authorization{manager: authMgr, control: control, status: snap}, false, exitOK
@@ -383,6 +384,7 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 			return api.AuthInfo{
 				Status:           string(s.Status),
 				UserID:           s.UserID,
+				Account:          s.Account,
 				ExpiresAt:        s.ExpiresAt,
 				RefreshExpiresAt: s.RefreshExpiresAt,
 			}

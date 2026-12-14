@@ -18,6 +18,12 @@ interface AuthPageProps {
 const STEP_COMPLETE = 2;
 const DESCR_COLUMNS = { xs: 1, sm: 2 };
 
+/** 格式化当前账号展示文案（优先展示脱敏账号并附带脱敏 ID）。 */
+function formatAccountDisplay(h: HealthzResponse | null): string {
+  if (h?.auth_account && h?.auth_user_id) return `${h.auth_account} (${h.auth_user_id})`;
+  return h?.auth_account || h?.auth_user_id || '—';
+}
+
 /** 构造授权状态描述列表项。 */
 function buildAuthDescriptions(healthz: HealthzResponse | null, t: (k: string) => string): DescriptionsProps['items'] {
   const meta = resolveAuthStatusMeta(healthz?.auth_status);
@@ -29,7 +35,7 @@ function buildAuthDescriptions(healthz: HealthzResponse | null, t: (k: string) =
     },
     { key: 'mode', label: t('auth.modeLabel'), children: t(resolveAuthModeLabelKey(healthz?.auth_mode)) },
     { key: 'expire', label: t('auth.expireLabel'), children: <span className="mono">{formatLocalTime(healthz?.auth_expires_at)}</span> },
-    { key: 'account', label: t('auth.accountLabel'), children: <span className="mono">{healthz?.auth_user_id || '—'}</span> },
+    { key: 'account', label: t('auth.accountLabel'), children: <span className="mono">{formatAccountDisplay(healthz)}</span> },
   ];
 }
 

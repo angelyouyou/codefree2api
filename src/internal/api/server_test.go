@@ -384,3 +384,21 @@ func TestMaskUserIDAndFormatTime(t *testing.T) {
 		t.Errorf("RFC3339 格式化错误：%v", got)
 	}
 }
+
+// TestMaskAccount 覆盖邮箱、短邮箱、双字/多字用户名及空串的脱敏规则。
+func TestMaskAccount(t *testing.T) {
+	cases := map[string]string{
+		"":                        "",
+		"  ":                      "",
+		"a@b.com":                 "a***@b.com",
+		"ab@b.com":                "a***@b.com",
+		"zhangsan@chinatelecom.cn": "z***n@chinatelecom.cn",
+		"张三":                      "张*",
+		"alice":                   "a***e",
+	}
+	for in, want := range cases {
+		if got := maskAccount(in); got != want {
+			t.Errorf("maskAccount(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+}

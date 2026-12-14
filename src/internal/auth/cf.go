@@ -54,6 +54,10 @@ type cfTokenSet struct {
 	// TokenExpiresAt / RefreshExpiresAt 是两者的绝对过期时间；零值表示上游没给。
 	TokenExpiresAt   time.Time
 	RefreshExpiresAt time.Time
+	// TopKeys 是响应顶层 JSON 键名列表（仅用于 Debug 日志排查，不含任何值）。
+	TopKeys string
+	// Account 是用户资料里的展示标识（优先 email，其次 name / login）。
+	Account string
 }
 
 // legacyTokenResponse 是 grant=refresh_x_cf_token 的响应（与标准响应字段同名但语义不同）。
@@ -101,6 +105,9 @@ type userInfoResponse struct {
 	XCfTokenExpiresIn     flexInt     `json:"x_cf_token_expires_in"`
 	XCfRefreshToken       string      `json:"x_cf_refresh_token"`
 	XCfRefreshTokenExpiry flexInt     `json:"x_cf_refresh_token_expires_in"`
+	Email                 string      `json:"email"`
+	Login                 string      `json:"login"`
+	Name                  string      `json:"name"`
 }
 
 // set 把用户信息折算成 cfTokenSet。
@@ -108,6 +115,7 @@ func (r userInfoResponse) set(now time.Time) cfTokenSet {
 	out := cfTokenSet{
 		Token:        firstNonEmpty(r.XCfToken, r.CfToken),
 		RefreshToken: r.XCfRefreshToken,
+		Account:      firstNonEmpty(strings.TrimSpace(r.Email), strings.TrimSpace(r.Name), strings.TrimSpace(r.Login)),
 	}
 	if secs := firstPositive(r.XCfTokenExpiresIn, r.CfTokenExpiresIn); secs > 0 {
 		out.TokenExpiresAt = now.Add(time.Duration(secs) * time.Second)
@@ -152,6 +160,7 @@ func fetchCfToken(ctx context.Context, hc *http.Client, url, accessToken string,
 		return cfTokenSet{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrCfTokenUnavailable, err)
 	}
 	set := info.set(now)
+	set.TopKeys = jsonKeys(body)
 	if set.Token == "" {
 		return cfTokenSet{}, fmt.Errorf("%w：响应里没有 x_cf_token（顶层字段：%s）",
 			ErrCfTokenUnavailable, jsonKeys(body))

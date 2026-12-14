@@ -68,6 +68,8 @@ type LoginOptions struct {
 	Now func() time.Time
 	// TTL 是会话有效期；0 用 DefaultLoginTTL。
 	TTL time.Duration
+	// Logger 是日志器；nil 表示静默。
+	Logger Logger
 }
 
 // loginSession 是一个等待回调的登录会话。
@@ -92,6 +94,9 @@ type LoginFlow struct {
 
 // NewLoginFlow 创建登录编排器。
 func NewLoginFlow(o LoginOptions) *LoginFlow {
+	if o.Logger == nil {
+		o.Logger = nopLogger{}
+	}
 	if o.ClientID == "" {
 		o.ClientID = DefaultClientID
 	}
@@ -355,6 +360,8 @@ func (f *LoginFlow) exchangeCode(ctx context.Context, s loginSession, code strin
 	if decErr != nil {
 		return Credential{}, fmt.Errorf("%w：响应不是合法 JSON（%v）", ErrRefreshFailed, decErr)
 	}
+	f.opts.Logger.Debug("oauth/access_token 响应字段结构",
+		"top_keys", jsonKeys(body), "info_keys", tr.infoKeys(), "id_token_claims", tr.idTokenClaims())
 	if tr.accessToken() == "" {
 		return Credential{}, missingAccessTokenError(body, tr)
 	}
@@ -438,10 +445,12 @@ func (f *LoginFlow) attachCfToken(ctx context.Context, cred *Credential, now tim
 	if err != nil {
 		return
 	}
+	f.opts.Logger.Debug("usercenterbackend/user 响应字段结构", "top_keys", set.TopKeys)
 	cred.CfToken = set.Token
 	cred.CfTokenExpiresAt = set.TokenExpiresAt
 	cred.CfRefreshToken = set.RefreshToken
 	cred.CfRefreshExpiresAt = set.RefreshExpiresAt
+	cred.Account = firstNonEmpty(set.Account, cred.Account)
 }
 
 // Sessions 返回当前未完成会话数（控制台展示/测试用）。

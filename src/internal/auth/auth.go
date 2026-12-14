@@ -94,6 +94,8 @@ type Credential struct {
 	RefreshTokenExpiresAt time.Time
 	// UserID 是上游用户 ID（输出时必须脱敏）。
 	UserID string
+	// Account 是用户资料里的邮箱或用户名（输出时必须脱敏）。
+	Account string
 	// ProjectID 是上游项目 ID。
 	ProjectID string
 	// ClientID 是产生该凭据的客户端 ID（用于刷新时带 client_id）。
@@ -106,6 +108,8 @@ type Snapshot struct {
 	Status Status
 	// UserID 是上游用户 ID（未脱敏，调用方负责脱敏）。
 	UserID string
+	// Account 是用户邮箱或用户名（未脱敏，调用方负责脱敏）。
+	Account string
 	// ExpiresAt 是访问令牌过期时间；零值表示未知。
 	ExpiresAt time.Time
 	// RefreshExpiresAt 是刷新令牌过期时间；零值表示未知。
@@ -432,6 +436,7 @@ func adoptRefreshResult(next, cred, ref Credential, cfRenewed bool) Credential {
 	next.RefreshToken = firstNonEmpty(ref.RefreshToken, next.RefreshToken)
 	next.RefreshTokenExpiresAt = ref.RefreshTokenExpiresAt
 	next.UserID = firstNonEmpty(ref.UserID, next.UserID)
+	next.Account = firstNonEmpty(ref.Account, next.Account)
 	next.ProjectID = firstNonEmpty(ref.ProjectID, next.ProjectID)
 	return adoptRefreshCfFields(next, cred, ref, cfRenewed)
 }
@@ -632,6 +637,7 @@ func (m *Manager) snapshotLocked() Snapshot {
 	s := Snapshot{
 		Status:           m.status,
 		UserID:           m.cred.UserID,
+		Account:          m.cred.Account,
 		ExpiresAt:        m.cred.AccessTokenExpiresAt,
 		RefreshExpiresAt: m.cred.RefreshTokenExpiresAt,
 	}

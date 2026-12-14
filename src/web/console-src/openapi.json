@@ -73,6 +73,9 @@
           "api_key_configured": {
             "type": "boolean"
           },
+          "auth_account": {
+            "type": "string"
+          },
           "auth_expires_at": {
             "nullable": true,
             "type": "string"

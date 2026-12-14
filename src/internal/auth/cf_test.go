@@ -398,3 +398,17 @@ func TestStandardRefreshCfTokensWinOverCfBranch(t *testing.T) {
 		t.Fatalf("落盘应为最新 cf 刷新令牌，实际 %q", onDisk.CfRefreshToken)
 	}
 }
+
+// TestUserInfoAccountPriority 验证 /user 响应按 email -> name -> login 顺序提取账号标识。
+func TestUserInfoAccountPriority(t *testing.T) {
+	now := time.Now()
+	if got := (userInfoResponse{Email: "a@b.com", Name: "Alice", Login: "alice"}).set(now).Account; got != "a@b.com" {
+		t.Fatalf("应优先取 email，实际 %q", got)
+	}
+	if got := (userInfoResponse{Name: "Alice", Login: "alice"}).set(now).Account; got != "Alice" {
+		t.Fatalf("无 email 应回退 name，实际 %q", got)
+	}
+	if got := (userInfoResponse{Login: "alice"}).set(now).Account; got != "alice" {
+		t.Fatalf("无 email/name 应回退 login，实际 %q", got)
+	}
+}

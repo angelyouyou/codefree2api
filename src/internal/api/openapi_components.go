@@ -8,7 +8,7 @@ func openAPISystemSchemas() map[string]any {
 		"HealthzResponse": objSchema(map[string]any{
 			"status": strProp("string"), "version": strProp("string"), "build_time": strProp("string"),
 			"platform": strProp("string"), "listen_addr": strProp("string"), "db_status": strProp("string"),
-			"auth_status": strProp("string"), "auth_mode": strProp("string"), "auth_user_id": strProp("string"),
+			"auth_status": strProp("string"), "auth_mode": strProp("string"), "auth_user_id": strProp("string"), "auth_account": strProp("string"),
 			"auth_expires_at": nullableStrProp(), "auth_refresh_expires_at": nullableStrProp(),
 			"api_key_configured": strProp("boolean"), "models_count": strProp("integer"),
 			"active_requests": strProp("integer"), "max_concurrency": strProp("integer"),

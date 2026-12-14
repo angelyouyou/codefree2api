@@ -24,6 +24,8 @@ type AuthInfo struct {
 	Status string
 	// UserID 是上游用户 ID；输出到 /healthz 时必须脱敏（见 maskUserID）。
 	UserID string
+	// Account 是用户邮箱或用户名；输出到 /healthz 时必须脱敏（见 maskAccount）。
+	Account string
 	// ExpiresAt 是 access token 过期时间；零值表示未知。
 	ExpiresAt time.Time
 	// RefreshExpiresAt 是 refresh token 过期时间；零值表示未知。

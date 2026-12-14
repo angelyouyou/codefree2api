@@ -12,6 +12,7 @@ export interface HealthzResponse {
   auth_mode?: string;
   auth_expires_at?: string;
   auth_user_id?: string;
+  auth_account?: string;
   database?: string;
   gateway_auth_required?: boolean;
   concurrency?: { active?: number; limit?: number };

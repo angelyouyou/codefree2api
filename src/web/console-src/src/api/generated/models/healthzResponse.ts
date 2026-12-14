@@ -8,6 +8,7 @@
 export interface HealthzResponse {
   active_requests?: number;
   api_key_configured?: boolean;
+  auth_account?: string;
   /** @nullable */
   auth_expires_at?: string | null;
   auth_mode?: string;

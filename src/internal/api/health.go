@@ -13,6 +13,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"codefree2api/internal/config"
@@ -40,6 +41,8 @@ type healthResponse struct {
 	// 不用 omitempty：原版始终给这个键（未授权时是 ""），控制台与脚本按"键存在"取值，
 	// 键消失会让它们把"未登录"误判成"老版本网关"（§18.3）。
 	AuthUserID string `json:"auth_user_id"`
+	// AuthAccount 是脱敏后的邮箱或用户名（如 "z***n@chinatelecom.cn"）；未获取到时省略。
+	AuthAccount string `json:"auth_account,omitempty"`
 	// AuthExpiresAt 是 access token 过期时间（RFC3339）；未知时输出 null（与原版一致）。
 	AuthExpiresAt *string `json:"auth_expires_at"`
 	// AuthRefreshExpiresAt 是 refresh token 过期时间（RFC3339）；未知时输出 null。
@@ -90,6 +93,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		AuthMode:             string(cfg.AuthMode),
 		AuthStatus:           publicAuthStatus(auth.Status),
 		AuthUserID:           maskUserID(auth.UserID),
+		AuthAccount:          maskAccount(auth.Account),
 		AuthExpiresAt:        formatTimePtr(auth.ExpiresAt),
 		AuthRefreshExpiresAt: formatTimePtr(auth.RefreshExpiresAt),
 		ResponseRetention:    cfg.ResponseRetention.String(),
@@ -125,6 +129,27 @@ func maskUserID(id string) string {
 		return "***"
 	}
 	return string(runes[0]) + "***" + string(runes[len(runes)-1])
+}
+
+// maskAccount 把邮箱或用户名脱敏后再输出到 /healthz（绝不泄露明文）。
+func maskAccount(account string) string {
+	account = strings.TrimSpace(account)
+	if account == "" {
+		return ""
+	}
+	if at := strings.IndexByte(account, '@'); at > 0 {
+		local, domain := account[:at], account[at:]
+		runes := []rune(local)
+		if len(runes) <= 2 {
+			return string(runes[0]) + "***" + domain
+		}
+		return string(runes[0]) + "***" + string(runes[len(runes)-1]) + domain
+	}
+	runes := []rune(account)
+	if len(runes) == 2 {
+		return string(runes[0]) + "*"
+	}
+	return maskUserID(account)
 }
 
 // publicAuthStatus 把内部授权状态翻译成对外词表。
