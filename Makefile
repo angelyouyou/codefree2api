@@ -4,7 +4,7 @@
 
 SHELL := /bin/bash
 ARCH ?= amd64
-VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || printf 'v1.0.%s' $$(git rev-list --count HEAD 2>/dev/null || echo 0))
+VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || echo 0.0.1.1)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME)
 GOFLAGS := -trimpath

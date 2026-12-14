@@ -30,10 +30,11 @@ import (
 	"path/filepath"
 )
 
-// 资源类型 ID（与 WinUser.h 的 RT_ICON / RT_GROUP_ICON / RT_MANIFEST 数值一致）。
+// 资源类型 ID（与 WinUser.h 的 RT_ICON / RT_GROUP_ICON / RT_VERSION / RT_MANIFEST 数值一致）。
 const (
 	rtIcon      = 3
 	rtGroupIcon = 14
+	rtVersion   = 16
 	rtManifest  = 24
 )
 
@@ -104,10 +105,11 @@ func main() {
 	}
 	icoPath := flag.String("ico", filepath.Join(root, "..", "packaging", "icons", "app.ico"), "源 .ico 路径")
 	outDir := flag.String("out", filepath.Join(root, "cmd", "server"), ".syso 输出目录")
+	ver := flag.String("version", defaultWinVersion, "写入 PE RT_VERSION 的版本号（默认 1.9.0.0）")
 	check := flag.Bool("check", false, "只校验已提交的 .syso 与重新生成的结果是否一致")
 	flag.Parse()
 
-	if err := run(*icoPath, *outDir, *check); err != nil {
+	if err := runWithVersion(*icoPath, *outDir, *ver, *check); err != nil {
 		fmt.Fprintf(os.Stderr, "失败：%v\n", err)
 		os.Exit(1)
 	}
@@ -133,8 +135,13 @@ func moduleRoot() (string, error) {
 	}
 }
 
-// run 是 main 里除参数解析外的全部动作，便于出错时统一打印。
+// run 是 main 里除参数解析外的全部动作（使用默认版本号），便于现有测试调用。
 func run(icoPath, outDir string, checkOnly bool) error {
+	return runWithVersion(icoPath, outDir, defaultWinVersion, checkOnly)
+}
+
+// runWithVersion 按指定版本号生成或校验两个架构的 .syso。
+func runWithVersion(icoPath, outDir, ver string, checkOnly bool) error {
 	raw, err := os.ReadFile(icoPath)
 	if err != nil {
 		return fmt.Errorf("读图标 %s：%w", icoPath, err)
@@ -145,7 +152,7 @@ func run(icoPath, outDir string, checkOnly bool) error {
 	}
 	fmt.Printf("图标 %s：%d 张（%s）\n", filepath.Base(icoPath), len(images), describeSizes(images))
 
-	section, relocs, err := buildResourceSection(images)
+	section, relocs, err := buildResourceSectionWithVersion(images, ver)
 	if err != nil {
 		return err
 	}
@@ -243,10 +250,14 @@ func parseICO(b []byte) ([]iconImage, error) {
 //
 // 目录项的"指向子目录"标志是最高位 0x80000000，这是 PE 资源树的硬性约定。
 func buildResourceSection(images []iconImage) ([]byte, []int, error) {
+	return buildResourceSectionWithVersion(images, defaultWinVersion)
+}
+
+func buildResourceSectionWithVersion(images []iconImage, ver string) ([]byte, []int, error) {
 	if len(images) == 0 {
 		return nil, nil, errors.New("没有图像可写入资源")
 	}
-	blobs := resourceBlobs(images)
+	blobs := resourceBlobs(images, ver)
 	layout := planResourceLayout(len(images), blobs)
 	buf := make([]byte, layout.size)
 	writeResourceTree(buf, layout, len(images))
@@ -267,9 +278,11 @@ type resourceLayout struct {
 	iconTypeDir int
 	// groupTypeDir 是 RT_GROUP_ICON 类型目录起点。
 	groupTypeDir int
+	// versionTypeDir 是 RT_VERSION 类型目录起点。
+	versionTypeDir int
 	// manifestTypeDir 是 RT_MANIFEST 类型目录起点。
 	manifestTypeDir int
-	// leafDirs 是每个名字目录（语言表）的起点，最后两项依次属于组图标与清单。
+	// leafDirs 是每个名字目录（语言表）的起点，最后三项依次属于组图标、版本信息与清单。
 	leafDirs []int
 	// dataEntries 是每个 IMAGE_RESOURCE_DATA_ENTRY 的起点，顺序与 leafDirs 一致。
 	dataEntries []int
@@ -280,23 +293,25 @@ type resourceLayout struct {
 // planResourceLayout 按 PE 资源树的固定顺序排布整段：
 // 根目录 → 类型目录 → 名字目录 → 数据项 → 数据本体。
 //
-// blobs 长度必须是 imageCount+2（最后两项是 GRPICONDIR 与 RT_MANIFEST）；每个数据块之后都按
+// blobs 长度必须是 imageCount+3（最后三项是 GRPICONDIR、VS_VERSIONINFO 与 RT_MANIFEST）；每个数据块之后都按
 // DWORD 对齐，因为 PE 资源数据要求 4 字节对齐。
 func planResourceLayout(imageCount int, blobs [][]byte) resourceLayout {
 	layout := resourceLayout{
-		leafDirs:    make([]int, imageCount+2),
-		dataEntries: make([]int, imageCount+2),
-		blobOffsets: make([]int, imageCount+2),
+		leafDirs:    make([]int, imageCount+3),
+		dataEntries: make([]int, imageCount+3),
+		blobOffsets: make([]int, imageCount+3),
 	}
 	off := 0
 	layout.rootDir = off
-	// 根目录固定三项：RT_ICON(3)、RT_GROUP_ICON(14)、RT_MANIFEST(24)，按 ID 升序排列。
-	const rootTypeCount = 3
+	// 根目录固定四项：RT_ICON(3)、RT_GROUP_ICON(14)、RT_VERSION(16)、RT_MANIFEST(24)，按 ID 升序排列。
+	const rootTypeCount = 4
 	off += resourceDirHeaderSize + rootTypeCount*resourceDirEntrySize
 	layout.iconTypeDir = off
 	off += resourceDirHeaderSize + imageCount*resourceDirEntrySize
 	layout.groupTypeDir = off
-	// RT_GROUP_ICON 与 RT_MANIFEST 类型目录各有一项。
+	// RT_GROUP_ICON、RT_VERSION 与 RT_MANIFEST 类型目录各有一项。
+	off += resourceDirHeaderSize + resourceDirEntrySize
+	layout.versionTypeDir = off
 	off += resourceDirHeaderSize + resourceDirEntrySize
 	layout.manifestTypeDir = off
 	off += resourceDirHeaderSize + resourceDirEntrySize
@@ -318,26 +333,27 @@ func planResourceLayout(imageCount int, blobs [][]byte) resourceLayout {
 	return layout
 }
 
-// resourceBlobs 按资源树里的顺序排列数据本体：每张图标一份，随后是组图标目录与清单 XML。
-func resourceBlobs(images []iconImage) [][]byte {
-	blobs := make([][]byte, 0, len(images)+2)
+// resourceBlobs 按资源树里的顺序排列数据本体：每张图标一份，随后是组图标目录、版本信息与清单 XML。
+func resourceBlobs(images []iconImage, ver string) [][]byte {
+	blobs := make([][]byte, 0, len(images)+3)
 	for _, im := range images {
 		blobs = append(blobs, im.data)
 	}
-	return append(blobs, buildGroupIconDir(images), appManifestXML)
+	return append(blobs, buildGroupIconDir(images), buildVersionInfo(ver), appManifestXML)
 }
 
-// writeResourceTree 写根目录、三个类型目录与每个名字目录。
+// writeResourceTree 写根目录、四个类型目录与每个名字目录。
 //
 // 目录项里的 target 是"另一个目录的段内偏移"（最高位置 1）或"数据项的段内偏移"；
 // 两种目标共用同一个字段，所以 writeDirEntry 必须知道它写的是哪一种。
 func writeResourceTree(buf []byte, layout resourceLayout, imageCount int) {
-	// 根目录：三个类型项，按 ID 升序（3 < 14 < 24）。
-	const rootTypeCount = 3
+	// 根目录：四个类型项，按 ID 升序（3 < 14 < 16 < 24）。
+	const rootTypeCount = 4
 	writeDirHeader(buf, layout.rootDir, rootTypeCount)
 	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize, rtIcon, layout.iconTypeDir, true)
 	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+resourceDirEntrySize, rtGroupIcon, layout.groupTypeDir, true)
-	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+2*resourceDirEntrySize, rtManifest, layout.manifestTypeDir, true)
+	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+2*resourceDirEntrySize, rtVersion, layout.versionTypeDir, true)
+	writeDirEntry(buf, layout.rootDir+resourceDirHeaderSize+3*resourceDirEntrySize, rtManifest, layout.manifestTypeDir, true)
 
 	// RT_ICON：图像 ID 从 1 开始，与组图标目录里的 nID 一一对应。
 	writeDirHeader(buf, layout.iconTypeDir, imageCount)
@@ -348,9 +364,12 @@ func writeResourceTree(buf []byte, layout resourceLayout, imageCount int) {
 	// RT_GROUP_ICON：只有一项，ID 固定 1。
 	writeDirHeader(buf, layout.groupTypeDir, 1)
 	writeDirEntry(buf, layout.groupTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount], true)
+	// RT_VERSION：只有一项，ID 固定 1（VS_VERSION_INFO）。
+	writeDirHeader(buf, layout.versionTypeDir, 1)
+	writeDirEntry(buf, layout.versionTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount+1], true)
 	// RT_MANIFEST：只有一项，ID 固定 1（CREATEPROCESS_MANIFEST_RESOURCE_ID）。
 	writeDirHeader(buf, layout.manifestTypeDir, 1)
-	writeDirEntry(buf, layout.manifestTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount+1], true)
+	writeDirEntry(buf, layout.manifestTypeDir+resourceDirHeaderSize, 1, layout.leafDirs[imageCount+2], true)
 
 	// 名字目录：每个资源一项，指向自己的数据项（这里 target 不带最高位）。
 	for i, leafOff := range layout.leafDirs {
