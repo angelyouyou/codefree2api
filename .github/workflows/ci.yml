@@ -334,7 +334,8 @@ jobs:
   coverage-macos:
     name: 测试用例覆盖（macOS 侧，供双平台对拍）
     runs-on: macos-latest
-    needs: [guard, platform-isolation, console]
+    # 错峰放在 build 之后，避免与 build(macos) + desktop(macos) 同时抢占 3 个 macOS runner 导致排队超时取消
+    needs: [build]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
