@@ -100,6 +100,12 @@ const (
 	colorMaskByte = 0xff
 	shiftGreen    = 8
 	shiftBlue     = 16
+
+	// Win10+ 高 DPI 与暗色菜单常量：
+	// -4 = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2；
+	// preferredAppModeAllowDark = 1（uxtheme #135 SetPreferredAppMode）。
+	dpiAwarenessPerMonitorV2  = ^uintptr(3)
+	preferredAppModeAllowDark = 1
 )
 
 // Win32 函数（LazyDLL：缺符号时报错而不是启动即崩）。
@@ -108,6 +114,7 @@ var (
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	uxtheme  = syscall.NewLazyDLL("uxtheme.dll")
 
 	procRegisterClassEx     = user32.NewProc("RegisterClassExW")
 	procCreateWindowEx      = user32.NewProc("CreateWindowExW")
@@ -141,8 +148,12 @@ var (
 	procGetMenuState           = user32.NewProc("GetMenuState")
 	procSetMenuItemInfo        = user32.NewProc("SetMenuItemInfoW")
 	procGetSysColor            = user32.NewProc("GetSysColor")
-	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
-	procDeleteObject           = gdi32.NewProc("DeleteObject")
+	procCreateDIBSection          = gdi32.NewProc("CreateDIBSection")
+	procDeleteObject              = gdi32.NewProc("DeleteObject")
+	procSetProcessDpiAwarenessCtx = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSetProcessDPIAware        = user32.NewProc("SetProcessDPIAware")
+	procSetPreferredAppMode       = uxtheme.NewProc("#135")
+	procFlushMenuThemes           = uxtheme.NewProc("#136")
 )
 
 // menuItemInfo 对应 Win32 MENUITEMINFOW（64 位布局）。
@@ -319,6 +330,8 @@ func (t *windowsTray) Run(ctx context.Context, quit func()) {
 		trayInstance = nil
 		trayInstanceMu.Unlock()
 	}()
+
+	initWindowsUI()
 
 	if err := t.createWindow(); err != nil {
 		// 桌面端起不来托盘时退出服务，避免留下无图标、无法通过托盘管理的孤儿后台进程。
@@ -629,6 +642,21 @@ func destroyMenuBitmaps(bitmaps []uintptr) {
 		if hBmp != 0 {
 			_, _, _ = procDeleteObject.Call(hBmp)
 		}
+	}
+}
+
+// initWindowsUI 在创建托盘窗口前启用 PerMonitorV2 高 DPI 缩放与 Win10+ 暗色弹出菜单支持。
+func initWindowsUI() {
+	if procSetProcessDpiAwarenessCtx.Find() == nil {
+		_, _, _ = procSetProcessDpiAwarenessCtx.Call(dpiAwarenessPerMonitorV2)
+	} else if procSetProcessDPIAware.Find() == nil {
+		_, _, _ = procSetProcessDPIAware.Call()
+	}
+	if procSetPreferredAppMode.Find() == nil {
+		_, _, _ = procSetPreferredAppMode.Call(preferredAppModeAllowDark)
+	}
+	if procFlushMenuThemes.Find() == nil {
+		_, _, _ = procFlushMenuThemes.Call()
 	}
 }
 

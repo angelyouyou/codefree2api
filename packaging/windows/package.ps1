@@ -1,4 +1,4 @@
-﻿# package.ps1 —— Windows 发布包（zip）构建脚本。
+# package.ps1 —— Windows 发布包（zip）构建脚本。
 #
 # 目标：一条命令产出"用户解压即用"的发布包，并且在打包时就验证关键属性，而不是等用户
 # 双击发现弹黑框：
@@ -93,6 +93,19 @@ if (-not $SkipBuild) {
         }
     }
     New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
+    $ConsoleSrc = Join-Path $Root "src\web\console-src"
+    if (-not $env:CI) {
+        $npmCmd = Get-Command npm -ErrorAction SilentlyContinue
+        if ($npmCmd -and (Test-Path $ConsoleSrc)) {
+            Write-Step "构建前端控制台（src/web/console-src -> src/web/console/dist）"
+            if (-not (Test-Path (Join-Path $ConsoleSrc "node_modules"))) {
+                & $npmCmd.Source --prefix $ConsoleSrc ci
+                if ($LASTEXITCODE -ne 0) { throw "npm ci 失败，退出码 $LASTEXITCODE" }
+            }
+            & $npmCmd.Source --prefix $ConsoleSrc run build
+            if ($LASTEXITCODE -ne 0) { throw "前端构建失败，退出码 $LASTEXITCODE" }
+        }
+    }
     # -H windowsgui 必须写在 -ldflags 里面（go build 本身没有 -H 参数），
     # 它把 PE 子系统标记成 GUI，双击时才不会弹出一个空控制台窗口。
     $ldflags = "-s -w -X main.version=$Version -H windowsgui"
