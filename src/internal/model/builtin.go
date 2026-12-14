@@ -31,7 +31,7 @@ var builtin = []Model{
 	{
 		ID:           "TeleXing4.0-29B-A4B",
 		OwnedBy:      defaultOwnedBy,
-		Capabilities: Capabilities{Tools: true, Reasoning: false, Image: false},
+		Capabilities: Capabilities{Tools: true, Reasoning: true, Image: false},
 	},
 }
 

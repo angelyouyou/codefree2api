@@ -6,7 +6,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Progress, Row, Space, Tag, Typography } from 'antd';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, QUOTA_ERR_PCT, QUOTA_WARN_PCT, SPACING_LG, SPACING_SM } from '@/constants';
+import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, QUOTA_ERR_PCT, QUOTA_WARN_PCT, SPACING_LG, SPACING_MD, SPACING_SM } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { QuotaResponse, QuotaSnapshot, QuotaWindow } from '@/types/api';
 import { formatLocalTime, formatQuotaTokens } from '@/utils/format';
@@ -30,10 +30,10 @@ function getStrokeColor(pct: number): string | undefined {
 }
 
 /** 解析当前额度工作时段与 VIP 状态标签。 */
-function resolveStatusTag(q: QuotaSnapshot, schedule: string, t: TFunction) {
+function resolveStatusTag(q: QuotaSnapshot, t: TFunction) {
   if (q.vip) return { color: 'gold', text: t('overview.quotaVipTag') };
-  if (q.status === 'BYPASSED') return { color: 'default', text: t('overview.quotaBypassedTag', { schedule }) };
-  return { color: 'blue', text: t('overview.quotaActiveTag', { schedule }) };
+  if (q.status === 'BYPASSED') return { color: 'default', text: t('overview.quotaBypassedTag') };
+  return { color: 'blue', text: t('overview.quotaActiveTag') };
 }
 
 const HIGH_USAGE_PCT = 90;
@@ -78,13 +78,16 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
   const isEn = lang === LANG_EN_US;
   const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
   const tz = q.work_time_zone || 'Asia/Shanghai';
-  const statusTag = resolveStatusTag(q, schedule, t);
+  const statusTag = resolveStatusTag(q, t);
 
   return (
     <Card
       style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' } }}
-      title={<div><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
+      styles={{
+        header: { flexWrap: 'wrap', rowGap: SPACING_SM, columnGap: SPACING_MD },
+        body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' },
+      }}
+      title={<div style={{ minWidth: 0 }}><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
       extra={
         <Space size={SPACING_SM} wrap>
           {q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
@@ -101,7 +104,7 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
             <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} isEn={isEn} /></Col>
             <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} isEn={isEn} /></Col>
           </Row>
-          <Typography.Text type="secondary" style={{ display: 'block', marginTop: SPACING_LG, fontSize: FONT_SIZE_SM }}>
+          <Typography.Text type="secondary" style={{ display: 'block', marginTop: SPACING_MD, fontSize: FONT_SIZE_SM }}>
             {t('overview.quotaNote', { schedule: `${schedule} (${tz})`, time: formatLocalTime(q.fetched_at) })}
           </Typography.Text>
         </>

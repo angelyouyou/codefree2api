@@ -12,4 +12,5 @@ export interface ResponseItem {
   model?: string;
   output_text?: string;
   status?: string;
+  total_tokens?: number;
 }

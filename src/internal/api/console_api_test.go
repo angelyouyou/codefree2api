@@ -450,3 +450,40 @@ func TestAliasValidationAndReplacementEdgeCases(t *testing.T) {
 		t.Fatalf("替换别名并清理旧条目应返回 200，实际 %d", code)
 	}
 }
+
+// TestConsoleResponsesIncludesTotalTokens 验证历史列表从留档 ResponseJSON.usage 提取 total_tokens。
+func TestConsoleResponsesIncludesTotalTokens(t *testing.T) {
+	data := &fakeConsoleData{
+		responses: []store.StoredResponse{
+			{ID: "r1", Model: "m1", ResponseJSON: `{"usage":{"total_tokens":321}}`},
+			{ID: "r2", Model: "m2", ResponseJSON: `{"usage":{"input_tokens":10,"output_tokens":20}}`},
+			{ID: "r3", Model: "m3", ResponseJSON: `{}`},
+		},
+	}
+	srv, _ := newConsoleServer(t, data)
+	rr := do(t, srv, http.MethodGet, "/console/api/responses")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /console/api/responses 应返回 200，实际 %d", rr.Code)
+	}
+	var out struct {
+		Data []struct {
+			ID          string `json:"id"`
+			TotalTokens *int   `json:"total_tokens"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("解析响应失败: %v", err)
+	}
+	if len(out.Data) != 3 {
+		t.Fatalf("期望 3 条历史，实际 %d", len(out.Data))
+	}
+	if out.Data[0].TotalTokens == nil || *out.Data[0].TotalTokens != 321 {
+		t.Fatalf("r1 total_tokens 应为 321，实际 %v", out.Data[0].TotalTokens)
+	}
+	if out.Data[1].TotalTokens == nil || *out.Data[1].TotalTokens != 30 {
+		t.Fatalf("r2 total_tokens 应回退为 input+output=30，实际 %v", out.Data[1].TotalTokens)
+	}
+	if out.Data[2].TotalTokens != nil {
+		t.Fatalf("无 usage 的记录不应输出 total_tokens，实际 %d", *out.Data[2].TotalTokens)
+	}
+}
