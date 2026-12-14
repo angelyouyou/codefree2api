@@ -204,53 +204,7 @@ jobs:
   # 为什么必须是两个 job 而不是一个 job 里拷目录：同机拷贝只能证明"数据里没有绝对路径绑定"，
   # 证明不了"换个操作系统还能读"。这里的数据目录是真的从 Windows runner 传过来的：
   # config.yaml / auth.json / sqlite 库 / 日志全部跨平台搬一次，然后逐项回读。
-  # `--expect-fail` 那一步是负向对照：把清单里的别名改掉，导入必须报错，
-  # 否则说明这些断言根本没在判东西。
-  migration-win-to-mac:
-    name: 跨平台迁移（Windows 数据 → macOS 启动）
-    needs: coverage-macos
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: src/go.sum
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - uses: actions/download-artifact@v4
-        with:
-          name: console-dist
-          path: src/web/console/dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: migration-windows-latest
-          path: dist/staging/migration
-      - name: 构建 macOS 产物
-        shell: bash
-        run: |
-          bin=$(python scripts/build/hostbin.py)
-          # $bin 是绝对路径（hostbin.py 的输出），再加 ../ 会拼出 "..D:/..." / "..//Users/..."：
-          # go 会照着建一个奇怪目录、构建"成功"，产物却不在断言的位置。
-          cd src && go build -trimpath -o "$bin" ./cmd/server
-      - name: 解包 Windows 数据目录并在 macOS 上启动
-        shell: bash
-        run: |
-          bin=$(python scripts/build/hostbin.py)
-          python scripts/gates/check-migration.py --bin "$bin" \
-            --import "dist/staging/migration/fixture-windows-latest.tar.gz"
-      - name: 负向对照（篡改清单后必须导入失败）
-        shell: bash
-        run: |
-          bin=$(python scripts/build/hostbin.py)
-          cp "dist/staging/migration/fixture-windows-latest.tar.gz" "dist/staging/migration/tampered.tar.gz"
-          cp "dist/staging/migration/fixture-windows-latest.tar.gz.json" "dist/staging/migration/tampered.tar.gz.json"
-          python scripts/release/tamper-manifest.py "dist/staging/migration/tampered.tar.gz.json"
-          python scripts/gates/check-migration.py --bin "$bin" \
-            --import "dist/staging/migration/tampered.tar.gz" --expect-fail
-
+  # `migration-win-to-mac` 已并入 `desktop` 的 macOS 侧执行，避免额外排队申请第 3 台 macOS runner。
   migration-mac-to-win:
     name: 跨平台迁移（macOS 数据 → Windows 启动）
     needs: build
@@ -329,49 +283,12 @@ jobs:
           path: dist/reports/parity/coverage-windows.json
           if-no-files-found: error
 
-  # 同一份 128 条 TC 在 macOS 上再跑一遍。它与 windows 侧的快照由 parity 作业相减——
-  # IR-019 过去卡在"macOS 侧从未执行"，而 CI 里一直有 macOS runner，缺的只是这一步。
-  coverage-macos:
-    name: 测试用例覆盖（macOS 侧，供双平台对拍）
-    runs-on: macos-latest
-    # 串行错峰：同一时间只申请 1 台 macOS runner，避免平台队列超时取消
-    needs: [desktop]
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: src/go.sum
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: actions/download-artifact@v4
-        with:
-          name: console-dist
-          path: src/web/console/dist
-      - name: 安装前端测试依赖（src/web/console-src）
-        working-directory: src/web/console-src
-        run: npm ci --no-audit --no-fund
-      - name: 全量覆盖校验并真跑（macOS）
-        shell: bash
-        run: python scripts/ops/coverage.py --run --json dist/reports/parity/coverage-macos.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: coverage-macos
-          path: dist/reports/parity/coverage-macos.json
-          if-no-files-found: error
-
-  # IR-019 / SR-019-01,02 / TC-DIFF-06 / A-44：把两侧结果真正相减的那一步。
-  # 判定口径见 scripts/gates/check-platform-parity.py 的文档字符串：只在两端物理存在的检查
-  # 才参与对拍，一侧环境缺失记"未对拍"，不冒充一致。
+  # `coverage-macos` 已并入 `desktop` 的 macOS 侧执行，避免额外申请 macOS runner 导致排队超时。
+  # IR-019 / SR-019-01,02 / TC-DIFF-06 / A-44：把两侧结果真正相减的那一步（纯 Python 比对 JSON，跑在 ubuntu-latest）。
   parity:
     name: 双平台一致性对拍（IR-019）
-    runs-on: macos-latest
-    needs: [build, coverage, coverage-macos, migration-win-to-mac]
+    runs-on: ubuntu-latest
+    needs: [build, coverage, desktop]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -406,7 +323,7 @@ jobs:
 
   release:
     name: 发布打包与 checksums
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     needs: [guard, build, desktop, console, parity]
     timeout-minutes: 25
     permissions:
@@ -443,7 +360,7 @@ jobs:
         shell: bash
         run: |
           find dist/staging/desktop-win -name "*_desktop_setup.exe" -exec cp {} dist/release/ \;
-          ( cd dist/release && shasum -a 256 *_desktop_setup.exe >> checksums.txt )
+          ( cd dist/release && sha256sum *_desktop_setup.exe >> checksums.txt )
           ls -lh dist/release/codefree2api_*
       - uses: actions/upload-artifact@v4
         with:
@@ -519,7 +436,7 @@ jobs:
     name: 形态 B 桌面集成（${{ matrix.os }}）
     needs: [build]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -677,6 +594,41 @@ jobs:
             dist/release/*
             dist/staging/desktop/**
           if-no-files-found: error
+
+      - name: 安装前端测试依赖（macOS 覆盖率对拍用）
+        if: runner.os == 'macOS'
+        working-directory: src/web/console-src
+        run: npm ci --no-audit --no-fund
+      - name: 全量覆盖校验并真跑（macOS 侧，供双平台对拍）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python scripts/ops/coverage.py --run --json dist/reports/parity/coverage-macos.json
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: coverage-macos
+          path: dist/reports/parity/coverage-macos.json
+          if-no-files-found: error
+
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: migration-windows-latest
+          path: dist/staging/migration
+      - name: 跨平台迁移（Windows 数据 → macOS 启动与负向对照）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bin=$(python scripts/build/hostbin.py)
+          cd src && go build -trimpath -o "$bin" ./cmd/server
+          cd ..
+          python scripts/gates/check-migration.py --bin "$bin" \
+            --import "dist/staging/migration/fixture-windows-latest.tar.gz"
+          cp "dist/staging/migration/fixture-windows-latest.tar.gz" "dist/staging/migration/tampered.tar.gz"
+          cp "dist/staging/migration/fixture-windows-latest.tar.gz.json" "dist/staging/migration/tampered.tar.gz.json"
+          python scripts/release/tamper-manifest.py "dist/staging/migration/tampered.tar.gz.json"
+          python scripts/gates/check-migration.py --bin "$bin" \
+            --import "dist/staging/migration/tampered.tar.gz" --expect-fail
 
       # 明确不在这里验证的东西：图标长得好不好看、右键菜单弹出来的观感、点"打开控制台/
       # 打开数据目录/退出"之后的效果、注销重登是否真的触发自启、深浅色切换时菜单栏图标的
