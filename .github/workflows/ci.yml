@@ -468,7 +468,7 @@ jobs:
         working-directory: src/web/console-src
         run: |
           npm ci --no-audit --no-fund
-          (cd ../../src && go run ./cmd/openapi)
+          (cd ../.. && go run ./cmd/openapi)
           npm run gen:api
           git diff --exit-code openapi.json src/api/generated
           npm run check:i18n
