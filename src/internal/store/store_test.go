@@ -110,7 +110,7 @@ func TestOpenReportsCorruptDatabase(t *testing.T) {
 	}
 	s, err := Open(path, nil)
 	if err == nil {
-		_ = s.Close()
+		_ = s.db.Close()
 		t.Fatal("损坏的库必须打开失败")
 	}
 	if !errors.Is(err, ErrCorrupt) {
@@ -496,7 +496,7 @@ func TestMigrateRejectsNewerSchema(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(?, 0)`, currentSchemaVersion+5); err != nil {
 		t.Fatalf("伪造版本失败: %v", err)
 	}
-	_ = s.Close()
+	_ = s.db.Close()
 
 	if _, err := Open(path, nil); err == nil {
 		t.Fatal("库版本高于程序时应拒绝打开")
@@ -638,7 +638,7 @@ func TestMigrateFailureRollsBack(t *testing.T) {
 
 	restore := withExtraMigration(t, `ALTER TABLE 这张表不存在 ADD COLUMN x TEXT;`)
 	if s, err := Open(path, nil); err == nil {
-		_ = s.Close()
+		_ = s.db.Close()
 		t.Fatal("坏迁移必须让打开失败")
 	}
 	restore()
@@ -786,5 +786,158 @@ func TestLegacySafePath(t *testing.T) {
 		if got := legacySafePath(in); got != want {
 			t.Errorf("legacySafePath(%q) = %q，期望 %q", in, got, want)
 		}
+	}
+}
+
+// TestStoreQueryAndDeleteEdgeCases 覆盖分页边界、无效游标、空链查询与删除幂等。
+func TestStoreQueryAndDeleteEdgeCases(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "edge.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+
+	if err := s.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping 失败: %v", err)
+	}
+	if err := s.Delete("missing"); err != nil {
+		t.Fatalf("删除不存在记录应幂等返回 nil，实际 %v", err)
+	}
+	if chain, err := s.Chain("missing"); err != nil || len(chain) != 0 {
+		t.Fatalf("不存在 ID 查链应返回空切片: len=%d err=%v", len(chain), err)
+	}
+	if _, _, err := s.ListResponses(-1, "bad-cursor"); err == nil {
+		t.Fatal("非法游标应报错")
+	}
+}
+
+// TestStoreEmptyStatsEdgeCases 覆盖空库查询历史与模型用量的安全返回。
+func TestStoreEmptyStatsEdgeCases(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "empty.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if pts, err := s.RequestHistory(0); err != nil || len(pts) != 0 {
+		t.Fatalf("空库查询历史应返回空切片: len=%d err=%v", len(pts), err)
+	}
+	if usage, err := s.ModelUsage(); err != nil || len(usage) != 0 {
+		t.Fatalf("空库统计模型用量应返回空切片: len=%d err=%v", len(usage), err)
+	}
+}
+
+// TestStorePutChainAndPagination 覆盖留档链与游标分页。
+func TestStorePutChainAndPagination(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "chain.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Put(StoredResponse{ID: "r1", Model: "m1", CreatedAt: time.Now().Add(-72 * time.Hour)})
+	_ = s.Put(StoredResponse{ID: "r2", PreviousResponseID: "r1", Model: "m1", CreatedAt: time.Now()})
+	chain, err := s.Chain("r2")
+	if err != nil || len(chain) != 2 {
+		t.Fatalf("两跳链查询应返回 2 条: len=%d err=%v", len(chain), err)
+	}
+	page1, cursor, err := s.ListResponses(1, "")
+	if err != nil || len(page1) != 1 || cursor == "" {
+		t.Fatalf("分页第一页异常: len=%d cursor=%q err=%v", len(page1), cursor, err)
+	}
+	if page2, _, err := s.ListResponses(10, cursor); err != nil || len(page2) != 1 {
+		t.Fatalf("分页第二页异常: len=%d err=%v", len(page2), err)
+	}
+}
+
+// TestStoreCleanupAndEmptyIDRejection 覆盖过期清理与空 ID 写入拒绝。
+func TestStoreCleanupAndEmptyIDRejection(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "cleanup.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Put(StoredResponse{ID: "old", Model: "m1", CreatedAt: time.Now().Add(-72 * time.Hour)})
+	if deleted, err := s.Cleanup(context.Background(), 24*time.Hour); err != nil || deleted != 1 {
+		t.Fatalf("应清理 1 条过期留档: deleted=%d err=%v", deleted, err)
+	}
+	if err := s.RecordRequest(RequestRecord{}); err == nil {
+		t.Fatal("空 ID RecordRequest 应报错")
+	}
+	if err := s.Put(StoredResponse{}); err == nil {
+		t.Fatal("空 ID Put 应报错")
+	}
+}
+
+// TestStoreRecordRequestAndUsage 覆盖请求记录写入、历史查询与模型用量统计。
+func TestStoreRecordRequestAndUsage(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "usage.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.RecordRequest(RequestRecord{ID: "req_1", Model: "DeepSeek-V4.1", Status: 200, LatencyMS: 42}); err != nil {
+		t.Fatalf("RecordRequest 失败: %v", err)
+	}
+	if recs, err := s.RequestHistory(10); err != nil || len(recs) != 1 {
+		t.Fatalf("RequestHistory 应返回 1 条: len=%d err=%v", len(recs), err)
+	}
+	if usage, err := s.ModelUsage(); err != nil || len(usage) != 1 || usage[0].Requests != 1 {
+		t.Fatalf("ModelUsage 应统计 1 次: usage=%+v err=%v", usage, err)
+	}
+}
+
+// TestStoreClosedResponseErrors 验证关闭后的 Store 对响应表读写方法返回错误。
+func TestStoreClosedResponseErrors(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "closed.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.db.Close()
+	if err := s.Ping(context.Background()); err == nil {
+		t.Error("关闭后 Ping 应报错")
+	}
+	if _, _, err := s.Get("r1"); err == nil {
+		t.Error("关闭后 Get 应报错")
+	}
+	if _, err := s.Chain("r1"); err == nil {
+		t.Error("关闭后 Chain 应报错")
+	}
+	if err := s.Delete("r1"); err == nil {
+		t.Error("关闭后 Delete 应报错")
+	}
+	if _, _, err := s.ListResponses(10, ""); err == nil {
+		t.Error("关闭后 ListResponses 应报错")
+	}
+	if _, err := s.Cleanup(context.Background(), time.Hour); err == nil {
+		t.Error("关闭后 Cleanup 应报错")
+	}
+}
+
+// TestStoreClosedModelAndStatsErrors 验证关闭后的 Store 对统计与模型目录方法返回错误。
+func TestStoreClosedModelAndStatsErrors(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "closed2.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.db.Close()
+	if err := s.RecordRequest(RequestRecord{ID: "r1", Model: "m1"}); err == nil {
+		t.Error("关闭后 RecordRequest 应报错")
+	}
+	if _, err := s.RequestHistory(10); err == nil {
+		t.Error("关闭后 RequestHistory 应报错")
+	}
+	if _, err := s.ModelUsage(); err == nil {
+		t.Error("关闭后 ModelUsage 应报错")
+	}
+	if err := s.SetSupportedModels([]ModelSpec{{ID: "m1", JSON: "{}"}}); err == nil {
+		t.Error("关闭后 SetSupportedModels 应报错")
+	}
+	if _, err := s.SupportedModels(); err == nil {
+		t.Error("关闭后 SupportedModels 应报错")
+	}
+	if _, err := s.Aliases(); err == nil {
+		t.Error("关闭后 Aliases 应报错")
+	}
+	if _, err := s.DeleteAlias("a"); err == nil {
+		t.Error("关闭后 DeleteAlias 应报错")
 	}
 }

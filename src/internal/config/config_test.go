@@ -862,3 +862,26 @@ func assertNoWarning(t *testing.T, warnings []string, sub, what string) {
 		}
 	}
 }
+
+// TestLoadAndFileRetentionEdgeCases 覆盖顶层 Load 入口与配置文件非正数保留期校验。
+func TestLoadAndFileRetentionEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"response_retention":"0s"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEFREE_DATA_DIR", dir)
+	if _, err := Load([]string{"--config", cfgPath}); err == nil {
+		t.Fatal("response_retention=0s 应被拒绝")
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"response_retention":"48h"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load([]string{"--config", cfgPath})
+	if err != nil {
+		t.Fatalf("合法配置 Load 失败: %v", err)
+	}
+	if cfg.ResponseRetention != 48*time.Hour {
+		t.Fatalf("response_retention 应为 48h，实际 %v", cfg.ResponseRetention)
+	}
+}

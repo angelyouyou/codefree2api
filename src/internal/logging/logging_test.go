@@ -357,3 +357,39 @@ func max(a, b int) int {
 	}
 	return b
 }
+
+// TestEncodeValueAndLevelTypes 覆盖布尔、浮点、错误对象与未知级别等格式化分支。
+func TestEncodeValueAndLevelTypes(t *testing.T) {
+	var buf bytes.Buffer
+	l, err := New(Options{Writer: &buf, Level: LevelDebug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Debug("mixed", "flag", true, "ratio", 1.5, "err", errors.New("boom"), "dur", time.Second)
+	out := buf.String()
+	for _, want := range []string{`"flag":true`, `"ratio":1.5`, `"err":"boom"`, `"dur":1000000000`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("日志输出缺少 %s: %s", want, out)
+		}
+	}
+	if LevelWarn.String() != "warn" || LevelDebug.String() != "debug" {
+		t.Fatalf("Level.String() 映射不符")
+	}
+}
+
+// TestRotationCreatesBackupAndReopens 覆盖 MaxBytes 触发时的日志轮转与历史文件保留。
+func TestRotationCreatesBackupAndReopens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rotate.log")
+	l, err := New(Options{Path: path, Level: LevelInfo, MaxBytes: 120, MaxBackups: 2})
+	if err != nil {
+		t.Fatalf("构造失败: %v", err)
+	}
+	for i := 0; i < 20; i++ {
+		l.Info("触发日志轮转的填充消息", "seq", i)
+	}
+	_ = l.Close()
+	assertBackupFilesAreJSON(t, path, path+".1", path+".2")
+	if _, err := os.Stat(path + ".1"); err != nil {
+		t.Fatalf("应生成轮转备份文件 .1: %v", err)
+	}
+}

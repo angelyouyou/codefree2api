@@ -22,7 +22,7 @@
 | P3 | **平台差异只允许三处** | ① `src/cmd/server/*_windows.go`、`*_darwin.go`（构建标签）；② `src/internal/platform/`；③ `packaging/`、`deploy/`、Makefile |
 | P4 | **核心逻辑零平台依赖** | `src/internal/{api,model,store,upstream,config}` 禁止 import Windows/Cocoa 相关包 |
 | P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
-| P6 | **前端无独立构建链** | `src/web/console/` 纯静态 + `go:embed`，无 npm/打包器 |
+| P6 | **前端独立工程 + 内嵌构建产物** | `src/web/console-src/`（React + Vite + Ant Design 6）构建输出到 `src/web/console/dist/` 由 `go:embed all:dist` 内嵌 |
 | P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
 | P8 | **制品只有一个根、四个目录** | `dist/{bin,staging,reports,release}`，见 §3；`dist/` 整体入库忽略 |
 | P9 | **"目标机执行的东西"与"打包脚本"分家** | 安装/卸载/自启/配置样例在 `deploy/`；打包脚本与随包资源在 `packaging/` |
@@ -53,9 +53,11 @@ codefree2api/
 │   ├── go.mod  go.sum
 │   ├── cmd/server/                 # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
 │   ├── cmd/winres/                 # PE 资源段生成器（图标入库的生成工具）
+│   ├── cmd/openapi/                # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/             # 函数规模门禁（圈复杂度 / NBNC；见 code-quality.md）
 │   ├── internal/                   # 核心（平台无关）+ platform/（唯一平台差异层）
-│   ├── web/console/                # 内嵌前端（index.html / app.css / app.js / favicon.svg）
+│   ├── web/console-src/            # 控制台前端源码（React + TypeScript + Vite + Ant Design 6 + i18n）
+│   ├── web/console/                # Go embed 包装（all:dist）与嵌入/主题单测
 │   └── testdata/                   # 就近夹具（Go test 约定）
 │
 ├── tests/                          # ══ 黑盒测试（无 go.mod）════════════════

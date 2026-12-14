@@ -432,3 +432,21 @@ func TestConsoleDataFailures(t *testing.T) {
 		})
 	}
 }
+
+// TestAliasValidationAndReplacementEdgeCases 覆盖别名批量替换、非法目标拒绝与陈旧别名清理。
+func TestAliasValidationAndReplacementEdgeCases(t *testing.T) {
+	srv, _ := newConsoleServer(t, nil)
+	if code, _ := doJSON(t, srv, http.MethodPut, "/console/api/aliases", `{bad`); code != http.StatusBadRequest {
+		t.Fatalf("畸形 JSON 应返回 400，实际 %d", code)
+	}
+	if code, _ := doJSON(t, srv, http.MethodPut, "/console/api/aliases", `{"aliases":{"bad":"unknown-model"}}`); code != http.StatusBadRequest {
+		t.Fatalf("未知目标模型应返回 400，实际 %d", code)
+	}
+	modelID := modelsFirstID(t)
+	if code, _ := doJSON(t, srv, http.MethodPut, "/console/api/aliases", `{"aliases":{"fast":"`+modelID+`"}}`); code != http.StatusOK {
+		t.Fatalf("写入合法别名应返回 200，实际 %d", code)
+	}
+	if code, _ := doJSON(t, srv, http.MethodPut, "/console/api/aliases", `{"aliases":{"smart":"`+modelID+`"}}`); code != http.StatusOK {
+		t.Fatalf("替换别名并清理旧条目应返回 200，实际 %d", code)
+	}
+}

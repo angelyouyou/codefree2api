@@ -520,5 +520,28 @@ func TestDoJSONNilOut(t *testing.T) {
 	}
 }
 
+// TestClientAccessorsAndNilSafety 覆盖客户端只读访问器、nil 接收者安全及 nopLogger 方法。
+func TestClientAccessorsAndNilSafety(t *testing.T) {
+	var nilClient *Client
+	if nilClient.ClientVersion() != "" || nilClient.SignerReady() {
+		t.Fatal("nil 客户端应安全返回空版本与未就绪状态")
+	}
+	c, err := New(Options{BaseURL: "https://example.com", AppID: testAppID, SigningSecret: testSecret(), ClientVersion: "1.2.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.BaseURL() != "https://example.com" || c.ClientVersion() != "1.2.3" || !c.SignerReady() {
+		t.Fatalf("访问器返回值异常: base=%s ver=%s ready=%v", c.BaseURL(), c.ClientVersion(), c.SignerReady())
+	}
+	if !strings.HasSuffix(c.ChatEndpoint(), PathChatCompletions) {
+		t.Fatalf("ChatEndpoint 应以 %s 结尾，实际 %s", PathChatCompletions, c.ChatEndpoint())
+	}
+	var nl nopLogger
+	nl.Debug("d")
+	nl.Info("i")
+	nl.Warn("w")
+	nl.Error("e")
+}
+
 // json 包在本文件被间接使用（body 断言），显式保留引用避免误删 import。
 var _ = json.Marshal

@@ -17,16 +17,29 @@ import (
 	"strings"
 )
 
+const (
+	viteAssetPrefix    = "assets/"
+	assetPathParam     = "asset"
+	indexAssetName     = "index.html"
+	parentTraversalSeq = ".."
+	nosniffHeaderVal   = "nosniff"
+	noStoreCacheVal    = "no-store"
+	corpSameOriginVal  = "same-origin"
+)
+
 // contentTypes 显式声明控制台资源的 MIME 类型。
 //
 // 不依赖 mime.TypeByExtension 的宿主注册表：Windows 上 .js 的注册值历史上是
 // "text/plain"，浏览器会以纯文本渲染脚本，页面直接白屏。写死更可控。
 var contentTypes = map[string]string{
-	".html": "text/html; charset=utf-8",
-	".css":  "text/css; charset=utf-8",
-	".js":   "text/javascript; charset=utf-8",
-	".svg":  "image/svg+xml",
-	".json": "application/json; charset=utf-8",
+	".html":  "text/html; charset=utf-8",
+	".css":   "text/css; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".svg":   "image/svg+xml",
+	".json":  "application/json; charset=utf-8",
+	".woff2": "font/woff2",
+	".png":   "image/png",
+	".ico":   "image/x-icon",
 }
 
 // handleConsoleRedirect 把 "/console" 补成 "/console/"。
@@ -39,17 +52,27 @@ func (s *Server) handleConsoleRedirect(w http.ResponseWriter, r *http.Request) {
 
 // handleConsoleIndex 输出控制台入口页。
 func (s *Server) handleConsoleIndex(w http.ResponseWriter, r *http.Request) {
-	serveAsset(w, r, s.opts.Console, "index.html")
+	serveAsset(w, r, s.opts.Console, indexAssetName)
 }
 
 // handleConsoleAsset 输出 /console/{asset}；未知资源返回 404。
 func (s *Server) handleConsoleAsset(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("asset")
+	name := r.PathValue(assetPathParam)
 	if name == "" {
 		http.NotFound(w, r)
 		return
 	}
 	serveAsset(w, r, s.opts.Console, name)
+}
+
+// handleConsoleViteAsset 输出 Vite 打包生成的 /console/assets/{asset}；未知资源返回 404。
+func (s *Server) handleConsoleViteAsset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue(assetPathParam)
+	if name == "" {
+		http.NotFound(w, r)
+		return
+	}
+	serveAsset(w, r, s.opts.Console, viteAssetPrefix+name)
 }
 
 // serveAsset 是唯一的资源输出函数：读嵌入 FS → 设头 → 写出。
@@ -69,16 +92,16 @@ func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string)
 
 	h := w.Header()
 	h.Set("Content-Type", contentTypes[strings.ToLower(path.Ext(name))])
-	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Content-Type-Options", nosniffHeaderVal)
 	// 静态资源随二进制发布，但开发期会频繁替换：不缓存可避免"改了代码还是旧页面"。
-	h.Set("Cache-Control", "no-store")
+	h.Set("Cache-Control", noStoreCacheVal)
 	// 控制台只服务本机，禁止被跨站当作资源嵌入（与 §16.7 的 CORP 要求一致）。
-	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Cross-Origin-Resource-Policy", corpSameOriginVal)
 	h.Set("Content-Length", strconv.Itoa(len(data)))
 	_, _ = w.Write(data)
 }
 
-// isSafeAssetName 校验资源名：只允许单段文件名 + 白名单扩展名。
+// isSafeAssetName 校验资源名：仅允许根下或 assets/ 下的单段文件名 + 白名单扩展名。
 func isSafeAssetName(name string) bool {
 	if name == "" || strings.HasPrefix(name, "/") {
 		return false
@@ -87,7 +110,8 @@ func isSafeAssetName(name string) bool {
 	if path.Clean(name) != name {
 		return false
 	}
-	if strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+	rel := strings.TrimPrefix(name, viteAssetPrefix)
+	if rel == "" || strings.Contains(rel, parentTraversalSeq) || strings.ContainsAny(rel, `/\`) {
 		return false
 	}
 	_, ok := contentTypes[strings.ToLower(path.Ext(name))]

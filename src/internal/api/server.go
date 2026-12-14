@@ -159,6 +159,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /console/api/quota", s.handleConsoleQuota)
 	s.mux.HandleFunc("GET /console/api/model-usage", s.handleConsoleModelUsage)
 	s.mux.HandleFunc("GET /console/api/request-history", s.handleConsoleRequestHistory)
+	s.mux.HandleFunc("GET /console/api/openapi.json", s.handleOpenAPISpec)
 	// 一键接入脚本（§8.2）：只允许本机来源，默认地址按实际监听地址改写。
 	s.mux.HandleFunc("GET /setup.sh", s.handleSetupSh)
 	s.mux.HandleFunc("GET /setup.ps1", s.handleSetupPS)
@@ -175,6 +176,7 @@ func (s *Server) routes() {
 	if s.opts.Console != nil {
 		s.mux.HandleFunc("GET /console", s.handleConsoleRedirect)
 		s.mux.HandleFunc("GET /console/{$}", s.handleConsoleIndex)
+		s.mux.HandleFunc("GET /console/assets/{asset}", s.handleConsoleViteAsset)
 		s.mux.HandleFunc("GET /console/{asset}", s.handleConsoleAsset)
 	}
 }

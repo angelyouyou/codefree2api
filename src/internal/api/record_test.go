@@ -227,3 +227,22 @@ func TestRecordDisabled(t *testing.T) {
 		t.Fatalf("应为 200，实际 %d", rec.Code)
 	}
 }
+
+// TestRecordTraceHelpers 覆盖 requestTrace 的 fail、addAnthropicUsage 与空接收者保护。
+func TestRecordTraceHelpers(t *testing.T) {
+	var nilTrace *requestTrace
+	nilTrace.fail(http.StatusBadRequest, "noop")
+	nilTrace.addUsage(nil)
+	nilTrace.addAnthropicUsage(1, 2)
+
+	recSpy := &fakeRecorder{}
+	s := newTestServer(t, func(o *Options) { o.Record = recSpy })
+	tr := s.beginTrace()
+	tr.addAnthropicUsage(5, 7)
+	tr.fail(http.StatusBadRequest, "bad_req")
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	s.finishTrace(req, tr, "anthropic", "m1")
+	if len(recSpy.records) != 1 || recSpy.records[0].PromptTokens != 5 || recSpy.records[0].CompletionTokens != 7 {
+		t.Fatalf("Anthropic 用量记录异常: %+v", recSpy.records)
+	}
+}

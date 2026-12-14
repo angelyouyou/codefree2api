@@ -22,6 +22,8 @@ type fakeResponseStore struct {
 	data map[string]store.StoredResponse
 	// puts 记录写入次数，用于断言 store:false 不落库。
 	puts int
+	// err 注入存储错误以验证 500 映射。
+	err error
 }
 
 // Put 实现 ResponseStore。
@@ -36,12 +38,18 @@ func (f *fakeResponseStore) Put(resp store.StoredResponse) error {
 
 // Get 实现 ResponseStore。
 func (f *fakeResponseStore) Get(id string) (store.StoredResponse, bool, error) {
+	if f.err != nil {
+		return store.StoredResponse{}, false, f.err
+	}
 	r, ok := f.data[id]
 	return r, ok, nil
 }
 
 // Chain 实现 ResponseStore：沿 previous_response_id 回溯后反转为链首→链尾。
 func (f *fakeResponseStore) Chain(id string) ([]store.StoredResponse, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	var rev []store.StoredResponse
 	cur := id
 	for cur != "" {
@@ -734,4 +742,112 @@ func TestResponsesStreamFunctionCall(t *testing.T) {
 		t.Fatalf("参数增量拼接不符: %q", got)
 	}
 	assertFunctionCallAddedDone(t, events)
+}
+
+// TestResponsesDeleteAndNotFoundEdgeCases 验证响应删除与查询的缺省/未命中分支。
+func TestResponsesDeleteAndNotFoundEdgeCases(t *testing.T) {
+	noStore := newTestServer(t, nil)
+	if rec := do(t, noStore, http.MethodDelete, "/v1/responses/resp_missing"); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("未配 store 删除应返回 501，实际 %d", rec.Code)
+	}
+	if rec := do(t, noStore, http.MethodGet, "/v1/responses/resp_missing"); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("未配 store 查询应返回 501，实际 %d", rec.Code)
+	}
+
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
+	fs := &fakeResponseStore{}
+	s := newResponsesServer(t, fc, fs)
+	created := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"hi","store":true}`)
+	var out map[string]any
+	_ = json.Unmarshal(created.Body.Bytes(), &out)
+	id, _ := out["id"].(string)
+
+	if rec := do(t, s, http.MethodDelete, "/v1/responses/resp_none"); rec.Code != http.StatusNotFound {
+		t.Fatalf("删除不存在记录应返回 404，实际 %d", rec.Code)
+	}
+	if rec := do(t, s, http.MethodDelete, "/v1/responses/"+id); rec.Code != http.StatusOK {
+		t.Fatalf("删除已存在记录应返回 200，实际 %d", rec.Code)
+	}
+}
+
+// TestResponsesOptionsAndErrorPaths 验证采样参数透传、畸形 JSON 拒绝与非流式上游错误透传。
+func TestResponsesOptionsAndErrorPaths(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
+	s := newResponsesServer(t, fc, &fakeResponseStore{})
+
+	if rec := postResponses(t, s, `{bad`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("畸形 JSON 应返回 400，实际 %d", rec.Code)
+	}
+	okRec := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"hi","temperature":0.2,"top_p":0.9,"max_output_tokens":64}`)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("带采样参数应返回 200，实际 %d", okRec.Code)
+	}
+
+	errServer := newResponsesServer(t, &fakeChat{err: errors.New("upstream down")}, &fakeResponseStore{})
+	if rec := postResponses(t, errServer, `{"model":"`+modelsFirstID(t)+`","input":"hi"}`); rec.Code < 400 {
+		t.Fatalf("上游失败应返回 4xx/5xx，实际 %d", rec.Code)
+	}
+	if rec := postResponses(t, errServer, `{"model":"`+modelsFirstID(t)+`","input":"hi","stream":true}`); rec.Code < 400 && !strings.Contains(rec.Body.String(), "error") {
+		t.Fatalf("流式上游失败应返回错误，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestResponsesInputItemsAndToolChoice 覆盖 message/function_call 输入项与图片块透传。
+func TestResponsesInputItemsAndToolChoice(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
+	s := newResponsesServer(t, fc, &fakeResponseStore{})
+	body := `{"model":"` + modelsFirstID(t) + `","instructions":"sys","tool_choice":"required","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"看图"},{"type":"input_image","image_url":"https://example.com/a.png"}]},{"type":"function_call","call_id":"c1","name":"fn","arguments":"{}"}]}`
+	if rec := postResponses(t, s, body); rec.Code != http.StatusOK {
+		t.Fatalf("复合输入应返回 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+}
+
+// TestResponsesStreamStoreTextAndUsage 覆盖流式文本响应的 store 留档与 usage 记录。
+func TestResponsesStreamStoreTextAndUsage(t *testing.T) {
+	sse := "data: {\"choices\":[{\"delta\":{\"content\":\"hello \"},\"finish_reason\":\"\"}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"total_tokens\":5}}\n\ndata: [DONE]\n\n"
+	fs := &fakeResponseStore{}
+	s := newResponsesServer(t, &fakeChat{body: sse}, fs)
+	rec := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"hi","stream":true,"store":true}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "response.completed") {
+		t.Fatalf("流式文本响应异常: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if fs.puts != 1 {
+		t.Fatalf("store=true 时流式结束应写入 1 条留档，实际 %d", fs.puts)
+	}
+}
+
+// TestResponsesStoreErrors 覆盖 Get/Chain 返回存储错误时的 500 映射。
+func TestResponsesStoreErrors(t *testing.T) {
+	fs := &fakeResponseStore{err: errors.New("db io error")}
+	s := newResponsesServer(t, &fakeChat{body: `{}`}, fs)
+	if rec := do(t, s, http.MethodGet, "/v1/responses/resp_x"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("Get 存储错误应返回 500，实际 %d", rec.Code)
+	}
+	if rec := do(t, s, http.MethodDelete, "/v1/responses/resp_x"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("Delete 查询存储错误应返回 500，实际 %d", rec.Code)
+	}
+	if rec := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"hi","previous_response_id":"r1"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("Chain 存储错误应返回 400，实际 %d", rec.Code)
+	}
+}
+
+// TestResponsesChainTextAndStoredGet 覆盖文本响应留档的 GET 回查与链式续写还原。
+func TestResponsesChainTextAndStoredGet(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"第一轮回复"},"finish_reason":"stop"}]}`}
+	fs := &fakeResponseStore{}
+	s := newResponsesServer(t, fc, fs)
+	first := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"你好","store":true}`)
+	var out map[string]any
+	_ = json.Unmarshal(first.Body.Bytes(), &out)
+	id, _ := out["id"].(string)
+
+	getRec := do(t, s, http.MethodGet, "/v1/responses/"+id)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "第一轮回复") {
+		t.Fatalf("GET 留档回查失败: code=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	second := postResponses(t, s, `{"model":"`+modelsFirstID(t)+`","input":"继续","previous_response_id":"`+id+`"}`)
+	if second.Code != http.StatusOK {
+		t.Fatalf("链式续写应返回 200，实际 %d", second.Code)
+	}
 }

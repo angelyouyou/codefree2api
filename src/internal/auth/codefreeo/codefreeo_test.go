@@ -265,3 +265,17 @@ func TestImportEndToEnd(t *testing.T) {
 		t.Fatalf("文件没了应当报 ErrNotInstalled，实际 %v", err)
 	}
 }
+
+// TestRefreshExpiresAtAndLocateEnv 覆盖 RefreshExpiresAt 零值/毫秒转换及 CODEFREE_O_STORE 定位。
+func TestRefreshExpiresAtAndLocateEnv(t *testing.T) {
+	if !(Store{}).RefreshExpiresAt().IsZero() {
+		t.Fatal("零毫秒应返回零时间")
+	}
+	if got := (Store{RefreshCfTokenExpiresAtMs: 1700000000000}).RefreshExpiresAt(); got.IsZero() {
+		t.Fatal("正毫秒应返回非零时间")
+	}
+	t.Setenv(StorePathEnv, "/tmp/custom-store.json")
+	if got, err := Locate(); err != nil || got != "/tmp/custom-store.json" {
+		t.Fatalf("环境变量覆盖路径失败: got=%q err=%v", got, err)
+	}
+}

@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"codefree2api/internal/store"
 )
@@ -86,6 +87,8 @@ type Catalog struct {
 	// usingBuiltin 标记目录是否来自内置兜底（控制台据此提示"未同步"）。
 	// 只在 load/Sync 中于写锁内修改，读取走 UsingBuiltin()。
 	usingBuiltin bool
+	// lastSyncedAt 记录最近一次成功同步上游目录的时间；零值表示尚未同步。
+	lastSyncedAt time.Time
 }
 
 // Persistence 是目录需要的持久化能力，由 *store.Store 实现。
@@ -309,8 +312,16 @@ func (c *Catalog) Sync(ctx context.Context, models []Model) (int, error) {
 	c.mu.Lock()
 	c.models = next
 	c.usingBuiltin = false
+	c.lastSyncedAt = time.Now()
 	c.mu.Unlock()
 	return added, nil
+}
+
+// LastSyncedAt 返回最近一次成功同步上游模型目录的时间；尚未同步过则返回零值。
+func (c *Catalog) LastSyncedAt() time.Time {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.lastSyncedAt
 }
 
 // buildCatalog 归一化上游条目，生成内存目录与待持久化的记录。

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"codefree2api/internal/config"
 	"codefree2api/internal/model"
@@ -16,9 +17,10 @@ import (
 
 // fakeCatalog 是 Catalog 的静态实现，避免为了测路由去建库。
 type fakeCatalog struct {
-	models  []model.Model
-	aliases map[string]string
-	builtin bool
+	models   []model.Model
+	aliases  map[string]string
+	builtin  bool
+	syncedAt time.Time
 }
 
 // List 返回预置模型。
@@ -39,6 +41,9 @@ func (f *fakeCatalog) UsingBuiltin() bool { return f.builtin }
 
 // Aliases 返回预置别名表。
 func (f *fakeCatalog) Aliases() map[string]string { return f.aliases }
+
+// LastSyncedAt 返回预设同步时间（测试桩）。
+func (f *fakeCatalog) LastSyncedAt() time.Time { return f.syncedAt }
 
 // doWithHeaders 发一个可带请求头的请求（既有 helper `do` 不支持请求头）。
 func doWithHeaders(t *testing.T, srv *Server, method, target string, headers map[string]string) *httptest.ResponseRecorder {

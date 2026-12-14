@@ -1,7 +1,11 @@
-# 产物：dist/ 是唯一产物根（bin/ 编译物、staging/ 中间物、reports/ 机器结果、
-# release/ 可交付件），见 docs/design/workspace-layout.md §2；产物不落到这四个目录之外，
-# 所以这里只忽略一个根。
-dist/
+# 产物：根目录 dist/ 是 Go 构建与打包产物根（bin/、staging/、reports/、release/），
+# 见 docs/design/workspace-layout.md §2；同时忽略前端 Vite 构建输出与缓存。
+/dist/
+src/web/console/dist/
+src/web/console-src/dist/
+src/web/console-src/.vite/
+src/web/console-src/coverage/
+*.tsbuildinfo
 
 # 注意：旧目录 build/ 已改名 packaging/，这里**故意不忽略 build/**——万一它被复活，
 # 要让它出现在 git status 里，由 check-layout.py 报"禁用路径复活"，而不是被静默藏起来。
@@ -60,6 +64,6 @@ checksums.txt
 *.p12
 *.cer
 
-# 前端测试依赖（tests/console 仅用 jsdom 做契约冒烟，不入库）
+# 前端依赖与测试缓存（src/web/console-src 与 tests/console 的 node_modules 不入库）
 node_modules/
 pnpm-lock.yaml

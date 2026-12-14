@@ -53,7 +53,7 @@ func goFiles(t *testing.T, root string) []string {
 			if path == root {
 				return nil
 			}
-			if strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" {
+			if strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "node_modules" {
 				return filepath.SkipDir
 			}
 			return nil

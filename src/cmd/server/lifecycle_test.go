@@ -22,6 +22,7 @@ import (
 
 	"codefree2api/internal/auth"
 	"codefree2api/internal/platform"
+	"codefree2api/web/console"
 )
 
 // freeAddr 取一个当前空闲的地址：先监听 0 端口拿到端口号，再立刻释放。
@@ -198,13 +199,20 @@ func assertDataDirContents(t *testing.T, dataDir string) {
 // assertConsoleResourceServed 校验控制台静态资源可取到（与前端 app.js 的路径契约一致）。
 func assertConsoleResourceServed(t *testing.T, baseURL string) {
 	t.Helper()
-	cssResp, err := http.Get(baseURL + "/console/app.css")
-	if err != nil {
-		t.Fatalf("取 app.css 失败: %v", err)
+	target := "/console/favicon.svg"
+	for _, n := range console.Names() {
+		if strings.HasPrefix(n, "assets/") && strings.HasSuffix(n, ".js") {
+			target = "/console/" + n
+			break
+		}
 	}
-	_ = cssResp.Body.Close()
-	if cssResp.StatusCode != http.StatusOK {
-		t.Errorf("/console/app.css 应为 200，实际 %d", cssResp.StatusCode)
+	res, err := http.Get(baseURL + target)
+	if err != nil {
+		t.Fatalf("取 %s 失败: %v", target, err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("%s 应为 200，实际 %d", target, res.StatusCode)
 	}
 }
 

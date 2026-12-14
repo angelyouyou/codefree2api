@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 )
 
 // b64url 把明文编成 base64url（不带 padding），供 info/JWT 形态用例复用。
@@ -159,4 +160,104 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+// TestFlexIntAndJWTExpiry 覆盖 flexInt 反序列化边界与 jwtExpiry 畸形令牌回退。
+func TestFlexIntAndJWTExpiry(t *testing.T) {
+	cases := []struct {
+		in   string
+		want flexInt
+	}{
+		{`null`, 0},
+		{`""`, 0},
+		{`"7200"`, 7200},
+		{`3600.9`, 3600},
+		{`"invalid"`, 0},
+	}
+	for _, c := range cases {
+		var got flexInt
+		if err := got.UnmarshalJSON([]byte(c.in)); err != nil || got != c.want {
+			t.Fatalf("UnmarshalJSON(%s) = (%d, %v)，期望 (%d, nil)", c.in, got, err, c.want)
+		}
+	}
+	for _, tok := range []string{"", "a.b", "a.!!!.c", "a.e30.c"} {
+		if _, ok := jwtExpiry(tok); ok {
+			t.Fatalf("畸形/无 exp 的 JWT %q 应返回 false", tok)
+		}
+	}
+}
+
+// TestTruncateAndStatusError 覆盖 truncate 与 refreshStatusError 分支。
+func TestTruncateAndStatusError(t *testing.T) {
+	if got := truncate("abcdef", 3); got != "abc…" {
+		t.Fatalf("truncate 应截断并加省略号，实际 %q", got)
+	}
+	if got := truncate("ab", 5); got != "ab" {
+		t.Fatalf("短串不应截断，实际 %q", got)
+	}
+	if err := refreshStatusError(401, tokenResponse{Error: "invalid_grant"}, []byte("unauthorized")); !errors.Is(err, ErrRefreshTokenExpired) {
+		t.Fatalf("invalid_grant 应映射为 ErrRefreshTokenExpired，实际 %v", err)
+	}
+	if err := refreshStatusError(500, tokenResponse{}, []byte("server error")); !errors.Is(err, ErrRefreshFailed) {
+		t.Fatalf("500 应映射为 ErrRefreshFailed，实际 %v", err)
+	}
+}
+
+// TestPKCEStateAndCallbackHelpers 覆盖 state 编解码与本地回调 URL 边界。
+func TestPKCEStateAndCallbackHelpers(t *testing.T) {
+	u, err := localCallbackURL("http://127.0.0.1:7864")
+	if err != nil || callbackRandomCode(u) == "" {
+		t.Fatalf("localCallbackURL/callbackRandomCode 失败: u=%q err=%v", u, err)
+	}
+	if got := callbackRandomCode("://bad"); got != "" {
+		t.Fatalf("非法回调地址应返回空 randomCode，实际 %q", got)
+	}
+	if _, err := localCallbackURL("://bad"); err == nil {
+		t.Fatal("非法 localBase 应报错")
+	}
+	st := encodeState(u)
+	if decoded, err := decodeState(st); err != nil || decoded != u {
+		t.Fatalf("decodeState 还原失败: got=%q err=%v", decoded, err)
+	}
+	if _, err := decodeState("%%%"); err == nil {
+		t.Fatal("非法 base64url state 应报错")
+	}
+}
+
+// TestBase64URLDecodeAndCredentialFromEnv 覆盖 base64url 容错与环境变量凭据组装边界。
+func TestBase64URLDecodeAndCredentialFromEnv(t *testing.T) {
+	if b, err := base64URLDecode("eyJleHAiOjE3MDAwMDAwMDB9"); err != nil || len(b) == 0 {
+		t.Fatalf("无 padding base64url 解码失败: %v", err)
+	}
+	if _, err := base64URLDecode("%%%"); err == nil {
+		t.Fatal("非法 base64url 应报错")
+	}
+	if _, ok := credentialFromEnv(func(string) string { return "" }, time.Now()); ok {
+		t.Fatal("缺 access token 应返回 false")
+	}
+	envMap := map[string]string{EnvAccessToken: "a.eyJleHAiOjE3MDAwMDAwMDB9.c", EnvUserID: "u1"}
+	cred, ok := credentialFromEnv(func(k string) string { return envMap[k] }, time.Now())
+	if !ok || cred.AccessTokenExpiresAt.IsZero() || cred.UserID != "u1" {
+		t.Fatalf("应从 JWT 提取过期时间并保留 UserID: ok=%v cred=%+v", ok, cred)
+	}
+}
+
+// TestTokenResponseInfoKeys 覆盖 infoKeys 对不同上游 info 载荷的诊断描述。
+func TestTokenResponseInfoKeys(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{`{"userId":"u1"}`, "对象"},
+		{`"{\"id\":1}"`, "字符串内 JSON"},
+		{`"a.b.c"`, "字符串内 JWT"},
+		{`"plain"`, "字符串(非 JSON)"},
+		{`123`, "非对象类型"},
+	}
+	for _, c := range cases {
+		got := (tokenResponse{Info: json.RawMessage(c.raw)}).infoKeys()
+		if !contains(got, c.want) {
+			t.Fatalf("infoKeys(%s) = %q，期望包含 %q", c.raw, got, c.want)
+		}
+	}
 }

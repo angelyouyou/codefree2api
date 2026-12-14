@@ -1,0 +1,149 @@
+/**
+ * 授权管理页：展示 OAuth 状态、流程 Steps、浏览器一键登录轮询与手动回调 URL 提交。
+ */
+import { LoginOutlined, LogoutOutlined, SendOutlined } from '@ant-design/icons';
+import { App, Button, Card, Descriptions, Input, Space, Steps, Tag, Typography, type DescriptionsProps } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { consoleApi } from '@/api/client';
+import { AUTH_POLL_MS, SPACING_XL } from '@/constants';
+import type { HealthzResponse } from '@/types/api';
+import { formatLocalTime, resolveAuthStatusMeta } from '@/utils/format';
+
+interface AuthPageProps {
+  healthz: HealthzResponse | null;
+  onRefreshHealthz: () => void;
+}
+
+const STEP_COMPLETE = 2;
+const DESCR_COLUMNS = { xs: 1, sm: 2 };
+
+/** 构造授权状态描述列表项。 */
+function buildAuthDescriptions(healthz: HealthzResponse | null, t: (k: string) => string): DescriptionsProps['items'] {
+  const meta = resolveAuthStatusMeta(healthz?.auth_status);
+  return [
+    {
+      key: 'status',
+      label: t('auth.statusLabel'),
+      children: <Tag color={meta.color}>{t(meta.labelKey)}</Tag>,
+    },
+    { key: 'mode', label: t('auth.modeLabel'), children: healthz?.auth_mode ?? 'auto' },
+    { key: 'expire', label: t('auth.expireLabel'), children: <span className="mono">{formatLocalTime(healthz?.auth_expires_at)}</span> },
+    { key: 'account', label: t('auth.accountLabel'), children: healthz?.auth_account ?? '—' },
+  ];
+}
+
+/** 手动粘贴回调 URL 卡片（用于远程或无浏览器环境）。 */
+function ManualCallbackCard({ activeState, onSuccess }: { activeState: string; onSuccess: () => void }) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const [callbackUrl, setCallbackUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleComplete = async () => {
+    if (!callbackUrl.trim()) return;
+    setSubmitting(true);
+    try {
+      await consoleApi.completeAuth(activeState, callbackUrl.trim());
+      setCallbackUrl('');
+      message.success(t('auth.loginSuccess'));
+      onSuccess();
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Card title={t('auth.callbackLabel')}>
+      <Space.Compact style={{ width: '100%' }}>
+        <Input value={callbackUrl} onChange={(e) => setCallbackUrl(e.target.value)} placeholder={t('auth.callbackPlaceholder')} />
+        <Button type="primary" icon={<SendOutlined />} loading={submitting} disabled={!callbackUrl.trim()} onClick={() => void handleComplete()}>
+          {t('auth.submitCallback')}
+        </Button>
+      </Space.Compact>
+    </Card>
+  );
+}
+
+/** 轮询 OAuth 浏览器授权状态并同步刷新健康检查。 */
+function useAuthPolling(onRefreshHealthz: () => void) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const [starting, setStarting] = useState(false);
+  const [polling, setPolling] = useState(false);
+  const [activeState, setActiveState] = useState('');
+  const timerRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    timerRef.current = null;
+    setPolling(false);
+  };
+  useEffect(() => () => stopPolling(), []);
+
+  const pollOnce = async (state: string) => {
+    const st = await consoleApi.getAuthStatus(state);
+    if (st.completed) {
+      stopPolling();
+      message.success(t('auth.loginSuccess'));
+      onRefreshHealthz();
+    } else if (st.error) {
+      stopPolling();
+      message.error(st.error);
+    }
+  };
+
+  const handleStart = async () => {
+    setStarting(true);
+    try {
+      const res = await consoleApi.startAuth();
+      setActiveState(res.state);
+      if (res.authorization_url) window.open(res.authorization_url, '_blank', 'noopener,noreferrer');
+      setPolling(true);
+      timerRef.current = window.setInterval(() => void pollOnce(res.state).catch(stopPolling), AUTH_POLL_MS);
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return { starting, polling, activeState, setActiveState, stopPolling, handleStart };
+}
+
+/** 授权管理页。 */
+export function AuthPage({ healthz, onRefreshHealthz }: AuthPageProps) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const { starting, polling, activeState, setActiveState, stopPolling, handleStart } = useAuthPolling(onRefreshHealthz);
+  const handleLogout = async () => {
+    try {
+      await consoleApi.logoutAuth();
+      stopPolling();
+      setActiveState('');
+      message.success(t('common.saveSuccess'));
+      onRefreshHealthz();
+    } catch (err) {
+      message.error((err as Error).message);
+    }
+  };
+
+  const authed = healthz?.auth_status === 'authorized';
+  return (
+    <Space orientation="vertical" size={SPACING_XL} style={{ width: '100%' }}>
+      <Card title={t('auth.title')} extra={<Typography.Text type="secondary">{t('auth.sub')}</Typography.Text>}>
+        <Descriptions bordered size="small" column={DESCR_COLUMNS} items={buildAuthDescriptions(healthz, t)} />
+        <Steps style={{ margin: '20px 0' }} current={authed ? STEP_COMPLETE : polling ? 1 : 0} items={[{ title: t('auth.step1') }, { title: t('auth.step2') }, { title: t('auth.step3') }]} />
+        <Space wrap>
+          <Button type="primary" icon={<LoginOutlined />} loading={starting} onClick={() => void handleStart()}>
+            {polling ? t('auth.polling') : t('auth.startLogin')}
+          </Button>
+          {authed && <Button danger icon={<LogoutOutlined />} onClick={() => void handleLogout()}>{t('auth.logout')}</Button>}
+        </Space>
+      </Card>
+      <ManualCallbackCard activeState={activeState} onSuccess={() => { stopPolling(); onRefreshHealthz(); }} />
+    </Space>
+  );
+}

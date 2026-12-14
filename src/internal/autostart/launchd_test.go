@@ -193,3 +193,16 @@ func TestAgentDir(t *testing.T) {
 		t.Fatalf("PListPath = %q，期望 %q", got, want)
 	}
 }
+
+// TestInstallRemoveValidationErrors 覆盖空参数校验及禁用缺失 plist 的幂等性。
+func TestInstallRemoveValidationErrors(t *testing.T) {
+	if _, err := Install("", "/bin/app", "/tmp", nil); err == nil {
+		t.Fatal("空 home 应报错")
+	}
+	if _, err := Install(t.TempDir(), "", "/tmp", nil); err == nil {
+		t.Fatal("空 program 应报错")
+	}
+	if err := Remove(t.TempDir(), nil); err != nil {
+		t.Fatalf("Remove 缺失 plist 应幂等成功: %v", err)
+	}
+}

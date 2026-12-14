@@ -47,6 +47,9 @@ func (nopLogger) Error(string, ...any) {}
 // 返回，这样下一次启动才能拿到同一个数据目录的文件锁。
 func startRun(t *testing.T, dataDir string) (baseURL string, stop func()) {
 	t.Helper()
+	t.Setenv("API_KEY", "")
+	t.Setenv("CODEFREE_API_KEY", "")
+	t.Setenv("CODEFREE2API_API_KEY", "")
 	addr := freeAddr(t)
 	stopCtx, stopCancel := context.WithCancel(context.Background())
 	origNotify := notifyContext

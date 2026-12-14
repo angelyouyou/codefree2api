@@ -54,6 +54,9 @@ jobs:
       - name: 函数规模（圈复杂度 ≤10，NBNC ≤50）
         shell: bash
         run: python scripts/gates/check-complexity.py --go go
+      - name: 后端魔鬼数字与裸字符串门禁
+        shell: bash
+        run: python scripts/gates/check-go-magic.py
       - name: 重复代码（重复行占比 ≤3%）
         shell: bash
         run: python scripts/gates/check-duplication.py
@@ -76,9 +79,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
       - name: 单元测试（含 -race，两个交付平台各跑一遍）
         shell: bash
-        run: cd src && go test ./... -race -count=1
+        run: |
+          cd src && go test ./... -race -count=1
+          cd .. && python scripts/gates/check-go-coverage.py
       - name: 静态检查
         shell: bash
         run: |
@@ -288,12 +297,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      # 不用 `npm install --prefix tests/console`：在 Windows runner 上 npm 会把
-      # prefix 解析回仓库根，然后报 `<repo>\package.json` 不存在（ENOENT），
-      # 让人误以为是"依赖装不上"。改成进目录装，路径歧义消失。
-      - name: 安装前端测试依赖（tests/console）
-        working-directory: tests/console
-        run: npm install --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
+      - name: 安装前端测试依赖（src/web/console-src）
+        working-directory: src/web/console-src
+        run: npm ci --no-audit --no-fund
       - name: 全量覆盖校验并真跑（auto 必须全绿）
         shell: bash
         run: python scripts/ops/coverage.py --run --write docs/reports/coverage.md --json dist/reports/parity/coverage-windows.json
@@ -327,9 +337,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: 安装前端测试依赖（tests/console）
-        working-directory: tests/console
-        run: npm install --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
+      - name: 安装前端测试依赖（src/web/console-src）
+        working-directory: src/web/console-src
+        run: npm ci --no-audit --no-fund
       - name: 全量覆盖校验并真跑（macOS）
         shell: bash
         run: python scripts/ops/coverage.py --run --json dist/reports/parity/coverage-macos.json
@@ -397,6 +411,14 @@ jobs:
       - name: 打包四平台并校验 checksums（含篡改反向自检）
         shell: bash
         run: |
+          mkdir -p src/web/console/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
+      - name: 执行跨平台发布打包与 checksums 校验
+        shell: bash
+        run: |
           VER="ci-${GITHUB_SHA::7}"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then VER="${GITHUB_REF_NAME}"; fi
           python scripts/release/make-release.py --version "$VER"
@@ -430,20 +452,39 @@ jobs:
             dist/release/manifest.json
 
   console:
-    name: 控制台前端契约测试
+    name: 控制台前端质量门禁与构建（React + Ant Design 6）
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      # 两份脚本同一个 package（tests/console）：一次安装，跑 44 + 23 项。
-      - name: 前端契约与授权链路（44 + 23 项）
-        working-directory: tests/console
+      - name: 安装依赖、契约防漂移、静态检查、单测与 Vite 构建
+        working-directory: src/web/console-src
         run: |
-          npm install --no-audit --no-fund
-          npm run test:all
+          npm ci --no-audit --no-fund
+          (cd ../../src && go run ./cmd/openapi)
+          npm run gen:api
+          git diff --exit-code openapi.json src/api/generated
+          npm run check:i18n
+          npm run typecheck
+          npm run lint
+          npm run lint:deps
+          npm run check:comments
+          npm run check:dup
+          npm run audit
+          npm run test:coverage
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
+          if-no-files-found: error
 
   platform-isolation:
     name: 平台无关包边界检查
@@ -477,6 +518,10 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
 
       # 1) 不带标签：必须退化成形态 A（desktop_stub），任何平台都能编。
       #    这一条比"带标签能编"更重要——用户用 `go build` 自建时走的就是这条路。

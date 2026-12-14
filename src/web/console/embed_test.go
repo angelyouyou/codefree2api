@@ -1,32 +1,33 @@
 // embed_test.go 验证内嵌控制台资产的完整性：缺文件、空文件、路径穿越都要在测试期暴露。
-//
-// 前端没有构建链，资产就是运行文件，所以"忘记把新文件加进 //go:embed 指令"
-// 是这类项目最常见的线上故障——这组用例的目的就是让它变成构建期红灯。
-
 package console
 
 import (
-	"bytes"
 	"io/fs"
 	"strings"
 	"testing"
 )
 
-// 资产清单必须与 //go:embed 指令一致；缺一个都会让控制台挂掉。
+// 资产清单必须包含入口页、图标及 Vite 构建产物（assets/*.js）。
 func TestNames(t *testing.T) {
 	names := Names()
-	want := []string{"index.html", "app.css", "app.js", "favicon.svg"}
-	if len(names) != len(want) {
-		t.Fatalf("资产数量应为 %d，实际 %d: %v", len(want), len(names), names)
+	if len(names) < 3 {
+		t.Fatalf("资产数量过少: %v", names)
 	}
 	set := make(map[string]bool, len(names))
+	hasJS := false
 	for _, n := range names {
 		set[n] = true
-	}
-	for _, w := range want {
-		if !set[w] {
-			t.Fatalf("缺少资产 %q，实际 %v", w, names)
+		if strings.HasPrefix(n, "assets/") && strings.HasSuffix(n, ".js") {
+			hasJS = true
 		}
+	}
+	for _, want := range []string{"index.html", "favicon.svg"} {
+		if !set[want] {
+			t.Fatalf("缺少必需资产 %q，实际 %v", want, names)
+		}
+	}
+	if !hasJS {
+		t.Fatalf("缺少构建产物 assets/*.js，实际 %v", names)
 	}
 }
 
@@ -63,21 +64,12 @@ func TestAsset(t *testing.T) {
 	}
 }
 
-// 内容级冒烟：验证资产确实是"这一版"的前端，而非空占位或被截断。
+// 内容级冒烟：验证入口页为 Vite 构建产物，含根挂载点与 /console/ 基准路径。
 func TestAssetContentSanity(t *testing.T) {
 	index := mustAsset(t, "index.html")
 	assertAssetMarkers(t, "index.html", index, []string{
-		`id="toast"`, `id="historyRows"`, `id="chatSend"`, `id="responseSend"`,
-		"/console/app.css", "/console/app.js",
+		`id="root"`, "/console/assets/", "/console/favicon.svg",
 	})
-
-	js := mustAsset(t, "app.js")
-	assertAssetMarkers(t, "app.js", js, []string{"use strict", "console-theme", "/console/api/aliases"})
-
-	css := mustAsset(t, "app.css")
-	if !bytes.Contains(css, []byte("theme-dark")) {
-		t.Fatal("app.css 缺少 theme-dark 变量组")
-	}
 
 	icon := mustAsset(t, "favicon.svg")
 	if !strings.HasPrefix(strings.TrimSpace(string(icon)), "<svg") {
@@ -98,9 +90,10 @@ func mustAsset(t *testing.T, name string) []byte {
 // assertAssetMarkers 断言资产内容包含全部关键标记。
 func assertAssetMarkers(t *testing.T, name string, data []byte, markers []string) {
 	t.Helper()
-	for _, marker := range markers {
-		if !bytes.Contains(data, []byte(marker)) {
-			t.Fatalf("%s 缺少关键标记 %q", name, marker)
+	text := string(data)
+	for _, m := range markers {
+		if !strings.Contains(text, m) {
+			t.Errorf("%s 缺少关键标记 %q", name, m)
 		}
 	}
 }

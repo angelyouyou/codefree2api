@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // POST /console/api/models/refresh 成功后返回条数。
@@ -34,6 +35,27 @@ func TestModelsRefreshOK(t *testing.T) {
 	}
 	if body.Count != 7 || !body.Synced || body.Status != "ok" {
 		t.Fatalf("响应不符: %+v", body)
+	}
+}
+
+// TestModelsListAndRefreshSyncMeta 验证控制台模型列表与刷新响应附带 last_synced_at 与自动同步周期。
+func TestModelsListAndRefreshSyncMeta(t *testing.T) {
+	cat := &fakeCatalog{syncedAt: time.Now()}
+	s := newTestServer(t, func(o *Options) {
+		o.Catalog = cat
+		o.ModelSync = func(context.Context) (int, error) { return 2, nil }
+	})
+	consoleRec := do(t, s, http.MethodGet, "/console/api/models")
+	var listBody modelsResponse
+	_ = json.Unmarshal(consoleRec.Body.Bytes(), &listBody)
+	if listBody.AutoSyncIntervalSecond != consoleAutoSyncIntervalSeconds || listBody.LastSyncedAt == nil {
+		t.Fatalf("列表同步元信息不符: %+v", listBody)
+	}
+	rec2 := do(t, s, http.MethodPost, "/console/api/models/refresh")
+	var rb modelsRefreshResponse
+	_ = json.Unmarshal(rec2.Body.Bytes(), &rb)
+	if rb.LastSyncedAt == nil {
+		t.Fatal("已同步目录刷新后应返回 last_synced_at")
 	}
 }
 

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f7f9" />
+    <title>CodeFree 2API</title>
+    <link rel="icon" type="image/svg+xml" href="/console/favicon.svg" />
+    <script>
+      (function () {
+        var m = document.cookie.match(/(?:^|;\s*)console-theme=(dark|light)/);
+        var dark = m ? m[1] === 'dark' : false;
+        if (dark) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

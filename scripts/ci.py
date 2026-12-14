@@ -287,29 +287,21 @@ def build_steps(args, go, bash, py):
     # 这两步以前只在 GitHub Actions 的 console job 里跑，本地"一键全绿"完全没有前端信号，
     # 于是 mock 与真实响应漂移了半年也没人发现（模型名称列、父响应列、SSE 回退都属此类）。
     # 放在 --quick 的返回点之前：改前端/改文档也要跑，约 9 秒。
-    node = shutil.which("node")
+    npm = shutil.which("npm")
     add(
         Step(
-            "console-smoke",
-            "控制台契约（jsdom：概览/模型/接入/调试台/历史 48 项）",
-            [node, "tests/console/smoke.mjs"] if node else None,
-            note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
+            "console-lint",
+            "控制台前端静态门禁（TypeScript + ESLint 复杂度/NBNC + 注释 + 重复率）",
+            ["bash", "-lc", "cd src/web/console-src && npm run typecheck && npm run lint && npm run check:comments && npm run check:dup"] if npm else None,
+            note="未找到 npm；安装 Node.js 后在 src/web/console-src 执行 npm install",
         )
     )
     add(
         Step(
-            "console-auth",
-            "控制台授权链路（jsdom：过期/登录/粘贴/退出 24 项）",
-            [node, "tests/console/auth-flow.mjs"] if node else None,
-            note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
-        )
-    )
-    add(
-        Step(
-            "console-error",
-            "控制台异常路径（jsdom：503/5xx/中止/半帧/XSS 18 项）",
-            [node, "tests/console/error-paths.mjs"] if node else None,
-            note="未找到 node；装 Node.js 后在 tests/console 执行 npm install（jsdom）",
+            "console-test",
+            "控制台前端单元测试与 Vite 构建（Vitest + Ant Design 6）",
+            ["bash", "-lc", "cd src/web/console-src && npm run test && npm run build"] if npm else None,
+            note="未找到 npm；安装 Node.js 后在 src/web/console-src 执行 npm install",
         )
     )
 

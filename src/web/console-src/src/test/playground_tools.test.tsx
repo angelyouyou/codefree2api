@@ -1,0 +1,306 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App as AntdApp, ConfigProvider } from 'antd';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ThemeProvider } from '@/contexts/ThemeContext';
+import { ResponseDetailModal } from '@/pages/history/ResponseDetailModal';
+import { OverviewPage } from '@/pages/overview/OverviewPage';
+import { QuotaCard } from '@/pages/overview/QuotaCard';
+import { TrafficBarCard } from '@/pages/overview/TrafficBarCard';
+import { OutputPanel } from '@/pages/playground/OutputPanel';
+import { PlaygroundPage } from '@/pages/playground/PlaygroundPage';
+import { ToolsPage } from '@/pages/tools/ToolsPage';
+
+function wrap(ui: React.ReactNode) {
+  return render(
+    <ThemeProvider>
+      <ConfigProvider>
+        <AntdApp>{ui}</AntdApp>
+      </ConfigProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('PlaygroundPage fills sample, sends non-stream chat & responses, and clears', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+      const url = String(u);
+      if (url.includes('/models')) {
+        return new Response(JSON.stringify({ data: [{ id: 'GLM-5.3' }] }), { status: 200 });
+      }
+      if (url.includes('/responses')) {
+        return new Response(JSON.stringify({ output_text: 'Resp reply' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'Chat reply' } }] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    wrap(<PlaygroundPage />);
+
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getByText('高级参数'));
+    const switches = screen.getAllByRole('switch');
+    fireEvent.click(switches[0]); // toggle stream off
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(screen.getByText('Chat reply')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('任务调用'));
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(screen.getByText('Resp reply')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('清空输出'));
+    expect(screen.getByText('发送请求后将在此展示回复内容')).toBeInTheDocument();
+
+    // 异常分支：服务端返回 500 时应展示错误内容而不是静默失败
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: 'upstream boom' } }), { status: 500 })),
+    );
+    fireEvent.click(screen.getByText('填充示例'));
+    const promptInput = screen.getByPlaceholderText(/输入消息内容/);
+    fireEvent.keyDown(promptInput, { key: 'Enter', ctrlKey: true });
+    fireEvent.click(screen.getByText('错误信息'));
+    await waitFor(() => expect(screen.getByText(/upstream boom/)).toBeInTheDocument());
+
+    // 切换流式输出并验证 SSE 流式分支
+    const enc = new TextEncoder();
+    const sseChunk = enc.encode('data: {"choices":[{"delta":{"content":"Streamed"}}]}\n\ndata: [DONE]\n');
+    let readOnce = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        body: { getReader: () => ({ read: async () => (!readOnce ? ((readOnce = true), { done: false, value: sseChunk }) : { done: true, value: undefined }) }) },
+      }),
+    );
+    fireEvent.click(screen.getByText('对话补全'));
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    fireEvent.click(screen.getByText('发送'));
+    fireEvent.click(screen.getByText('输出内容'));
+    await waitFor(() => expect(screen.getByText('Streamed')).toBeInTheDocument());
+  });
+
+  it('PlaygroundPage attaches image for chat & responses payloads and removes it', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+      if (String(u).includes('/models')) return new Response(JSON.stringify({ data: [{ id: 'GLM-5.3' }] }), { status: 200 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], output_text: 'ok' }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    wrap(<PlaygroundPage />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const imgFile = new File(['png-bytes'], 'demo.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [imgFile] } });
+    await waitFor(() => expect(screen.getByAltText('attachment')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getByText('高级参数'));
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/console/api/chat/completions', expect.objectContaining({ body: expect.stringContaining('"type":"image_url"') })));
+
+    fireEvent.click(screen.getByText('任务调用'));
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/console/api/responses', expect.objectContaining({ body: expect.stringContaining('"type":"input_image"') })));
+
+    fireEvent.click(screen.getByLabelText('移除图片'));
+    expect(screen.queryByAltText('attachment')).not.toBeInTheDocument();
+  });
+
+  it('ToolsPage switches client snippets and copies code', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ id: 'GLM-5.3' }] }), { status: 200 })),
+    );
+    wrap(<ToolsPage />);
+    await waitFor(() => expect(screen.getByText(/curl .*\/v1\/chat\/completions/)).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Codex'));
+    expect(screen.getByText(/wire_api = "responses"/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Claude Code'));
+    expect(screen.getByText(/ANTHROPIC_BASE_URL/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('OmO'));
+    expect(screen.getByText(/ai-sdk\/openai-compatible/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('OpenAI SDK'));
+    expect(screen.getByText(/new OpenAI/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('复制'));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+  });
+
+  it('TrafficBarCard and OverviewPage render charts, quota, recent requests, and usage', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+        const s = String(u);
+        if (s.includes('/quota')) {
+          return new Response(
+            JSON.stringify({
+              available: true,
+              quota: {
+                level: 'L4',
+                status: 'ACTIVE',
+                work_start: '08:30',
+                work_end: '17:30',
+                work_time_zone: 'Asia/Shanghai',
+                fetched_at: '2026-12-14T01:30:00Z',
+                five_hour: { status: 'ACTIVE', used: 1000, limit: 10000, usage_percent: 80 },
+                seven_day: { status: 'NOT_STARTED', used: 0, limit: 600000000, usage_percent: 95 },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (s.includes('/request-history')) {
+          return new Response(JSON.stringify({ data: [{ bucket: '2026-12-14T01:00:00Z', count: 3 }, { bucket: '2026-12-14T01:05:00Z', count: 0 }] }), { status: 200 });
+        }
+        if (s.includes('/model-usage')) {
+          return new Response(JSON.stringify({ data: [{ model: 'GLM-5.3', count: 10 }] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ data: [{ id: 'resp_9', model: 'GLM-5.3', status: 'completed' }] }), { status: 200 });
+      }),
+    );
+    wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'authorized', retention: '48h0m0s', db_ok: false, gateway_auth_required: true }} />);
+    await waitFor(() => expect(screen.getByText('resp_9')).toBeInTheDocument());
+    expect(screen.getByText('2 天')).toBeInTheDocument();
+    expect(screen.getByText('峰值 3 次/5分')).toBeInTheDocument();
+
+    wrap(<TrafficBarCard points={[]} />);
+    expect(screen.getByText('暂无数据')).toBeInTheDocument();
+
+    wrap(<QuotaCard quota={{ available: false, message: '未授权' }} loading={false} onRefresh={() => { }} />);
+    expect(screen.getByText('未授权')).toBeInTheDocument();
+    wrap(<QuotaCard quota={{ available: true, quota: { status: 'BYPASSED', work_start: '08:30', work_end: '17:30' } }} loading={false} onRefresh={() => { }} />);
+    expect(screen.getByText(/非工作时段/)).toBeInTheDocument();
+    wrap(<QuotaCard quota={{ available: true, quota: { vip: true } }} loading={false} onRefresh={() => { }} />);
+    expect(screen.getByText(/VIP/)).toBeInTheDocument();
+  });
+
+  it('ResponseDetailModal loads and copies response JSON', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'resp_1', status: 'completed' }), { status: 200 })),
+    );
+    wrap(<ResponseDetailModal responseId="resp_1" onClose={() => { }} />);
+    await waitFor(() => expect(screen.getByText(/"id": "resp_1"/)).toBeInTheDocument());
+    fireEvent.click(screen.getByText('复制 ID'));
+    fireEvent.click(screen.getByText('复制 JSON'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+  });
+
+  it('PlaygroundPage clears prompt and OutputPanel reports clipboard failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ id: 'GLM-5.3' }] }), { status: 200 })));
+    const { unmount } = wrap(<PlaygroundPage />);
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getAllByRole('button', { name: /清\s*空/ })[0]);
+    expect((screen.getByPlaceholderText(/输入消息内容/) as HTMLTextAreaElement).value).toBe('');
+    unmount();
+
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('no clip')) } });
+    const onClearOut = vi.fn();
+    wrap(<OutputPanel outputText="out" rawEvents={[]} errorText="err-msg" onClear={onClearOut} />);
+    fireEvent.click(screen.getByText('复制输出'));
+    await waitFor(() => expect(screen.getByText(/复制失败/)).toBeInTheDocument());
+    fireEvent.click(screen.getByText('清空输出'));
+    expect(onClearOut).toHaveBeenCalled();
+  });
+
+  it('OverviewPage shows expired auth, TrafficBarCard formats invalid timestamps, and ToolsPage tolerates fetch error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+        const s = String(u);
+        if (s.includes('/quota') || s.includes('/request-history')) return new Response(JSON.stringify({ error: { message: 'boom' } }), { status: 500 });
+        if (s.includes('/model-usage')) return new Response(JSON.stringify({ data: [{ model: 'GLM-5.3', count: 0 }] }), { status: 200 });
+        return new Response(JSON.stringify({ data: [{ id: 'resp_exp', model: 'DeepSeek-V4.1', status: 'failed' }] }), { status: 200 });
+      }),
+    );
+    const overview = wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'expired', auth_expires_at: '2026-12-14T10:00:00Z' }} />);
+    await waitFor(() => expect(screen.getByText('授权已过期')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('0 (0.0%)')).toBeInTheDocument());
+    overview.unmount();
+
+    const traffic = wrap(<TrafficBarCard points={[{ bucket: 'bad-iso', count: 2 }, { bucket: '2026-12-14T01:00:00Z', count: undefined as unknown as number }]} />);
+    expect(screen.getAllByText('bad-iso').length).toBeGreaterThan(0);
+    traffic.unmount();
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('net err')));
+    wrap(<ToolsPage />);
+  });
+
+  it('PlaygroundPage aborts in-flight stream when Stop is clicked', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).includes('/models')) {
+          return Promise.resolve(new Response(JSON.stringify({ data: [{ id: 'DeepSeek-V4.1' }] }), { status: 200 }));
+        }
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }),
+    );
+    wrap(<PlaygroundPage />);
+    fireEvent.click(screen.getByText('任务调用'));
+    fireEvent.click(screen.getAllByText('填充示例')[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: /停\s*止/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /停\s*止/ }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /发\s*送/ })[0]).toBeInTheDocument());
+  }, 15_000);
+
+  it('PlaygroundPage sends responses request with advanced parameters and handles non-text/error responses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: RequestInfo | URL) => {
+        if (String(url).includes('/models')) {
+          return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({ raw_field: 'json-fallback' }), { status: 200 }));
+      }),
+    );
+    wrap(<PlaygroundPage />);
+    fireEvent.click(screen.getByText('任务调用'));
+    fireEvent.click(screen.getAllByText('填充示例')[0]);
+    fireEvent.click(screen.getAllByText('高级参数')[0]);
+    await waitFor(() => expect(screen.getAllByRole('switch').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
+    await waitFor(() => expect(screen.getByText(/json-fallback/)).toBeInTheDocument());
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('upstream failed')));
+    fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
+    await waitFor(() => expect(screen.getByText(/upstream failed/)).toBeInTheDocument());
+  }, 15_000);
+
+  it('TrafficBarCard handles empty and single-point series, ToolsPage & ResponseDetailModal handle copy failure', async () => {
+    const emptyCard = wrap(<TrafficBarCard points={[]} />);
+    expect(screen.getByText(/暂无/)).toBeInTheDocument();
+    emptyCard.unmount();
+
+    const singleCard = wrap(<TrafficBarCard points={[{ bucket: undefined as unknown as string, count: 5 }]} />);
+    expect(screen.getByText(/峰值 5/)).toBeInTheDocument();
+    singleCard.unmount();
+
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 })));
+    const tools = wrap(<ToolsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /复\s*制/ }));
+    await waitFor(() => expect(screen.getByText(/复制失败/)).toBeInTheDocument());
+    tools.unmount();
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'resp_2' }), { status: 200 })));
+    wrap(<ResponseDetailModal responseId="resp_2" onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(/resp_2/)).toBeInTheDocument());
+    fireEvent.click(screen.getByText('复制 JSON'));
+    await waitFor(() => expect(screen.getByText(/复制失败/)).toBeInTheDocument());
+  });
+});

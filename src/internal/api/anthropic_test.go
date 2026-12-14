@@ -9,6 +9,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -561,5 +562,55 @@ func TestAnthropicUnavailable(t *testing.T) {
 	rec := postAnthropic(t, s, `{"model":"x","max_tokens":8,"messages":[{"role":"user","content":"x"}]}`)
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("应为 501，实际 %d", rec.Code)
+	}
+}
+
+// TestAnthropicCountTokensAndBlocks 覆盖 count_tokens、图片块、tool_result 与 tool_choice 分支。
+func TestAnthropicCountTokensAndBlocks(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
+	s := newTestServer(t, func(o *Options) { o.Chat = fc })
+
+	if code, _ := doJSON(t, s, http.MethodPost, "/v1/messages/count_tokens", `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hello world"}]}`); code != http.StatusOK {
+		t.Fatalf("count_tokens 应返回 200，实际 %d", code)
+	}
+	if code, _ := doJSON(t, s, http.MethodPost, "/v1/messages/count_tokens", `{bad`); code != http.StatusBadRequest {
+		t.Fatalf("count_tokens 畸形 JSON 应返回 400，实际 %d", code)
+	}
+
+	reqBody := `{"model":"` + modelsFirstID(t) + `","max_tokens":32,"tool_choice":{"type":"any"},"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},{"type":"tool_result","tool_use_id":"tu_1","content":"done"}]}]}`
+	if rec := postAnthropic(t, s, reqBody); rec.Code != http.StatusOK {
+		t.Fatalf("带图片与 tool_result 的消息应返回 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+
+	urlBody := `{"model":"` + modelsFirstID(t) + `","max_tokens":32,"tool_choice":{"type":"tool","name":"fn"},"messages":[{"role":"user","content":[{"type":"image","source":{"type":"url","url":"https://example.com/a.png"}}]}]}`
+	if rec := postAnthropic(t, s, urlBody); rec.Code != http.StatusOK {
+		t.Fatalf("带 URL 图片与指定 tool_choice 应返回 200，实际 %d", rec.Code)
+	}
+
+	errS := newTestServer(t, func(o *Options) { o.Chat = &fakeChat{err: errors.New("upstream failed")} })
+	if rec := postAnthropic(t, errS, `{"model":"`+modelsFirstID(t)+`","max_tokens":8,"messages":[{"role":"user","content":"x"}]}`); rec.Code < 400 {
+		t.Fatalf("非流式上游失败应返回 4xx/5xx，实际 %d", rec.Code)
+	}
+}
+
+// TestAnthropicStreamToolUseAndUsage 覆盖流式 tool_use 块起止、参数增量与 usage 映射。
+func TestAnthropicStreamToolUseAndUsage(t *testing.T) {
+	sse := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tu_1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"\"}}]},\"finish_reason\":\"\"}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"q\\\":\\\"go\\\"}\"}}]},\"finish_reason\":\"\"}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":6}}\n\ndata: [DONE]\n\n"
+	s := newTestServer(t, func(o *Options) { o.Chat = &fakeChat{body: sse} })
+	rec := postAnthropic(t, s, `{"model":"`+modelsFirstID(t)+`","max_tokens":32,"stream":true,"messages":[{"role":"user","content":"x"}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "input_json_delta") {
+		t.Fatalf("流式 tool_use 响应异常: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestAnthropicNonStreamToolUseBlocks 覆盖非流式 tool_calls → tool_use 块转换。
+func TestAnthropicNonStreamToolUseBlocks(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"tu_2","type":"function","function":{"name":"calc","arguments":"{\"x\":1}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":4}}`}
+	s := newTestServer(t, func(o *Options) { o.Chat = fc })
+	rec := postAnthropic(t, s, `{"model":"`+modelsFirstID(t)+`","max_tokens":32,"messages":[{"role":"user","content":"calc"}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"tool_use"`) {
+		t.Fatalf("非流式 tool_use 响应异常: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

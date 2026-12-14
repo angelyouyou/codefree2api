@@ -214,25 +214,14 @@ class Report:
 
 def assertions(dom, report, expect_ok=True):
     """对渲染结果做判定；expect_ok=False 时全部反向（负向对照用）。"""
-    has_title = 'id="viewTitle"' in dom
-    placeholder_gone = PLACEHOLDER not in dom
-    # 「占位消失」单独看会在任意非控制台页面上恒真（那些页面本来就没有占位），
-    # 所以必须和控制台骨架绑在一起判，否则负向对照会漏一条。
-    placeholder_ok = has_title and placeholder_gone
-    has_activity = bool(re.search(r'id="recentActivity"[^>]*>.{0,400}?(activity-item|activity-empty)', dom, re.S))
-    has_script_tag = "/console/app.js" in dom
-    report.check("页面骨架渲染出来（#viewTitle）", has_title == expect_ok, "找到 viewTitle" if has_title else "没找到")
-    report.check(
-        "加载占位被 JS 替换掉（app.js 真跑完了）",
-        placeholder_ok == expect_ok,
-        "占位已消失" if placeholder_ok else "占位还在或页面根本不是控制台",
-    )
-    report.check(
-        "最近请求区域落到列表或空态",
-        has_activity == expect_ok,
-        "有 activity-item/activity-empty" if has_activity else "只有占位",
-    )
-    report.check("app.js 以绝对路径引用", has_script_tag == expect_ok, "/console/app.js" if has_script_tag else "缺失")
+    has_shell = 'data-testid="live-pill"' in dom
+    has_overview = 'data-testid="overview-page"' in dom
+    has_kpi = ("网关服务" in dom) or ("Gateway Service" in dom)
+    has_script_tag = "/console/assets/" in dom
+    report.check("主壳层与在线状态渲染出来（live-pill）", has_shell == expect_ok, "找到 live-pill" if has_shell else "没找到")
+    report.check("React 概览页已挂载（overview-page）", has_overview == expect_ok, "已挂载" if has_overview else "未挂载")
+    report.check("首屏 KPI 卡片已渲染", has_kpi == expect_ok, "已渲染" if has_kpi else "缺失")
+    report.check("Vite 脚本以 /console/assets/ 绝对路径引用", has_script_tag == expect_ok, "/console/assets/" if has_script_tag else "缺失")
 
 
 def main(argv=None):

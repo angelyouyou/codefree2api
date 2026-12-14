@@ -28,7 +28,7 @@ func TestConsoleStaysOpenWithGatewayAuth(t *testing.T) {
 	_ = cat
 
 	// 1) 控制台页面与静态资源不要求凭据（否则用户打开控制台就是 401，等于自断入口）。
-	for _, target := range []string{"/console/", "/console/app.js"} {
+	for _, target := range []string{"/console/", "/console/favicon.svg"} {
 		r := do(t, s, http.MethodGet, target)
 		if r.Code != http.StatusOK {
 			t.Fatalf("%s 应为 200（控制台不鉴权），实际 %d", target, r.Code)
@@ -80,5 +80,28 @@ func TestConsoleTestPageRoutesBypassGatewayAuth(t *testing.T) {
 	}
 	if r := do(t, s, http.MethodPost, "/v1/chat/completions"); r.Code != http.StatusUnauthorized {
 		t.Fatalf("/v1/chat/completions 缺凭据应为 401，实际 %d", r.Code)
+	}
+}
+
+// TestConsoleAssetAndViteAssetSafety 覆盖 /console/{asset}、/console/assets/{asset} 与路径穿越防护。
+func TestConsoleAssetAndViteAssetSafety(t *testing.T) {
+	s, _ := newConsoleServer(t, nil)
+	if r := do(t, s, http.MethodGet, "/console/favicon.svg"); r.Code != http.StatusOK {
+		t.Fatalf("合法根资源应返回 200，实际 %d", r.Code)
+	}
+	if r := do(t, s, http.MethodGet, "/console/assets/missing.js"); r.Code != http.StatusNotFound {
+		t.Fatalf("不存在的 Vite 资源应返回 404，实际 %d", r.Code)
+	}
+	if r := do(t, s, http.MethodGet, "/console/missing.css"); r.Code != http.StatusNotFound {
+		t.Fatalf("不存在的根资源应返回 404，实际 %d", r.Code)
+	}
+	for _, bad := range []string{"", "/abs.js", "../x.js", "assets/../x.js", `assets\x.js`, "assets/"} {
+		if isSafeAssetName(bad) {
+			t.Fatalf("非法资源名 %q 应被拒绝", bad)
+		}
+	}
+	uw := &unknownRouteWriter{}
+	if uw.Unwrap() != nil {
+		t.Fatal("空包装器 Unwrap 应返回 nil")
 	}
 }

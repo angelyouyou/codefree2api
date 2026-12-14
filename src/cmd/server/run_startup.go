@@ -359,8 +359,8 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 		Version:   version,
 		BuildTime: buildTime,
 		Config:    cfg,
-		Console: console.FS(),
-		Logger:  lg,
+		Console:   console.FS(),
+		Logger:    lg,
 		// 桌面形态才接管端口：设置页保存后可热切换监听端口并落盘。
 		DesktopSettings: desktopSettingsFor(app),
 		SwitchPort:      app.switchListenPort,

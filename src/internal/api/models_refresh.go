@@ -25,6 +25,8 @@ type modelsRefreshResponse struct {
 	Count int `json:"count"`
 	// Synced 表示是否真的与上游同步过（false 时 count 是本地现有条数）。
 	Synced bool `json:"synced"`
+	// LastSyncedAt 记录最近一次成功同步的时间（RFC3339）。
+	LastSyncedAt *string `json:"last_synced_at,omitempty"`
 }
 
 // handleModelsRefresh 处理 `POST /console/api/models/refresh`。
@@ -46,5 +48,9 @@ func (s *Server) handleModelsRefresh(w http.ResponseWriter, r *http.Request) {
 			"upstream_model_refresh_error", "同步模型目录失败："+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, modelsRefreshResponse{Status: "ok", Count: n, Synced: true})
+	var lastSynced *string
+	if s.opts.Catalog != nil {
+		lastSynced = formatTimePtr(s.opts.Catalog.LastSyncedAt())
+	}
+	writeJSON(w, http.StatusOK, modelsRefreshResponse{Status: "ok", Count: n, Synced: true, LastSyncedAt: lastSynced})
 }

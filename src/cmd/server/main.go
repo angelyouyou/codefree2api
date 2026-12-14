@@ -13,7 +13,7 @@ import (
 
 // version 是构建版本号，由 `-ldflags "-X main.version=$(VERSION)"` 注入；
 // 未注入时为 "dev"（本地 go build / go run 的常见情形）。
-var version = "dev"
+var version = "v1.0.0-dev"
 
 // buildTime 是构建时间（UTC RFC3339），由 `-ldflags "-X main.buildTime=..."` 注入。
 var buildTime = "unknown"

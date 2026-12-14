@@ -57,3 +57,31 @@ func TestLockFileNameSanitized(t *testing.T) {
 		t.Fatalf("锁文件逃出了数据目录: %s", fs.path)
 	}
 }
+
+// TestSingletonAcquireConflictAndIdempotentRelease 覆盖空名校验、重复加锁冲突与重复释放幂等。
+func TestSingletonAcquireConflictAndIdempotentRelease(t *testing.T) {
+	if _, err := NewSingleton("", t.TempDir()); err == nil {
+		t.Fatal("空实例名应报错")
+	}
+	dir := t.TempDir()
+	s1, err := NewSingleton("app", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s1.Acquire(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := NewSingleton("app", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Acquire(); err == nil {
+		t.Fatal("同目录同实例名二次 Acquire 应报冲突")
+	}
+	if err := s1.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s1.Release(); err != nil {
+		t.Fatalf("重复 Release 应幂等成功: %v", err)
+	}
+}

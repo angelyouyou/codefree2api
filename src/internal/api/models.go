@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"codefree2api/internal/model"
 )
@@ -31,6 +32,8 @@ type Catalog interface {
 	UsingBuiltin() bool
 	// Aliases 返回别名表（小写 key）。
 	Aliases() map[string]string
+	// LastSyncedAt 返回最近一次成功同步上游模型目录的时间；尚未同步过则返回零值。
+	LastSyncedAt() time.Time
 }
 
 // modelItem 是 `/v1/models` 的 data 元素。
@@ -57,10 +60,15 @@ type capabilities struct {
 	Tools     bool `json:"tools"`
 }
 
-// modelsResponse 是 `/v1/models` 的响应体。
+// consoleAutoSyncIntervalSeconds 是控制台展示的模型目录自动同步周期（秒，与 cmd/server 的 1 小时周期一致）。
+const consoleAutoSyncIntervalSeconds = 3600
+
+// modelsResponse 是 `/v1/models` 与 `/console/api/models` 的响应体。
 type modelsResponse struct {
-	Object string      `json:"object"`
-	Data   []modelItem `json:"data"`
+	Object                 string      `json:"object"`
+	Data                   []modelItem `json:"data"`
+	LastSyncedAt           *string     `json:"last_synced_at,omitempty"`
+	AutoSyncIntervalSecond int         `json:"auto_sync_interval_seconds,omitempty"`
 }
 
 // handleModels 返回目录列表。目录为空时也返回 200 + 空 data（不是 500）：
@@ -69,7 +77,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	if !s.requireGatewayAuth(w, r) {
 		return
 	}
-	s.writeModelsList(w)
+	s.writeModelsList(w, false)
 }
 
 // handleConsoleModels 是控制台专用的模型列表：与 `/v1/models` 同构，但不校验网关凭据。
@@ -78,14 +86,18 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 // 所以在开了 api_key 的部署里，前端若直接请求 `/v1/models` 会拿到 401，
 // 接入管理页与模型管理页的动态内容全部空白。控制台 API 一律开放，模型列表也走同一条规则。
 func (s *Server) handleConsoleModels(w http.ResponseWriter, r *http.Request) {
-	s.writeModelsList(w)
+	s.writeModelsList(w, true)
 }
 
-// writeModelsList 写 `/v1/models` 形状的目录响应（两个入口共用）。
-func (s *Server) writeModelsList(w http.ResponseWriter) {
+// writeModelsList 写 `/v1/models` 形状的目录响应（两个入口共用）；控制台入口额外附带同步元信息。
+func (s *Server) writeModelsList(w http.ResponseWriter, includeSyncMeta bool) {
 	if s.opts.Catalog == nil {
 		// 未装配目录：如实返回空列表 + 说明，避免客户端把 500 当成网关崩溃。
-		writeJSON(w, http.StatusOK, modelsResponse{Object: "list", Data: []modelItem{}})
+		resp := modelsResponse{Object: "list", Data: []modelItem{}}
+		if includeSyncMeta {
+			resp.AutoSyncIntervalSecond = consoleAutoSyncIntervalSeconds
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 
@@ -124,7 +136,12 @@ func (s *Server) writeModelsList(w http.ResponseWriter) {
 		}
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, modelsResponse{Object: "list", Data: items})
+	resp := modelsResponse{Object: "list", Data: items}
+	if includeSyncMeta {
+		resp.LastSyncedAt = formatTimePtr(s.opts.Catalog.LastSyncedAt())
+		resp.AutoSyncIntervalSecond = consoleAutoSyncIntervalSeconds
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ctxKeyConsoleRequest 标记“由控制台内嵌页发起”的请求。

@@ -182,18 +182,29 @@ func TestHealthAuthSnapshotFormatting(t *testing.T) {
 	}
 }
 
-// TC-UI-01：控制台四个资源都必须能取到，且 MIME 与缓存头正确。
+func firstConsoleJSAsset(t *testing.T) string {
+	t.Helper()
+	for _, n := range console.Names() {
+		if strings.HasPrefix(n, "assets/") && strings.HasSuffix(n, ".js") {
+			return "/console/" + n
+		}
+	}
+	t.Fatal("console.Names() 缺少 assets/*.js")
+	return ""
+}
+
+// TC-UI-01：控制台静态资源（含 Vite /console/assets/*.js）都必须能取到，且 MIME 与缓存头正确。
 func TestConsoleAssetsServed(t *testing.T) {
 	srv := newTestServer(t, nil)
+	jsAsset := firstConsoleJSAsset(t)
 	cases := []struct {
 		target      string
 		contentType string
 		mustContain string
 	}{
 		{"/console/", "text/html; charset=utf-8", "<!doctype html>"},
-		{"/console/index.html", "text/html; charset=utf-8", "app.css"},
-		{"/console/app.css", "text/css; charset=utf-8", "--"},
-		{"/console/app.js", "text/javascript; charset=utf-8", "use strict"},
+		{"/console/index.html", "text/html; charset=utf-8", "/console/assets/"},
+		{jsAsset, "text/javascript; charset=utf-8", ""},
 		{"/console/favicon.svg", "image/svg+xml", "<svg"},
 		{"/favicon.ico", "image/svg+xml", "<svg"},
 	}
@@ -250,7 +261,7 @@ func TestConsoleSPAFallbackOnlyForRoutes(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Errorf("/console/models 应按 SPA 回退为 200，实际 %d", rr.Code)
 	}
-	if !strings.Contains(rr.Body.String(), "CodeFree 2API 控制台") {
+	if !strings.Contains(rr.Body.String(), "<title>CodeFree 2API</title>") {
 		t.Error("/console/models 回退内容不是控制台入口页")
 	}
 }

@@ -593,3 +593,23 @@ func TestExpiredRefreshTokenShortCircuits(t *testing.T) {
 		t.Fatal("刷新令牌已过期时不该请求上游")
 	}
 }
+
+// TestNopLoggerAndSetCredentialBranches 覆盖 nopLogger 空实现与 SetCredential 分支。
+func TestNopLoggerAndSetCredentialBranches(t *testing.T) {
+	var nl nopLogger
+	nl.Debug("d")
+	nl.Info("i")
+	nl.Warn("w")
+	nl.Error("e")
+
+	m, err := NewManager(Options{Path: authPath(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetCredential(Credential{AccessToken: "tok-set"}); err != nil {
+		t.Fatalf("SetCredential 失败: %v", err)
+	}
+	if st := m.Snapshot(context.Background()).Status; st == "missing" || st == "" {
+		t.Fatalf("写入凭据后状态不应为空或 missing，实际 %q", st)
+	}
+}

@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 # 参与 BOM 检查的文件名模式
-INCLUDE=(*.go *.mod *.sum *.work *.yml *.yaml *.json *.ps1 *.iss *.sh *.py *.md Makefile)
+INCLUDE=(*.go *.mod *.sum *.work *.yml *.yaml *.json *.ps1 *.iss *.sh *.py *.md *.ts *.tsx *.css *.html *.mjs Makefile)
 # 跳过的目录（产物 / 外部依赖 / 本地数据 / 存档基线）
 PRUNE=(.git dist node_modules vendor data .idea .vscode)
 PRUNE+=(-path ./docs/assets)

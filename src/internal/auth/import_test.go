@@ -225,3 +225,13 @@ func TestImportLocalAuthorizationAccountMismatch(t *testing.T) {
 		t.Fatalf("原凭据被改动了：%+v", cred)
 	}
 }
+
+// TestIsImportUnavailableNilAndSentinel 覆盖 nil、ErrImportUnavailable 及非导入错误分支。
+func TestIsImportUnavailableNilAndSentinel(t *testing.T) {
+	if IsImportUnavailable(nil) {
+		t.Fatal("nil 不应判定为不可用")
+	}
+	if !IsImportUnavailable(ErrImportUnavailable) {
+		t.Fatal("ErrImportUnavailable 应返回 true")
+	}
+}

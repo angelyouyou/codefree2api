@@ -1,0 +1,125 @@
+/**
+ * 设计令牌（对齐 ZhiYu-Backend/frontend/src/styles/tokens.css）
+ * - 基于 4px 基准栅格，严禁组件内硬编码色值
+ * - 浅色（:root）与深色（html.dark）双主题同步定义
+ */
+:root {
+  /* 品牌主色：#2563EB */
+  --ui-primary-rgb: 37, 99, 235;
+  --ui-primary: rgb(var(--ui-primary-rgb));
+  --ui-primary-50: rgba(var(--ui-primary-rgb), 0.06);
+  --ui-primary-100: rgba(var(--ui-primary-rgb), 0.12);
+  --ui-primary-200: rgba(var(--ui-primary-rgb), 0.2);
+  --ui-primary-400: rgba(var(--ui-primary-rgb), 0.72);
+  --ui-primary-500: #2563eb;
+  --ui-primary-700: #1d4ed8;
+
+  /* 中性表面层次（浅色） */
+  --ui-bg-page: #f6f7f9;
+  --ui-bg-sider: #fafbfc;
+  --ui-bg-header: rgba(255, 255, 255, 0.82);
+  --ui-bg-card: #ffffff;
+  --ui-bg-elevated: #ffffff;
+  --ui-bg-subtle: #f1f5f9;
+  --ui-bg-hover: rgba(15, 23, 42, 0.04);
+
+  /* 侧栏对比度基线（供 theme_test.go WCAG >= 4.5:1 校验） */
+  --sidebar-bg: #fafbfc;
+  --sidebar-text: #334155;
+  --sidebar-text-active: #1d4ed8;
+  --sidebar-text-muted: #64748b;
+
+  /* 文本色 */
+  --ui-text-primary: #0f172a;
+  --ui-text-secondary: #475569;
+  --ui-text-muted: #64748b;
+
+  /* 边框层次 */
+  --ui-border: rgba(15, 23, 42, 0.08);
+  --ui-border-light: rgba(15, 23, 42, 0.05);
+  --ui-border-hover: rgba(15, 23, 42, 0.16);
+
+  /* 语义色三件套 */
+  --ui-success: #10b981;
+  --ui-success-bg: rgba(16, 185, 129, 0.1);
+  --ui-success-border: rgba(16, 185, 129, 0.25);
+
+  --ui-warning: #f59e0b;
+  --ui-warning-bg: rgba(245, 158, 11, 0.1);
+  --ui-warning-border: rgba(245, 158, 11, 0.28);
+
+  --ui-error: #ef4444;
+  --ui-error-bg: rgba(239, 68, 68, 0.1);
+  --ui-error-border: rgba(239, 68, 68, 0.25);
+
+  /* 4px 栅格间距 */
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 20px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+
+  /* 壳层尺寸 */
+  --ui-header-height: 52px;
+  --ui-sider-width: 216px;
+  --ui-sider-collapsed-width: 64px;
+
+  /* 圆角与阴影 */
+  --ui-radius-sm: 6px;
+  --ui-radius-md: 8px;
+  --ui-radius-lg: 12px;
+
+  --ui-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ui-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ui-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --ui-shadow-lg: 0 10px 25px rgba(15, 23, 42, 0.1);
+  --ui-shadow-xl: 0 20px 40px rgba(15, 23, 42, 0.14);
+
+  --ui-transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --ui-transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html.dark {
+  /* 品牌主色（深色）：#3B82F6 */
+  --ui-primary-rgb: 59, 130, 246;
+  --ui-primary: rgb(var(--ui-primary-rgb));
+  --ui-primary-50: rgba(var(--ui-primary-rgb), 0.1);
+  --ui-primary-100: rgba(var(--ui-primary-rgb), 0.18);
+  --ui-primary-200: rgba(var(--ui-primary-rgb), 0.28);
+  --ui-primary-400: rgba(var(--ui-primary-rgb), 0.78);
+  --ui-primary-500: #3b82f6;
+  --ui-primary-700: #60a5fa;
+
+  /* 中性表面层次（深色） */
+  --ui-bg-page: #0b0d12;
+  --ui-bg-sider: #10131b;
+  --ui-bg-header: rgba(16, 19, 27, 0.82);
+  --ui-bg-card: #151922;
+  --ui-bg-elevated: #1b202c;
+  --ui-bg-subtle: #1b202c;
+  --ui-bg-hover: rgba(255, 255, 255, 0.05);
+
+  /* 侧栏对比度基线（深色） */
+  --sidebar-bg: #10131b;
+  --sidebar-text: #cbd5e1;
+  --sidebar-text-active: #93c5fd;
+  --sidebar-text-muted: #94a3b8;
+
+  /* 文本色 */
+  --ui-text-primary: #f1f5f9;
+  --ui-text-secondary: #cbd5e1;
+  --ui-text-muted: #94a3b8;
+
+  /* 边框层次 */
+  --ui-border: rgba(255, 255, 255, 0.07);
+  --ui-border-light: rgba(255, 255, 255, 0.04);
+  --ui-border-hover: rgba(255, 255, 255, 0.16);
+
+  --ui-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --ui-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32);
+  --ui-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --ui-shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.5);
+  --ui-shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.6);
+}

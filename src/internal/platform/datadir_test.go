@@ -189,3 +189,21 @@ func TestDataDirExeDirErrorWhenNoUserDir(t *testing.T) {
 		t.Fatalf("应返回 ErrNoDataDir，实际 %v", err)
 	}
 }
+
+// TestEnsureDirAndExecutableDir 覆盖 EnsureDir 成败路径与 ExecutableDir。
+func TestEnsureDirAndExecutableDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sub", "dir")
+	if err := EnsureDir(dir); err != nil {
+		t.Fatalf("EnsureDir 创建失败: %v", err)
+	}
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureDir(filepath.Join(blocker, "child")); err == nil {
+		t.Fatal("父路径是普通文件时 EnsureDir 应报错")
+	}
+	if exeDir, err := ExecutableDir(); err != nil || exeDir == "" {
+		t.Fatalf("ExecutableDir 失败: dir=%q err=%v", exeDir, err)
+	}
+}

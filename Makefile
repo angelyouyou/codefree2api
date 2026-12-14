@@ -4,7 +4,7 @@
 
 SHELL := /bin/bash
 ARCH ?= amd64
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || printf 'v1.0.%s' $$(git rev-list --count HEAD 2>/dev/null || echo 0))
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME)
 GOFLAGS := -trimpath
@@ -23,17 +23,30 @@ STAGE     := $(DIST)/staging
 REPORT    := $(DIST)/reports
 OUT       := $(DIST)/release
 
-.PHONY: all build build-all universal app win-package win-package-py desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
+.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
 
 all: build
 
+## 导出后端 OpenAPI 3.0.3 规范并生成前端 Orval 客户端
+gen-api:
+	cd src && go run ./cmd/openapi
+	npm --prefix src/web/console-src run gen:api
+
+## 前端控制台构建（React + Vite + Ant Design 6 -> src/web/console/dist）
+console-build:
+	cd src/web/console-src && npm run build
+
+src/web/console/dist/index.html:
+	@if [ ! -d src/web/console-src/node_modules ]; then cd src/web/console-src && npm ci; fi
+	cd src/web/console-src && npm run build
+
 ## 本平台构建
-build:
+build: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
 	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
 
 ## 全平台 CLI（CGO=0，可在任意机器交叉编译）
-build-all:
+build-all: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/codefree2api-server.exe ./cmd/server
 	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-arm64/codefree2api-server.exe ./cmd/server
 	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-arm64/codefree2api-server   ./cmd/server
@@ -47,7 +60,7 @@ universal: build-all
 ## macOS .app + DMG（真打包仅 macOS；其他平台用 DRY=1 检查脚本逻辑）
 ## 注意：macOS 菜单栏已实现（desktop_darwin.m / AppKit NSStatusItem，需 CGO_ENABLED=1）；
 ## 在 macOS 上打包会用 CGO=1 编出「带菜单栏、无 Dock」的 .app，并出 DMG（ad-hoc 签名、未公证）。
-app:
+app: src/web/console/dist/index.html
 	bash packaging/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" $(if $(DRY),--dry-run,)
 
 ## macOS .app 离线组装 + 结构校验（任意平台可跑；不签名、不出 DMG）
@@ -57,16 +70,16 @@ app-assemble:
 	python3 scripts/gates/check-macos-bundle.py --app "$(STAGE)/macos/CodeFree 2API.app" --version "$(VERSION)"
 
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
-win-package:
+win-package: src/web/console/dist/index.html
 	powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Version "$(VERSION)" -Arch "$(ARCH)" -OutDir "$(OUT)"
 
 ## 同上，但不依赖 PowerShell：macOS/Linux 上交叉编译 + Python 打包，产物同名同结构。
 ## 包内文本（快速开始.txt、两个自启 .cmd）仍从 package.ps1 提取，不另存一份。
-win-package-py:
+win-package-py: src/web/console/dist/index.html
 	python3 scripts/build/package-windows.py --version "$(VERSION)" --arch all --out "$(OUT)"
 
 ## 桌面外壳编译检查（不需要 Windows 运行时；CI 用）
-desktop-check:
+desktop-check: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop $(GOFLAGS) \
 	  -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/codefree2api-desktop.exe ./cmd/server
 	cd src && GOOS=darwin GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
@@ -82,16 +95,16 @@ release:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/release/make-release.py --version "$(VERSION)"
 
 ## 数据迁移与覆盖升级检查：搬目录 + 换二进制，扫绝对路径泄漏
-migrate-test:
+migrate-test: src/web/console/dist/index.html
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gates/check-migration.py \
 	  --bin "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)"
 
 ## 测试
-test:
+test: src/web/console/dist/index.html
 	cd src && go test ./... -race
 
 ## 与原版逐字段对拍（需要原版可执行文件；REF 指向它）
-diff-test:
+diff-test: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
 	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py \
@@ -107,7 +120,7 @@ diff-test-keep:
 	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
 
 ## 安装器功能测试（隔离 HOME + mock 网关；PYTHON 指向本机 python3）
-setup-test:
+setup-test: src/web/console/dist/index.html
 	PYTHON=$${PYTHON:-python3} bash tests/setup/run.sh
 
 ## 安装器 Windows 功能测试（PowerShell 版，需 powershell.exe 或 pwsh）

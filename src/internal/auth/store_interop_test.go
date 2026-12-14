@@ -169,3 +169,50 @@ func assertEpochMillisRoundTrip(t *testing.T, path string, expiry time.Time) {
 		t.Errorf("往返后时间不一致：want %s got %s", expiry, cred.AccessTokenExpiresAt)
 	}
 }
+
+// TestExpiryNumberEdgeCases 覆盖秒级/浮点/非法数字过期时间解析。
+func TestExpiryNumberEdgeCases(t *testing.T) {
+	var e expiry
+	if err := e.unmarshalNumber([]byte(`1700000000`)); err != nil || e != expiry(1700000000*millisPerSecond) {
+		t.Fatalf("秒级时间戳未转换为毫秒: e=%d err=%v", e, err)
+	}
+	if err := e.unmarshalNumber([]byte(`1700000000000.5`)); err != nil || e == 0 {
+		t.Fatalf("浮点时间戳解析失败: e=%d err=%v", e, err)
+	}
+	if err := e.unmarshalNumber([]byte(`"not-a-num"`)); err == nil {
+		t.Fatal("非数字输入应报错")
+	}
+}
+
+// TestExpiryStringUnmarshalEdgeCases 覆盖空串、非法时间字符串与非法 JSON 的 expiry 解析。
+func TestExpiryStringUnmarshalEdgeCases(t *testing.T) {
+	var e2 expiry
+	if err := e2.UnmarshalJSON([]byte(`""`)); err != nil || e2 != 0 {
+		t.Fatalf("空字符串 expiry 应为 0: e=%d err=%v", e2, err)
+	}
+	if err := e2.UnmarshalJSON([]byte(`"not-a-time"`)); err != nil || e2 != 0 {
+		t.Fatalf("非法时间字符串应容错归零: e=%d err=%v", e2, err)
+	}
+	if err := e2.UnmarshalJSON([]byte(`{`)); err == nil {
+		t.Fatal("非法 JSON 应报错")
+	}
+}
+
+// TestRemoveFileAndSaveErrorEdgeCases 覆盖 RemoveFile 幂等/报错与 SaveFile 阻断路径。
+func TestRemoveFileAndSaveErrorEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+	if err := RemoveFile(filepath.Join(dir, "missing.json")); err != nil {
+		t.Fatalf("删除不存在文件应视为成功: %v", err)
+	}
+	nonEmpty := filepath.Join(dir, "nonempty")
+	_ = os.MkdirAll(nonEmpty, 0o700)
+	_ = os.WriteFile(filepath.Join(nonEmpty, "keep"), []byte("x"), 0o600)
+	if err := RemoveFile(nonEmpty); err == nil {
+		t.Fatal("删除非空目录应返回错误")
+	}
+	blocker := filepath.Join(dir, "blocker")
+	_ = os.WriteFile(blocker, []byte("x"), 0o600)
+	if err := SaveFile(filepath.Join(blocker, "auth.json"), Credential{AccessToken: "at"}); err == nil {
+		t.Fatal("父路径是普通文件时 SaveFile 应报错")
+	}
+}

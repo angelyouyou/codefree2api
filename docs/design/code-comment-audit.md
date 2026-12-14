@@ -236,3 +236,9 @@ APIKey string
 | 缺陷修复 | ✅ 36 处注释违规 + 2 处 gofmt 未格式化 |
 
 **后续约束**：新增任何 `.go` 文件，必须同时满足 R1~R4，否则 `make lint` 与 CI 静态检查都会失败——这样注释质量不会再依赖 reviewer 的记性。
+
+## 13. 前端注释规范扩展（2026-12-14）
+
+前端源码（`src/web/console-src/src/`，跳过 `test/`、`locales/`、`dist/` 与 Orval 生成的 `api/generated/`）已接入 `npm run check:comments`（[check-comments.mjs](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/web/console-src/scripts/check-comments.mjs)），并在 CI `console` 作业中强制执行：
+- 非测试模块文件顶部必须有文件用途 JSDoc/块注释；
+- 所有顶层函数（`function` / `export function` / `export async function`）与导出的 `interface` / `type` 声明前必须有职责注释。

@@ -388,3 +388,13 @@ func minimalICO() []byte {
 	copy(ico[6+16:], img)
 	return ico
 }
+
+// TestRunMissingIcoAndZeroSize 覆盖缺失 ico 报错与 256px（0 字节编码）尺寸描述。
+func TestRunMissingIcoAndZeroSize(t *testing.T) {
+	if err := run(filepath.Join(t.TempDir(), "missing.ico"), t.TempDir(), false); err == nil {
+		t.Fatal("缺失 ico 文件应报错")
+	}
+	if got := describeSizes([]iconImage{{width: 0, height: 0}}); got != "256" {
+		t.Fatalf("0 尺寸应描述为 256，实际 %q", got)
+	}
+}

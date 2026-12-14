@@ -601,3 +601,24 @@ func TestLoginFlowRejectsPublicRedirect(t *testing.T) {
 		t.Fatal("拒绝后不应留下会话")
 	}
 }
+
+// TestLoginFlowCompleteInputEdgeCases 覆盖 StartSession、CallbackURL 与 CompleteInput 边界输入。
+func TestLoginFlowCompleteInputEdgeCases(t *testing.T) {
+	f := NewLoginFlow(LoginOptions{Now: newClock().Now})
+	_, state, err := f.StartSession("http://127.0.0.1:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.CallbackURL(state); !ok {
+		t.Fatal("已创建的会话应能查到 CallbackURL")
+	}
+	if _, ok := f.CallbackURL("unknown-state"); ok {
+		t.Fatal("未知 state 不应返回 CallbackURL")
+	}
+	if _, err := f.CompleteInput(context.Background(), state, "   "); err == nil {
+		t.Fatal("空输入应报错")
+	}
+	if _, err := f.CompleteInput(context.Background(), "", "http://127.0.0.1:8080/callback?code=c1&state=bad"); err == nil {
+		t.Fatal("未知 state 的完整回调 URL 应报错")
+	}
+}

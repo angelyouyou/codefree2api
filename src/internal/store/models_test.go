@@ -7,6 +7,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -179,5 +180,20 @@ func TestSupportedModelsEmptyAfterClear(t *testing.T) {
 	}
 	if !strings.HasPrefix(summary, "[") {
 		t.Fatalf("空目录的汇总行应是空数组: %s", summary)
+	}
+}
+
+// TestSupportedModelsRoundtripAndCleanup 覆盖非空模型目录持久化和别名读取。
+func TestSupportedModelsRoundtripAndCleanup(t *testing.T) {
+	s := newModelStore(t)
+	if err := s.SetSupportedModels([]ModelSpec{{ID: "DeepSeek-V4.1", JSON: `{"id":"DeepSeek-V4.1"}`}}); err != nil {
+		t.Fatalf("写入目录失败: %v", err)
+	}
+	got, err := s.SupportedModels()
+	if err != nil || len(got) != 1 || got[0].ID != "DeepSeek-V4.1" {
+		t.Fatalf("读取目录异常: got=%+v err=%v", got, err)
+	}
+	if _, err := s.Cleanup(context.Background(), 0); err == nil {
+		t.Fatal("零保留期清理应拒绝并报错")
 	}
 }

@@ -197,10 +197,7 @@ SSE 解析按行切帧，专门处理跨 chunk 的半帧与 CRLF；流内 `{"err
 
 #### 1.3.5 控制台
 
-控制台是**无构建链**的前端：`go:embed` 打进二进制的静态站点，`index.html` + 原生 ES2020 的 `app.js` + 一份 CSS，
-没有打包步骤、没有 node 依赖，改一行样式重建二进制即生效。路由用 hash（`#overview` 等共 8 个视图：
-导航七个入口，「调试台」内含 `#chat` / `#responses` 两个视图，设置页是 `#settings`），
-数据来自 `/console/api/*` 的 12 个端点；调试台的流式对话/任务调用直接消费网关自己的 SSE，等于把接入层当上游用一遍。
+控制台前端源码位于 `src/web/console-src/`（React 19 + TypeScript + Vite + Ant Design 6 + `i18next` 中英文双语 + `@lobehub/icons-static-svg` 模型厂商图标），经 `npm run build`（或 `make console-build`）构建为静态资产落盘到 `src/web/console/dist/`，再由 Go `//go:embed all:dist` 嵌入双平台单一二进制；发行版用户无需安装 Node.js。路由采用 Hash（`#overview`、`#history`、`#playground`、`#auth`、`#models`、`#tools`、`#settings`），并在顶栏提供 `AboutModal`（关于软件）、主题/语言切换与在线状态展示；前后端契约由后端 [openapi.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/openapi.go)（`GET /console/api/openapi.json` / `make gen-api`）导出并通过 Orval 生成强类型客户端。调试台的对话补全与任务调用直接消费网关自身的 SSE，等于把接入层当上游用一遍。
 
 #### 1.3.6 平台层
 
@@ -577,7 +574,8 @@ src/
 │   ├── config/          # 配置加载、校验、优先级
 │   ├── platform/        # 数据目录、单实例、自启、通知、开浏览器
 │   └── ...              # model / obs / docaudit 等
-├── web/console/         # 内嵌前端（index.html / app.css / app.js / favicon.svg）
+├── web/console-src/     # 控制台前端源码（React + TypeScript + Vite + Ant Design 6 + i18n）
+├── web/console/         # Go embed 包装（all:dist）与嵌入/主题单测
 └── testdata/            # 就近测试样例
 ```
 

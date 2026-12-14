@@ -192,3 +192,4 @@ python3 scripts/ci.py --quick
 |---|---|
 | 2026-12-13 | 首版：自建 `cmd/complexity` 度量工具 + `check-complexity.py` 壳 + CI/Makefile/`ci.py` 接入；首轮 107 个超限函数全部重构（业务代码 45 个、测试 59 个、工具自身 3 个），当前 1920 个函数 0 超限、0 豁免 |
 | 2026-12-13 | 增加闭包度量（`#lit<行号>`），防止把逻辑塞进 goroutine/`t.Run` 回调绕过门禁；新增 `check-duplication.py`（dupl token 匹配，重复行占比 ≤3%，当前 0.59%） |
+| 2026-12-14 | 新增后端 `check-go-magic.py`（魔鬼数字与裸字符串门禁）与 `check-go-coverage.py`（核心后端语句覆盖率 ≥ 90.0%，当前 2188 个函数 0 超限、覆盖率 90.2%）；前端对齐同一质量标准：ESLint（`complexity ≤ 10`、NBNC ≤ 50、`no-magic-numbers`、禁止 `..` 相对路径导入）、`check-comments.mjs`、`jscpd`（≤ 3%）与 Vitest 单文件语句/分支覆盖率 ≥ 90%（`perFile: true`） |

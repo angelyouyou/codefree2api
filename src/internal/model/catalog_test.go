@@ -199,6 +199,9 @@ func testSyncFirstPassReplaces(t *testing.T, c *Catalog, st *store.Store) {
 	if c.UsingBuiltin() {
 		t.Fatal("同步成功后不应再标记为内置目录")
 	}
+	if c.LastSyncedAt().IsZero() {
+		t.Fatal("同步成功后 LastSyncedAt 不应为零值")
+	}
 	if _, err := c.Resolve("B"); !errors.Is(err, ErrUnknownModel) {
 		t.Fatal("已下架的 B 应从目录消失")
 	}
@@ -215,6 +218,9 @@ func testSyncEmptyCatalogKeepsExisting(t *testing.T, c *Catalog) {
 	before := c.Len()
 	if _, err := c.Sync(context.Background(), nil); err == nil {
 		t.Fatal("空目录应报错")
+	}
+	if _, err := c.Sync(context.Background(), []Model{{ID: "  "}}); err == nil {
+		t.Fatal("全空模型 ID 应报错")
 	}
 	if c.Len() != before {
 		t.Fatal("空目录不得清空现有目录")

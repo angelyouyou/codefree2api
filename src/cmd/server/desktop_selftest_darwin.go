@@ -280,7 +280,8 @@ func isKnownMacAction(id string) bool {
 		desktop.ActionOpenLog,
 		desktop.ActionToggleAutostart,
 		desktop.ActionQuit,
-		desktop.IDStatus:
+		desktop.IDStatus,
+		desktop.IDVersion:
 		return true
 	}
 	return false

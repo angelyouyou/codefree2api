@@ -123,12 +123,12 @@ func collect(root string, prodOnly, withLits bool) ([]violation, error) {
 	return all, nil
 }
 
-// shouldSkipDir 跳过隐藏目录、vendor 与 testdata：它们要么是工具缓存，要么是夹具。
+// shouldSkipDir 跳过隐藏目录、vendor、testdata 与 node_modules：它们要么是工具缓存，要么是第三方依赖/夹具。
 func shouldSkipDir(root, path, name string) bool {
 	if path == root {
 		return false
 	}
-	return strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata"
+	return strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "node_modules"
 }
 
 // split 按阈值与豁免清单分组：超限且未豁免的才进 violated。

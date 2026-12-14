@@ -1091,8 +1091,9 @@ GET  /v1/responses/{id}      → handleResponseGet
 DEL  /v1/responses/{id}      → handleResponseDelete（级联删除后代响应）
 POST /v1/messages            → handleAnthropicMessages（Anthropic 流/非流）
 POST /v1/messages/count_tokens → handleAnthropicCountTokens（近似估算，不调上游）
-GET  /console*               → 内嵌控制台（index.html/app.css/app.js/favicon，go:embed）
-POST /console/api/models/refresh → 从上游同步目录
+GET  /console*               → 内嵌控制台（src/web/console/dist/，React + Ant Design 6，go:embed all:dist）
+GET  /console/api/openapi.json → 控制台与认证端点 OpenAPI 3.0.3 规范
+POST /console/api/models/refresh → 从上游同步目录（返回 last_synced_at）
 GET/PUT /console/api/aliases → 别名读写
 GET  /console/api/quota                 → 上游额度（5H/7D 双窗口，20s 缓存，?force=1 穿透）
 GET  /console/api/model-usage           → 按模型聚合响应数
@@ -1336,7 +1337,7 @@ tool_update:"addition-only" }   ← Anthropic 能力元数据，§6.3 转换层�
 
 ### 8.1 内嵌控制台
 
-`src/web/console/` 三件套（index.html / app.css / app.js）+ favicon，`go:embed` 打包，`serveConsoleAsset` 内存输出，设置 `Cache-Control`、`Cross-Origin-Resource-Policy`。页面视图：
+`src/web/console-src/`（React 19 + TypeScript + Vite + Ant Design 6 + `i18next`）构建产物落盘到 `src/web/console/dist/`，由 `go:embed all:dist` 嵌入二进制，`serveConsoleAsset` 内存输出并设置 `Cache-Control`、`Cross-Origin-Resource-Policy`。页面视图：
 
 - **概览/健康**：auth_mode、auth_status、Access token 过期时间（`authExpiry`）、"授权 60 秒后自动导入"等待态；
 - **模型**：表格（context/max input/max output tokens，humanize 格式化）、手动"同步模型"（`modelSyncChip` 显示时间）；
@@ -3015,7 +3016,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | 体积 | 实测四件套 **117,148 字节（114.4 KB）**：`index.html` 24,589 B / `app.css` 28,521 B / `app.js` 63,680 B / `favicon.svg` 358 B（IIFE + `"use strict"`），go:embed 内嵌 |
 | 结构 | 侧边栏（`nav-group` 三段：监控 / 测试 / 配置）+ 每视图一个 `<section class="view" id="view-*">`（`is-active` 表示当前视图）+ 顶栏（live 指示、`.theme-toggle`、`.menu-button`） |
 | 路由 | **hash 即视图名**：`#overview`…（`location.hash.slice(1)` 读取，`history.replaceState(null,"",\`#${view}\`)` 回写，`hashchange` 监听）；`/auth/codefree` 路径回落 `#auth` |
-| 视图 | overview（概览：服务状态 / 并发 / 保留期 + 上游额度 5H·7D 双窗口 + 最近请求 + 模型用量）、history（响应历史）、chat（调试台：页内 tab 切换「多轮对话」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理）、settings（系统设置：桌面端端口自动/手动 + 当前运行端口，桌面菜单「系统设置…」直达 `#settings`） |
+| 视图 | overview（概览：服务状态 / 并发 / 保留期 + 上游额度 5H·7D 双窗口 + 最近请求 + 模型用量）、history（响应历史）、chat（调试台：页内 tab 切换「对话补全」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理）、settings（系统设置：桌面端端口自动/手动 + 当前运行端口，桌面菜单「系统设置…」直达 `#settings`） |
 | 状态 | 单一 `state` 对象（models/aliases/health/游标/AbortController 引用等），无响应式框架 |
 | 主题 | cookie `console-theme`（1 年、samesite=strict）+ `document.body.classList.toggle("theme-dark", dark)`；**不跟随系统 `prefers-color-scheme`**（CSS 中该媒体查询 0 处），内置 SVG 月亮/太阳图标 |
 | 错误提示 | 全局 toast（3.2s 自动隐藏）；表格空态/错误态统一 `activity-empty` |
@@ -3033,7 +3034,7 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/auth/codefree/logout` | POST | 删除本地授权文件 | confirm 后调用 |
 | `/v1/models` | GET | 模型表 + 下拉填充 | data[]：id/name、context_length、max_input/output_tokens、capabilities{image,reasoning,tools} |
 | `/console/api/models` | GET | 控制台内嵌页的模型列表（**免网关凭据**，与 `/v1/models` 同构） | 同 `/v1/models`；开了 `api_key` 后前端不再直连 `/v1/models`，否则接入管理页与模型管理页整体空白 |
-| `/console/api/chat/completions` | POST | 控制台「多轮对话」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
+| `/console/api/chat/completions` | POST | 控制台「对话补全」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
 | `/console/api/responses` | POST | 控制台「任务调用」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
 | `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
 | `/console/api/settings` | GET/PUT | 桌面端系统设置（端口自动/手动，**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port/listen_addr（当前实际监听地址，自动端口模式下推不出来）；PUT 同构回显并带 `restart_required:true`；手动端口保存前试绑 `127.0.0.1:<port>`，占用回 400 `settings_port_in_use`（当前监听端口跳过探测）；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
@@ -3095,9 +3096,9 @@ async function readSSE(response, onEvent) {
 
 ### 16.5 试聊视图规格
 
-侧边栏把两个试聊视图收在一个「调试台」入口下，页内 tab 切换「多轮对话」（`#chat`）与「任务调用」（`#responses`），两个 hash 仍可直达；每个面板顶部一句话说明适用场景。
+侧边栏把两个试聊视图收在一个「调试台」入口下，页内 tab 切换「对话补全」（`#chat`）与「任务调用」（`#responses`），两个 hash 仍可直达；每个面板顶部一句话说明适用场景。
 
-**多轮对话**（`#chat`）：模型下拉（来自 /v1/models）、系统提示、用户消息、温度、最大输出长度、可选图片、流式输出开关；输出面板四 Tab——正文 / 思考过程 / 工具调用 / 用量。流式聚合规则（后端测试样本应覆盖）：
+**对话补全**（`#chat`）：模型下拉（来自 /v1/models）、系统提示、用户消息、温度、最大输出长度、可选图片、流式输出开关；输出面板四 Tab——正文 / 思考过程 / 工具调用 / 用量。流式聚合规则（后端测试样本应覆盖）：
 
 ```
 delta.content           → 追加正文
@@ -3118,67 +3119,41 @@ chunk.usage             → 最后一个覆盖显示
 
 ### 16.7 前端实现方式与语言（跨平台一致）
 
-**当前实现方式（REA 实测证据）**：
+**当前实现（React 19 + TypeScript + Vite + Ant Design 6 + i18n）**：
 
-Windows 版前端**就是 Go 源码树里的一份静态资源**，不是独立前端工程：
+1. **源码与构建**：前端源码位于 `src/web/console-src/`（对齐 `ZhiYu-Backend/frontend` 的 `tokens.css` 4px 栅格双主题体系、`global.css`、`ConfigProvider` 与 `i18next` 中英文多语言），经 `npm run build`（`tsc -b && vite build`）产出静态资产到 `src/web/console/dist/`；
+2. **打包方式**：Go `//go:embed all:dist`（[embed.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/web/console/embed.go) 通过 `fs.Sub` 暴露根目录），双平台二进制内嵌同一份构建产物；
+3. **服务方式**：`net/http.ServeMux`（[server.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/server.go) 与 [console.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/console.go)）提供 `/console/`、`/console/assets/{asset}` 与 `/console/{asset}`，严格校验单段/assets/ 路径防穿越，统一设置 `Content-Type`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 与 `Cross-Origin-Resource-Policy: same-origin`；
+4. **前端工程化与 OpenAPI/Orval 契约对接**：
+   - 后端在 [openapi.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/openapi.go) 中维护 OpenAPI 3.0.3 规范，通过 `GET /console/api/openapi.json` 暴露并经 `cmd/openapi` 导出至 `src/web/console-src/openapi.json`；
+   - 前端通过 `orval.config.ts`（`npm run gen:api` / `make gen-api`）生成强类型请求客户端到 `src/api/generated/`，配合 `src/api/mutator.ts`（`customFetch`）统一解包 JSON 与服务端错误；
+   - 后端端点路径与前端路由分别集中于 `src/constants/api-paths.ts`（`API_PATHS`）与 `src/constants/routes.ts`（`ROUTE_KEYS` / `ROUTE_HASHES`），业务页面禁止散落硬编码路径；
+   - 模型厂商图标统一使用 `@lobehub/icons-static-svg` 官方 SVG 资产（`ModelVendorIcon.tsx`）；
+   - 模型目录接口 `GET /console/api/models` 与 `POST /console/api/models/refresh` 附带 `last_synced_at` 与 `auto_sync_interval_seconds`（3600s，启动同步 + 每小时自动刷新）；
+5. **前端质量门禁**：配置 `tsc -b --noEmit`、ESLint（`complexity ≤ 10`、`max-lines-per-function` NBNC ≤ 50、禁止 `..` 相对路径导入）、`jscpd`（重复率 ≤ 3%）、注释规范检查（`check-comments.mjs`）以及 Vitest + `@testing-library/react` 单元测试（单文件语句与分支覆盖率均 ≥ 90%）。
 
-1. **语言**：原生 ES2020+ JavaScript（IIFE + `"use strict"`，无 TypeScript、无 JSX）、原生 CSS、原生 HTML。**没有 package.json、没有 node_modules、没有任何构建/转译步骤**——`src/web/console/app.js` 源文件即运行文件；
-2. **打包方式**：Go `go:embed`（`embed.FS`）。二进制内观察到 `embed` 符号 50 处、`index.html`/`app.css`/`app.js`/`favicon.svg` 资源名与其完整内容（HTML 文案、CSS、JS 源码均以明文存于 .rdata，可被 `strings` 直接读出）；
-3. **服务方式**：`net/http.ServeMux`（Go 1.22+ 方法路由），路由模式以明文内嵌：`GET /console/app.css`、`GET /console/app.js`、`GET /console/favicon.svg`，由 `serveConsoleAsset` 从 `embed.FS` 内存输出并设置缓存头；
-4. **无模板引擎**：HTML 是静态单文件，动态内容全部由 JS 在客户端渲染（fetch → DOM 操作），服务端不渲染页面。
-
-**本实现照抄此方式（两平台同一份前端），具体实现**：
-
-```go
-// web/console/embed.go
-package console
-
-import "embed"
-
-//go:embed index.html app.css app.js favicon.svg
-var assets embed.FS   // 单包内嵌，api 层 import 后由 serveConsoleAsset 输出
-```
-
-```go
-// internal/api/console.go —— 路由注册（ServeMux 方法模式）
-mux.HandleFunc("GET /console", a.handleConsole)                  // → index.html
-mux.HandleFunc("GET /console/app.css", a.handleConsoleCSS)
-mux.HandleFunc("GET /console/app.js", a.handleConsoleJS)
-mux.HandleFunc("GET /console/favicon.svg", a.handleConsoleFavicon)
-// serveConsoleAsset: 从 embed.FS 读 → Content-Type + Cache-Control: no-store（开发）
-//                                                   或 max-age（发布）+ CORP 头
-```
-
-文件职责（四个文件，实测共 **117,148 B / 114.4 KB**）：
-
-| 文件 | 语言 | 职责 |
-|---|---|---|
-| `index.html` | HTML5 | 全部七个视图的静态骨架（`<section class="view">`）+ 中文文案 + favicon 引用 |
-| `app.css` | 原生 CSS | 布局/组件样式 + `theme-dark` 暗色变量 + 响应式（侧边栏折叠） |
-| `app.js` | 原生 ES2020 JS（IIFE） | 全部逻辑：hash 路由、11 个 API 调用、手写 SSE、手写 Markdown、auth 弹窗轮询、主题 cookie |
-| `favicon.svg` | SVG | 站点图标 |
-
-**开发工作流（无需 Node）**：
+**开发工作流**：
 
 ```bash
-# 1. 直接编辑 src/web/console/ 下的源文件（无编译、无热更新服务器）
-# 2. 增加开发模式：--console-dev=src/web/console 时改从磁盘读（os.DirFS），
-#    浏览器 Cmd+R 即生效，无需重启 go build
-# 3. 发布：go build 自动 embed 进二进制
-go build ./cmd/server        # 前端"构建"到此结束
+# 1. 前端开发与门禁检查（src/web/console-src/）
+npm run typecheck && npm run lint && npm run check:comments && npm run check:dup && npm run test:coverage
+# 2. 构建内嵌资产到 src/web/console/dist/
+npm run build
+# 3. 后端 Go 构建与全量构建（见 Makefile）
+cd ../.. && make build-all && make win-package-py && make app
 ```
 
-**兼容性要求**：Safari 16+ / Chrome（用到 `showModal()`、`ReadableStream`、`navigator.clipboard` 级别 API，均为原生浏览器能力；原版**未**使用 `structuredClone`、`EventSource`，SSE 走 `fetch` + `ReadableStream`）。
+**兼容性要求**：Safari 16+ / Chrome（基于 `ReadableStream`、`navigator.clipboard`、`fetch` 等现代浏览器能力；SSE 走 `fetch` + `ReadableStream`）。
 
 **行为规格落地清单**：
 
-1. 视图与 §16.1 七视图一致，文案 zh-CN；
-2. 全部端点按 §16.2 契约（注意是 `/healthz` 不是 `/health`）；
-3. 授权交互按 §16.3（先开窗再请求防拦截、2s 轮询、勿依赖 postMessage）；
-4. SSE 按 §16.4 手写实现（勿引 eventsource polyfill——它不支持 POST）；
-5. Markdown 按 §16.6 复刻（先转义后解析 + 私用区占位符）；
+1. 视图覆盖 §16.1 七视图与顶栏 `AboutModal`（关于软件），支持 `zh-CN` / `en-US` 双语与浅色/深色毛玻璃主题；
+2. 全部端点按 `API_PATHS` 与 §16.2 契约（注意健康检查为 `/healthz`，模型列表附带最后同步时间与自动同步周期）；
+3. 授权交互按 §16.3（先开窗再请求防拦截、2s 轮询、不依赖 `postMessage`）；
+4. SSE 按 §16.4 使用 `streamSseRequest`（`fetch` + `ReadableStream`，支持 POST 与中止信号）；
+5. Markdown 按 §16.6 `renderSafeMarkdown` 实现（先转义后解析 + 私用区占位符，阻断 XSS）；
 6. `origin()` 归一化：`localhost` → `127.0.0.1`（setup 命令展示用）；
-7. 路由用 `#<view>` 形式（**不是** `#/<view>`），`replaceState` 回写时保持同形；
+7. 路由用 `#<view>` 形式（**不是** `#/<view>`），由 `ROUTE_KEYS` 统一派生；
 8. 验收：TC-UI-01~07 逐条通过。
 
 ### 16.8 基线资产与对齐方式（本章的依据可复核）
@@ -3206,7 +3181,7 @@ go build ./cmd/server        # 前端"构建"到此结束
 
 **回归守卫 `theme_test.go`（`TestSidebarFollowsTheme`）**：前端没有构建链也没有 DOM 测试，这类"只在某种主题下出错"的配色问题只能靠读 CSS 的用例兜住。它断言四件事：① `:root` 的 `--sidebar-bg` 相对亮度 > 0.7（浅底）、`body.theme-dark` 的 < 0.15（深底）；② 两种主题下 `--sidebar` 与底色的 WCAG 对比度 ≥ 4.5:1；③ `--sidebar-dim`（11px 分组标题）对比度也 ≥ 4.5:1——这一条当场逼出了真问题：浅色下 `#7b8ca3` 只有 3.47:1，已改为 `#64748b`（5.0:1）；④ 两套主题块必须把 6 个 `--sidebar-*` 变量都定义齐（漏覆盖会残留另一套的底色/字色）。**负向对照**：把 `:root` 的两个值改回修复前的深蓝后，用例报 `--sidebar-bg=#101a2b 亮度 0.010 < 0.70` 并失败，改回即通过。视觉验收用真实渲染：静态快照（`index.html` + `app.css` 本地化后 headless 截图）与**运行中实例**各截一张浅色、一张暗色，浅色侧边栏为白底深字、当前项蓝底白字，暗色与修复前一致。
 
-### 16.9 已实现文件与自测（v2.2 落地记录）
+### 16.9 历史落地记录（v2.2 原生四文件阶段，现行实现见 §16.7）
 
 本章规格已落为 5 个文件（4 个前端资产 + 1 个嵌入入口），全部位于 `src/web/console/`：
 

@@ -63,7 +63,7 @@ def list_files(include_tests):
     """列出参与扫描的 .go 文件（相对 src，正斜杠），顺序稳定便于复现。"""
     files = []
     for base, dirs, names in os.walk(SRC):
-        dirs[:] = sorted(d for d in dirs if d not in (".git", "vendor", "testdata"))
+        dirs[:] = sorted(d for d in dirs if d not in (".git", "vendor", "testdata", "node_modules"))
         for name in sorted(names):
             if not name.endswith(".go"):
                 continue

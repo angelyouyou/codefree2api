@@ -568,3 +568,24 @@ func TestChatBusyReturns503(t *testing.T) {
 		t.Errorf("限流拒绝时不应调用上游，实际调用 %d 次", fc.calls)
 	}
 }
+
+// TestChatErrorAndUnknownModelEdgeCases 覆盖未知模型 404、流式上游失败与 UpstreamError.Error()。
+func TestChatErrorAndUnknownModelEdgeCases(t *testing.T) {
+	ce := &UpstreamError{Status: http.StatusBadGateway, Message: "boom"}
+	if !strings.Contains(ce.Error(), "502") || !strings.Contains(ce.Error(), "boom") {
+		t.Fatalf("UpstreamError.Error() 格式异常: %q", ce.Error())
+	}
+	if empty := (&UpstreamError{Status: http.StatusBadGateway}).Error(); !strings.Contains(empty, "502") {
+		t.Fatalf("无消息 UpstreamError.Error() 格式异常: %q", empty)
+	}
+	errSrv := newTestServer(t, func(o *Options) {
+		o.Catalog = &fakeCatalog{models: []model.Model{{ID: modelsFirstID(t)}}}
+		o.Chat = &fakeChat{err: ce}
+	})
+	if rec := postChat(t, errSrv, `{"model":"nonexistent-model","messages":[{"role":"user","content":"hi"}]}`, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("未知模型应返回 400，实际 %d", rec.Code)
+	}
+	if rec := postChat(t, errSrv, `{"model":"`+modelsFirstID(t)+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`, nil); rec.Code < 400 && !strings.Contains(rec.Body.String(), "error") {
+		t.Fatalf("流式上游失败应返回错误，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+}
