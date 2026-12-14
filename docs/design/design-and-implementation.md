@@ -64,7 +64,7 @@
 | **A（默认交付）** | 0 | 无 | `codefree2api-server.exe` | `codefree2api-server`（arm64/amd64/universal） | 任意机交叉编译 |
 | **B（增强交付）** | 0（Windows）/ 0（macOS，菜单栏已实现） | 托盘 / 菜单栏 | `codefree2api-server.exe`（GUI 子系统，无控制台窗口） | `CodeFree 2API.app` + DMG | Windows 托盘：任意机；macOS `.app`：仅 macOS |
 
-两种形态共享全部核心代码；平台差异仅在 `src/cmd/server/desktop.go`（无标签，接口与装配）、`desktop_windows.go`（`//go:build desktop && windows`）、`desktop_stub.go`（`//go:build !(desktop && windows)`）与 `src/internal/platform/*_windows.go *_darwin.go *_unix.go`。
+两种形态共享全部核心代码；平台差异仅在 `src/cmd/server/desktop.go`（无标签，接口与装配）、`desktop_windows.go` / `desktop_win_ffi_windows.go` / `desktop_win_menu_windows.go`（`//go:build desktop && windows`）、`desktop_stub.go`（`//go:build !(desktop && windows)`）与 `src/internal/platform/*_windows.go *_darwin.go *_unix.go`。
 
 > 与早期设计的偏差：原计划三份实现（windows / darwin+cgo / stub）。实际先落 Windows + stub 两份，
 > **darwin 需要 CGO**——macOS 菜单栏是 AppKit 代码（`desktop_darwin.m`），`CGO_ENABLED=0` 的 darwin 构建会**显式回落**到 `desktop_stub.go`（仍然能编、能跑，只是没有图标）。这条路保留是有意的：交叉编译 CLI 的人不该因为缺 clang 就构建失败。见 §9.3。
@@ -83,10 +83,13 @@ codefree2api/
 │   ├── go.mod
 │   ├── cmd/server/                         # 装配与平台壳：main / run_* / desktop_* / addrinuse_* /
 │   │                                       # authflow / autostart_darwin / firewall
-│   ├── cmd/winres/                         # .ico → PE .rsrc 的 .syso 生成与 -check 对拍
+│   ├── cmd/winres/                         # .ico + app.manifest → PE .rsrc（RT_ICON / RT_MANIFEST）生成与 -check 对拍
+│   ├── cmd/openapi/                        # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
+│   ├── cmd/complexity/                     # 函数规模门禁（圈复杂度 ≤10 / NBNC ≤50）
 │   ├── internal/                           # api / auth / autostart / config / desktop / logging /
 │   │                                       # model / platform / setup / store / testutil / upstream
-│   ├── web/console/                        # 内嵌前端（html/css/js + embed.go）
+│   ├── web/console-src/                    # 控制台前端源码（React + TS + Vite + Ant Design 6 + Orval + i18n）
+│   ├── web/console/                        # Go embed 包装（all:dist）与嵌入/主题单测
 │   └── testdata/                           # 包内测试夹具
 ├── tests/                                  # ══ 黑盒测试（无 go.mod：console / coverage / diff / setup）══
 ├── packaging/                              # 打包脚本与随包资源：icons / macos / quickstart / windows
@@ -216,7 +219,7 @@ codefree2api/
 | `src/internal/api/models.go` | `GET /v1/models`（OpenAI 形状 + 上下文/能力/别名扩展）、网关鉴权 `requireGatewayAuth`（Bearer / x-api-key，constant-time） | `TestModelsList`、`TestModelsGatewayAuth`、`TestModelsWithoutCatalog` | 已实现 |
 | `src/internal/store/models.go` | 目录与别名持久化：`SetSupportedModels`（单事务全量替换 + `__all__` 汇总行）、`SupportedModels`、`SetAlias`/`Aliases`/`DeleteAlias`（键 `lower(trim)`） | `TestSetSupportedModelsReplacesAndSummarizes`、`TestSummaryJSONEscapes`、`TestAliasCRUD` | 已实现 |
 | `src/internal/store/schema.go` | 迁移序列：`schema_migrations` + 版本号有序执行（整事务）；v1 建 `responses`（含 `previous_response_id` 自引用 + `ON DELETE CASCADE`）、`supported_models`、`model_aliases`、`requests` 四表与索引 | `TestOpenCreatesSchemaAndPragmas`、`TestMigrateRejectsNewerSchema` | 已实现 |
-| `src/internal/store/store.go` | `Open`（建目录→`sql.Open`→真实查询验库→迁移）、`Ping`、`Put/Get/Chain/Delete`、`ListResponses`（keyset 游标）、`RecordRequest/RequestHistory/ModelUsage`、`Cleanup`；损坏库返回 `ErrCorrupt` + 改名指引 | `TestChainAndCascadeDelete`、`TestListResponsesPagination`、`TestCleanupRemovesOnlyExpired`、`TestConcurrentWrites`、`TestOpenReportsCorruptDatabase` | 已实现 |
+| `src/internal/store/{store.go,store_responses.go,store_metrics.go}` | `store.go` 负责 `Open`（建目录→`sql.Open`→真实查询验库→迁移）、`Ping` 与损坏库识别（`ErrCorrupt` + 改名指引）；`store_responses.go` 负责 `Put/Get/Chain/Delete`、`ListResponses`（keyset 游标）与 `Cleanup`；`store_metrics.go` 负责 `RecordRequest/RequestHistory/ModelUsage` | `TestChainAndCascadeDelete`、`TestListResponsesPagination`、`TestCleanupRemovesOnlyExpired`、`TestConcurrentWrites`、`TestOpenReportsCorruptDatabase` | 已实现 |
 | `src/internal/logging/logging.go` | JSON 行日志：`ts/level/msg` 固定在前、`kv` 顺序稳定；**脱敏**（键名含 token/secret/authorization/api_key/cookie/signature/credential 一律写 `***`）、**截断**（单值 >1 KiB 且退到 UTF-8 边界）、`MaxBytes/MaxBackups` 轮转（默认 10 MiB × 5，`MaxBackups<0` 关闭）、`0600` 打开、写盘错误记录到 `Err()` 并在 `Close()` 返回 | `TestRedactionAndTruncation`（凭据原文不得出现）、`TestRotationKeepsBackups`、`TestRotationDisabled`、`TestConcurrentWritesAreWholeLines`（24×40 条并发、逐行可解析）、`TestWriteErrorIsRecordedAndCloseIsSafe` | 已实现 |
 | `src/internal/api/middleware.go` | 请求日志中间件：`X-Request-Id`（8 字节随机 hex）、`method/path/status/bytes/duration_ms/remote/auth`；**不记 query 与 body**；`remote` 去端口；`auth` 只记 `none/bearer/api-key`；`/healthz` 固定降到 debug（503 是预期结果，不该每 3 秒刷一条 error）；`statusRecorder` 透传 `Flush`/`Unwrap` 保证 SSE 不被缓冲 | `TestRequestLogLevels`（2xx→info / 4xx→warn / 5xx→error）、`TestRequestLogFieldsAndNoQuery`、`TestHealthzLoggedAtDebug`、`TestStatusRecorderFlushes`、`TestRequestIDFormat` | 已实现 |
 | `src/internal/api/console.go` | `/console/`、`/console/{asset}`、`/favicon.ico`；显式 MIME 表（规避 Windows 把 `.js` 注册成 `text/plain` 的历史坑）、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Cross-Origin-Resource-Policy: same-origin`；白名单 + `path.Clean` 拒绝穿越 | `TestConsoleAssetsServed`（四资产 MIME/头/内容）、`TestConsoleRejectsTraversalAndUnknown`、`TestRedirects` | 已实现 |
@@ -1136,7 +1139,7 @@ error:  anthropicErrorType 映射（429→rate_limit_error，5xx→api_error，�
 
 **count_tokens**：无本地 tokenizer 依赖，`approximateAnthropicTokens` 按 ~4 字符/token 估算（对齐原版行为）。
 
-### 6.3.1 已落地实现（`internal/api/anthropic.go`，2026-12-09）
+### 6.3.1 已落地实现（`internal/api/anthropic*.go`，2026-12-09；已拆分为 `anthropic.go` / `anthropic_convert.go` / `anthropic_stream.go`）
 
 `POST /v1/messages` 与 `POST /v1/messages/count_tokens` 已贯通，**14 个用例**，mock 上游端到端实测通过。
 
@@ -1209,7 +1212,7 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
             "total_tokens":20 } }
 ```
 
-### 6.4.1 已落地实现（`internal/api/responses.go`，2026-12-09）
+### 6.4.1 已落地实现（`internal/api/responses*.go`，2026-12-09；已拆分为 `responses.go` / `responses_convert.go` / `responses_stream.go`）
 
 `POST /v1/responses`、`GET /v1/responses/{id}`、`DELETE /v1/responses/{id}` 已贯通，**15 个用例**，真实二进制端到端实测通过（覆盖率 87.6%）。
 
@@ -1551,7 +1554,7 @@ tool_update:"addition-only" }   ← Anthropic 能力元数据，§6.3 转换层�
 | --- | --- | --- | --- |
 | 菜单模型 | `src/internal/desktop/menu.go` | 无（任何平台可编译） | 菜单项顺序/禁用/勾选、launchd plist、`schtasks` 参数、XML 与引号转义 |
 | 接口与装配 | `src/cmd/server/desktop.go` | 无 | `desktopShell` 接口、`desktopConfig`、控制台地址推导、`-print-autostart` / `-apply-autostart` |
-| Windows 实现 | `src/cmd/server/desktop_windows.go` | `desktop && windows` | Win32 隐藏窗口 + 消息循环 + `Shell_NotifyIconW` + `TrackPopupMenu` |
+| Windows 实现 | `src/cmd/server/desktop_windows.go`、`desktop_win_ffi_windows.go`、`desktop_win_menu_windows.go` | `desktop && windows` | Win32 隐藏窗口、消息循环、`Shell_NotifyIconW` 托盘、`PerMonitorV2` DPI 适配、`uxtheme` 深色弹出菜单、16×16 菜单图标绘制与事件分发 |
 | 降级实现 | `src/cmd/server/desktop_stub.go` | `!(desktop && windows)` | 空实现：`Enabled()==false`，`Run` 立即返回 |
 
 ```go
@@ -1575,7 +1578,7 @@ type desktopShell interface {
 3. **GUI 起不来不能拖垮服务**。窗口注册、图标添加失败只打一行警告并返回，进程继续以形态 A 服务；
    退出走独立 channel（`quit`），与信号处理分开，日志能区分"用户点退出"与"收到 SIGTERM"。
 
-### 9.2 Windows 托盘（`desktop_windows.go`）
+### 9.2 Windows 托盘（`desktop_windows.go` / `desktop_win_ffi_windows.go` / `desktop_win_menu_windows.go`）
 
 不引第三方托盘库，直接用 `syscall.NewLazyDLL` 调 `user32`/`shell32`：
 
@@ -1976,7 +1979,7 @@ CREATE TABLE requests(            -- recordRequest
 
 ### 10.1 已落地实现（2026-12-09）
 
-驱动 `modernc.org/sqlite v1.64.0`（含 `modernc.org/libc`/`mathutil`/`memory`、`github.com/ncruces/go-strftime` 等传递依赖），文件 `src/internal/store/{schema.go,store.go}`，**12 用例、覆盖率 83.4%**。
+驱动 `modernc.org/sqlite v1.64.0`（含 `modernc.org/libc`/`mathutil`/`memory`、`github.com/ncruces/go-strftime` 等传递依赖），文件 `src/internal/store/{schema.go,store.go,store_responses.go,store_metrics.go,models.go}`，**12 用例、覆盖率 83.4%**（后续拆分后包整体覆盖率 87.6%）。
 
 | 主题 | 实现决定 | 理由 / 用例 |
 |---|---|---|
@@ -2341,7 +2344,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 
 | 环节 | 位置 | 说明 |
 |---|---|---|
-| 生成器 | `src/cmd/winres/main.go` | `.ico` → `RT_ICON` + `RT_GROUP_ICON` 资源树 → `.rsrc` 段 → COFF 目标文件 |
+| 生成器 | `src/cmd/winres/main.go` + `src/cmd/winres/app.manifest` | `.ico` → `RT_ICON` + `RT_GROUP_ICON`，同时嵌入 `app.manifest` → `RT_MANIFEST`（PerMonitorV2 DPI + Common-Controls v6）→ `.rsrc` 段 → COFF 目标文件 |
 | 制品 | `src/cmd/server/rsrc_windows_amd64.syso`、`…_arm64.syso` | 按架构分开：COFF 机器类型（`0x8664` / `0xAA64`）与重定位类型（`ADDR32NB` 3 / 2）都不同 |
 | 源图 | `packaging/icons/app.ico`（16/24/32/48/64/128/256） | 由 `scripts/build/gen-icons.py` 画；托盘那份 `tray.ico` 不含 256，两者分开 |
 | 单测 | `src/cmd/winres/main_test.go` | 6 例：ICO 解析（含坏输入）、资源树布局、重定位位置与对齐、COFF 头/符号表字段、`-check` 能抓"改了图没重新生成" |
@@ -3008,18 +3011,16 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 > 本章依据 Windows 版在线控制台（`http://127.0.0.1:7864/console`）实际抓取的
 > `index.html` / `app.js` 整理，本实现前端按此规格复刻。
 
-### 16.1 技术形态
+### 16.1 技术形态与前端分层架构（已迁移至 React + Orval + Dependency-Cruiser）
 
 | 项 | 规格 |
 |---|---|
-| 技术栈 | 原生 HTML/CSS/JS，**无框架、无构建链、无 npm 依赖**（app.js 内 React/Vue/Vite/webpack/jQuery 字面量各 **0** 次） |
-| 体积 | 实测四件套 **117,148 字节（114.4 KB）**：`index.html` 24,589 B / `app.css` 28,521 B / `app.js` 63,680 B / `favicon.svg` 358 B（IIFE + `"use strict"`），go:embed 内嵌 |
-| 结构 | 侧边栏（`nav-group` 三段：监控 / 测试 / 配置）+ 每视图一个 `<section class="view" id="view-*">`（`is-active` 表示当前视图）+ 顶栏（live 指示、`.theme-toggle`、`.menu-button`） |
-| 路由 | **hash 即视图名**：`#overview`…（`location.hash.slice(1)` 读取，`history.replaceState(null,"",\`#${view}\`)` 回写，`hashchange` 监听）；`/auth/codefree` 路径回落 `#auth` |
-| 视图 | overview（概览：服务状态 / 并发 / 保留期 + 上游额度 5H·7D 双窗口 + 最近请求 + 模型用量）、history（响应历史）、chat（调试台：页内 tab 切换「对话补全」/「任务调用」）、auth（授权管理）、models（模型管理）、tools（接入管理）、settings（系统设置：桌面端端口自动/手动 + 当前运行端口，桌面菜单「系统设置…」直达 `#settings`） |
-| 状态 | 单一 `state` 对象（models/aliases/health/游标/AbortController 引用等），无响应式框架 |
-| 主题 | cookie `console-theme`（1 年、samesite=strict）+ `document.body.classList.toggle("theme-dark", dark)`；**不跟随系统 `prefers-color-scheme`**（CSS 中该媒体查询 0 处），内置 SVG 月亮/太阳图标 |
-| 错误提示 | 全局 toast（3.2s 自动隐藏）；表格空态/错误态统一 `activity-empty` |
+| 技术栈 | **React 19 + TypeScript + Ant Design 6 + Vite + i18n（zh-CN / en-US）**；源码位于 `src/web/console-src/`，构建输出到 `src/web/console/dist/` 由 Go `go:embed all:dist` 内嵌 |
+| 契约生成 | 由后端 `src/cmd/openapi` 导出 `openapi.json`（OpenAPI 3.0.3），前端通过 **Orval**（`orval.config.ts`）生成 `src/api/generated/` 类型化客户端与模型定义，CI 校验前后端契约防漂移 |
+| 目录分层 | `src/web/console-src/src/` 按职责划分为：`pages/`（业务页面，如 `OverviewPage`、`HistoryPage`、`PlaygroundPage`、`AuthPage`、`ModelsPage`、`ToolsPage`、`SettingsPage`）、`components/`（可复用展示组件，如概览卡片拆分 `RecentRequestsCard.tsx`、`ModelUsageCard.tsx`、`QuotaCard.tsx`、`TrafficBarCard.tsx`）、`layouts/`（框架布局）、`router/`（路由表）、`contexts/`（主题/语言/健康态上下文）、`api/`（Orval 客户端与自定义请求封装）、`utils/`（纯函数工具）、`constants/` & `types/`（常量与类型）、`i18n/`、`theme/`、`styles/`、`test/` |
+| 分层门禁 | 通过 `.dependency-cruiser.cjs`（`npm run lint:deps`）强制单向依赖与零循环：`no-circular`（禁循环依赖）、`no-component-depend-on-page`、`no-utils-depend-on-ui`、`no-api-depend-on-ui`、`no-constants-depend-on-app`、`no-page-cross-depend`、`no-leaf-depend-on-router`；同时禁止 `..` 上级相对路径，统一 `@/` 别名 |
+| 质量与覆盖 | ESLint（`lint`）、TypeScript（`typecheck`）、`check:i18n`（双语键对齐）、`check:comments`（文件头与函数 JSDoc 守卫）、Vitest V8 单文件覆盖率门禁（`perFile: true`，语句 ≥ 90% 且分支 ≥ 90%） |
+| 主题与错误提示 | 支持深色/浅色主题切换（cookie `console-theme`）与中英文切换（`i18n/`）；全局提示统一由 Ant Design `message` / `Alert` 呈现 |
 
 ### 16.2 控制台 API 契约（前端实际消费的全部端点）
 

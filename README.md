@@ -118,11 +118,13 @@ flowchart LR
 | 层 | 职责 | 代码位置 |
 | --- | --- | --- |
 | 接入层 | 四套 API 的路由、鉴权、限流、SSE 输出、错误码映射 | `src/internal/api/` |
-| 转换层 | OpenAI / Responses / Anthropic 三种语义与上游模型的双向映射 | `src/internal/api/`（chat.go / responses.go / anthropic.go / wire.go） |
+| 转换层 | OpenAI / Responses / Anthropic 三种语义与上游模型的双向映射 | `src/internal/api/`（chat.go / responses*.go / anthropic*.go / wire.go） |
 | 上游层 | 与 CodeFree 的私有协议：请求签名、SSE 解析 | `src/internal/upstream/`；令牌刷新在 `src/internal/auth/` |
 | 存储层 | SQLite 留档：请求历史、响应正文、模型用量、别名 | `src/internal/store/` |
 | 平台层 | 数据目录、单实例锁、自启、通知、开浏览器、文件权限 | `src/internal/platform/` |
-| 外壳 | 窗口/托盘/菜单栏、Web 控制台静态资源 | `src/cmd/server/`、`src/web/console/` |
+| 外壳 | 窗口/托盘/菜单栏、Web 控制台静态资源 | `src/cmd/server/`（含 `desktop_win_*_windows.go`）、`src/web/console/` |
+
+> 前端控制台源码位于 `src/web/console-src/`，采用 **React + TypeScript + Ant Design 6 + Vite + i18n** 架构：通过 `cmd/openapi` 导出 OpenAPI 3.0.3 规范并用 **Orval** 生成 `src/api/` 类型化客户端，由 **dependency-cruiser** 强制校验单向分层（`pages → components / contexts / router → api / utils → constants / types`）与零循环依赖，构建产物输出到 `src/web/console/dist/` 由 Go `go:embed all:dist` 内嵌。
 
 ### 1.3 原理介绍
 
@@ -571,7 +573,7 @@ codefree2api/
 src/
 ├── cmd/server/          # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
 ├── cmd/openapi/         # OpenAPI 3.0.3 规范导出工具（供 Orval 生成前端客户端）
-├── cmd/winres/          # PE 资源段生成器（图标入库）
+├── cmd/winres/          # PE 资源段生成器（图标 + app.manifest / RT_MANIFEST 入库）
 ├── cmd/complexity/      # 函数规模门禁（圈复杂度 / NBNC）
 ├── internal/            # 核心逻辑（平台无关）+ platform/（唯一平台差异层）
 │   ├── api/             # 路由、鉴权、SSE、协议转换、控制台 API、OpenAPI 导出

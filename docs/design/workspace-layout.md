@@ -52,11 +52,11 @@ codefree2api/
 ├── src/                            # ══ 源码区（Go module 根）════════════════
 │   ├── go.mod  go.sum
 │   ├── cmd/server/                 # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
-│   ├── cmd/winres/                 # PE 资源段生成器（图标入库的生成工具）
+│   ├── cmd/winres/                 # PE 资源段生成器（图标 + app.manifest / RT_MANIFEST 入库的生成工具）
 │   ├── cmd/openapi/                # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/             # 函数规模门禁（圈复杂度 / NBNC；见 code-quality.md）
 │   ├── internal/                   # 核心（平台无关）+ platform/（唯一平台差异层）
-│   ├── web/console-src/            # 控制台前端源码（React + TypeScript + Vite + Ant Design 6 + i18n）
+│   ├── web/console-src/            # 控制台前端源码（React + TS + Vite + Ant Design 6 + Orval + i18n；分层见 dependency-cruiser）
 │   ├── web/console/                # Go embed 包装（all:dist）与嵌入/主题单测
 │   └── testdata/                   # 就近夹具（Go test 约定）
 │
