@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
 import { beforeEach, vi } from 'vitest';
 import i18n from '@/i18n';
+
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN');

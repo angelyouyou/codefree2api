@@ -77,7 +77,7 @@ def _vertical_gradient(size, top, bottom):
     return strip.resize((size, size), Image.NEAREST)
 
 
-def draw(size, template=False, app_icon=False, margin_ratio=0.0):
+def draw(size, template=False, app_icon=False, margin_ratio=0.0, rounded_clip=False):
     """画出指定边长的图标。
 
     template=True 时输出 macOS 模板图：纯黑 + alpha，系统会自己按明暗反色，
@@ -134,6 +134,10 @@ def draw(size, template=False, app_icon=False, margin_ratio=0.0):
                 hd.line([(0, s - 1 - y), (s, s - 1 - y)], fill=(10, 35, 105, a))
             shade.putalpha(ImageChops.multiply(shade.getchannel("A"), face))
             img = Image.alpha_composite(img, shade)
+
+            if rounded_clip:
+                clip = _squircle_mask(s, (x0, y0, x1 - 1, y1 - 1))
+                img.putalpha(ImageChops.multiply(img.getchannel("A"), clip))
 
             gx0, gy0, gw, gh = x0, y0, w, h
         else:
@@ -254,7 +258,7 @@ def main():
     # Alt+Tab 会用它们；只放 16~48 的话切到大图标会由 48 放大，糊得明显。
     app_ico = os.path.join(OUT, "app.ico")
     app_sizes = [16, 24, 32, 48, 64, 128, 256]
-    app_imgs = [draw(n) for n in app_sizes]
+    app_imgs = [draw(n, app_icon=True, rounded_clip=True) for n in app_sizes]
     app_imgs[-1].save(app_ico, format="ICO", sizes=[(n, n) for n in app_sizes])
     print("写入 %s（%d 个尺寸，最大 256）" % (app_ico, len(app_sizes)))
 
