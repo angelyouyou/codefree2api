@@ -39,6 +39,8 @@ jobs:
   verify-and-release:
     name: 对拍、迁移与发布
     needs: [preflight, windows, macos]
+    permissions:
+      contents: write
     uses: ./.github/workflows/reusable-release.yml
     with:
       go-version: ${{ env.GO_VERSION }}

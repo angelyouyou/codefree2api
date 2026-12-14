@@ -14,6 +14,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}

@@ -13,6 +13,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
@@ -42,6 +43,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
@@ -68,6 +70,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
