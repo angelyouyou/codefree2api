@@ -111,7 +111,10 @@
     "deleted": "Record deleted",
     "detailTitle": "Response Details",
     "copyId": "Copy ID",
-    "copyJson": "Copy JSON"
+    "copyJson": "Copy JSON",
+    "statusCompleted": "Completed",
+    "statusFailed": "Failed",
+    "statusInProgress": "In Progress"
   },
   "playground": {
     "chatMode": "Chat Completions",

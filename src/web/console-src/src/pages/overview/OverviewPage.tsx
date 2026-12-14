@@ -27,7 +27,7 @@ import {
 import { useTheme } from '@/contexts/ThemeContext';
 import { ResponseDetailModal } from '@/pages/history/ResponseDetailModal';
 import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, ResponseItem } from '@/types/api';
-import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
+import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta, resolveResponseStatusMeta } from '@/utils/format';
 import { QuotaCard } from './QuotaCard';
 import { TrafficBarCard } from './TrafficBarCard';
 
@@ -119,7 +119,15 @@ function buildKpiItems(h: HealthzResponse | null, t: TFunction, isEn: boolean): 
 function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): ColumnsType<ResponseItem> {
   return [
     { title: t('common.index'), width: COLUMN_WIDTH_INDEX, align: 'center', render: (_v, _r, idx) => idx + 1 },
-    { title: t('common.status'), dataIndex: 'status', width: COLUMN_WIDTH_STATUS, render: (s: string) => <Tag color={s === 'completed' ? 'success' : 'error'}>{s}</Tag> },
+    {
+      title: t('common.status'),
+      dataIndex: 'status',
+      width: COLUMN_WIDTH_STATUS,
+      render: (s: string) => {
+        const meta = resolveResponseStatusMeta(s);
+        return <Tag color={meta.color}>{t(meta.labelKey)}</Tag>;
+      },
+    },
     { title: t('history.id'), dataIndex: 'id', ellipsis: true, render: (id: string) => <Typography.Text className="mono">{id}</Typography.Text> },
     { title: t('history.model'), dataIndex: 'model', ellipsis: true, render: (m: string) => <ModelBadge modelId={m} /> },
     {
@@ -158,7 +166,7 @@ function RecentRequestsCard({ recent, onSelect }: { recent: ResponseItem[]; onSe
 
 /** 渲染近 24 小时模型调用占比堆叠条。 */
 function UsageShareBar({ usage, total }: { usage: ModelUsageItem[]; total: number }) {
-  if (total <= 0) return null;
+  if (total <= 0 || usage.length <= 1) return null;
   return (
     <div style={{ display: 'flex', height: SHARE_BAR_HEIGHT, borderRadius: SHARE_BAR_HEIGHT, overflow: 'hidden', gap: 2, marginBottom: SPACING_XL }}>
       {usage.map((u, idx) => {
@@ -177,7 +185,6 @@ function UsageShareBar({ usage, total }: { usage: ModelUsageItem[]; total: numbe
 function ModelUsageCard({ usage }: { usage: ModelUsageItem[] }) {
   const { t } = useTranslation();
   const total = usage.reduce((acc, u) => acc + (u.count || 0), 0);
-  const maxUsage = Math.max(1, ...usage.map((u) => u.count || 0));
 
   return (
     <Card style={{ height: '100%' }} title={t('overview.usageTitle')} extra={<Typography.Text type="secondary">{t('overview.usageSub')}</Typography.Text>}>
@@ -188,6 +195,7 @@ function ModelUsageCard({ usage }: { usage: ModelUsageItem[] }) {
           <UsageShareBar usage={usage} total={total} />
           <Space orientation="vertical" style={{ width: '100%' }} size={SPACING_BASE}>
             {usage.map((u, idx) => {
+              const pct = total > 0 ? Math.round((u.count / total) * PERCENT_FULL) : 0;
               const share = total > 0 ? ((u.count / total) * PERCENT_FULL).toFixed(1) : '0.0';
               return (
                 <div key={u.model}>
@@ -198,7 +206,7 @@ function ModelUsageCard({ usage }: { usage: ModelUsageItem[] }) {
                     </Space>
                     <Typography.Text strong className="mono">{`${u.count} (${share}%)`}</Typography.Text>
                   </div>
-                  <Progress percent={Math.round((u.count / maxUsage) * PERCENT_FULL)} showInfo={false} size="small" strokeColor={SHARE_COLORS[idx % SHARE_COLORS.length]} />
+                  <Progress percent={pct} showInfo={false} size="small" strokeColor={SHARE_COLORS[idx % SHARE_COLORS.length]} />
                 </div>
               );
             })}

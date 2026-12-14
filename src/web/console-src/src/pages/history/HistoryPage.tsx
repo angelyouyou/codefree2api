@@ -21,13 +21,13 @@ import {
   TABLE_SCROLL_X_HISTORY,
 } from '@/constants';
 import type { ResponseItem } from '@/types/api';
-import { formatInt, formatLocalTime } from '@/utils/format';
+import { formatInt, formatLocalTime, resolveResponseStatusMeta } from '@/utils/format';
 import { ResponseDetailModal } from './ResponseDetailModal';
 
 /** 渲染响应状态彩色标签。 */
-function renderStatusTag(status: string) {
-  const color = status === 'completed' ? 'success' : status === 'failed' ? 'error' : 'processing';
-  return <Tag color={color}>{status}</Tag>;
+function renderStatusTag(status: string, t: (k: string) => string) {
+  const meta = resolveResponseStatusMeta(status);
+  return <Tag color={meta.color}>{t(meta.labelKey)}</Tag>;
 }
 
 /** 构造响应历史表格列定义。 */
@@ -45,7 +45,7 @@ function buildColumns(t: (k: string) => string, onInspect: (id: string) => void,
       ),
     },
     { title: t('history.model'), dataIndex: 'model', ellipsis: true, render: (m: string) => <ModelBadge modelId={m} className="mono" /> },
-    { title: t('common.status'), dataIndex: 'status', width: COLUMN_WIDTH_STATUS, render: renderStatusTag },
+    { title: t('common.status'), dataIndex: 'status', width: COLUMN_WIDTH_STATUS, render: (s: string) => renderStatusTag(s, t) },
     { title: t('history.tokens'), dataIndex: 'total_tokens', width: COLUMN_WIDTH_TOKENS, align: 'right', render: (v?: number) => <span className="mono">{formatInt(v)}</span> },
     { title: t('common.time'), dataIndex: 'created_at', width: COLUMN_WIDTH_TIME, render: (v?: string) => <span className="mono">{formatLocalTime(v)}</span> },
     {

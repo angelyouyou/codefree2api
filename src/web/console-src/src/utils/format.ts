@@ -39,6 +39,16 @@ export function resolveAuthModeLabelKey(mode?: string | null): string {
   return AUTH_MODE_KEYS[(mode ?? '').toLowerCase()] ?? 'auth.modeAuto';
 }
 
+const RESPONSE_STATUS_META: Record<string, { labelKey: string; color: string }> = {
+  completed: { labelKey: 'history.statusCompleted', color: 'success' },
+  failed: { labelKey: 'history.statusFailed', color: 'error' },
+};
+
+/** 解析响应记录状态对应的 i18n 文案键与标签颜色。 */
+export function resolveResponseStatusMeta(status?: string | null) {
+  return RESPONSE_STATUS_META[(status ?? '').toLowerCase()] ?? { labelKey: 'history.statusInProgress', color: 'processing' };
+}
+
 /** 千分位格式化整数，缺省返回占位符。 */
 export function formatInt(value?: number | null): string {
   if (typeof value !== 'number' || Number.isNaN(value)) return '—';

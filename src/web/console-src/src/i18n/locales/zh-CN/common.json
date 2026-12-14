@@ -111,7 +111,10 @@
     "deleted": "记录已删除",
     "detailTitle": "响应详情",
     "copyId": "复制 ID",
-    "copyJson": "复制 JSON"
+    "copyJson": "复制 JSON",
+    "statusCompleted": "已完成",
+    "statusFailed": "失败",
+    "statusInProgress": "进行中"
   },
   "playground": {
     "chatMode": "对话补全",
