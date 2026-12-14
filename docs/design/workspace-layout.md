@@ -35,6 +35,7 @@
 codefree2api/
 ├── README.md                       # 首页：文档索引、快速开始、制品矩阵摘要
 ├── LICENSE                         # 未定（默认保留所有权利）
+├── VERSION                         # 全局唯一默认版本号源文件（SSOT；无 v* tag 时由各脚本读取）
 ├── Makefile                        # 构建总入口（在根目录执行，内部 cd src）
 ├── go.work                         # go workspace：只有 use ./src（ADR-0006）
 ├── go.work.sum                     # workspace 校验和（入库；否则每台机器各生成一份）

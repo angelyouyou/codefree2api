@@ -105,7 +105,7 @@ func main() {
 	}
 	icoPath := flag.String("ico", filepath.Join(root, "..", "packaging", "icons", "app.ico"), "源 .ico 路径")
 	outDir := flag.String("out", filepath.Join(root, "cmd", "server"), ".syso 输出目录")
-	ver := flag.String("version", defaultWinVersion, "写入 PE RT_VERSION 的版本号（默认 1.9.0.0）")
+	ver := flag.String("version", resolveDefaultVersion(root), "写入 PE RT_VERSION 与清单的版本号（默认读取仓库根目录 VERSION）")
 	check := flag.Bool("check", false, "只校验已提交的 .syso 与重新生成的结果是否一致")
 	flag.Parse()
 
@@ -339,7 +339,7 @@ func resourceBlobs(images []iconImage, ver string) [][]byte {
 	for _, im := range images {
 		blobs = append(blobs, im.data)
 	}
-	return append(blobs, buildGroupIconDir(images), buildVersionInfo(ver), appManifestXML)
+	return append(blobs, buildGroupIconDir(images), buildVersionInfo(ver), buildManifestXML(ver))
 }
 
 // writeResourceTree 写根目录、四个类型目录与每个名字目录。

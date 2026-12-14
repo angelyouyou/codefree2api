@@ -519,6 +519,7 @@ make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 | `make coverage` | 128 条 TC 逐条归属与真跑，写 `docs/reports/coverage.md` |
 | `make trace-check` | 需求追踪矩阵守卫（TC 双向闭合、编号格式、章节号连续） |
 | `python3 scripts/gates/check-layout.py` | 目录布局守卫（必备/禁用路径、dist 四个制品目录） |
+| `python3 scripts/gates/check-version-ssot.py` | 版本号 SSOT 守卫（根目录 `VERSION` 与构建/打包/`winres` 一致） |
 | `make diff-test REF=/path/to/original` | 与原版逐字段比对（需要原版可执行文件） |
 | `npm --prefix src/web/console-src run ...` | 前端专项门禁：`check:i18n`（双语对齐）、`typecheck`、`lint`、`lint:deps`（禁止 `..` 与循环依赖）、`check:comments`、`check:dup`、`test:coverage`（单文件语句/分支 ≥ 90%）、`audit` |
 
@@ -553,6 +554,7 @@ flowchart LR
 ```
 codefree2api/
 ├── README.md            # 本文件
+├── VERSION              # 全局唯一默认版本号源文件（SSOT；无 v* tag 时由各脚本读取）
 ├── Makefile             # 构建总入口（在根目录执行，内部 cd src）
 ├── go.work              # go workspace：只有 use ./src
 ├── docs/                # 文档区（见附录 A）

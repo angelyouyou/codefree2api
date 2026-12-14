@@ -646,7 +646,7 @@ def platform_notes():
 
 def main():
     parser = argparse.ArgumentParser(description="一键构建与测试（Windows / macOS）")
-    parser.add_argument("--version", default="dev", help="写入制品的版本号（默认 dev）")
+    parser.add_argument("--version", default=layout.default_version(), help="写入制品的版本号（默认读取根目录 VERSION）")
     parser.add_argument("--go", help="go 可执行文件路径（默认 PATH 里的 go）")
     parser.add_argument("--quick", action="store_true", help="只跑静态检查与单测")
     parser.add_argument("--race", action="store_true", help="单测加 -race（需要 cgo 与 C 编译器）")

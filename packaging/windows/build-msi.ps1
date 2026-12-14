@@ -1,7 +1,7 @@
 ﻿# build-msi.ps1 -- 使用 WiX Toolset (wix.exe) 构建 Windows 原生 .msi 安装包。
 [CmdletBinding()]
 param(
-    [string]$Version = "dev",
+    [string]$Version = "",
     [ValidateSet("amd64", "arm64")]
     [string]$Arch = "amd64",
     [string]$OutDir = "dist/release",
@@ -47,6 +47,9 @@ function Find-WixExe([string]$Hint) {
 }
 
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Version) {
+    $Version = (Get-Content (Join-Path $Root "VERSION") -Raw -Encoding UTF8).Trim()
+}
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Root $OutDir }
 if (-not $SourceDir) {
     $SourceDir = Join-Path $Root "dist\staging\win-package-$Arch"

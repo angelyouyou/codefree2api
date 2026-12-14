@@ -17,7 +17,7 @@
 #   -SkipBuild 复用已构建的 dist 产物（调试打包流程时用）
 [CmdletBinding()]
 param(
-    [string]$Version = "dev",
+    [string]$Version = "",
     [string]$OutDir = "dist/release",
     [string]$Go = "",
     [ValidateSet("amd64", "arm64")]
@@ -40,6 +40,9 @@ function Write-Step([string]$Message) {
 
 # 仓库根：本脚本位于 packaging/windows/ 下，向上两级。
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Version) {
+    $Version = (Get-Content (Join-Path $Root "VERSION") -Raw -Encoding UTF8).Trim()
+}
 $SrcDir = Join-Path $Root "src"
 $DistDir = Join-Path $Root "dist"
 # 安装/卸载脚本与配置样例属于"在用户机器上执行的东西"，住在 deploy/windows/；

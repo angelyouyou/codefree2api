@@ -48,6 +48,9 @@ jobs:
         run: |
           python scripts/gates/check-layout.py --self-test
           python scripts/gates/check-layout.py
+      - name: 版本号 SSOT 守卫（根目录 VERSION 与各脚本/winres 一致）
+        shell: bash
+        run: python scripts/gates/check-version-ssot.py
       - name: 注释规范（R1~R4 四条硬规则，含负向用例）
         shell: bash
         run: cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1

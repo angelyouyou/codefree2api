@@ -4,7 +4,7 @@
 
 SHELL := /bin/bash
 ARCH ?= amd64
-VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || echo 0.0.1.1)
+VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || tr -d ' \t\r\n' < VERSION)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME)
 GOFLAGS := -trimpath
@@ -163,6 +163,7 @@ lint:
 	@bash scripts/gates/check-encoding.sh
 	@$(MAKE) --no-print-directory trace-check
 	@python3 scripts/gates/check-layout.py
+	@python3 scripts/gates/check-version-ssot.py
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
 	@python3 scripts/gates/check-complexity.py --top 10

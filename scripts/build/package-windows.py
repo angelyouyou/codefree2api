@@ -174,7 +174,7 @@ def pack(stage, arch, version, out_dir):
 
 def main():
     ap = argparse.ArgumentParser(description="Windows 桌面包（zip），本机无 PowerShell 时的等价实现")
-    ap.add_argument("--version", default="dev")
+    ap.add_argument("--version", default=layout.default_version())
     ap.add_argument("--arch", default="amd64", choices=["amd64", "arm64", "all"])
     ap.add_argument("--out", default=layout.OUT, help="输出目录（默认 dist/release）")
     ap.add_argument("--go", default="go", help="go 可执行文件（默认取 PATH）")

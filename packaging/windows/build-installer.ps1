@@ -14,14 +14,14 @@
 #   4) 回读 setup.exe：存在、MZ 头、文件版本信息里有产品名、算 sha256 写 .sha256。
 #
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 1.9.0
-#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 1.9.0 `
+#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 0.0.1.1
+#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 0.0.1.1 `
 #       -InnoSetupDir "C:\Program Files\Inno Setup 7"
 #
 # 编译产物：dist/release/codefree2api-<ver>-windows-<arch>-desktop-setup.exe
 [CmdletBinding()]
 param(
-    [string]$Version = "dev",
+    [string]$Version = "",
     [ValidateSet("amd64", "arm64")]
     [string]$Arch = "amd64",
     [string]$OutDir = "dist/release",
@@ -45,6 +45,9 @@ function Write-Step([string]$Message) {
 
 # 仓库根：本脚本位于 packaging/windows/ 下，向上两级。
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Version) {
+    $Version = (Get-Content (Join-Path $Root "VERSION") -Raw -Encoding UTF8).Trim()
+}
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Root $OutDir }
 if (-not $SourceDir) {
     $SourceDir = Join-Path $Root "dist\staging\win-package-$Arch"

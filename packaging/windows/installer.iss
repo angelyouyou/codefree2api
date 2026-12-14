@@ -9,7 +9,7 @@
 ;   * 开机自启是可选任务，走程序自己的 -apply-autostart（逻辑只有一份）。
 ;
 ; 编译（版本号、源目录、输出目录都由 /D 传入，脚本本身不写死）：
-;   ISCC.exe /Qp /DAppVersion=1.9.0 /DArch=amd64 \
+;   ISCC.exe /Qp /DAppVersion=0.0.1.1 /DArch=amd64 \
 ;     /DSourceDir=<仓库>\dist\staging\win-package-amd64 /DOutputDir=<仓库>\dist\release \
 ;     packaging\windows\installer.iss
 ;
@@ -17,7 +17,7 @@
 ; 没填，用 PowerShell 读出是 0.0.0.0；CI 另外用 SHA-256 钉死 7.1.1 的官方安装器）。
 
 #ifndef AppVersion
-  #define AppVersion "dev"
+  #define AppVersion "0.0.1.1"
 #endif
 #ifndef Arch
   #define Arch "amd64"

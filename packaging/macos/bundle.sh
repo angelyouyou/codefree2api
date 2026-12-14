@@ -28,7 +28,7 @@
 #   bash packaging/macos/bundle.sh --dry-run            # 只打印将要执行的步骤（任意平台可跑）
 set -euo pipefail
 
-VERSION="dev"
+VERSION=""
 OUT="dist/release"
 STAGE="dist/staging/macos"
 ARCH=""
@@ -41,7 +41,7 @@ usage() {
     cat <<'USAGE'
 用法：bash packaging/macos/bundle.sh [选项]
 
-  --version <v>    版本号（默认 dev；写入 Info.plist 与文件名）
+  --version <v>    版本号（默认读取根目录 VERSION；写入 Info.plist 与文件名）
   --out <dir>      可交付件目录（默认 dist/release；DMG 落这里）
   --stage <dir>    中间装配目录（默认 dist/staging/macos；未签名的 .app 落这里，不进交付目录）
   --arch <a>       覆盖 DMG 文件名里的架构标签（默认本机 go env GOARCH）
@@ -71,6 +71,9 @@ while [ $# -gt 0 ]; do
 done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [ -z "$VERSION" ]; then
+    VERSION="$(tr -d ' \t\r\n' < "$ROOT/VERSION")"
+fi
 APP_NAME="CodeFree 2API.app"
 
 # 目录参数归一化为「相对 ROOT 的前缀」：本脚本内部一律用 "$ROOT/$VAR/..." 拼路径。

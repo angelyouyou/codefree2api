@@ -78,6 +78,18 @@ def migration_dir():
     return os.path.join(STAGE, "migration")
 
 
+VERSION_FILE = os.path.join(ROOT, "VERSION")
+
+
+def default_version():
+    """从仓库根目录 VERSION 文件读取默认版本号（SSOT）。"""
+    with open(VERSION_FILE, encoding="utf-8") as f:
+        ver = f.read().strip()
+    if not ver:
+        raise ValueError(f"VERSION 文件为空: {VERSION_FILE}")
+    return ver
+
+
 def release_dir():
     """可交付件目录：dist/release。"""
     return OUT

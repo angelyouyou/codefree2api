@@ -2,7 +2,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -18,6 +22,25 @@ const (
 	vsFileOSNTWin32     = 0x00040004
 	vsFileTypeApp       = 0x00000001
 )
+
+// resolveDefaultVersion 优先从仓库根目录 VERSION 读取版本号，找不到时回退到 defaultWinVersion。
+func resolveDefaultVersion(moduleRootDir string) string {
+	raw, err := os.ReadFile(filepath.Join(moduleRootDir, "..", "VERSION"))
+	if err != nil {
+		return defaultWinVersion
+	}
+	if ver := strings.TrimSpace(strings.TrimPrefix(string(raw), "v")); ver != "" {
+		return ver
+	}
+	return defaultWinVersion
+}
+
+// buildManifestXML 把清单里的 assemblyIdentity 版本号同步为指定版本（4 段数字）。
+func buildManifestXML(ver string) []byte {
+	q := parseVersionQuad(strings.TrimSpace(strings.TrimPrefix(ver, "v")))
+	target := fmt.Sprintf(`version="%d.%d.%d.%d"`, q[0], q[1], q[2], q[3])
+	return bytes.Replace(appManifestXML, []byte(`version="0.0.1.1"`), []byte(target), 1)
+}
 
 // buildVersionInfo 生成完整的 VS_VERSIONINFO 二进制块（含 VS_FIXEDFILEINFO、StringFileInfo 与 VarFileInfo）。
 func buildVersionInfo(ver string) []byte {
