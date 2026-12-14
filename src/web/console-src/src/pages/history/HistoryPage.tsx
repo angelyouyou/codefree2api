@@ -37,14 +37,25 @@ function buildColumns(t: (k: string) => string, onInspect: (id: string) => void,
     {
       title: t('history.id'),
       dataIndex: 'id',
-      ellipsis: true,
+      ellipsis: { showTitle: false },
       render: (id: string) => (
         <Tooltip title={id}>
           <Typography.Text className="mono" copyable={{ text: id }}>{id}</Typography.Text>
         </Tooltip>
       ),
     },
-    { title: t('history.model'), dataIndex: 'model', ellipsis: true, render: (m: string) => <ModelBadge modelId={m} className="mono" /> },
+    {
+      title: t('history.model'),
+      dataIndex: 'model',
+      ellipsis: { showTitle: false },
+      render: (m: string) => (
+        <Tooltip title={m}>
+          <span style={{ display: 'inline-flex', maxWidth: '100%' }}>
+            <ModelBadge modelId={m} className="mono" />
+          </span>
+        </Tooltip>
+      ),
+    },
     { title: t('common.status'), dataIndex: 'status', width: COLUMN_WIDTH_STATUS, render: (s: string) => renderStatusTag(s, t) },
     { title: t('history.tokens'), dataIndex: 'total_tokens', width: COLUMN_WIDTH_TOKENS, align: 'right', render: (v?: number) => <span className="mono">{formatInt(v)}</span> },
     { title: t('common.time'), dataIndex: 'created_at', width: COLUMN_WIDTH_TIME, render: (v?: string) => <span className="mono">{formatLocalTime(v)}</span> },

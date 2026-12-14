@@ -52,7 +52,7 @@ export function ModelBadge({ modelId, className }: { modelId: string; className?
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}>
       <ModelVendorIcon modelId={modelId} />
-      <span className={className} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span className={className} title={modelId} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {modelId}
       </span>
     </span>
