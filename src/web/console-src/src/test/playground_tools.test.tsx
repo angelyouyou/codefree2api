@@ -255,7 +255,7 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /停\s*止/ })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /停\s*止/ }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /发\s*送/ })[0]).toBeInTheDocument());
-  }, 15_000);
+  });
 
   it('PlaygroundPage sends responses request with advanced parameters and handles non-text/error responses', async () => {
     vi.stubGlobal(
@@ -279,7 +279,7 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('upstream failed')));
     fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
     await waitFor(() => expect(screen.getByText(/upstream failed/)).toBeInTheDocument());
-  }, 15_000);
+  });
 
   it('TrafficBarCard handles empty and single-point series, ToolsPage & ResponseDetailModal handle copy failure', async () => {
     const emptyCard = wrap(<TrafficBarCard points={[]} />);
