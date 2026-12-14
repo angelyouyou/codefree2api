@@ -6,7 +6,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Progress, Row, Space, Tag, Typography } from 'antd';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, QUOTA_ERR_PCT, QUOTA_WARN_PCT, SPACING_LG, SPACING_SM } from '@/constants';
+import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, QUOTA_ERR_PCT, QUOTA_WARN_PCT, SPACING_LG, SPACING_MD, SPACING_SM } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { QuotaResponse, QuotaSnapshot, QuotaWindow } from '@/types/api';
 import { formatLocalTime, formatQuotaTokens } from '@/utils/format';
@@ -83,7 +83,7 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
   return (
     <Card
       style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' } }}
+      styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' } }}
       title={<div><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
       extra={
         <Space size={SPACING_SM} wrap>
@@ -101,7 +101,7 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
             <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} isEn={isEn} /></Col>
             <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} isEn={isEn} /></Col>
           </Row>
-          <Typography.Text type="secondary" style={{ display: 'block', marginTop: SPACING_LG, fontSize: FONT_SIZE_SM }}>
+          <Typography.Text type="secondary" style={{ display: 'block', marginTop: SPACING_MD, fontSize: FONT_SIZE_SM }}>
             {t('overview.quotaNote', { schedule: `${schedule} (${tz})`, time: formatLocalTime(q.fetched_at) })}
           </Typography.Text>
         </>

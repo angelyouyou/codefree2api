@@ -35,8 +35,6 @@ interface KpiItem {
 
 const GUTTER_LG: [number, number] = [SPACING_XL, SPACING_XL];
 const KPI_SPAN = { xs: 24, sm: 12, xl: 6 };
-const SPLIT_LEFT = { xs: 24, lg: 14 };
-const SPLIT_RIGHT = { xs: 24, lg: 10 };
 const HALF_LG = { xs: 24, lg: 12 };
 const ICON_BOX_SIZE = 28;
 
@@ -151,8 +149,8 @@ export function OverviewPage({ healthz }: { healthz: HealthzResponse | null }) {
     <div data-testid="overview-page">
       <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, t, isEn).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
-        <Col {...SPLIT_LEFT}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} /></Col>
-        <Col {...SPLIT_RIGHT}><TrafficBarCard points={traffic} /></Col>
+        <Col {...HALF_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} /></Col>
+        <Col {...HALF_LG}><TrafficBarCard points={traffic} /></Col>
       </Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
         <Col {...HALF_LG}><RecentRequestsCard recent={recent} onSelect={setDetailId} /></Col>

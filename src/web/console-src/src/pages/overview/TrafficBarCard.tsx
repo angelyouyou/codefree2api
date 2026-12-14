@@ -75,7 +75,7 @@ function ChartSvg({ points, maxCount, t }: { points: RequestHistoryPoint[]; maxC
       role="img"
       aria-label={t('overview.trafficTitle')}
       viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-      style={{ width: '100%', height: 136, display: 'block' }}
+      style={{ width: '100%', height: 112, display: 'block' }}
       preserveAspectRatio="none"
     >
       <defs>
