@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/sync-version.mjs",
     "build": "tsc -b && vite build",
     "gen:api": "orval",
     "preview": "vite preview",

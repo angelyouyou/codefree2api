@@ -65,6 +65,8 @@ def check_version_ssot(errors):
     pkg = json.loads(read_text("src/web/console-src/package.json"))
     if pkg.get("version") != semver3:
         errors.append(f"src/web/console-src/package.json version={pkg.get('version')!r}，应为 {semver3!r}")
+    if "sync-version.mjs" not in pkg.get("scripts", {}).get("prebuild", ""):
+        errors.append("src/web/console-src/package.json 缺少 prebuild: sync-version.mjs")
 
     return version
 
