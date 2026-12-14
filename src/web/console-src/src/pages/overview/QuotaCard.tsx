@@ -50,15 +50,16 @@ function WindowPanel({ title, win, isEn }: { title: string; win?: QuotaWindow; i
   const w = win ?? {};
   const active = w.status === 'ACTIVE' || w.status === 'EXHAUSTED';
   const pct = Math.min(PERCENT_FULL, Math.max(0, Math.round(w.usage_percent ?? 0)));
+  const exhausted = w.status === 'EXHAUSTED' || (active && pct >= PERCENT_FULL);
   const hint = active ? t('overview.usedResetHint', { pct, reset: formatLocalTime(w.reset_at) }) : t('overview.notStartedHint');
 
   return (
     <div style={{ padding: '12px 16px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', alignItems: 'center', gap: SPACING_LG, height: '100%' }}>
-      <Progress type="circle" percent={pct} size={RING_SIZE} strokeWidth={RING_STROKE} strokeColor={getStrokeColor(pct)} />
+      <Progress type="circle" percent={pct} status="normal" format={(p) => `${p ?? 0}%`} size={RING_SIZE} strokeWidth={RING_STROKE} strokeColor={getStrokeColor(pct)} />
       <div style={{ minWidth: 0, flex: 1 }}>
         <Space size={SPACING_SM} wrap style={{ marginBottom: 4 }}>
           <Typography.Text strong>{title}</Typography.Text>
-          <Tag color={resolveWindowTagColor(active, pct)}>{active ? t('overview.counting') : t('overview.notStarted')}</Tag>
+          <Tag color={resolveWindowTagColor(active, pct)}>{exhausted ? t('overview.exhausted') : active ? t('overview.counting') : t('overview.notStarted')}</Tag>
         </Space>
         <div className="mono" style={{ fontWeight: 600, fontSize: '14px', color: 'var(--ui-text-primary)', marginBottom: 2 }}>
           {formatQuotaTokens(w.used, isEn)} / {formatQuotaTokens(w.limit, isEn)}

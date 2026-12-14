@@ -61,7 +61,7 @@ function StatCard({ title, value, badge, sub, icon }: KpiItem) {
         </Space>
         <Tag color={badge.color}>{badge.text}</Tag>
       </div>
-      <Typography.Title level={3} style={{ margin: '10px 0 4px' }} className="mono">{value}</Typography.Title>
+      <Typography.Title level={3} style={{ margin: '10px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{value}</Typography.Title>
       <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{sub}</Typography.Text>
     </Card>
   );

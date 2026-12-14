@@ -36,7 +36,7 @@ body {
 .mono {
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
-    monospace;
+    'PingFang SC', 'Microsoft YaHei', monospace;
   font-variant-numeric: tabular-nums;
 }
 
