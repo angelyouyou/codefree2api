@@ -117,6 +117,8 @@ type consoleHistoryItem struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// ParentResponseID 是链式追问的父响应 id，链首为空串。
 	ParentResponseID string `json:"parent_response_id"`
+	// TotalTokens 是该次响应的总 token 用量（从留档 ResponseJSON.usage 提取；缺失时不返回）。
+	TotalTokens *int `json:"total_tokens,omitempty"`
 }
 
 // consoleHistoryResponse 是 `GET /console/api/responses` 的响应体。
@@ -328,6 +330,7 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 			Status:           "completed",
 			CreatedAt:        row.CreatedAt.UTC(),
 			ParentResponseID: row.PreviousResponseID,
+			TotalTokens:      extractResponseTotalTokens(row.ResponseJSON),
 		}
 		if retention := s.opts.Config.ResponseRetention; retention > 0 {
 			item.ExpiresAt = row.CreatedAt.Add(retention).UTC()
@@ -335,6 +338,33 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, consoleHistoryResponse{Object: "list", Data: items, NextCursor: next})
+}
+
+// extractResponseTotalTokens 从留档响应 JSON 的 usage 字段中提取总 token 数。
+func extractResponseTotalTokens(raw string) *int {
+	if len(raw) == 0 {
+		return nil
+	}
+	var payload struct {
+		Usage *struct {
+			TotalTokens      int `json:"total_tokens"`
+			InputTokens      int `json:"input_tokens"`
+			OutputTokens     int `json:"output_tokens"`
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil || payload.Usage == nil {
+		return nil
+	}
+	total := payload.Usage.TotalTokens
+	if total <= 0 {
+		total = max(payload.Usage.InputTokens+payload.Usage.OutputTokens, payload.Usage.PromptTokens+payload.Usage.CompletionTokens)
+	}
+	if total <= 0 {
+		return nil
+	}
+	return &total
 }
 
 // handleConsoleModelUsage 处理 `GET /console/api/model-usage`。

@@ -82,7 +82,7 @@
     "exhausted": "Exhausted",
     "notStartedHint": "Not started yet",
     "usedResetHint": "Used {{pct}}% · Resets at {{reset}}",
-    "quotaNote": "Quota applies on workdays {{schedule}} · Updated at {{time}}",
+    "quotaNote": "Quota applies on workdays (Mon–Fri) {{schedule}} · Updated at {{time}}",
     "quotaTier": "Tier {{level}}",
     "quotaActiveTag": "Active",
     "quotaBypassedTag": "Off-hours · Unlimited",

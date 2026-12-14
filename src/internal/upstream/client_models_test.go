@@ -33,8 +33,8 @@ func TestParseClientModelsRealPayload(t *testing.T) {
 		{"DeepSeek-V4.1-Flash-1017-TokenPlan", "DeepSeek-V4.1-Flash-1017", "deepseek", 200000, 184000, 16000, true, true},
 		{"Qwen3.8-27B-TokenPlan", "Qwen3.8-27B（多模态）", "qwen", 200000, 184000, 16000, true, true},
 		// modelProvider 为空（只有 manufacturer=deepseek）：映射退化到 manufacturer 而不是丢掉供应商。
-		{"TeleXing4.0-29B-A4B", "TeleXing4.0-29B-A4B-Unlimited", "deepseek", 256000, 232000, 24000, false, false},
-		{"Xing4.1-Preview", "Xing4.1-Preview-Unlimited", "deepseek", 1048576, 917504, 131072, false, false},
+		{"TeleXing4.0-29B-A4B", "TeleXing4.0-29B-A4B-Unlimited", "deepseek", 256000, 232000, 24000, true, false},
+		{"Xing4.1-Preview", "Xing4.1-Preview-Unlimited", "deepseek", 1048576, 917504, 131072, true, false},
 	}
 	for i, w := range want {
 		assertRealPayloadModel(t, i, models[i], w)

@@ -82,7 +82,7 @@
     "exhausted": "已用尽",
     "notStartedHint": "尚未开始计时",
     "usedResetHint": "已用 {{pct}}% · 重置时间 {{reset}}",
-    "quotaNote": "额度仅在 {{schedule}} 的工作日生效 · 更新于 {{time}}",
+    "quotaNote": "额度仅在 {{schedule}} 的工作日（周一到周五）生效 · 更新于 {{time}}",
     "quotaTier": "等级 {{level}}",
     "quotaActiveTag": "限额生效中",
     "quotaBypassedTag": "非工作时段 · 不限额",

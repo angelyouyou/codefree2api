@@ -88,6 +88,7 @@ func openAPIHistorySchemas() map[string]any {
 		"ResponseItem": objSchema(map[string]any{
 			"id": strProp("string"), "model": strProp("string"), "status": strProp("string"),
 			"created_at": strProp("string"), "output_text": strProp("string"), "input_text": strProp("string"),
+			"total_tokens": strProp("integer"),
 		}, "id"),
 		"ResponsesListResponse": objSchema(map[string]any{
 			"data": map[string]any{"type": "array", "items": schemaRef("ResponseItem")},

@@ -160,9 +160,12 @@ func (e clientModelEntry) toDiscovered() (DiscoveredModel, bool) {
 		MaxInputTokens:  firstPositive(e.MaxTokens, e.MaxTotalTokens-e.MaxOutputTokens),
 		MaxOutputTokens: firstPositive(e.MaxOutputTokens),
 	}
-	// thinking 非 null 即视为"支持思维链"；switchable 只影响客户端能不能关它。
+	// thinking 非 null 即视为"支持思维链"；上游 LEGACY 模式下（如 TeleXing4.0-29B-A4B / Xing4.1-Preview）
+	// 省略 thinking 字段，按已知模型家族兜底标记为支持推理。
 	if e.Thinking != nil {
 		out.Reasoning = e.Thinking.Switchable || len(e.Thinking.Efforts) > 0
+	} else {
+		out.Reasoning = isKnownReasoningModel(id)
 	}
 	// 工具调用：实测 5 个模型带 tools 参数都回 200（DeepSeek/GLM/Qwen/Xing 直接返回 tool_calls，
 	// TeleXing 选择用文字回答但请求本身被接受），原版 `/v1/models` 对 5 个模型也都报 tools=true。
@@ -177,6 +180,11 @@ func (e clientModelEntry) toDiscovered() (DiscoveredModel, bool) {
 	// 多模态：modelType 是唯一判据（protocols 不区分文本/图片）。
 	out.Image = strings.EqualFold(strings.TrimSpace(e.ModelType), modelTypeMultimodal)
 	return out, true
+}
+
+// isKnownReasoningModel 兜底识别上游 E-03 未下发 thinking 字段但实测支持推理的模型家族。
+func isKnownReasoningModel(id string) bool {
+	return strings.HasPrefix(id, "TeleXing") || strings.HasPrefix(id, "Xing")
 }
 
 // providersPayload 覆盖 E-02 可能的几种包装。

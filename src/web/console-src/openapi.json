@@ -336,6 +336,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "total_tokens": {
+            "type": "integer"
           }
         },
         "required": [
