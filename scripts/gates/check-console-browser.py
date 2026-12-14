@@ -58,9 +58,9 @@ def find_browser():
             ]
     elif sys.platform == "darwin":
         candidates = [
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         ]
     else:
         for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"):
@@ -176,6 +176,8 @@ def dump_dom(browser, url, workdir):
         "--disable-extensions",
         "--no-first-run",
         "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
         "--user-data-dir=" + profile,
         "--virtual-time-budget=8000",
         "--dump-dom",

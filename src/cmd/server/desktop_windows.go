@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
@@ -668,8 +669,11 @@ func decodeConsole(raw []byte) string {
 	return string(utf16.Decode(buf))
 }
 
-// showDesktopStartupError 在无控制台的 Windows 桌面端弹窗提示致命启动错误。
+// showDesktopStartupError 在无控制台的 Windows 桌面端弹窗提示致命启动错误（测试环境下跳过阻塞弹窗）。
 func showDesktopStartupError(title, message string) {
+	if testing.Testing() {
+		return
+	}
 	const mbOKIconError = 0x00000000 | 0x00000010
 	tPtr, err1 := syscall.UTF16PtrFromString(title)
 	mPtr, err2 := syscall.UTF16PtrFromString(message)

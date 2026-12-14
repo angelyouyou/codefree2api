@@ -453,3 +453,59 @@ func TestRunMissingIcoAndZeroSize(t *testing.T) {
 		t.Fatalf("0 尺寸应描述为 256，实际 %q", got)
 	}
 }
+
+// TestResolveDefaultVersion 覆盖根目录 VERSION 读取与回退路径。
+func TestResolveDefaultVersion(t *testing.T) {
+	if root, err := moduleRoot(); err != nil || root == "" {
+		t.Fatalf("moduleRoot() 失败: root=%q err=%v", root, err)
+	}
+	tmpRepo := t.TempDir()
+	modDir := filepath.Join(tmpRepo, "src")
+	if err := os.MkdirAll(modDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveDefaultVersion(modDir); got != defaultWinVersion {
+		t.Fatalf("缺失 VERSION 应回退 %q，实际 %q", defaultWinVersion, got)
+	}
+	verPath := filepath.Join(tmpRepo, "VERSION")
+	if err := os.WriteFile(verPath, []byte("   \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveDefaultVersion(modDir); got != defaultWinVersion {
+		t.Fatalf("空 VERSION 应回退 %q，实际 %q", defaultWinVersion, got)
+	}
+	if err := os.WriteFile(verPath, []byte("v1.2.3.4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveDefaultVersion(modDir); got != "1.2.3.4" {
+		t.Fatalf("应去掉 v 前缀，实际 %q", got)
+	}
+}
+
+// TestLoadProductMetaAndManifest 覆盖 product.json 读取、回退与清单版本替换。
+func TestLoadProductMetaAndManifest(t *testing.T) {
+	tmpRepo := t.TempDir()
+	modDir := filepath.Join(tmpRepo, "src")
+	_ = os.MkdirAll(filepath.Join(tmpRepo, "packaging"), 0o755)
+	_ = os.MkdirAll(modDir, 0o755)
+
+	if got := loadProductMeta(modDir); got != defaultProductMeta() {
+		t.Fatalf("缺失 product.json 应返回默认值，实际 %+v", got)
+	}
+	prodPath := filepath.Join(tmpRepo, "packaging", "product.json")
+	_ = os.WriteFile(prodPath, []byte("{bad json"), 0o644)
+	if got := loadProductMeta(modDir); got != defaultProductMeta() {
+		t.Fatalf("损坏 product.json 应返回默认值，实际 %+v", got)
+	}
+	_ = os.WriteFile(prodPath, []byte(`{"display_name":"Custom App","product_id":"CustomApp","binary_name":"custom-bin","copyright_year":"2027"}`), 0o644)
+	gotMeta := loadProductMeta(modDir)
+	if gotMeta.DisplayName != "Custom App" || gotMeta.BinaryName != "custom-bin" || gotMeta.CopyrightYear != "2027" {
+		t.Fatalf("product.json 解析异常: %+v", gotMeta)
+	}
+	if len(buildVersionInfoWithMeta(" ", gotMeta)) == 0 || len(buildStringFileInfo("0.0.1.1")) == 0 {
+		t.Fatal("buildVersionInfoWithMeta/buildStringFileInfo 不应返回空切片")
+	}
+	if !bytes.Contains(buildManifestXML("v2.3.4"), []byte(`version="2.3.4.0"`)) {
+		t.Fatal("buildManifestXML 应把 3 段版本补齐为 4 段")
+	}
+}
