@@ -7,20 +7,22 @@ import type { ColumnsType } from 'antd/es/table';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ModelBadge } from '@/components/ModelVendorIcon';
-import { COLUMN_WIDTH_ACTION, COLUMN_WIDTH_INDEX, COLUMN_WIDTH_STATUS } from '@/constants';
 import type { ResponseItem } from '@/types/api';
 import { resolveResponseStatusMeta } from '@/utils/format';
 
-const COLUMN_WIDTH_RESP_ID = 200;
+const WIDTH_INDEX = 48;
+const WIDTH_STATUS = 76;
+const WIDTH_RESP_ID = 184;
+const WIDTH_ACTION = 68;
 
 /** 构造最近请求表格列定义。 */
 function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): ColumnsType<ResponseItem> {
   return [
-    { title: t('common.index'), width: COLUMN_WIDTH_INDEX, align: 'center', render: (_v, _r, idx) => idx + 1 },
+    { title: t('common.index'), width: WIDTH_INDEX, align: 'center', render: (_v, _r, idx) => idx + 1 },
     {
       title: t('common.status'),
       dataIndex: 'status',
-      width: COLUMN_WIDTH_STATUS,
+      width: WIDTH_STATUS,
       render: (s: string) => {
         const meta = resolveResponseStatusMeta(s);
         return <Tag color={meta.color}>{t(meta.labelKey)}</Tag>;
@@ -29,7 +31,7 @@ function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): Colum
     {
       title: t('history.id'),
       dataIndex: 'id',
-      width: COLUMN_WIDTH_RESP_ID,
+      width: WIDTH_RESP_ID,
       ellipsis: { showTitle: false },
       render: (id: string) => <Tooltip title={id}><Typography.Text className="mono">{id}</Typography.Text></Tooltip>,
     },
@@ -37,11 +39,11 @@ function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): Colum
       title: t('history.model'),
       dataIndex: 'model',
       ellipsis: { showTitle: false },
-      render: (m: string) => <Tooltip title={m}><span style={{ display: 'inline-flex', maxWidth: '100%' }}><ModelBadge modelId={m} /></span></Tooltip>,
+      render: (m: string) => <Tooltip title={m}><span style={{ display: 'inline-flex', maxWidth: '100%', minWidth: 0 }}><ModelBadge modelId={m} /></span></Tooltip>,
     },
     {
       title: t('common.actions'),
-      width: COLUMN_WIDTH_ACTION,
+      width: WIDTH_ACTION,
       align: 'center',
       render: (_v, row) => (
         <Button size="small" type="link" icon={<EyeOutlined />} onClick={(e) => { e.stopPropagation(); onSelect(row.id); }}>
