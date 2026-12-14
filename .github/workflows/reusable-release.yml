@@ -1,0 +1,97 @@
+name: Reusable Cross-Platform Parity & Release
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        type: string
+        default: "1.26"
+
+jobs:
+  migration-mac-to-win:
+    name: 跨平台迁移（macOS 数据 → Windows 启动）
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: ${{ inputs.go-version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: migration-macos-latest
+          path: dist/staging/migration
+      - name: 解包 macOS 数据目录并在 Windows 上启动（含负向对照）
+        shell: bash
+        run: |
+          bin=$(python scripts/build/hostbin.py)
+          (cd src && go build -trimpath -o "$bin" ./cmd/server)
+          bash scripts/ci/run-migration-import.sh "dist/staging/migration/fixture-macos-latest.tar.gz" "$bin"
+
+  parity:
+    name: 双平台一致性对拍（IR-019）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/reports/parity
+          pattern: probe-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/reports/parity
+          pattern: coverage-windows
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/reports/parity
+          pattern: coverage-macos
+          merge-multiple: true
+      - name: 逐条对拍并出报告
+        shell: bash
+        run: python scripts/gates/check-platform-parity.py --dir dist/reports/parity --write docs/reports/platform-parity.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-parity
+          path: docs/reports/platform-parity.md
+          if-no-files-found: error
+
+  release:
+    name: 发布打包与 checksums
+    needs: [parity]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: ${{ inputs.go-version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows-latest
+          path: dist/staging/desktop-win
+      - name: 执行跨平台发布打包、合并 setup.exe 与 checksums
+        shell: bash
+        run: bash scripts/ci/release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: |
+            dist/release/codefree2api_*
+            dist/release/checksums.txt
+            dist/release/manifest.json
+          if-no-files-found: error
+      - name: 发布到 GitHub Releases（仅 v* 标签触发）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/release/codefree2api_*
+            dist/release/checksums.txt
+            dist/release/manifest.json

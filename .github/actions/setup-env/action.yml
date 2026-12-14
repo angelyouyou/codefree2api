@@ -1,0 +1,39 @@
+name: Setup Go, Python, Node, and Console Dist
+description: Checkout repo and configure Go, Python, optional Node, and optional console-dist artifact.
+
+inputs:
+  go-version:
+    description: Go version to install
+    required: false
+    default: "1.26"
+  with-node:
+    description: Whether to install Node.js 22
+    required: false
+    default: "false"
+  download-console:
+    description: Whether to download console-dist artifact
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: ${{ inputs.go-version }}
+        cache-dependency-path: src/go.sum
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.x"
+    - name: Setup Node.js
+      if: inputs.with-node == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - name: Download console-dist
+      if: inputs.download-console == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: console-dist
+        path: src/web/console/dist

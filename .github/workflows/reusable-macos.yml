@@ -1,0 +1,68 @@
+name: Reusable macOS Verification & Packaging
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        type: string
+        default: "1.26"
+
+jobs:
+  # 全流水线仅申请 1 台 macOS runner：在同一台 runner 上顺序执行所有 macOS 验证与打包，避免二次排队超时。
+  macos:
+    name: macOS 全量验证与桌面打包（单 runner）
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: ${{ inputs.go-version }}
+          with-node: "true"
+      - uses: actions/download-artifact@v4
+        with:
+          name: migration-windows-latest
+          path: dist/staging/migration
+      - name: Go 单测、覆盖率与静态检查
+        shell: bash
+        run: bash scripts/ci/go-verify.sh
+      - name: 四平台交叉编译、迁移导出、黑盒探测与长跑
+        shell: bash
+        run: bash scripts/ci/build-and-probe.sh macos-latest "ci-${{ github.sha }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migration-macos-latest
+          path: dist/staging/migration/fixture-macos-latest.tar.gz*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-macos-latest
+          path: dist/reports/parity/probe-*.json
+          if-no-files-found: error
+      - name: 控制台真实浏览器回归
+        shell: bash
+        run: bash scripts/ci/run-soft-gate.sh "这台 runner 上没有 Edge/Chrome/Chromium（退出码 3）" python scripts/gates/check-console-browser.py --go go
+      - name: 桌面端回退、AppKit 构建与自检
+        shell: bash
+        run: bash scripts/ci/desktop-verify.sh macos
+      - name: 打包（macOS .app + DMG）与布局校验
+        shell: bash
+        run: bash scripts/ci/package-macos.sh "ci-${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-latest
+          path: |
+            dist/release/*
+            dist/staging/desktop/**
+          if-no-files-found: error
+      - name: 全量覆盖校验并真跑（macOS 侧，供双平台对拍）
+        shell: bash
+        run: |
+          (cd src/web/console-src && npm ci --no-audit --no-fund)
+          python scripts/ops/coverage.py --run --json dist/reports/parity/coverage-macos.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-macos
+          path: dist/reports/parity/coverage-macos.json
+          if-no-files-found: error
+      - name: 跨平台迁移（Windows 数据 → macOS 启动与负向对照）
+        shell: bash
+        run: bash scripts/ci/run-migration-import.sh "dist/staging/migration/fixture-windows-latest.tar.gz"

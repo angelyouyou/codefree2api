@@ -1,0 +1,53 @@
+name: Reusable Guard & Frontend Preflight
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        type: string
+        default: "1.26"
+
+jobs:
+  guard:
+    name: 仓库守卫（编码 / 编号 / 注释 / SSOT）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: ${{ inputs.go-version }}
+          download-console: "false"
+      - name: 运行仓库静态与复杂度门禁
+        shell: bash
+        run: bash scripts/ci/guard.sh
+
+  platform-isolation:
+    name: 平台无关包边界检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: ${{ inputs.go-version }}
+          download-console: "false"
+      - name: internal 核心包不得依赖平台实现
+        run: python scripts/gates/check-package-boundary.py --go go
+
+  console:
+    name: 控制台前端质量门禁与构建（React + Ant Design 6）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: ${{ inputs.go-version }}
+          with-node: "true"
+          download-console: "false"
+      - name: 运行前端门禁与 Vite 构建
+        shell: bash
+        run: bash scripts/ci/console.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: console-dist
+          path: src/web/console/dist
+          if-no-files-found: error
