@@ -250,11 +250,11 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     );
     wrap(<PlaygroundPage />);
     fireEvent.click(screen.getByText('任务调用'));
-    fireEvent.click(screen.getAllByText('填充示例')[0]);
-    fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
-    await waitFor(() => expect(screen.getByRole('button', { name: /停\s*止/ })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /停\s*止/ }));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /发\s*送/ })[0]).toBeInTheDocument());
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(screen.getByText('停止')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('停止'));
+    await waitFor(() => expect(screen.getByText('发送')).toBeInTheDocument());
   });
 
   it('PlaygroundPage sends responses request with advanced parameters and handles non-text/error responses', async () => {
@@ -269,15 +269,15 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     );
     wrap(<PlaygroundPage />);
     fireEvent.click(screen.getByText('任务调用'));
-    fireEvent.click(screen.getAllByText('填充示例')[0]);
-    fireEvent.click(screen.getAllByText('高级参数')[0]);
-    await waitFor(() => expect(screen.getAllByRole('switch').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByRole('switch')[0]);
-    fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getByText('高级参数'));
+    await waitFor(() => expect(document.querySelector('[role="switch"]')).toBeTruthy());
+    fireEvent.click(document.querySelector('[role="switch"]') as HTMLElement);
+    fireEvent.click(screen.getByText('发送'));
     await waitFor(() => expect(screen.getByText(/json-fallback/)).toBeInTheDocument());
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('upstream failed')));
-    fireEvent.click(screen.getAllByRole('button', { name: /发\s*送/ })[0]);
+    fireEvent.click(screen.getByText('发送'));
     await waitFor(() => expect(screen.getByText(/upstream failed/)).toBeInTheDocument());
   });
 
