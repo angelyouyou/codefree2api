@@ -74,7 +74,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [ -z "$VERSION" ]; then
     VERSION="$(tr -d ' \t\r\n' < "$ROOT/VERSION")"
 fi
-APP_NAME="CodeFree 2API.app"
+DISPLAY_NAME="$(sed -n 's/.*"display_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/packaging/product.json")"
+APP_NAME="${DISPLAY_NAME}.app"
 
 # 目录参数归一化为「相对 ROOT 的前缀」：本脚本内部一律用 "$ROOT/$VAR/..." 拼路径。
 # 若调用方传绝对路径，直接拼会变成 "$ROOT//abs/path" 跑到错误位置（ci.py 第 20 步踩过）。

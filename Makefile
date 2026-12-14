@@ -6,6 +6,7 @@ SHELL := /bin/bash
 ARCH ?= amd64
 VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || tr -d ' \t\r\n' < VERSION)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+BIN_NAME := $(shell sed -n 's/.*"binary_name":[[:space:]]*"\([^"]*\)".*/\1/p' packaging/product.json)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME)
 GOFLAGS := -trimpath
 
@@ -47,19 +48,19 @@ src/web/console/dist/index.html: $(CONSOLE_SRCS)
 ## 本平台构建
 build: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/$(BIN_NAME)$(EXE) ./cmd/server
 
 ## 全平台 CLI（CGO=0，可在任意机器交叉编译）
 build-all: src/web/console/dist/index.html
-	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/codefree2api-server.exe ./cmd/server
-	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-arm64/codefree2api-server.exe ./cmd/server
-	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-arm64/codefree2api-server   ./cmd/server
-	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-amd64/codefree2api-server   ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/$(BIN_NAME).exe ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-arm64/$(BIN_NAME).exe ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-arm64/$(BIN_NAME)   ./cmd/server
+	cd src && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BIN)/darwin-amd64/$(BIN_NAME)   ./cmd/server
 
 ## macOS universal（仅 macOS）
 universal: build-all
-	lipo -create $(BIN)/darwin-arm64/codefree2api-server $(BIN)/darwin-amd64/codefree2api-server \
-	  -output $(BIN)/darwin-universal/codefree2api-server
+	lipo -create $(BIN)/darwin-arm64/$(BIN_NAME) $(BIN)/darwin-amd64/$(BIN_NAME) \
+	  -output $(BIN)/darwin-universal/$(BIN_NAME)
 
 ## macOS .app + DMG（真打包仅 macOS；其他平台用 DRY=1 检查脚本逻辑）
 ## 注意：macOS 菜单栏已实现（desktop_darwin.m / AppKit NSStatusItem，需 CGO_ENABLED=1）；

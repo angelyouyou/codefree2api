@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,15 +43,63 @@ func buildManifestXML(ver string) []byte {
 	return bytes.Replace(appManifestXML, []byte(`version="0.0.1.1"`), []byte(target), 1)
 }
 
+// productMeta 保存来自 packaging/product.json 的产品元数据，避免在源码中重复硬编码。
+type productMeta struct {
+	DisplayName   string `json:"display_name"`
+	ProductID     string `json:"product_id"`
+	BinaryName    string `json:"binary_name"`
+	CopyrightYear string `json:"copyright_year"`
+}
+
+func defaultProductMeta() productMeta {
+	return productMeta{
+		DisplayName:   "CodeFree 2API",
+		ProductID:     "CodeFree2API",
+		BinaryName:    "codefree2api-server",
+		CopyrightYear: "2026",
+	}
+}
+
+func loadProductMeta(moduleRootDir string) productMeta {
+	meta := defaultProductMeta()
+	raw, err := os.ReadFile(filepath.Join(moduleRootDir, "..", "packaging", "product.json"))
+	if err != nil {
+		return meta
+	}
+	var parsed productMeta
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return meta
+	}
+	if parsed.DisplayName != "" {
+		meta.DisplayName = parsed.DisplayName
+	}
+	if parsed.ProductID != "" {
+		meta.ProductID = parsed.ProductID
+	}
+	if parsed.BinaryName != "" {
+		meta.BinaryName = parsed.BinaryName
+	}
+	if parsed.CopyrightYear != "" {
+		meta.CopyrightYear = parsed.CopyrightYear
+	}
+	return meta
+}
+
+var activeProductMeta = defaultProductMeta()
+
 // buildVersionInfo 生成完整的 VS_VERSIONINFO 二进制块（含 VS_FIXEDFILEINFO、StringFileInfo 与 VarFileInfo）。
 func buildVersionInfo(ver string) []byte {
+	return buildVersionInfoWithMeta(ver, activeProductMeta)
+}
+
+func buildVersionInfoWithMeta(ver string, meta productMeta) []byte {
 	ver = strings.TrimSpace(strings.TrimPrefix(ver, "v"))
 	if ver == "" {
 		ver = defaultWinVersion
 	}
 	quad := parseVersionQuad(ver)
 	fixed := buildFixedFileInfo(quad)
-	strInfo := buildStringFileInfo(ver)
+	strInfo := buildStringFileInfoWithMeta(ver, meta)
 	varInfo := buildVarFileInfo()
 	return encodeVersionNode("VS_VERSION_INFO", vsFixedFileInfoSize, 0, fixed, strInfo, varInfo)
 }
@@ -88,14 +137,19 @@ func buildFixedFileInfo(q [4]uint16) []byte {
 
 // buildStringFileInfo 构造 StringFileInfo → StringTable(000004B0) → 8 项标准版本属性。
 func buildStringFileInfo(ver string) []byte {
+	return buildStringFileInfoWithMeta(ver, defaultProductMeta())
+}
+
+func buildStringFileInfoWithMeta(ver string, meta productMeta) []byte {
+	exeName := meta.BinaryName + ".exe"
 	entries := [][2]string{
-		{"CompanyName", "CodeFree 2API"},
-		{"FileDescription", "CodeFree 2API Desktop Gateway"},
+		{"CompanyName", meta.DisplayName},
+		{"FileDescription", meta.DisplayName + " Desktop Gateway"},
 		{"FileVersion", ver},
-		{"InternalName", "codefree2api-server.exe"},
-		{"LegalCopyright", "Copyright (c) 2026 CodeFree 2API"},
-		{"OriginalFilename", "codefree2api-server.exe"},
-		{"ProductName", "CodeFree 2API"},
+		{"InternalName", exeName},
+		{"LegalCopyright", fmt.Sprintf("Copyright (c) %s %s", meta.CopyrightYear, meta.DisplayName)},
+		{"OriginalFilename", exeName},
+		{"ProductName", meta.DisplayName},
 		{"ProductVersion", ver},
 	}
 	children := make([][]byte, 0, len(entries))

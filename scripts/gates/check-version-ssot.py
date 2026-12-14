@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""版本号 SSOT 门禁：确保根目录 VERSION 为唯一版本数据源，各脚本与资源不偏离。"""
+"""版本号与产品元数据 SSOT 门禁：确保 VERSION 与 packaging/product.json 为唯一数据源。"""
+import json
 import os
 import re
 import sys
@@ -16,38 +17,31 @@ def read_text(rel_path):
         return f.read()
 
 
-def main():
-    errors = []
-
+def check_version_ssot(errors):
     if not os.path.exists(layout.VERSION_FILE):
-        print(f"错误：缺少根目录版本文件 {layout.VERSION_FILE}", file=sys.stderr)
-        return 1
+        errors.append(f"缺少根目录版本文件 {layout.VERSION_FILE}")
+        return ""
 
     version = layout.default_version()
     if not SEMVER_QUAD_RE.match(version):
         errors.append(f"VERSION 格式无效：{version!r}（期望 x.y.z 或 x.y.z.w）")
 
-    # 1) Makefile 不再硬编码回退字面量
     mk = read_text("Makefile")
     if "< VERSION" not in mk:
         errors.append("Makefile 未从根目录 VERSION 文件读取默认版本")
 
-    # 2) macOS bundle.sh 默认读取 VERSION
     bundle_sh = read_text("packaging/macos/bundle.sh")
     if 'VERSION="dev"' in bundle_sh or '"$ROOT/VERSION"' not in bundle_sh:
         errors.append("packaging/macos/bundle.sh 未从根目录 VERSION 读取默认版本")
 
-    # 3) Python 构建与 CI 脚本统一使用 layout.default_version()
     for rel in (
         "scripts/build/package-windows.py",
         "scripts/build/build-matrix.py",
         "scripts/ci.py",
     ):
-        text = read_text(rel)
-        if "layout.default_version()" not in text:
+        if "layout.default_version()" not in read_text(rel):
             errors.append(f"{rel} 未使用 layout.default_version() 作为默认版本")
 
-    # 4) Windows PowerShell 打包脚本默认读取 VERSION
     for rel in (
         "packaging/windows/package.ps1",
         "packaging/windows/build-installer.ps1",
@@ -57,26 +51,93 @@ def main():
         if '[string]$Version = ""' not in text or 'Join-Path $Root "VERSION"' not in text:
             errors.append(f"{rel} 未将默认 -Version 指向根目录 VERSION")
 
-    # 5) installer.iss 兜底值、winres 默认值与 app.manifest 须与 VERSION 一致
     iss = read_text("packaging/windows/installer.iss")
     if f'#define AppVersion "{version}"' not in iss:
         errors.append(f"packaging/windows/installer.iss 的 #define AppVersion 兜底值不是 {version}")
 
-    winres_ver = read_text("src/cmd/winres/version.go")
-    if f'defaultWinVersion = "{version}"' not in winres_ver:
+    if f'defaultWinVersion = "{version}"' not in read_text("src/cmd/winres/version.go"):
         errors.append(f"src/cmd/winres/version.go 的 defaultWinVersion 不是 {version}")
 
-    manifest = read_text("src/cmd/winres/app.manifest")
-    if f'version="{version}"' not in manifest:
+    if f'version="{version}"' not in read_text("src/cmd/winres/app.manifest"):
         errors.append(f"src/cmd/winres/app.manifest 的 assemblyIdentity version 不是 {version}")
 
+    semver3 = ".".join(version.split(".")[:3])
+    pkg = json.loads(read_text("src/web/console-src/package.json"))
+    if pkg.get("version") != semver3:
+        errors.append(f"src/web/console-src/package.json version={pkg.get('version')!r}，应为 {semver3!r}")
+
+    return version
+
+
+def check_product_ssot(errors):
+    if not os.path.exists(layout.PRODUCT_FILE):
+        errors.append(f"缺少产品元数据文件 {layout.PRODUCT_FILE}")
+        return None
+
+    meta = layout.product_meta()
+    for key in ("display_name", "product_id", "binary_name", "copyright_year", "license"):
+        if not str(meta.get(key, "")).strip():
+            errors.append(f"packaging/product.json 缺少字段：{key}")
+
+    display_name = meta["display_name"]
+    product_id = meta["product_id"]
+    binary_name = meta["binary_name"]
+    license_name = meta["license"]
+
+    if "product_meta()" not in read_text("scripts/layout.py"):
+        errors.append("scripts/layout.py 未使用 product_meta() 派生 binary_name")
+
+    if "packaging/product.json" not in read_text("Makefile"):
+        errors.append("Makefile 未从 packaging/product.json 读取 BIN_NAME")
+
+    if "packaging/product.json" not in read_text("packaging/macos/bundle.sh"):
+        errors.append("packaging/macos/bundle.sh 未从 packaging/product.json 读取 display_name")
+
+    if r"packaging\product.json" not in read_text("packaging/windows/package.ps1"):
+        errors.append("packaging/windows/package.ps1 未从 packaging/product.json 读取 binary_name")
+
+    iss = read_text("packaging/windows/installer.iss")
+    for expected in (f"AppName={display_name}", f"AppPublisher={product_id}", f"{binary_name}.exe"):
+        if expected not in iss:
+            errors.append(f"packaging/windows/installer.iss 缺少与 product.json 一致的声明：{expected}")
+
+    wxs = read_text("packaging/windows/installer.wxs")
+    for expected in (f'Name="{display_name}"', f'Manufacturer="{product_id}"', f"{binary_name}.exe"):
+        if expected not in wxs:
+            errors.append(f"packaging/windows/installer.wxs 缺少与 product.json 一致的声明：{expected}")
+
+    winres_ver = read_text("src/cmd/winres/version.go")
+    if "loadProductMeta" not in winres_ver or f'DisplayName:   "{display_name}"' not in winres_ver:
+        errors.append("src/cmd/winres/version.go 未接入 packaging/product.json")
+
+    for locale in ("zh-CN", "en-US"):
+        loc_text = read_text(f"src/web/console-src/src/i18n/locales/{locale}/common.json")
+        if display_name not in loc_text or f"{license_name} License" not in loc_text:
+            errors.append(f"前端 i18n ({locale}/common.json) 与 packaging/product.json 不一致")
+
+    if display_name not in read_text("src/cmd/server/desktop_windows.go"):
+        errors.append("src/cmd/server/desktop_windows.go 托盘文案未与 display_name 一致")
+
+    if display_name not in read_text("src/cmd/server/desktop_darwin.m"):
+        errors.append("src/cmd/server/desktop_darwin.m 菜单栏名称未与 display_name 一致")
+
+    return meta
+
+
+def main():
+    errors = []
+    version = check_version_ssot(errors)
+    meta = check_product_ssot(errors)
+
     if errors:
-        print("版本号 SSOT 门禁失败：", file=sys.stderr)
+        print("SSOT 门禁失败：", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print(f"✓ 版本号 SSOT 门禁通过（VERSION={version}，所有构建/打包/winres 入口一致）")
+    print(
+        f"✓ SSOT 门禁通过（VERSION={version}，product={meta['display_name']} / {meta['binary_name']}）"
+    )
     return 0
 
 

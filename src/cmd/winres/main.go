@@ -103,6 +103,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "失败：%v\n", err)
 		os.Exit(1)
 	}
+	activeProductMeta = loadProductMeta(root)
 	icoPath := flag.String("ico", filepath.Join(root, "..", "packaging", "icons", "app.ico"), "源 .ico 路径")
 	outDir := flag.String("out", filepath.Join(root, "cmd", "server"), ".syso 输出目录")
 	ver := flag.String("version", resolveDefaultVersion(root), "写入 PE RT_VERSION 与清单的版本号（默认读取仓库根目录 VERSION）")

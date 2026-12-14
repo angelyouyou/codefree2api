@@ -50,7 +50,8 @@ $DistDir = Join-Path $Root "dist"
 $DeployDir = Join-Path $Root "deploy\windows"
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Root $OutDir }
 $StageDir = Join-Path (Join-Path $DistDir "staging") "win-package-$Arch"
-$ExeName = "codefree2api-server.exe"
+$ProductMeta = Get-Content (Join-Path $Root "packaging\product.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$ExeName = "$($ProductMeta.binary_name).exe"
 # 名字里必须带 desktop：scripts/release/make-release.py 已经占用了
 # codefree2api_<ver>_windows_<arch>.zip 这个名字（CLI 归档）。两个脚本都往 dist/release 写，
 # 同名就会互相覆盖——而且是在"都成功"的情况下悄悄覆盖，最难查。

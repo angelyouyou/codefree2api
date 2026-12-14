@@ -15,6 +15,7 @@ bash / PowerShell 不能 import，它们的字面量由 `scripts/gates/check-lay
 布局说明见 docs/design/workspace-layout.md §2（唯一权威目录树）。
 """
 
+import json
 import os
 import platform
 import sys
@@ -60,7 +61,8 @@ def bin_dir(goos=None, goarch=None):
 
 def server_name(goos=None):
     """跨平台 CLI 二进制文件名（Windows 带 .exe）。"""
-    return "codefree2api-server" + (".exe" if (goos or host_os()) == "windows" else "")
+    bin_name = product_meta()["binary_name"]
+    return bin_name + (".exe" if (goos or host_os()) == "windows" else "")
 
 
 def host_bin():
@@ -79,6 +81,13 @@ def migration_dir():
 
 
 VERSION_FILE = os.path.join(ROOT, "VERSION")
+PRODUCT_FILE = os.path.join(ROOT, "packaging", "product.json")
+
+
+def product_meta():
+    """从 packaging/product.json 读取产品元数据（SSOT）。"""
+    with open(PRODUCT_FILE, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def default_version():

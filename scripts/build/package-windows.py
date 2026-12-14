@@ -40,7 +40,7 @@ import layout  # noqa: E402
 
 ROOT = pathlib.Path(layout.ROOT)
 PS1 = ROOT / "packaging/windows/package.ps1"
-EXE_NAME = "codefree2api-server.exe"
+EXE_NAME = layout.server_name("windows")
 REQUIRED = [EXE_NAME, "VERSION.txt", "快速开始.txt", "config.yaml.example"]
 # 固定时间戳：同一份源码打两次必须得到同一个 sha256，否则 checksums.txt 失去意义
 FIXED_TIME = (2000, 1, 1, 0, 0, 0)
