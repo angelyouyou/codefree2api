@@ -63,8 +63,8 @@ function buildColumns(t: (k: string) => string, onInspect: (id: string) => void,
       title: t('common.actions'),
       width: COLUMN_WIDTH_ACTION_WIDE,
       render: (_v, row) => (
-        <Space size={SPACING_XS} onClick={(e) => e.stopPropagation()}>
-          <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => onInspect(row.id)} />
+        <Space size={SPACING_XS}>
+          <Button size="small" type="text" icon={<EyeOutlined />} aria-label={t('common.detail')} onClick={() => onInspect(row.id)} />
           <Popconfirm title={t('history.deleteTip')} onConfirm={() => onDelete(row.id)} okText={t('common.delete')} cancelText={t('common.cancel')}>
             <Button size="small" type="text" danger icon={<DeleteOutlined />} />
           </Popconfirm>
@@ -128,7 +128,6 @@ export function HistoryPage() {
         loading={loading}
         dataSource={rows}
         columns={buildColumns(t, setDetailId, (id) => void handleDelete(id))}
-        onRow={(row) => ({ onClick: () => setDetailId(row.id), style: { cursor: 'pointer' } })}
         pagination={{ pageSize: HISTORY_TABLE_PAGE_SIZE, showSizeChanger: false }}
         scroll={{ x: TABLE_SCROLL_X_HISTORY }}
       />

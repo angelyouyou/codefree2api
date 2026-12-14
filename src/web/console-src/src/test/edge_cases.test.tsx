@@ -112,6 +112,8 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     wrap(<HistoryPage />);
     await waitFor(() => expect(screen.getByText('resp_row')).toBeInTheDocument());
     fireEvent.click(screen.getByText('resp_row'));
+    expect(screen.queryByText(/响应详情/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '详情' }));
     await waitFor(() => expect(screen.getByText(/响应详情/)).toBeInTheDocument());
   });
 });

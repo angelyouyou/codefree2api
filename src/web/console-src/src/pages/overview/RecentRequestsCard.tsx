@@ -46,7 +46,7 @@ function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): Colum
       width: WIDTH_ACTION,
       align: 'center',
       render: (_v, row) => (
-        <Button size="small" type="link" icon={<EyeOutlined />} onClick={(e) => { e.stopPropagation(); onSelect(row.id); }}>
+        <Button size="small" type="link" icon={<EyeOutlined />} onClick={() => onSelect(row.id)}>
           {t('common.detail')}
         </Button>
       ),
@@ -68,7 +68,6 @@ export function RecentRequestsCard({ recent, onSelect }: { recent: ResponseItem[
           pagination={false}
           dataSource={recent}
           columns={buildRecentColumns(t, onSelect)}
-          onRow={(row) => ({ onClick: () => onSelect(row.id), style: { cursor: 'pointer' } })}
         />
       )}
     </Card>
