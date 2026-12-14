@@ -208,7 +208,7 @@ jobs:
   # 否则说明这些断言根本没在判东西。
   migration-win-to-mac:
     name: 跨平台迁移（Windows 数据 → macOS 启动）
-    needs: build
+    needs: coverage-macos
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -334,8 +334,8 @@ jobs:
   coverage-macos:
     name: 测试用例覆盖（macOS 侧，供双平台对拍）
     runs-on: macos-latest
-    # 错峰放在 build 之后，避免与 build(macos) + desktop(macos) 同时抢占 3 个 macOS runner 导致排队超时取消
-    needs: [build]
+    # 串行错峰：同一时间只申请 1 台 macOS runner，避免平台队列超时取消
+    needs: [desktop]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -371,7 +371,7 @@ jobs:
   parity:
     name: 双平台一致性对拍（IR-019）
     runs-on: macos-latest
-    needs: [build, coverage, coverage-macos]
+    needs: [build, coverage, coverage-macos, migration-win-to-mac]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -407,7 +407,7 @@ jobs:
   release:
     name: 发布打包与 checksums
     runs-on: macos-latest
-    needs: [guard, build, desktop, console]
+    needs: [guard, build, desktop, console, parity]
     timeout-minutes: 25
     permissions:
       contents: write
@@ -517,7 +517,7 @@ jobs:
 
   desktop:
     name: 形态 B 桌面集成（${{ matrix.os }}）
-    needs: [guard, platform-isolation, console]
+    needs: [build]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
