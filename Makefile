@@ -32,11 +32,15 @@ gen-api:
 	cd src && go run ./cmd/openapi
 	npm --prefix src/web/console-src run gen:api
 
+CONSOLE_SRCS := $(shell find src/web/console-src/src src/web/console-src/index.html src/web/console-src/package.json src/web/console-src/package-lock.json src/web/console-src/vite.config.ts -type f 2>/dev/null)
+
 ## 前端控制台构建（React + Vite + Ant Design 6 -> src/web/console/dist）
+.PHONY: console-build
 console-build:
+	@if [ ! -d src/web/console-src/node_modules ]; then cd src/web/console-src && npm ci; fi
 	cd src/web/console-src && npm run build
 
-src/web/console/dist/index.html:
+src/web/console/dist/index.html: $(CONSOLE_SRCS)
 	@if [ ! -d src/web/console-src/node_modules ]; then cd src/web/console-src && npm ci; fi
 	cd src/web/console-src && npm run build
 
