@@ -9,7 +9,7 @@ on:
 
 jobs:
   guard:
-    name: 仓库守卫（编码 / 编号 / 注释 / SSOT）
+    name: 仓库守卫（编码·编号·注释·SSOT）
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -36,7 +36,7 @@ jobs:
         run: python scripts/gates/check-package-boundary.py --go go
 
   console:
-    name: 控制台前端质量门禁与构建（React + Ant Design 6）
+    name: 控制台前端门禁与构建
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
