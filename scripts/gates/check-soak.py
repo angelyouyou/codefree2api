@@ -283,9 +283,10 @@ class Daemon:
 
 
 def chat(base, model, index, stream=False):
-    """一次请求。stream=True 打 chat 面（验 SSE 通路），否则打 /v1/responses（写留档）。
+    """一次请求。stream=True 打 chat 面（验 SSE 通路），否则打 /v1/responses。
 
-    两条面都压，但只有 /v1/responses 会进 responses 表——判据 2 的行数只跟它比。
+    两条面都会写 responses 表：Responses API 存完整请求/响应，Chat 面存最终响应。
+    判据 2 因此比较两类成功数之和，而不是只看 /v1/responses。
     """
     if stream:
         path = "/v1/chat/completions"
@@ -439,10 +440,12 @@ def main():
             for item in failures[:5]:
                 print("   · %s" % item)
 
-        # —— 判据 2：行数与成功数一致（多了=重复写，少了=静默丢档）——
-        if rows_responses != ok:
-            failures.append("responses 行数 %s 与 /v1/responses 成功数 %d 不一致"
-                            "（多了=重复写，少了=静默丢档）" % (rows_responses, ok))
+        # —— 判据 2：行数与成功留档数一致（多了=重复写，少了=静默丢档）——
+        archived = ok + chat_ok
+        if rows_responses != archived:
+            failures.append("responses 行数 %s 与成功留档数 %d 不一致"
+                            "（/v1/responses %d + chat %d；多了=重复写，少了=静默丢档）"
+                            % (rows_responses, archived, ok, chat_ok))
         if rows_requests < sent:
             failures.append("requests 行数 %s 少于转发总数 %d（用量历史丢了）" % (rows_requests, sent))
         # 库体积上限：每个响应都很小（几十字节），体积应与行数线性。超了说明有重复写入

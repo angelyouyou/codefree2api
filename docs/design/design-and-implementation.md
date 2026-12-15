@@ -3777,18 +3777,19 @@ macOS 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewal
 | 判据 | 做法 | 不成立时的样子 |
 |---|---|---|
 | 稳定性 | 本地假上游 + 真网关，限速 40 req/s 持续 20 s（SSE 与非流各走一遍） | 出现任一非 200 / 读不到响应体 |
-| 库不失控 | 每 2 s 采 `responses` 行数、库字节、进程 RSS；体积上限 64 MB | 行数 ≠ 成功数（多=重复写，少=静默丢档）或体积斜率不对 |
+| 库不失控 | 每 2 s 采 `responses` 行数、库字节、进程 RSS；体积上限 64 MB | 行数 ≠ 成功留档数（多=重复写，少=静默丢档）或体积斜率不对 |
 | 过期会被删 | 重启并 `--response-retention 1s`，`responses` 归零而 `requests` 保留 | 行数不变（清理没跑）或 `requests` 也被删（删库而非清理） |
 
-本机实测（`--duration 20 --rps 40 --concurrency 8`）：**808 次请求全部成功**
-（`/v1/responses` 728 + SSE chat 80），p95 **59 ms**，库 **5.1 MB**，`responses` 728 行
-（与成功数严格相等），168h 重启后仍是 728 行，1s 重启后 0 行而 `requests` 保留 808 行。
+本机实测（`--duration 20 --rps 40 --concurrency 6`）：**806 次请求全部成功**
+（`/v1/responses` 726 + SSE chat 80），p95 **3 ms**，库 **4.9 MB**，`responses` 806 行
+（与两类成功数之和严格相等），168h 重启后仍是 806 行，1s 重启后 0 行而 `requests` 保留 806 行。
 
-头两次跑都判失败，暴露的都是**真问题**：
+早期调试中的失败暴露的都是**真问题**：
 
 1. 首跑打的是 `/v1/chat/completions`，20880 次成功后 `responses` 表 0 行——因为 chat 面
-   **不写留档**，写留档的是 `/v1/responses`（`previous_response_id` 语义需要它）。判据改成
-   「`responses` 行数 == `/v1/responses` 的成功数」后才有意义。
+   当时**不写留档**，写留档的是 `/v1/responses`（`previous_response_id` 语义需要它）。判据当时
+   只算 `/v1/responses` 的成功数；v2.16 起 chat 最终响应也写入 `responses` 表，判据已改为
+   「`responses` 行数 == `/v1/responses` 成功数 + chat 成功数」。
 2. 第二次仍然 0 行：`/v1/responses` 的留档只在 `store: true` 时写入（`responses.go` 里
    `if req.Store`）。请求体补上 `store: true`，540 次成功 → 540 行，一行不多一行不少。
 
