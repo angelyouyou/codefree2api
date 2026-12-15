@@ -23,9 +23,9 @@ func assertMenuIDs(t *testing.T, menu Menu) {
 	t.Helper()
 	wantIDs := []string{
 		ActionOpenConsole,
-		ActionPortSettings,
 		ActionOpenDataDir,
 		ActionOpenLog,
+		ActionPortSettings,
 		"", // 分隔线
 		IDStatus,
 		IDVersion,
@@ -54,14 +54,14 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 		t.Fatal("自启开启时该项应显示勾选")
 	}
 	// 菜单只写动作名：每条都拼一遍 URL 会把菜单撑长、也难扫；地址在控制台页可查。
-	if menu.Items[0].Label != "打开CodeFree 2API页面" {
+	if menu.Items[0].Label != "打开页面" {
 		t.Fatalf("控制台项文案应为动作名：%q", menu.Items[0].Label)
 	}
 	if strings.Contains(menu.Items[0].Label, "://") {
 		t.Fatalf("控制台项不应打印 URL：%q", menu.Items[0].Label)
 	}
 	assertMenuSymbols(t, menu)
-	if menu.Items[3].Disabled {
+	if menu.Items[2].Disabled {
 		t.Fatal("配了日志文件时「打开日志」应可点")
 	}
 }
@@ -94,10 +94,10 @@ func assertMenuSymbols(t *testing.T, menu Menu) {
 // 比"看得见但点不动"更糟。这一条同时锁住"置灰而不是隐藏"的选择。
 func TestBuildMenuLogItemDisabledWithoutPath_TC_WIN_01(t *testing.T) {
 	menu := BuildMenu("http://127.0.0.1:1/", "  ", "missing", false)
-	if !menu.Items[3].Disabled {
+	if !menu.Items[2].Disabled {
 		t.Fatal("没有日志文件时「打开日志」应置灰")
 	}
-	if menu.Items[3].ID != ActionOpenLog {
+	if menu.Items[2].ID != ActionOpenLog {
 		t.Fatalf("第 3 项应是打开日志，实际 %q", menu.Items[2].ID)
 	}
 }

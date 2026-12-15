@@ -226,7 +226,7 @@ CodeFree 2API（macOS，版本 ${VERSION}）
 2. 退出：在应用包内运行 Contents/MacOS/stop（或在终端 kill 对应进程）。
 3. 开机自启：运行 deploy/macos/install-autostart.sh（写入 ~/Library/LaunchAgents）。
 
-说明：真机出包的版本在菜单栏有一个图标，点开是「打开CodeFree 2API页面 / 打开数据目录 / 打开日志 /
+说明：真机出包的版本在菜单栏有一个图标，点开是「打开页面 / 打开数据目录 / 打开日志 / 系统设置… /
       授权状态 / 开机自动启动 / 退出」，平时不需要看这个文件。
       若你手上的是**离线组装的结构样本**（非 macOS 上 --no-sign 的产物，包内二进制
       CGO_ENABLED=0，不含 AppKit），则没有菜单栏，请按上面 1/2 的方式启动与退出。

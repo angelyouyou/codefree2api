@@ -1616,7 +1616,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 **哪个制品带托盘，必须分清（v1.26 踩过的坑）**：`dist/bin/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 制品，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/staging/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面端已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
 
 菜单内容（`internal/desktop.BuildMenu`，固定顺序）：
-`打开CodeFree 2API页面` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
+`打开页面` / `打开数据目录` / `打开日志` / `系统设置…` / `—` / `授权状态：<status>`（置灰） / `版本：<ver>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
 
 > **v1.34 补：菜单图标与文案**。用户反馈菜单里「打开控制台 (http://127.0.0.1:7864/console/)」把地址
 > 拼在标题上、且各项都没有图标。改法：① 菜单文案只留动作名——地址在控制台页与

@@ -47,7 +47,7 @@ func TestMenuFor_TC_MAC_01(t *testing.T) {
 	}
 	// 菜单只写动作名、不拼 URL（地址在控制台页可查）；这里锁住「是哪一项」与「没把地址拼进来」。
 	if menu.Items[0].ID != desktop.ActionOpenConsole {
-		t.Fatalf("首项应是打开 CodeFree 2API 页面，实际 %q", menu.Items[0].ID)
+		t.Fatalf("首项应是打开页面，实际 %q", menu.Items[0].ID)
 	}
 	if strings.Contains(menu.Items[0].Label, "://") {
 		t.Fatalf("首项不应打印控制台地址：%q", menu.Items[0].Label)

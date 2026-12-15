@@ -73,7 +73,7 @@ func FormatAuthStatus(authStatus string) string {
 
 // BuildMenu 按当前运行状态生成菜单。
 //
-// 顺序固定为：打开 CodeFree 2API 页面 → 系统设置… → 打开数据目录 → 打开日志 → 分隔线 → 授权状态（置灰）
+// 顺序固定为：打开页面 → 打开数据目录 → 打开日志 → 系统设置… → 分隔线 → 授权状态（置灰）
 // → 版本（置灰）→ 开机自启（可勾选）→ 分隔线 → 退出。
 func BuildMenu(consoleURL, logPath, authStatus string, autostart bool, version ...string) Menu {
 	status := FormatAuthStatus(authStatus)
@@ -84,10 +84,10 @@ func BuildMenu(consoleURL, logPath, authStatus string, autostart bool, version .
 	// consoleURL 仍保留在签名里：调用方不必为了"菜单不显示地址"而改装配代码，
 	// 将来若要做"复制地址"菜单项也能直接复用。
 	return Menu{Items: []Item{
-		{ID: ActionOpenConsole, Label: "打开CodeFree 2API页面", Symbol: "globe"},
-		{ID: ActionPortSettings, Label: "系统设置…", Symbol: "gearshape"},
+		{ID: ActionOpenConsole, Label: "打开页面", Symbol: "globe"},
 		{ID: ActionOpenDataDir, Label: "打开数据目录", Symbol: "folder"},
 		{ID: ActionOpenLog, Label: "打开日志", Symbol: "doc.text", Disabled: strings.TrimSpace(logPath) == ""},
+		{ID: ActionPortSettings, Label: "系统设置…", Symbol: "gearshape"},
 		{Separator: true},
 		{ID: IDStatus, Label: "授权状态：" + status, Symbol: "person.crop.circle", Disabled: true},
 		{ID: IDVersion, Label: "版本：" + ver, Symbol: "info.circle", Disabled: true},

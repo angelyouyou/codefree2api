@@ -60,7 +60,7 @@ func printUsage(w io.Writer) {
 // 实际端口在监听成功后的日志与控制台菜单里都有。
 func listenDescription(addr string) string {
 	if _, port, err := net.SplitHostPort(addr); err == nil && port == "0" {
-		return "自动（由系统挑空闲端口，实际地址见日志或菜单「打开CodeFree 2API页面」）"
+		return "自动（由系统挑空闲端口，实际地址见日志或菜单「打开页面」）"
 	}
 	return "http://" + addr
 }
