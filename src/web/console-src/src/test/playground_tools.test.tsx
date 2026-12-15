@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -191,9 +191,10 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     wrap(<TrafficBarCard points={[]} />);
     expect(screen.getByText('暂无数据')).toBeInTheDocument();
 
-    wrap(<QuotaCard quota={{ available: false, reason: 'unauthorized', message: '额度查询未授权：上游返回 HTTP 401' }} loading={false} onRefresh={() => { }} />);
+    const unavailableQuota = wrap(<QuotaCard quota={{ available: false, reason: 'unauthorized', message: '额度查询未授权：上游返回 HTTP 401' }} loading={false} onRefresh={() => { }} />);
     await waitFor(() => expect(screen.getByText('额度信息暂不可用')).toBeInTheDocument());
     expect(screen.getByText('授权已失效或额度权限不足，请重新登录后再试。')).toBeInTheDocument();
+    expect(within(unavailableQuota.container).queryByText('限额生效中')).not.toBeInTheDocument();
     expect(screen.queryByText(/HTTP 401/)).not.toBeInTheDocument();
     window.location.hash = '';
     fireEvent.click(screen.getByText('去授权管理'));

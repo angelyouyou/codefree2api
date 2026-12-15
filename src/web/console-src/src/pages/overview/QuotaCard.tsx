@@ -148,6 +148,25 @@ function QuotaUnavailableAlert({ quota, t }: { quota: QuotaCardData; t: TFunctio
   );
 }
 
+/** 卡片右上角：额度不可用时只保留刷新按钮，不展示会误导人的等级/限额标签。 */
+function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, t }: {
+  quota: QuotaCardData | null;
+  q: QuotaCardSnapshot;
+  statusTag: { color: string; text: string };
+  loading: boolean;
+  onRefresh: () => void;
+  t: TFunction;
+}) {
+  const showMeta = quota?.available !== false;
+  return (
+    <Space size={SPACING_SM} wrap>
+      {showMeta && q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
+      {showMeta ? <QuotaStatusTag q={q} tag={statusTag} t={t} /> : null}
+      <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={onRefresh}>{t('common.refresh')}</Button>
+    </Space>
+  );
+}
+
 /** 上游额度监控卡片。 */
 export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
   const { t } = useTranslation();
@@ -165,13 +184,7 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
         body: { flex: 1, display: 'flex', flexDirection: 'column' },
       }}
       title={<div style={{ minWidth: 0 }}><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
-      extra={
-        <Space size={SPACING_SM} wrap>
-          {q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
-          <QuotaStatusTag q={q} tag={statusTag} t={t} />
-          <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={onRefresh}>{t('common.refresh')}</Button>
-        </Space>
-      }
+      extra={<QuotaCardExtra quota={quota} q={q} statusTag={statusTag} loading={loading} onRefresh={onRefresh} t={t} />}
     >
       {quota && !quota.available ? (
         <QuotaUnavailableAlert quota={quota} t={t} />
