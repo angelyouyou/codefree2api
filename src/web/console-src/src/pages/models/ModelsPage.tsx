@@ -81,7 +81,12 @@ function useModelsData() {
     try {
       const res = await consoleApi.refreshModels();
       if (res.last_synced_at) setLastSyncedAt(res.last_synced_at);
-      message.success(t('models.synced', { count: res.count ?? 0 }));
+      const count = res.count ?? 0;
+      if (count > 0) {
+        message.success(t('models.synced', { count }));
+      } else {
+        message.info(t('models.syncedNone'));
+      }
       await loadModels();
     } catch (err) {
       message.error((err as Error).message);

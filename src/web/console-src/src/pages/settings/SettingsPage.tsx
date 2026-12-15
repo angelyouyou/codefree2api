@@ -95,12 +95,18 @@ function parsePortFromListenAddr(listenAddr?: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+type Navigate = (url: string) => void;
+
+/** 默认跳转实现；测试可注入替身，避免 jsdom 因未实现导航而报错。 */
+const defaultNavigate: Navigate = (url) => window.location.replace(url);
+
 /** 执行端口切换探活并在就绪后平滑跳转至新控制台地址。 */
 async function performPortSwitch(
   nextAddr: string,
   setNotice: (n: NoticeState | null) => void,
   message: ReturnType<typeof App.useApp>['message'],
   t: TFunction,
+  navigate: Navigate,
 ) {
   const nextOrigin = `${window.location.protocol}//${nextAddr}`;
   const nextUrl = `${nextOrigin}/console/#settings`;
@@ -116,11 +122,11 @@ async function performPortSwitch(
   setNotice({ type: 'success', text: okMsg, link: nextUrl });
   message.success({ content: okMsg, duration: SWITCH_TOAST_DURATION_SEC });
   await new Promise((r) => setTimeout(r, SWITCH_REDIRECT_DELAY_MS));
-  window.location.replace(nextUrl);
+  navigate(nextUrl);
 }
 
 /** 管理监听端口配置读取、保存与切换过渡提示状态。 */
-function useSettingsState() {
+function useSettingsState(navigate: Navigate) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [portMode, setPortMode] = useState<'auto' | 'fixed'>('fixed');
@@ -151,7 +157,7 @@ function useSettingsState() {
         setNotice({ type: 'success', text: msg });
         return void message.success({ content: msg, duration: SWITCH_TOAST_DURATION_SEC });
       }
-      await performPortSwitch(nextAddr, setNotice, message, t);
+      await performPortSwitch(nextAddr, setNotice, message, t, navigate);
     } catch (err) {
       const errMsg = (err as Error).message;
       setNotice({ type: 'error', text: errMsg });
@@ -165,9 +171,9 @@ function useSettingsState() {
 }
 
 /** 系统设置页。 */
-export function SettingsPage() {
+export function SettingsPage({ navigate = defaultNavigate }: { navigate?: Navigate } = {}) {
   const { t } = useTranslation();
-  const { portMode, setPortMode, port, setPort, activePort, configurable, saving, notice, handleSave } = useSettingsState();
+  const { portMode, setPortMode, port, setPort, activePort, configurable, saving, notice, handleSave } = useSettingsState(navigate);
 
   return (
     <Card title={<div><div>{t('settings.title')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('settings.sub')}</Typography.Text></div>}>

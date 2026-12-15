@@ -11,7 +11,7 @@ import (
 	"net/http"
 )
 
-// ModelSync 拉取一次上游模型目录并写入本地目录，返回写入条数。
+// ModelSync 拉取一次上游模型目录并写入本地目录，返回相对旧目录的新增条数。
 //
 // 由 cmd/server 注入（它持有 upstream.Client 与 model.Catalog）；
 // nil 表示本进程不支持同步，端点返回 501。
@@ -21,7 +21,7 @@ type ModelSync func(ctx context.Context) (int, error)
 type modelsRefreshResponse struct {
 	// Status 固定 "ok"。
 	Status string `json:"status"`
-	// Count 是同步后的模型条数。
+	// Count 是本次相对旧目录新增的模型条数；0 表示目录已是最新。
 	Count int `json:"count"`
 	// Synced 表示是否真的与上游同步过（false 时 count 是本地现有条数）。
 	Synced bool `json:"synced"`

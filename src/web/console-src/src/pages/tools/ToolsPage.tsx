@@ -75,7 +75,7 @@ export function ToolsPage() {
     }).catch(() => {});
   }, []);
 
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:7864';
+  const baseUrl = window.location.origin;
   const snippet = buildClientSnippet(client, baseUrl, model);
   const handleCopy = async () => {
     const ok = await copyToClipboard(snippet);

@@ -148,7 +148,7 @@ func authEndpoints(cfg *config.Config) (tokenURL, userInfoURL string) {
 //
 // 主路径是 E-03（客户端版本端点，实测返回真实模型清单），E-02（供应商目录）作为兜底：
 // 实测 E-02 返回的是空数组，只在它真的给出模型时才采用。
-// 返回写入条数。任何失败都由调用方决定是告警还是回退——本函数不吞错误。
+// 返回相对旧目录的新增条数。任何失败都由调用方决定是告警还是回退——本函数不吞错误。
 func syncCatalog(ctx context.Context, client *upstream.Client, cat *model.Catalog, lg appLogger) (int, error) {
 	if client == nil {
 		return 0, errors.New("上游客户端未初始化")

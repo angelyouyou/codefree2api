@@ -33,6 +33,22 @@ describe('Console business pages', () => {
     await waitFor(() => expect(screen.getByText('trace_1')).toBeInTheDocument());
   });
 
+  it('ModelsPage reports an up-to-date catalog instead of syncing zero models', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return new Response(JSON.stringify({ count: 0, synced: true, last_synced_at: '2026-12-15T11:00:00Z' }), { status: 200 });
+      }
+      if (String(u).includes('/aliases')) return new Response(JSON.stringify({ aliases: {} }), { status: 200 });
+      return new Response(JSON.stringify({ data: [{ id: 'GLM-5.3', capabilities: {} }], last_synced_at: '2026-12-15T11:00:00Z' }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    wrap(<ModelsPage />);
+    await waitFor(() => expect(screen.getByText('GLM-5.3')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('同步模型列表'));
+    await waitFor(() => expect(screen.getByText('模型目录已是最新，没有新增模型')).toBeInTheDocument());
+    expect(screen.queryByText('已同步 0 个模型')).not.toBeInTheDocument();
+  });
+
   it('HistoryPage shows request and response in one detail modal', async () => {
     const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
       if (String(u).includes('/console/api/requests')) {

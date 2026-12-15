@@ -81,6 +81,7 @@ describe('Branch coverage for App routes, Auth, Models, History, Settings', () =
   });
 
   it('SettingsPage toggles auto mode and handles port switch', async () => {
+    const navigate = vi.fn();
     const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL, init?: RequestInit) => {
       if (String(u).includes('/healthz')) return new Response('', { status: 200 });
       if (init?.method === 'PUT') {
@@ -89,12 +90,13 @@ describe('Branch coverage for App routes, Auth, Models, History, Settings', () =
       return new Response(JSON.stringify({ configurable: true, port_mode: 'auto', port: 7864, listen_addr: '127.0.0.1:7864' }), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    wrap(<SettingsPage />);
+    wrap(<SettingsPage navigate={navigate} />);
     await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
     fireEvent.click(screen.getByText('手动指定固定端口'));
     expect(screen.getByText(/端口号（1024/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('保存'));
     await waitFor(() => expect(screen.getByText(/正在跳转到新地址/)).toBeInTheDocument());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('http://localhost:17864/console/#settings'));
   });
 
   it('SettingsPage shows error alert on save failure', async () => {
