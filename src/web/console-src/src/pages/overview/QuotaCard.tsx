@@ -51,11 +51,24 @@ function WindowPanel({ title, win, isEn }: { title: string; win?: QuotaWindow; i
   const active = w.status === 'ACTIVE' || w.status === 'EXHAUSTED';
   const pct = Math.min(PERCENT_FULL, Math.max(0, Math.round(w.usage_percent ?? 0)));
   const exhausted = w.status === 'EXHAUSTED' || (active && pct >= PERCENT_FULL);
-  const hint = active ? t('overview.usedResetHint', { pct, reset: formatLocalTime(w.reset_at) }) : t('overview.notStartedHint');
+  const hint = active ? t('overview.resetHint', { reset: formatLocalTime(w.reset_at) }) : t('overview.notStartedHint');
 
   return (
     <div style={{ padding: '12px 16px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', alignItems: 'center', gap: SPACING_LG, height: '100%' }}>
-      <Progress type="circle" percent={pct} status="normal" format={(p) => `${p ?? 0}%`} size={RING_SIZE} strokeWidth={RING_STROKE} strokeColor={getStrokeColor(pct)} />
+      <Progress
+        type="circle"
+        percent={pct}
+        status="normal"
+        size={RING_SIZE}
+        strokeWidth={RING_STROKE}
+        strokeColor={getStrokeColor(pct)}
+        format={() => (
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: 10, color: 'var(--ui-text-secondary)' }}>{t('overview.usedLabel')}</div>
+            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ui-text-primary)' }}>{`${pct}%`}</div>
+          </div>
+        )}
+      />
       <div style={{ minWidth: 0, flex: 1 }}>
         <Space size={SPACING_SM} wrap style={{ marginBottom: 4 }}>
           <Typography.Text strong>{title}</Typography.Text>

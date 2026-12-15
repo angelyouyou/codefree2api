@@ -41,7 +41,7 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'expired', auth_expires_at: '2026-12-14T10:00:00Z' }} />);
     await waitFor(() => expect(screen.getByText('授权已过期')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText('resp_exp')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('详情'));
+    fireEvent.click(screen.getByRole('button', { name: '详情' }));
     await waitFor(() => expect(screen.getByText(/响应详情/)).toBeInTheDocument());
   });
 

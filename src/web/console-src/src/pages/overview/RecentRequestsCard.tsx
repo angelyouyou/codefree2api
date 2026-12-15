@@ -13,7 +13,7 @@ import { resolveResponseStatusMeta } from '@/utils/format';
 const WIDTH_INDEX = 48;
 const WIDTH_STATUS = 76;
 const WIDTH_RESP_ID = 184;
-const WIDTH_ACTION = 68;
+const WIDTH_ACTION = 56;
 
 /** 构造最近请求表格列定义。 */
 function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): ColumnsType<ResponseItem> {
@@ -46,9 +46,16 @@ function buildRecentColumns(t: TFunction, onSelect: (id: string) => void): Colum
       width: WIDTH_ACTION,
       align: 'center',
       render: (_v, row) => (
-        <Button size="small" type="link" icon={<EyeOutlined />} onClick={() => onSelect(row.id)}>
-          {t('common.detail')}
-        </Button>
+        <Tooltip title={t('common.detail')}>
+          <Button
+            size="small"
+            type="link"
+            icon={<EyeOutlined />}
+            aria-label={t('common.detail')}
+            style={{ paddingInline: 0 }}
+            onClick={() => onSelect(row.id)}
+          />
+        </Tooltip>
       ),
     },
   ];
