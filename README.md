@@ -578,8 +578,8 @@ src/
 ├── cmd/winres/          # PE 资源段生成器（图标 + app.manifest / RT_MANIFEST 入库）
 ├── cmd/complexity/      # 函数规模门禁（圈复杂度 / NBNC）
 ├── internal/            # 核心逻辑（平台无关）+ 组合根/桌面壳
-│   ├── bootstrap/       # 启动装配、服务循环、生命周期（被 main 调用）
-│   ├── desktopapp/      # 桌面外壳：托盘/菜单栏/自检/防火墙/自启
+│   ├── bootstrap/       # 启动装配、服务循环、生命周期、防火墙（被 main 调用）
+│   ├── desktopapp/      # 桌面外壳：托盘/菜单栏/自检/自启
 │   ├── api/             # 路由、鉴权、SSE、协议转换、控制台 API、OpenAPI 导出
 │   ├── upstream/        # 上游私有协议与 SSE 解析
 │   ├── auth/            # OAuth PKCE、令牌刷新、凭据权限收紧

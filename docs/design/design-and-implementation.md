@@ -86,8 +86,8 @@ codefree2api/
 │   ├── cmd/openapi/                        # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/                     # 函数规模门禁（圈复杂度 ≤10 / NBNC ≤50）
 │   ├── internal/                           # 业务核心 + 组合根/桌面壳
-│   │   ├── bootstrap/                      # 启动装配、服务循环、生命周期：run_* / authflow / firewall
-│   │   ├── desktopapp/                     # 桌面外壳：托盘/菜单栏/自检/防火墙/自启
+│   │   ├── bootstrap/                      # 启动装配、服务循环、生命周期、防火墙：run_* / authflow / firewall
+│   │   ├── desktopapp/                     # 桌面外壳：托盘/菜单栏/自检/自启
 │   │   └── ...                             # api / auth / autostart / config / desktop / logging / model /
 │   │                                       # platform / settings / setup / store / testutil / upstream
 │   ├── web/console-src/                    # 控制台前端源码（React + TS + Vite + Ant Design 6 + Orval + i18n）
