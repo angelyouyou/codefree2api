@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,7 +46,7 @@ func TestConsoleQuotaNotConfigured(t *testing.T) {
 		t.Fatalf("状态码 = %d，期望 200", rr.Code)
 	}
 	v := decodeQuotaView(t, rr.Body.Bytes())
-	if v.Available || v.Reason != "not_configured" || v.Message == "" {
+	if v.Available || v.Reason != "not_configured" || !strings.Contains(v.Message, "授权管理") {
 		t.Fatalf("响应 = %+v", v)
 	}
 }
@@ -96,18 +97,24 @@ func TestConsoleQuotaUnauthorized(t *testing.T) {
 		t.Fatalf("状态码 = %d，期望 200（额度读不到不该让概览页整块报错）", rr.Code)
 	}
 	v := decodeQuotaView(t, rr.Body.Bytes())
-	if v.Available || v.Reason != "unauthorized" {
+	if v.Available || v.Reason != "unauthorized" || !strings.Contains(v.Message, "重新登录") {
 		t.Fatalf("响应 = %+v", v)
+	}
+	if strings.Contains(v.Message, "401") {
+		t.Fatalf("不应把上游原始报文暴露给页面: %+v", v)
 	}
 }
 
-// 其它上游失败归类成 upstream_error，并把上游那句话带给页面。
+// 其它上游失败归类成 upstream_error，页面只拿到可执行提示，不拿上游原始报文。
 func TestConsoleQuotaUpstreamError(t *testing.T) {
 	backend := &fakeQuota{err: errors.New("上游返回 HTTP 500：boom")}
 	srv := newTestServer(t, func(o *Options) { o.Quota = backend })
 
 	v := decodeQuotaView(t, do(t, srv, "GET", "/console/api/quota").Body.Bytes())
-	if v.Available || v.Reason != "upstream_error" || v.Message == "" {
+	if v.Available || v.Reason != "upstream_error" || !strings.Contains(v.Message, "刷新") {
 		t.Fatalf("响应 = %+v", v)
+	}
+	if strings.Contains(v.Message, "HTTP 500") || strings.Contains(v.Message, "boom") {
+		t.Fatalf("不应把上游原始报文暴露给页面: %+v", v)
 	}
 }

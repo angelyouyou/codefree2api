@@ -128,6 +128,26 @@ function QuotaStatusTag({ q, tag, t }: { q: QuotaCardSnapshot; tag: { color: str
   );
 }
 
+/** 额度不可用提示：按原因给出处理动作，不展示后端原始报文。 */
+function QuotaUnavailableAlert({ quota, t }: { quota: QuotaCardData; t: TFunction }) {
+  const needsAuth = quota.reason === 'not_configured' || quota.reason === 'unauthorized';
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title={t('overview.quotaUnavailableTitle')}
+      description={(
+        <Space orientation="vertical" size={SPACING_SM}>
+          <span>{quotaUnavailableText(quota.reason, t)}</span>
+          {needsAuth && (
+            <Button size="small" onClick={() => { window.location.hash = '#auth'; }}>{t('overview.quotaGoAuth')}</Button>
+          )}
+        </Space>
+      )}
+    />
+  );
+}
+
 /** 上游额度监控卡片。 */
 export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
   const { t } = useTranslation();
@@ -154,7 +174,7 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
       }
     >
       {quota && !quota.available ? (
-        <Alert type="warning" showIcon title={quota.message || t('overview.quotaUnavailable')} />
+        <QuotaUnavailableAlert quota={quota} t={t} />
       ) : (
         <>
           <Row gutter={GUTTER_MD} style={{ flex: 1 }}>
@@ -168,4 +188,11 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
       )}
     </Card>
   );
+}
+
+/** 把额度失败原因翻成可执行提示；不展示后端原始报文。 */
+function quotaUnavailableText(reason: string | undefined, t: TFunction): string {
+  if (reason === 'not_configured') return t('overview.quotaUnavailableNotConfigured');
+  if (reason === 'unauthorized') return t('overview.quotaUnavailableUnauthorized');
+  return t('overview.quotaUnavailableUpstream');
 }

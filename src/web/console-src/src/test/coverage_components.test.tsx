@@ -3,6 +3,7 @@ import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ModelUsageCard } from '@/pages/overview/ModelUsageCard';
+import { QuotaCard } from '@/pages/overview/QuotaCard';
 import { RecentRequestsCard } from '@/pages/overview/RecentRequestsCard';
 import { ToolsPage } from '@/pages/tools/ToolsPage';
 import type { ModelUsageItem, RequestItem } from '@/api/generated/models';
@@ -75,6 +76,13 @@ describe('Overview cards and Tools install commands', () => {
     );
     expect(screen.getByLabelText('anthropic')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
+  it('QuotaCard gives actionable guidance for upstream failures', () => {
+    wrap(<QuotaCard quota={{ available: false, reason: 'upstream_error', message: '上游返回 HTTP 500：boom' }} loading={false} onRefresh={() => { }} />);
+    expect(screen.getByText(/暂时无法连接上游额度服务/)).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP 500|boom/)).not.toBeInTheDocument();
+    expect(screen.queryByText('去授权管理')).not.toBeInTheDocument();
   });
 
   it('ToolsPage copies install commands for both clipboard outcomes', async () => {

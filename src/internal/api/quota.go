@@ -90,13 +90,32 @@ type quotaView struct {
 	Quota *QuotaSnapshot `json:"quota,omitempty"`
 }
 
+const (
+	quotaMessageNotConfigured = "尚未完成授权。请到「授权管理」完成登录，再刷新本页。"
+	quotaMessageUnauthorized  = "授权已失效或额度权限不足。请到「授权管理」重新登录，再刷新本页。"
+	quotaMessageUpstream      = "暂时无法获取上游额度，请稍后点「刷新」重试。"
+)
+
+// quotaUnavailableMessage 把内部失败原因翻成用户可执行的一句话。
+// 上游原始报文只进日志，不直接暴露到概览页。
+func quotaUnavailableMessage(reason string) string {
+	switch reason {
+	case "not_configured":
+		return quotaMessageNotConfigured
+	case "unauthorized":
+		return quotaMessageUnauthorized
+	default:
+		return quotaMessageUpstream
+	}
+}
+
 // handleConsoleQuota 处理 `GET /console/api/quota`。
 func (s *Server) handleConsoleQuota(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Quota == nil {
 		writeJSON(w, http.StatusOK, quotaView{
 			Available: false,
 			Reason:    "not_configured",
-			Message:   "本进程没有上游额度通道：先完成授权，再刷新本页。",
+			Message:   quotaUnavailableMessage("not_configured"),
 		})
 		return
 	}
@@ -104,10 +123,14 @@ func (s *Server) handleConsoleQuota(w http.ResponseWriter, r *http.Request) {
 	force := r.URL.Query().Get("force") == "1"
 	snap, err := s.opts.Quota.Quota(r.Context(), force)
 	if err != nil {
+		reason := quotaFailureReason(err)
+		if s.opts.Logger != nil {
+			s.opts.Logger.Warn("查询上游额度失败", "reason", reason, "err", err)
+		}
 		writeJSON(w, http.StatusOK, quotaView{
 			Available: false,
-			Reason:    quotaFailureReason(err),
-			Message:   err.Error(),
+			Reason:    reason,
+			Message:   quotaUnavailableMessage(reason),
 		})
 		return
 	}

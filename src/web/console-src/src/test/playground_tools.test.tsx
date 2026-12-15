@@ -191,8 +191,13 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     wrap(<TrafficBarCard points={[]} />);
     expect(screen.getByText('暂无数据')).toBeInTheDocument();
 
-    wrap(<QuotaCard quota={{ available: false, message: '未授权' }} loading={false} onRefresh={() => { }} />);
-    expect(screen.getByText('未授权')).toBeInTheDocument();
+    wrap(<QuotaCard quota={{ available: false, reason: 'unauthorized', message: '额度查询未授权：上游返回 HTTP 401' }} loading={false} onRefresh={() => { }} />);
+    await waitFor(() => expect(screen.getByText('额度信息暂不可用')).toBeInTheDocument());
+    expect(screen.getByText('授权已失效或额度权限不足，请重新登录后再试。')).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP 401/)).not.toBeInTheDocument();
+    window.location.hash = '';
+    fireEvent.click(screen.getByText('去授权管理'));
+    expect(window.location.hash).toBe('#auth');
     wrap(<QuotaCard quota={{ available: true, quota: { status: 'BYPASSED', reason: 'OUTSIDE_WORK_TIME', work_start: '08:30', work_end: '17:30' } }} loading={false} onRefresh={() => { }} />);
     expect(screen.getByText(/非工作时段/)).toBeInTheDocument();
     fireEvent.mouseEnter(screen.getByText(/非工作时段/));
@@ -257,6 +262,8 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     const overview = wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'expired', auth_expires_at: '2026-12-14T10:00:00Z' }} />);
     await waitFor(() => expect(screen.getByText('授权已过期')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText('0 (0.0%)')).toBeInTheDocument());
+    expect(screen.getByText('额度信息暂不可用')).toBeInTheDocument();
+    expect(screen.queryByText('boom')).not.toBeInTheDocument();
     overview.unmount();
 
     const traffic = wrap(<TrafficBarCard points={[{ bucket: 'bad-iso', count: 2 }, { bucket: '2026-12-14T01:00:00Z', count: undefined as unknown as number }]} />);

@@ -123,7 +123,12 @@ function useOverviewData() {
       consoleApi.getRequests(RECENT_REQUESTS_LIMIT),
       consoleApi.getModelUsage(),
     ]);
-    if (q.status === 'fulfilled') setQuota(q.value);
+    if (q.status === 'fulfilled') {
+      setQuota(q.value);
+    } else {
+      // 首次请求就失败时也给出可操作提示；已有快照则保留，避免一次网络抖动清空额度。
+      setQuota((prev) => prev ?? { available: false, reason: 'upstream_error' });
+    }
     if (h.status === 'fulfilled') setTraffic(h.value.data ?? []);
     if (r.status === 'fulfilled') setRecent(r.value.data ?? []);
     if (u.status === 'fulfilled') setUsage(u.value.data ?? []);

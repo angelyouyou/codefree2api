@@ -3,8 +3,8 @@
 > **体系定位**：L1 需求层 · 下位 [设计文档](../design/design-and-implementation.md)（§15 TC 定义）· 证据 [生成报告](../reports/) · 读者：评审、开发 · 索引：[docs/README.md](../README.md)
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
-> 文档版本：**v1.48**（2026-12-15）
-> 逐轮变更记录（v1.0 → v1.48）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
+> 文档版本：**v1.50**（2026-12-15）
+> 逐轮变更记录（v1.0 → v1.50）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
 > 用途：开发落地时的需求-实现-测试-任务四向追踪，防止功能遗漏与实现偏差。
 
 ---
@@ -78,7 +78,7 @@
 | SR-005-03 | environment：env 凭据直连，缺参报配置错误 | IR-005 | ✅ 关闭（2026-12-09：`CODEFREE_*` 读取、状态 `environment`、只读不刷新；缺 token 即未授权） |
 | SR-006-01 | 过期前 60s 自动刷新；并发 10 请求仅 1 次刷新 | IR-006 | ✅ 关闭（v1.29.5 复核：`DefaultRefreshMargin = 60s` + `refreshMu` 单飞，`TestSnapshotConcurrent` 断言「并发刷新应合并为 1 次请求」） |
 | SR-006-02 | AR-006-02 | TC-SEC-02 / TC-AUTH-04 / TC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
-| SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | ✅ 关闭（前端 Vitest 41 例；后端端点已补齐并实测；真实 Edge 无头回归 5 项断言通过，见 `scripts/gates/check-console-browser.py`） |
+| SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | ✅ 关闭（前端 Vitest 46 例；后端端点已补齐并实测；真实 Edge 无头回归 5 项断言通过，见 `scripts/gates/check-console-browser.py`） |
 | SR-007-02 | 主题 cookie 持久化；Safari 16+ / Chrome / Edge 兼容 | IR-007 | 前端已就位（cookie + theme-dark 已验证，React/Vite 构建）；Safari/Edge 实机待验 |
 | SR-008-01 | setup.sh：健康检查（200 / 503）→ 鉴权判定 → 模型拉取 → 配置 → 验证 | IR-008 | ✅ 关闭（端点 + origin 改写 + 回环 Host 白名单；`tests/setup` 覆盖鉴权/模型/配置全链） |
 | SR-008-02 | 备份清单机制：写前备份、动作 9 完整恢复安装前状态 | IR-008 | ✅ 关闭（恢复后逐字节一致、absent 文件被删、未涉及文件不动） |
@@ -181,7 +181,7 @@
 | SR-005-03 | AR-005-03 | TC-AUTH-10, TC-AUTH-11 | T-M1-03 | — | ✅ 关闭（真实二进制实测 `auth_status=environment` 路径已由单测覆盖） |
 | SR-006-01 | AR-006-01 | TC-AUTH-07, TC-AUTH-08, TC-AUTH-09 | T-M1-04 | — | ✅ 关闭（单飞刷新 + 错误可读；2026-12-12 实测 `cf_token` 过期后自动续期且两令牌轮换） |
 | SR-006-02 | AR-006-02 | TC-SEC-02 / TC-AUTH-04 / TC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
-| SR-007-01 | AR-007-01 | TC-UI-01, TC-UI-02, TC-UI-03, TC-UI-07 / TC-DIFF-05 | T-M3-02 | — | ✅ 关闭（前端 Vitest 41 例；后端端点含 `/setup.sh` 均已就位；控制台 JSON 形状已与原版对拍，§18.3；真实 Edge 无头回归通过） |
+| SR-007-01 | AR-007-01 | TC-UI-01, TC-UI-02, TC-UI-03, TC-UI-07 / TC-DIFF-05 | T-M3-02 | — | ✅ 关闭（前端 Vitest 46 例；后端端点含 `/setup.sh` 均已就位；控制台 JSON 形状已与原版对拍，§18.3；真实 Edge 无头回归通过） |
 | SR-007-02 | AR-007-02 | TC-UI-01(Safari/Edge)/TC-UI-08 | T-M3-02 | — | 联调（React/Vite 构建；Edge 侧已由真实浏览器回归验过，Safari 侧需 macOS 真机） |
 | SR-008-01 | AR-008-01 | TC-UI-03, TC-UI-04, TC-UI-05, TC-UI-06 | T-M3-03 | — | ✅ 关闭（§8.3 联调证据） |
 | SR-008-02 | AR-008-02 | TC-SET-01 | T-M3-03 | — | ✅ 关闭（C 组 12 断言） |
@@ -330,7 +330,7 @@
 | A-14 | environment 凭据模式（§5.5） | SR-005-03 | TC-AUTH-10,11 | ✅ 关闭（v1.29.5 复核：`auth.AuthModeEnvironment` + `internal/auth/env.go`） |
 | A-15 | token 单飞刷新（§5.5） | SR-006-01 | TC-AUTH-07~09 | ✅ 关闭（单飞 + `error_description` 优先；**R-16** 过期时间改为与原版同形的 Unix 毫秒） |
 | A-16 | 凭据私有权限+原子+脱敏（§5.5/§4.3） | SR-006-02 | TC-SEC-02 / TC-OPS-06 | ✅ 关闭（原子替换 + 脱敏已实测；私有权限两平台闭合——POSIX `0600`/`0700`、Windows 受保护 DACL 经 `icacls` 断言，含 2 个负向对照，见 §5.5.5；原版格式互操作见 **R-16**） |
-| A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | TC-UI-01~03,07 | ✅ 关闭（前端 Vitest 41 例 + 后端端点全部就位；真实 Edge 无头回归通过） |
+| A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | TC-UI-01~03,07 | ✅ 关闭（前端 Vitest 46 例 + 后端端点全部就位；真实 Edge 无头回归通过） |
 | A-18 | 主题 cookie/浏览器兼容（§16.1） | SR-007-02 | TC-UI-08 | 联调（前端就位；Edge 侧已由真实浏览器回归验过，Safari 侧待 macOS 真机） |
 | A-19 | setup.sh 主流程+鉴权判定（§8.2） | SR-008-01 | TC-UI-03~06 | ✅ 关闭（§8.3） |
 | A-20 | 备份清单/恢复（§8.2） | SR-008-02 | TC-SET-01 | ✅ 关闭（逐字节回滚实测） |
@@ -368,6 +368,10 @@
 
 倒序追加：最新在上。每条记录当时做了什么、证据在哪、以及**诚实边界**（哪些没验）。
 文档结构层面的版本（v2.x）记在《设计文档》附录 A。
+
+- **v1.50：额度不可用提示改为可操作文案（2026-12-15）**：用户指出未正确授权时额度卡片会展示一堆原始后台错误。根因有两层：`handleConsoleQuota` 把 `err.Error()` 直接写进 `message`，前端 `QuotaCard` 又原样渲染 `quota.message`。修法：后端按 `not_configured` / `unauthorized` / `upstream_error` 输出稳定提示，原始错误只进 `Logger.Warn`；前端不再渲染后端报文，按 `reason` 映射中英提示，「未配置」与「未授权」提供「去授权管理」按钮，上游失败提示稍后刷新；`getQuota` 请求本身失败时也落到 `upstream_error`，首次失败给提示、已有快照保留，避免一次网络抖动清空额度。验证：`go test ./internal/api`（含不再透出 `401` / `HTTP 500` / `boom` 的断言）、前端 typecheck/lint/依赖/注释/构建、Vitest **46 例**与覆盖率通过，i18n **230 键**对齐。**未验**：真实未授权桌面界面的视觉截图；本机为已授权状态，失败态由测试夹具覆盖。
+
+- **v1.49：同步模型列表 0 新增提示与前端门禁收口（2026-12-15）**：用户指出同步 0 个模型时提示「已同步 0 个模型」不友好。后端 `Catalog.Sync` 返回的是**相对旧目录的新增条数**，不是目录总数，因此 0 的真实含义是「已是最新」；前端改为 `count > 0` 时提示「已同步，新增 N 个模型」，0 时用信息提示「模型目录已是最新，没有新增模型」，并同步修正 `ModelSync` / 响应字段注释。另修两处让 `console` 门禁转绿的测试问题：设置页端口切换成功会调用 `window.location.replace`，jsdom 未实现导航导致用例结束后抛 `Not implemented: navigation`，抽成可注入的 `navigate` 并在测试中替换；补齐概览模型用量 B/M/K 单位、最近请求 Anthropic 圆点与缺失 usage、安装命令复制成功/失败分支，前端覆盖率恢复 per-file 90% 门槛。验证：前端 typecheck/lint/i18n 226 键/依赖/注释/构建通过，Vitest **45 例**（8 文件）与覆盖率通过；`go test ./internal/api ./internal/bootstrap ./internal/model` 通过。本轮 run `49577553220` 的 console / 仓库守卫 / 平台边界三项已通过，Windows 与后续文档提交由新 run 继续验证。
 
 - **v1.48：TC-DIFF-06 状态收口（2026-12-15）**：正文 §3 的 `TC-DIFF-06` 仍写"联调（双平台待 macOS）"，与同节 SR-019-01/02 已按 run `49071100389` 关闭矛盾；改为 ✅ 关闭并写明双平台一致 104 / 不一致 0 / 未对拍 5 / 仅单平台 6、黑盒 64 项一致。本机只能出“未对拍”分支，闭环保留 CI 证据。
 

@@ -169,7 +169,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 | 目录 | 语言 | 跑法 |
 |---|---|---|
-| `src/web/console-src/` | TypeScript + React + Vitest | `npm --prefix src/web/console-src test`（41 例，CI 的 `console-test` 步骤） |
+| `src/web/console-src/` | TypeScript + React + Vitest | `npm --prefix src/web/console-src test`（46 例，CI 的 `console-test` 步骤） |
 | `tests/console/` | Node + jsdom（历史） | **已废弃**：脚本读的是 v2.2 的 `src/web/console/{index.html,app.js}`，这些资产已被 Vite 构建产物替代，`npm test` 不再可跑；保留仅供追溯 |
 | `tests/diff/` | Python | `make diff-test REF=/路径/原版`（逐字段对拍） |
 | `tests/setup/` | Python + sh/ps1 | `make setup-test` / `make setup-parity` |
