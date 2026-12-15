@@ -370,17 +370,24 @@ func TestChatArchivesFinalResponse(t *testing.T) {
 	if !strings.Contains(stored.ResponseJSON, "非流式正文") || !strings.Contains(stored.ResponseJSON, `"total_tokens":7`) {
 		t.Fatalf("非流式留档缺少正文或 usage: %s", stored.ResponseJSON)
 	}
+}
 
-	fc.body = "data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"流\"},\"finish_reason\":\"\"}]}\n\n" +
+// TestChatArchivesStreamResponse 覆盖流式 Chat 的最终消息拼接与 usage 留档。
+func TestChatArchivesStreamResponse(t *testing.T) {
+	fs := &fakeResponseStore{}
+	fc := &fakeChat{body: "data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"流\"},\"finish_reason\":\"\"}]}\n\n" +
 		"data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"式\"},\"finish_reason\":\"stop\"}]}\n\n" +
 		"data: {\"id\":\"u1\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":2,\"total_tokens\":4}}\n\n" +
-		"data: [DONE]\n\n"
-	rec = postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}],"stream":true}`, nil)
+		"data: [DONE]\n\n"}
+	s := newChatServer(t, fc)
+	s.opts.ResponseStore = fs
+
+	rec := postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}],"stream":true}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("流式应为 200，实际 %d", rec.Code)
 	}
-	if fs.puts != 2 {
-		t.Fatalf("流式应再留档 1 条，实际 %d", fs.puts)
+	if fs.puts != 1 {
+		t.Fatalf("流式应留档 1 条，实际 %d", fs.puts)
 	}
 	found := false
 	for _, v := range fs.data {

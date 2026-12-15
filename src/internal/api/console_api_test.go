@@ -555,22 +555,41 @@ func TestConsoleResponsesIncludesTotalTokens(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
 		t.Fatalf("解析响应失败: %v", err)
 	}
-	if len(out.Data) != 3 {
-		t.Fatalf("期望 3 条历史，实际 %d", len(out.Data))
+	want := []struct {
+		id                   string
+		total, input, output *int
+	}{
+		{"r1", intPtr(321), intPtr(120), intPtr(201)},
+		{"r2", intPtr(30), intPtr(10), intPtr(20)},
+		{"r3", nil, nil, nil},
 	}
-	if out.Data[0].TotalTokens == nil || *out.Data[0].TotalTokens != 321 {
-		t.Fatalf("r1 total_tokens 应为 321，实际 %v", out.Data[0].TotalTokens)
+	if len(out.Data) != len(want) {
+		t.Fatalf("期望 %d 条历史，实际 %d", len(want), len(out.Data))
 	}
-	if out.Data[0].InputTokens == nil || *out.Data[0].InputTokens != 120 || out.Data[0].OutputTokens == nil || *out.Data[0].OutputTokens != 201 {
-		t.Fatalf("r1 输入/输出 token 应为 120/201，实际 %v/%v", out.Data[0].InputTokens, out.Data[0].OutputTokens)
+	for i, w := range want {
+		got := out.Data[i]
+		if got.ID != w.id {
+			t.Fatalf("第 %d 条 ID 应为 %s，实际 %s", i, w.id, got.ID)
+		}
+		assertOptionalInt(t, got.TotalTokens, w.total, w.id+" total_tokens")
+		assertOptionalInt(t, got.InputTokens, w.input, w.id+" input_tokens")
+		assertOptionalInt(t, got.OutputTokens, w.output, w.id+" output_tokens")
 	}
-	if out.Data[1].TotalTokens == nil || *out.Data[1].TotalTokens != 30 {
-		t.Fatalf("r2 total_tokens 应为 30，实际 %v", out.Data[1].TotalTokens)
+}
+
+// intPtr 返回整型指针，用于表达“字段存在且等于该值”。
+func intPtr(v int) *int { return &v }
+
+// assertOptionalInt 区分 nil（字段不存在）与具体值，避免解引用空指针。
+func assertOptionalInt(t *testing.T, got, want *int, label string) {
+	t.Helper()
+	if got == nil || want == nil {
+		if got != want {
+			t.Fatalf("%s 存在性不符（gotNil=%v wantNil=%v）", label, got == nil, want == nil)
+		}
+		return
 	}
-	if out.Data[1].InputTokens == nil || *out.Data[1].InputTokens != 10 || out.Data[1].OutputTokens == nil || *out.Data[1].OutputTokens != 20 {
-		t.Fatalf("r2 应兼容 Chat 的 prompt/completion token，实际 %v/%v", out.Data[1].InputTokens, out.Data[1].OutputTokens)
-	}
-	if out.Data[2].TotalTokens != nil {
-		t.Fatalf("无 usage 的记录不应输出 total_tokens，实际 %d", *out.Data[2].TotalTokens)
+	if *got != *want {
+		t.Fatalf("%s 应为 %d，实际 %d", label, *want, *got)
 	}
 }

@@ -75,52 +75,49 @@ func buildOpenAPISchemas() (map[string]any, error) {
 // 已注册类型一律输出引用，让前端 generated 保留独立类型名。
 func (g *schemaGenerator) schemaFor(t reflect.Type, nested bool) (map[string]any, error) {
 	if t.Kind() == reflect.Ptr {
-		inner, err := g.schemaFor(t.Elem(), nested)
-		if err != nil {
-			return nil, err
-		}
-		return nullableSchema(inner), nil
+		return g.pointerSchema(t, nested)
 	}
-	if t == timeType {
-		return map[string]any{"type": "string", "format": "date-time"}, nil
-	}
-	if t == rawMessageType {
-		return map[string]any{"type": "object", "additionalProperties": true}, nil
+	if schema, ok := specialTypeSchema(t); ok {
+		return schema, nil
 	}
 	if nested {
 		if name, ok := g.names[t]; ok {
 			return schemaRef(name), nil
 		}
 	}
+	return g.kindSchema(t)
+}
+
+// pointerSchema 保留可空语义：先按元素类型生成，再统一加 nullable。
+func (g *schemaGenerator) pointerSchema(t reflect.Type, nested bool) (map[string]any, error) {
+	inner, err := g.schemaFor(t.Elem(), nested)
+	if err != nil {
+		return nil, err
+	}
+	return nullableSchema(inner), nil
+}
+
+// specialTypeSchema 处理不能按 Kind 归类的固定类型。
+func specialTypeSchema(t reflect.Type) (map[string]any, bool) {
+	switch t {
+	case timeType:
+		return map[string]any{"type": "string", "format": "date-time"}, true
+	case rawMessageType:
+		return map[string]any{"type": "object", "additionalProperties": true}, true
+	default:
+		return nil, false
+	}
+}
+
+// kindSchema 按 reflect.Kind 分派到标量、数组、map 或结构体生成器。
+func (g *schemaGenerator) kindSchema(t reflect.Type) (map[string]any, error) {
 	switch t.Kind() {
-	case reflect.String:
-		return map[string]any{"type": "string"}, nil
-	case reflect.Bool:
-		return map[string]any{"type": "boolean"}, nil
-	case reflect.Int, reflect.Int32:
-		return map[string]any{"type": "integer"}, nil
-	case reflect.Int64:
-		return map[string]any{"type": "integer", "format": "int64"}, nil
-	case reflect.Float32, reflect.Float64:
-		return map[string]any{"type": "number"}, nil
+	case reflect.String, reflect.Bool, reflect.Int, reflect.Int32, reflect.Int64, reflect.Float32, reflect.Float64:
+		return scalarSchema(t.Kind()), nil
 	case reflect.Slice, reflect.Array:
-		items, err := g.schemaFor(t.Elem(), true)
-		if err != nil {
-			return nil, fmt.Errorf("数组元素：%w", err)
-		}
-		return map[string]any{"type": "array", "items": items}, nil
+		return g.arraySchema(t)
 	case reflect.Map:
-		if t.Key().Kind() != reflect.String {
-			return nil, fmt.Errorf("map 的键必须是 string，实际 %s", t.Key())
-		}
-		if t.Elem() == emptyInterface {
-			return map[string]any{"type": "object", "additionalProperties": true}, nil
-		}
-		value, err := g.schemaFor(t.Elem(), true)
-		if err != nil {
-			return nil, fmt.Errorf("map 值：%w", err)
-		}
-		return map[string]any{"type": "object", "additionalProperties": value}, nil
+		return g.mapSchema(t)
 	case reflect.Struct:
 		return g.structSchema(t)
 	case reflect.Interface:
@@ -128,6 +125,46 @@ func (g *schemaGenerator) schemaFor(t reflect.Type, nested bool) (map[string]any
 	default:
 		return nil, fmt.Errorf("不支持的类型 %s（kind=%s）", t, t.Kind())
 	}
+}
+
+// scalarSchema 把基础 Kind 映射成 OpenAPI 标量类型。
+func scalarSchema(kind reflect.Kind) map[string]any {
+	switch kind {
+	case reflect.String:
+		return map[string]any{"type": "string"}
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}
+	case reflect.Int, reflect.Int32:
+		return map[string]any{"type": "integer"}
+	case reflect.Int64:
+		return map[string]any{"type": "integer", "format": "int64"}
+	default:
+		return map[string]any{"type": "number"}
+	}
+}
+
+// arraySchema 生成数组 schema，元素按嵌套位置处理以保留 $ref。
+func (g *schemaGenerator) arraySchema(t reflect.Type) (map[string]any, error) {
+	items, err := g.schemaFor(t.Elem(), true)
+	if err != nil {
+		return nil, fmt.Errorf("数组元素：%w", err)
+	}
+	return map[string]any{"type": "array", "items": items}, nil
+}
+
+// mapSchema 只接受 string 键；map[string]any 直接展开为自由对象。
+func (g *schemaGenerator) mapSchema(t reflect.Type) (map[string]any, error) {
+	if t.Key().Kind() != reflect.String {
+		return nil, fmt.Errorf("map 的键必须是 string，实际 %s", t.Key())
+	}
+	if t.Elem() == emptyInterface {
+		return map[string]any{"type": "object", "additionalProperties": true}, nil
+	}
+	value, err := g.schemaFor(t.Elem(), true)
+	if err != nil {
+		return nil, fmt.Errorf("map 值：%w", err)
+	}
+	return map[string]any{"type": "object", "additionalProperties": value}, nil
 }
 
 // structSchema 把结构体字段转成 object schema；json 标签决定字段名与必填性。

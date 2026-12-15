@@ -92,6 +92,13 @@ func validateOpenAPIValue(t *testing.T, schemas map[string]any, schema map[strin
 		}
 		return
 	}
+	validateOpenAPIEnum(t, schema, value, path)
+	validateOpenAPIType(t, schemas, schema, value, path)
+}
+
+// validateOpenAPIEnum 只在 schema 声明 enum 时检查取值。
+func validateOpenAPIEnum(t *testing.T, schema map[string]any, value any, path string) {
+	t.Helper()
 	if enum, ok := schema["enum"].([]any); ok {
 		found := false
 		for _, want := range enum {
@@ -104,38 +111,64 @@ func validateOpenAPIValue(t *testing.T, schemas map[string]any, schema map[strin
 			t.Fatalf("%s: 值 %v 不在枚举 %v 中", path, value, enum)
 		}
 	}
+}
+
+// validateOpenAPIType 按 schema.type 分派到对象、数组或标量校验。
+func validateOpenAPIType(t *testing.T, schemas map[string]any, schema map[string]any, value any, path string) {
+	t.Helper()
 	switch schema["type"] {
 	case "object":
-		obj, ok := value.(map[string]any)
-		if !ok {
-			t.Fatalf("%s: 期望 object，实际 %T", path, value)
-		}
-		props, _ := schema["properties"].(map[string]any)
-		if required, _ := schema["required"].([]any); required != nil {
-			for _, key := range required {
-				if _, exists := obj[fmt.Sprint(key)]; !exists {
-					t.Fatalf("%s: 缺少必填字段 %v（实际字段：%v）", path, key, keysOf(obj))
-				}
-			}
-		}
-		for key, val := range obj {
-			if prop, exists := props[key].(map[string]any); exists {
-				validateOpenAPIValue(t, schemas, prop, val, path+"."+key)
-				continue
-			}
-			if additional, ok := schema["additionalProperties"].(map[string]any); ok {
-				validateOpenAPIValue(t, schemas, additional, val, path+"."+key)
-			}
-		}
+		validateOpenAPIObject(t, schemas, schema, value, path)
 	case "array":
-		arr, ok := value.([]any)
-		if !ok {
-			t.Fatalf("%s: 期望 array，实际 %T", path, value)
+		validateOpenAPIArray(t, schemas, schema, value, path)
+	default:
+		validateOpenAPIScalar(t, schema, value, path)
+	}
+}
+
+// validateOpenAPIObject 校验必填字段，并递归校验已知属性或 additionalProperties。
+func validateOpenAPIObject(t *testing.T, schemas map[string]any, schema map[string]any, value any, path string) {
+	t.Helper()
+	obj, ok := value.(map[string]any)
+	if !ok {
+		t.Fatalf("%s: 期望 object，实际 %T", path, value)
+	}
+	if required, _ := schema["required"].([]any); required != nil {
+		for _, key := range required {
+			if _, exists := obj[fmt.Sprint(key)]; !exists {
+				t.Fatalf("%s: 缺少必填字段 %v（实际字段：%v）", path, key, keysOf(obj))
+			}
 		}
-		items, _ := schema["items"].(map[string]any)
-		for i, item := range arr {
-			validateOpenAPIValue(t, schemas, items, item, fmt.Sprintf("%s[%d]", path, i))
+	}
+	props, _ := schema["properties"].(map[string]any)
+	for key, val := range obj {
+		if prop, exists := props[key].(map[string]any); exists {
+			validateOpenAPIValue(t, schemas, prop, val, path+"."+key)
+			continue
 		}
+		if additional, ok := schema["additionalProperties"].(map[string]any); ok {
+			validateOpenAPIValue(t, schemas, additional, val, path+"."+key)
+		}
+	}
+}
+
+// validateOpenAPIArray 校验数组形状并逐项递归。
+func validateOpenAPIArray(t *testing.T, schemas map[string]any, schema map[string]any, value any, path string) {
+	t.Helper()
+	arr, ok := value.([]any)
+	if !ok {
+		t.Fatalf("%s: 期望 array，实际 %T", path, value)
+	}
+	items, _ := schema["items"].(map[string]any)
+	for i, item := range arr {
+		validateOpenAPIValue(t, schemas, items, item, fmt.Sprintf("%s[%d]", path, i))
+	}
+}
+
+// validateOpenAPIScalar 校验 string/boolean/integer/number 四种标量。
+func validateOpenAPIScalar(t *testing.T, schema map[string]any, value any, path string) {
+	t.Helper()
+	switch schema["type"] {
 	case "string":
 		if _, ok := value.(string); !ok {
 			t.Fatalf("%s: 期望 string，实际 %T", path, value)
@@ -167,73 +200,78 @@ func keysOf(m map[string]any) []string {
 	return out
 }
 
+// openAPIHandlerCase 描述一个需要按 schema 校验的真实 handler 响应。
+type openAPIHandlerCase struct {
+	name       string
+	path       string
+	method     string
+	server     func(*testing.T) *Server
+	wantStatus int
+}
+
+// openAPIHandlerCases 是核心契约测试的端点清单；放在函数外避免测试函数行数超限。
+var openAPIHandlerCases = []openAPIHandlerCase{
+	{"healthz", "/healthz", http.MethodGet, func(t *testing.T) *Server { return newTestServer(t, nil) }, http.StatusServiceUnavailable},
+	{"quota", "/console/api/quota", http.MethodGet, func(t *testing.T) *Server { return newTestServer(t, nil) }, http.StatusOK},
+	{"settings", "/console/api/settings", http.MethodGet, func(t *testing.T) *Server { return newTestServer(t, nil) }, http.StatusOK},
+	{"models", "/console/api/models", http.MethodGet, func(t *testing.T) *Server {
+		srv, _ := newConsoleServer(t, &fakeConsoleData{})
+		return srv
+	}, http.StatusOK},
+	{"aliases", "/console/api/aliases", http.MethodGet, func(t *testing.T) *Server {
+		srv, _ := newConsoleServer(t, &fakeConsoleData{})
+		return srv
+	}, http.StatusOK},
+	{"request-history", "/console/api/request-history", http.MethodGet, func(t *testing.T) *Server {
+		srv, _ := newConsoleServer(t, &fakeConsoleData{
+			records: []store.RequestRecord{{TS: time.Now().UTC(), Model: "m"}},
+		})
+		return srv
+	}, http.StatusOK},
+	{"requests", "/console/api/requests", http.MethodGet, func(t *testing.T) *Server {
+		srv, _ := newConsoleServer(t, &fakeConsoleData{
+			records: []store.RequestRecord{{ID: "trace_1", API: "chat", TS: time.Now().UTC(), Model: "m", Status: 200}},
+		})
+		return srv
+	}, http.StatusOK},
+	{"model-usage", "/console/api/model-usage", http.MethodGet, func(t *testing.T) *Server {
+		srv, _ := newConsoleServer(t, &fakeConsoleData{
+			usage: []store.ModelUsage{{Model: "m", Requests: 1, PromptTokens: 2, CompletionTokens: 3}},
+		})
+		return srv
+	}, http.StatusOK},
+	{"responses-list", "/console/api/responses", http.MethodGet, func(t *testing.T) *Server {
+		srv, _ := newConsoleServer(t, &fakeConsoleData{responses: []store.StoredResponse{{
+			ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m",
+			ResponseJSON: `{"usage":{"total_tokens":3,"input_tokens":1,"output_tokens":2}}`,
+		}}})
+		return srv
+	}, http.StatusOK},
+	{"response-detail", "/console/api/responses/resp_1", http.MethodGet, func(t *testing.T) *Server {
+		resp := store.StoredResponse{
+			ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m",
+			ResponseJSON: `{"id":"resp_1","object":"response","output":[]}`,
+		}
+		return newTestServer(t, func(o *Options) {
+			o.Catalog = model.NewCatalog(nil, nil)
+			o.ConsoleData = &fakeConsoleData{responses: []store.StoredResponse{resp}}
+			o.ResponseStore = &fakeResponseStore{data: map[string]store.StoredResponse{resp.ID: resp}}
+		})
+	}, http.StatusOK},
+	{"response-delete", "/console/api/responses/resp_1", http.MethodDelete, func(t *testing.T) *Server {
+		resp := store.StoredResponse{ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m", ResponseJSON: `{}`}
+		return newTestServer(t, func(o *Options) {
+			o.Catalog = model.NewCatalog(nil, nil)
+			o.ConsoleData = &fakeConsoleData{responses: []store.StoredResponse{resp}}
+			o.ResponseStore = &fakeResponseStore{data: map[string]store.StoredResponse{resp.ID: resp}}
+		})
+	}, http.StatusOK},
+}
+
 // TestOpenAPIHandlerResponsesMatchSchemas 是核心契约测试：真实请求 → 解析 JSON → 校验 schema。
 func TestOpenAPIHandlerResponsesMatchSchemas(t *testing.T) {
 	doc := loadOpenAPIDoc(t)
-	cases := []struct {
-		name       string
-		path       string
-		method     string
-		server     func(*testing.T) *Server
-		wantStatus int
-	}{
-		{"healthz", "/healthz", http.MethodGet, func(t *testing.T) *Server { return newTestServer(t, nil) }, http.StatusServiceUnavailable},
-		{"quota", "/console/api/quota", http.MethodGet, func(t *testing.T) *Server { return newTestServer(t, nil) }, http.StatusOK},
-		{"settings", "/console/api/settings", http.MethodGet, func(t *testing.T) *Server { return newTestServer(t, nil) }, http.StatusOK},
-		{"models", "/console/api/models", http.MethodGet, func(t *testing.T) *Server {
-			srv, _ := newConsoleServer(t, &fakeConsoleData{})
-			return srv
-		}, http.StatusOK},
-		{"aliases", "/console/api/aliases", http.MethodGet, func(t *testing.T) *Server {
-			srv, _ := newConsoleServer(t, &fakeConsoleData{})
-			return srv
-		}, http.StatusOK},
-		{"request-history", "/console/api/request-history", http.MethodGet, func(t *testing.T) *Server {
-			srv, _ := newConsoleServer(t, &fakeConsoleData{
-				records: []store.RequestRecord{{TS: time.Now().UTC(), Model: "m"}},
-			})
-			return srv
-		}, http.StatusOK},
-		{"requests", "/console/api/requests", http.MethodGet, func(t *testing.T) *Server {
-			srv, _ := newConsoleServer(t, &fakeConsoleData{
-				records: []store.RequestRecord{{ID: "trace_1", API: "chat", TS: time.Now().UTC(), Model: "m", Status: 200}},
-			})
-			return srv
-		}, http.StatusOK},
-		{"model-usage", "/console/api/model-usage", http.MethodGet, func(t *testing.T) *Server {
-			srv, _ := newConsoleServer(t, &fakeConsoleData{
-				usage: []store.ModelUsage{{Model: "m", Requests: 1, PromptTokens: 2, CompletionTokens: 3}},
-			})
-			return srv
-		}, http.StatusOK},
-		{"responses-list", "/console/api/responses", http.MethodGet, func(t *testing.T) *Server {
-			srv, _ := newConsoleServer(t, &fakeConsoleData{responses: []store.StoredResponse{{
-				ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m",
-				ResponseJSON: `{"usage":{"total_tokens":3,"input_tokens":1,"output_tokens":2}}`,
-			}}})
-			return srv
-		}, http.StatusOK},
-		{"response-detail", "/console/api/responses/resp_1", http.MethodGet, func(t *testing.T) *Server {
-			resp := store.StoredResponse{
-				ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m",
-				ResponseJSON: `{"id":"resp_1","object":"response","output":[]}`,
-			}
-			return newTestServer(t, func(o *Options) {
-				o.Catalog = model.NewCatalog(nil, nil)
-				o.ConsoleData = &fakeConsoleData{responses: []store.StoredResponse{resp}}
-				o.ResponseStore = &fakeResponseStore{data: map[string]store.StoredResponse{resp.ID: resp}}
-			})
-		}, http.StatusOK},
-		{"response-delete", "/console/api/responses/resp_1", http.MethodDelete, func(t *testing.T) *Server {
-			resp := store.StoredResponse{ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m", ResponseJSON: `{}`}
-			return newTestServer(t, func(o *Options) {
-				o.Catalog = model.NewCatalog(nil, nil)
-				o.ConsoleData = &fakeConsoleData{responses: []store.StoredResponse{resp}}
-				o.ResponseStore = &fakeResponseStore{data: map[string]store.StoredResponse{resp.ID: resp}}
-			})
-		}, http.StatusOK},
-	}
-	for _, tc := range cases {
+	for _, tc := range openAPIHandlerCases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := tc.server(t)
 			rr := httptest.NewRecorder()

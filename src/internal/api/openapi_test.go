@@ -80,29 +80,23 @@ func TestOpenAPISchemasUseHandlerDTOFields(t *testing.T) {
 		got, _ := schema["properties"].(map[string]any)
 		return got
 	}
-	if _, ok := props("HealthzResponse")["version"]; ok {
-		t.Error("HealthzResponse 不应再有旧字段 version")
+	checks := []struct {
+		schema, field string
+		want          bool
+	}{
+		{"HealthzResponse", "version", false},
+		{"HealthzResponse", "concurrency", true},
+		{"QuotaResponse", "quota", true},
+		{"AuthStartResponse", "authorization_url", true},
+		{"AuthStatusResponse", "completed", true},
+		{"ResponsesListResponse", "next_cursor", true},
+		{"SettingsResponse", "platform", true},
+		{"ResponseItem", "parent_response_id", true},
 	}
-	if _, ok := props("HealthzResponse")["concurrency"]; !ok {
-		t.Error("HealthzResponse 缺少实际字段 concurrency")
-	}
-	if _, ok := props("QuotaResponse")["quota"]; !ok {
-		t.Error("QuotaResponse 应为嵌套 quota 结构")
-	}
-	if _, ok := props("AuthStartResponse")["authorization_url"]; !ok {
-		t.Error("AuthStartResponse 缺少 authorization_url")
-	}
-	if _, ok := props("AuthStatusResponse")["completed"]; !ok {
-		t.Error("AuthStatusResponse 缺少 completed")
-	}
-	if _, ok := props("ResponsesListResponse")["next_cursor"]; !ok {
-		t.Error("ResponsesListResponse 缺少 next_cursor")
-	}
-	if _, ok := props("SettingsResponse")["platform"]; !ok {
-		t.Error("SettingsResponse 缺少 platform")
-	}
-	if _, ok := props("ResponseItem")["parent_response_id"]; !ok {
-		t.Error("ResponseItem 缺少 parent_response_id")
+	for _, c := range checks {
+		if _, ok := props(c.schema)[c.field]; ok != c.want {
+			t.Errorf("%s 字段 %s 存在性应为 %v", c.schema, c.field, c.want)
+		}
 	}
 }
 

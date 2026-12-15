@@ -338,18 +338,27 @@ func TestSearchResponses(t *testing.T) {
 		}
 	}
 
-	got, err := s.SearchResponses(10, "alpha")
-	if err != nil || len(got) != 1 || got[0].ID != "resp_alpha" {
-		t.Fatalf("按 ID 搜索不符：%v %v", got, err)
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"alpha", []string{"resp_alpha"}},
+		{"GLM-5.3", []string{"resp_100%", "resp_alpha"}},
+		{"100%", []string{"resp_100%"}},
 	}
-	got, err = s.SearchResponses(10, "GLM-5.3")
-	if err != nil || len(got) != 2 {
-		t.Fatalf("按模型搜索应大小写不敏感命中 2 条：%v %v", got, err)
-	}
-	// `%` 若不转义，会命中全部三条。
-	got, err = s.SearchResponses(10, "100%")
-	if err != nil || len(got) != 1 || got[0].ID != "resp_100%" {
-		t.Fatalf("通配符应按字面值搜索：%v %v", got, err)
+	for _, c := range cases {
+		got, err := s.SearchResponses(10, c.query)
+		if err != nil {
+			t.Fatalf("搜索 %q 失败：%v", c.query, err)
+		}
+		if len(got) != len(c.want) {
+			t.Fatalf("搜索 %q 期望 %d 条，实际 %d：%v", c.query, len(c.want), len(got), got)
+		}
+		for i, id := range c.want {
+			if got[i].ID != id {
+				t.Fatalf("搜索 %q 第 %d 条应为 %s，实际 %s", c.query, i, id, got[i].ID)
+			}
+		}
 	}
 }
 
