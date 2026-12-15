@@ -238,6 +238,36 @@ func TestAuthControllerErrorIsReadable(t *testing.T) {
 	}
 }
 
+// 真实上游只回 code + randomCode：适配层同样要落盘并标记完成。
+func TestAuthControllerCompleteByRandomCode(t *testing.T) {
+	ctl, mgr, path, _ := newTestAuthController(t, okTokenHandler)
+	state := startAuthFlow(t, ctl)
+	callback, ok := ctl.CallbackURL(state)
+	if !ok {
+		t.Fatal("已知 state 应返回回调地址")
+	}
+	u, err := url.Parse(callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	randomCode := u.Query().Get("randomCode")
+	if randomCode == "" {
+		t.Fatalf("回调地址缺少 randomCode：%q", callback)
+	}
+	if err := ctl.CompleteByRandomCode(context.Background(), randomCode, "the-code"); err != nil {
+		t.Fatalf("按 randomCode 完成失败：%v", err)
+	}
+	if !ctl.Completed(state) {
+		t.Fatal("完成后应能轮询到 completed=true")
+	}
+	if snap := mgr.Status(); snap.Status != auth.StatusAuthorized {
+		t.Fatalf("Manager 状态不符: %+v", snap)
+	}
+	if _, present, err := auth.LoadFile(path); err != nil || !present {
+		t.Fatalf("凭据应已落盘: %v present=%v", err, present)
+	}
+}
+
 // 确保测试不被时钟/网络拖慢：Start+Complete 全流程应在秒级完成。
 func TestAuthControllerLatencyBudget(t *testing.T) {
 	ctl, _, _, _ := newTestAuthController(t, okTokenHandler)

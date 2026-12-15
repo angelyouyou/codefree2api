@@ -10,9 +10,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"codefree2api/internal/auth"
 	"codefree2api/internal/desktopapp"
 	"codefree2api/internal/logging"
 )
@@ -109,5 +111,25 @@ func TestRunDesktopOrAwaitWithoutGUI(t *testing.T) {
 	}
 	if out.Len() == 0 {
 		t.Fatal("应走一次 awaitAndShutdown")
+	}
+}
+
+// 授权状态轮询在 ctx 取消后必须退出，不能留下永久 ticker。
+func TestSyncDesktopAuthStatusStopsOnCancel(t *testing.T) {
+	mgr, err := auth.NewManager(auth.Options{Path: filepath.Join(t.TempDir(), "auth.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		syncDesktopAuthStatus(ctx, desktopapp.New(desktopapp.Config{}), mgr, "unauthenticated")
+		close(done)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("取消后授权轮询未退出")
 	}
 }
