@@ -143,7 +143,7 @@ func recordCustomIcon(rec *selfTestRecorder, t *windowsTray) {
 // recordTipLength 检查悬停提示是否超出 szTip 容量（超了会被静默截断）。
 func recordTipLength(rec *selfTestRecorder, t *windowsTray) {
 	tip := t.tipText()
-	tipUnits := len(syscall.StringToUTF16(tip))
+	tipUnits := len(utf16Units(tip))
 	rec.record("悬停提示未超出 128 个 UTF-16 单元", tipUnits <= selfTestTipMaxUnits,
 		fmt.Sprintf("%d/%d：%s", tipUnits, selfTestTipMaxUnits, tip))
 }

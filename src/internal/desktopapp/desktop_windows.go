@@ -255,7 +255,7 @@ func (t *windowsTray) addIcon() error {
 	data := t.iconData()
 	data.uFlags = nifMessage | nifIcon | nifTip
 	data.hIcon = icon
-	copy(data.szTip[:], syscall.StringToUTF16(t.tipText()))
+	copy(data.szTip[:], utf16Units(t.tipText()))
 	if ret, _, callErr := procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data))); ret == 0 {
 		return callErr
 	}
@@ -305,6 +305,18 @@ func (t *windowsTray) tipText() string {
 	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", t.cfg.Version, desktop.FormatAuthStatus(auth))
 }
 
+// utf16Units 把提示文字转成带终止 NUL 的 UTF-16 序列。
+//
+// 提示文字全部由本包生成，正常不含 NUL；真遇到畸形输入时退化为空提示，
+// 让通知区域保持可用，而不是把错误扩散到托盘创建流程。
+func utf16Units(s string) []uint16 {
+	units, err := syscall.UTF16FromString(s)
+	if err != nil {
+		return []uint16{0}
+	}
+	return units
+}
+
 // refreshTip 把新的提示文字推给通知区域。
 func (t *windowsTray) refreshTip() {
 	if t.hwnd == 0 {
@@ -312,7 +324,7 @@ func (t *windowsTray) refreshTip() {
 	}
 	data := t.iconData()
 	data.uFlags = nifTip
-	copy(data.szTip[:], syscall.StringToUTF16(t.tipText()))
+	copy(data.szTip[:], utf16Units(t.tipText()))
 	_, _, _ = procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
 }
 
