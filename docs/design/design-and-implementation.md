@@ -1632,7 +1632,8 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 **v1.21 补「打开日志」与原版托盘对齐**：原版菜单是 `状态行 / 打开控制台 / 打开日志 / 退出`，我们此前只有"打开数据目录"（还要用户自己在资源管理器里找日志文件）。现在这一项**直接打开日志文件本身**（`ShellExecuteW("open", cfg.LogFile)`），因为用户点它的目的是"看日志内容"，不是"找文件在哪"；未配置日志文件（只输出到终端）时该项**置灰**而非隐藏——点了弹"文件不存在"的系统错误框比看得见点不动更糟。菜单从 7 项变 8 项，`menu_test.go` 锁顺序与置灰、`desktop_selftest` 的 HMENU 读回自动跟着变（它按模型逐项比对，不写死项数）、`TestDispatchOpenActions_SendExactTargets` 逐字断言送出的三个目标。
 
 **图标不是外部文件**：`scripts/build/gen-icons.py` 画出 `tray.ico`（16/24/32/48），
-托盘版在相同双箭头几何上加深品牌蓝、加粗杆和箭尖，16px 下仍保留完整轮廓；
+托盘版沿用主图标的品牌渐变（`#72B2FF → #2868F6`），只在相同双箭头几何上加粗杆和箭尖，
+16px 下仍保留完整轮廓，也不会被认成另一个程序；
 `src/internal/desktop/icons.go` 用 `//go:embed` 把字节打进二进制，
 `desktop_windows.go` 的 `iconHandle()` 落到 `<数据目录>/tray.ico` 后用
 `LoadImageW(..., IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE)` 换成 `HICON`，

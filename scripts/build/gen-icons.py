@@ -103,9 +103,9 @@ def draw(size, template=False, app_icon=False, margin_ratio=0.0, rounded_clip=Fa
     # 底色
     if not template:
         if app_icon and tray:
-            # 托盘图标比应用图标更强调 16px 下的对比度：浅蓝渐变在 Windows 托盘里
-            # 会和白箭头糊成一片，改成更深的品牌蓝，并把箭头画得更粗、更靠边。
-            img.paste(_vertical_gradient(s, (37, 99, 235, 255), (23, 63, 180, 255)), (0, 0))
+            # 托盘必须和应用图标用同一套品牌渐变，缩小后才认得出是同一个程序；
+            # 只把箭头画得更粗、更靠边，解决 16px 下的辨识度，不改配色。
+            img.paste(_vertical_gradient(s, (114, 178, 255, 255), (40, 104, 246, 255)), (0, 0))
             gx0, gy0, gw, gh = x0, y0, w, h
         elif app_icon:
             # macOS 26（Tahoe）会把图标内容放进系统圆角底板里再显示，我们自己再画
@@ -162,7 +162,7 @@ def draw(size, template=False, app_icon=False, margin_ratio=0.0, rounded_clip=Fa
     # 小尺寸（16/32）按比例缩会细到看不清，单独放大杆宽、箭尖和上下间距。
     small = size <= 32
     if tray:
-        # 16px 是主战场：杆 3px、箭尖 5px 高，左右只留 2px 蓝边。
+        # 16px 是主战场：杆 3px、箭尖 5px 高，左右只留 2px 蓝边；底色不改。
         # 24px 以上按同一比例放大，避免托盘在不同 DPI 下换一副骨架。
         stem = max(3, int(gw * (0.16 if size <= 24 else 0.13)))
         head_l = max(4, int(gw * (0.28 if size <= 24 else 0.22)))
