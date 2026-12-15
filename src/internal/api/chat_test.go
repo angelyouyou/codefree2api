@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"codefree2api/internal/model"
+	"codefree2api/internal/store"
 )
 
 // fakeChat 是可控的 ChatBackend。
@@ -345,6 +346,51 @@ func TestChatStreamSequence(t *testing.T) {
 		t.Errorf("思维链不符: %q", reasoning)
 	}
 	assertChatStreamTerminalUsage(t, events)
+}
+
+// TestChatArchivesFinalResponse 验证 Chat 非流式/流式响应都进入「响应历史」，
+// 且流式正文由增量拼接、usage 保留。
+func TestChatArchivesFinalResponse(t *testing.T) {
+	fs := &fakeResponseStore{}
+	fc := &fakeChat{body: `{"id":"up1","created":1796821109,"choices":[{"message":{"role":"assistant","content":"非流式正文"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`}
+	s := newChatServer(t, fc)
+	s.opts.ResponseStore = fs
+
+	rec := postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}]}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("非流式应为 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	if fs.puts != 1 {
+		t.Fatalf("非流式应留档 1 条，实际 %d", fs.puts)
+	}
+	var stored store.StoredResponse
+	for _, v := range fs.data {
+		stored = v
+	}
+	if !strings.Contains(stored.ResponseJSON, "非流式正文") || !strings.Contains(stored.ResponseJSON, `"total_tokens":7`) {
+		t.Fatalf("非流式留档缺少正文或 usage: %s", stored.ResponseJSON)
+	}
+
+	fc.body = "data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"流\"},\"finish_reason\":\"\"}]}\n\n" +
+		"data: {\"id\":\"u1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"式\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"id\":\"u1\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":2,\"total_tokens\":4}}\n\n" +
+		"data: [DONE]\n\n"
+	rec = postChat(t, s, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}],"stream":true}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("流式应为 200，实际 %d", rec.Code)
+	}
+	if fs.puts != 2 {
+		t.Fatalf("流式应再留档 1 条，实际 %d", fs.puts)
+	}
+	found := false
+	for _, v := range fs.data {
+		if strings.Contains(v.ResponseJSON, "流式") && strings.Contains(v.ResponseJSON, `"total_tokens":4`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("流式留档缺少拼接正文或 usage: %#v", fs.data)
+	}
 }
 
 // 上游没发 [DONE] → 发一个 error 事件（不伪造 [DONE]）。

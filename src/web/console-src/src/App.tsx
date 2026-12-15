@@ -22,7 +22,7 @@ import { SettingsPage } from './pages/settings/SettingsPage';
 import { ToolsPage } from './pages/tools/ToolsPage';
 import { ROUTES, useHashRoute, type RouteKey } from './router/routes';
 import { buildAntdTheme } from './theme/antdTheme';
-import type { HealthzResponse } from './types/api';
+import type { HealthzResponse } from './api/generated/models';
 
 /** 按当前路由渲染对应页面。 */
 function renderPage(
@@ -83,7 +83,7 @@ function AppShell() {
 
   const liveStatus: LiveStatus = {
     state: offline ? 'offline' : healthz?.auth_status === 'authorized' ? 'online' : 'degraded',
-    version: appVersion || healthz?.version,
+    version: appVersion,
   };
 
   return (

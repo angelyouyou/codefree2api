@@ -33,6 +33,62 @@ describe('Console business pages', () => {
     await waitFor(() => expect(screen.getByText('resp_1')).toBeInTheDocument());
   });
 
+  it('HistoryPage defaults to all-protocol requests and keeps the Responses history', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+      if (String(u).includes('/console/api/requests')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'trace_chat', api: 'chat', model: 'GLM-5.3', status: 200, total_tokens: 12 },
+              { id: 'trace_resp', api: 'responses', model: 'Qwen-3', status: 502, total_tokens: 1 },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ data: [{ id: 'resp_1', model: 'GLM-5.3', status: 'completed', total_tokens: 120 }] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    wrap(<HistoryPage />);
+
+    await waitFor(() => expect(screen.getByText('trace_chat')).toBeInTheDocument());
+    expect(screen.getByText('Qwen-3')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('搜索请求 ID / 模型 / 协议...'), { target: { value: 'chat' } });
+    await waitFor(() => expect(screen.queryByText('trace_resp')).not.toBeInTheDocument());
+    expect(screen.getByText('trace_chat')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '响应历史' }));
+    await waitFor(() => expect(screen.getByText('resp_1')).toBeInTheDocument());
+  });
+
+  it('HistoryPage marks interrupted 2xx requests and hides unknown usage', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            data: [{
+              id: 'trace_cut',
+              api: 'chat',
+              model: 'GLM-5.3',
+              status: 200,
+              prompt_tokens: 0,
+              completion_tokens: 0,
+              total_tokens: 0,
+              error: 'context canceled',
+            }],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    wrap(<HistoryPage />);
+
+    await waitFor(() => expect(screen.getByText('trace_cut')).toBeInTheDocument());
+    expect(screen.getByText('已中断')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3);
+  });
+
   it('ModelsPage displays models and aliases', async () => {
     vi.stubGlobal(
       'fetch',
@@ -68,7 +124,7 @@ describe('Console business pages', () => {
     vi.stubGlobal('fetch', fetchMock);
     wrap(<SettingsPage />);
     await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('保存并切换端口'));
+    fireEvent.click(screen.getByText('保存'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 
@@ -93,6 +149,15 @@ describe('Console business pages', () => {
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
   });
 
+  it('AuthPage marks every step finished with a check once authorized', () => {
+    wrap(<AuthPage healthz={{ auth_status: 'authorized' }} onRefreshHealthz={vi.fn()} />);
+    const finished = document.querySelectorAll('.ant-steps-item-finish');
+    expect(finished).toHaveLength(3);
+    finished.forEach((item) => {
+      expect(item.querySelector('.ant-steps-item-icon .anticon-check-circle')).toBeInTheDocument();
+    });
+  });
+
   it('AuthPage handles polling completion/error and ModelsPage/ResponseDetailModal handle errors & copy', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.stubGlobal('open', vi.fn());
@@ -105,7 +170,7 @@ describe('Console business pages', () => {
         if (s.includes('/start')) return new Response(JSON.stringify({ authorization_url: 'https://a.test', state: 's1' }), { status: 200 });
         if (s.includes('/status')) {
           pollStep += 1;
-          return new Response(JSON.stringify(pollStep === 1 ? { completed: true } : { completed: false, error: 'oauth denied' }), { status: 200 });
+          return new Response(JSON.stringify({ completed: pollStep === 1 }), { status: 200 });
         }
         return new Response(JSON.stringify({ error: { message: 'action failed' } }), { status: 500 });
       }),
@@ -116,7 +181,8 @@ describe('Console business pages', () => {
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
     fireEvent.click(screen.getByText('重新授权登录'));
     await vi.advanceTimersByTimeAsync(2200);
-    await waitFor(() => expect(screen.getByText('oauth denied')).toBeInTheDocument());
+    // 第二轮轮询返回未完成：不应再触发一次健康检查刷新。
+    expect(onRefresh).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText('清除本地授权'));
     await waitFor(() => expect(screen.getByText('action failed')).toBeInTheDocument());
     vi.useRealTimers();

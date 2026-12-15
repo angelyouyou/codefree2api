@@ -1,7 +1,7 @@
 // settings_test.go 覆盖桌面端设置文件的读写与端口折算：
 // 读坏文件必须回默认值（不能让程序起不来），保存必须拒绝不可用端口。
 
-package desktop
+package settings
 
 import (
 	"net"

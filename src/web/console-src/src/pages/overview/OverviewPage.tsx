@@ -12,13 +12,12 @@ import {
   FONT_SIZE_SM,
   LANG_EN_US,
   OVERVIEW_POLL_MS,
-  RECENT_RESPONSES_LIMIT,
+  RECENT_REQUESTS_LIMIT,
   SPACING_MD,
   SPACING_XL,
 } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
-import { ResponseDetailModal } from '@/pages/history/ResponseDetailModal';
-import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, ResponseItem } from '@/types/api';
+import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, RequestItem } from '@/api/generated/models';
 import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 import { ModelUsageCard } from './ModelUsageCard';
 import { QuotaCard } from './QuotaCard';
@@ -35,7 +34,9 @@ interface KpiItem {
 
 const GUTTER_LG: [number, number] = [SPACING_XL, SPACING_XL];
 const KPI_SPAN = { xs: 24, sm: 12, xl: 6 };
-const HALF_LG = { xs: 24, lg: 12 };
+/** 两列内容行统一用 12/12 栅格，让竖直分界与顶部四张 KPI 卡的中缝对齐。 */
+const PRIMARY_LG = { xs: 24, lg: 12 };
+const SECONDARY_LG = { xs: 24, lg: 12 };
 const ICON_BOX_SIZE = 28;
 
 /** 渲染单个 KPI 统计卡片。 */
@@ -58,7 +59,7 @@ function StatCard({ title, value, badge, sub, icon }: KpiItem) {
 }
 
 /** 构造网关服务健康状态 KPI 项。 */
-function buildGatewayKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
+function buildGatewayKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiItem {
   const ok = h?.status === 'ok' || h?.auth_status === 'authorized';
   const dbOk = h?.database === 'ok';
   return {
@@ -71,7 +72,7 @@ function buildGatewayKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
 }
 
 /** 构造账号授权状态 KPI 项。 */
-function buildAuthKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
+function buildAuthKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiItem {
   const meta = resolveAuthStatusMeta(h?.auth_status);
   const badgeColor = h?.auth_status === 'authorized' ? 'blue' : meta.color;
   return {
@@ -84,7 +85,7 @@ function buildAuthKpi(h: HealthzResponse | null, t: TFunction): KpiItem {
 }
 
 /** 聚合概览页顶部四张 KPI 卡片数据。 */
-function buildKpiItems(h: HealthzResponse | null, peak5m: number, t: TFunction, isEn: boolean): KpiItem[] {
+function buildKpiItems(h: Partial<HealthzResponse> | null, peak5m: number, t: TFunction, isEn: boolean): KpiItem[] {
   return [
     buildGatewayKpi(h, t),
     buildAuthKpi(h, t),
@@ -110,7 +111,7 @@ function useOverviewData() {
   const [quota, setQuota] = useState<QuotaResponse | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [traffic, setTraffic] = useState<RequestHistoryPoint[]>([]);
-  const [recent, setRecent] = useState<ResponseItem[]>([]);
+  const [recent, setRecent] = useState<RequestItem[]>([]);
   const [usage, setUsage] = useState<ModelUsageItem[]>([]);
 
   const loadAll = useCallback(async (forceQuota = false) => {
@@ -118,7 +119,7 @@ function useOverviewData() {
     const [q, h, r, u] = await Promise.allSettled([
       consoleApi.getQuota(forceQuota),
       consoleApi.getRequestHistory(),
-      consoleApi.getResponses(RECENT_RESPONSES_LIMIT),
+      consoleApi.getRequests(RECENT_REQUESTS_LIMIT),
       consoleApi.getModelUsage(),
     ]);
     if (q.status === 'fulfilled') setQuota(q.value);
@@ -138,11 +139,10 @@ function useOverviewData() {
 }
 
 /** 控制台概览页。 */
-export function OverviewPage({ healthz }: { healthz: HealthzResponse | null }) {
+export function OverviewPage({ healthz }: { healthz: Partial<HealthzResponse> | null }) {
   const { t } = useTranslation();
   const { lang } = useTheme();
   const { quota, quotaLoading, traffic, recent, usage, refreshQuota } = useOverviewData();
-  const [detailId, setDetailId] = useState<string | null>(null);
   const isEn = lang === LANG_EN_US;
   const peak5m = traffic.reduce((max, pt) => Math.max(max, pt.count || 0), 0);
 
@@ -150,14 +150,13 @@ export function OverviewPage({ healthz }: { healthz: HealthzResponse | null }) {
     <div data-testid="overview-page">
       <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, peak5m, t, isEn).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
-        <Col {...HALF_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} /></Col>
-        <Col {...HALF_LG}><TrafficBarCard points={traffic} /></Col>
+        <Col {...PRIMARY_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} /></Col>
+        <Col {...SECONDARY_LG}><TrafficBarCard points={traffic} /></Col>
       </Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
-        <Col {...HALF_LG}><RecentRequestsCard recent={recent} onSelect={setDetailId} /></Col>
-        <Col {...HALF_LG}><ModelUsageCard usage={usage} /></Col>
+        <Col {...PRIMARY_LG}><RecentRequestsCard recent={recent} /></Col>
+        <Col {...SECONDARY_LG}><ModelUsageCard usage={usage} /></Col>
       </Row>
-      <ResponseDetailModal responseId={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 }

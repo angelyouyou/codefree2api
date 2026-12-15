@@ -20,8 +20,8 @@ body,
 body {
   background-color: var(--ui-bg-page);
   background-image:
-    radial-gradient(ellipse 70% 45% at 14% 0%, rgba(var(--ui-primary-rgb), 0.11), transparent 60%),
-    radial-gradient(ellipse 55% 40% at 88% 12%, rgba(16, 185, 129, 0.07), transparent 60%);
+    radial-gradient(ellipse 72% 48% at 12% 0%, rgba(var(--ui-primary-rgb), 0.1), transparent 62%),
+    radial-gradient(ellipse 58% 42% at 90% 10%, rgba(99, 102, 241, 0.07), transparent 62%);
   background-attachment: fixed;
   color: var(--ui-text-primary);
   font-family:
@@ -31,6 +31,11 @@ body {
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+}
+
+/* 表单标签统一加粗：默认 400 在信息密集卡片里与占位符/正文混在一起，读不出字段边界。 */
+.ant-form-item-label > label {
+  font-weight: 600;
 }
 
 .mono {
@@ -57,13 +62,15 @@ body {
   flex-wrap: wrap;
 }
 
-/* 半透明微晶磨砂玻璃卡片（对齐 ZhiYu-Backend .glass-card） */
+/* 半透明微晶磨砂玻璃卡片（对齐 ZhiYu-Backend 登录卡片的毛玻璃语言） */
 .ant-card {
-  background: rgba(255, 255, 255, 0.84) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-color: var(--ui-border) !important;
-  box-shadow: var(--ui-shadow-sm);
+  background: rgba(var(--ui-bg-card-rgb), 0.9) !important;
+  backdrop-filter: blur(var(--ui-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur));
+  border-color: rgba(15, 23, 42, 0.07) !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 8px 24px rgba(15, 23, 42, 0.04);
   border-radius: var(--ui-radius-lg);
   transition:
     transform var(--ui-transition-fast),
@@ -74,6 +81,7 @@ body {
 .ant-card .ant-card-head {
   min-height: 44px;
   padding: 10px 18px;
+  border-bottom-color: var(--ui-border-light);
 }
 
 .ant-card .ant-card-body {
@@ -81,19 +89,38 @@ body {
 }
 
 html.dark .ant-card {
-  background: rgba(21, 25, 34, 0.72) !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  background: rgba(var(--ui-bg-card-rgb), 0.84) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 8px 32px rgba(0, 0, 0, 0.34);
+}
+
+/* 浮层：必须先有半透明底色，backdrop-filter 才会真正生效 */
+.ant-modal-mask,
+.ant-drawer-mask {
+  background: var(--ui-bg-mask) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .ant-modal-content,
 .ant-drawer-content {
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--ui-bg-modal) !important;
+  backdrop-filter: blur(var(--ui-glass-blur-strong));
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur-strong));
+  border: 1px solid var(--ui-border) !important;
+  box-shadow: var(--ui-shadow-modal) !important;
 }
 
 .stat-card {
   height: 100%;
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ui-shadow-md);
+  border-color: var(--ui-border-hover) !important;
 }
 
 .code-block {
@@ -118,4 +145,73 @@ html.dark .ant-card {
 
 .ant-table-tbody > tr[style*='cursor: pointer']:hover > td {
   background: var(--ui-bg-hover) !important;
+}
+
+/* ── 表格：统一的发丝分隔、浅色表头与紧凑但不拥挤的行高 ── */
+.ant-table-wrapper .ant-table {
+  background: transparent;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background: var(--ui-bg-subtle) !important;
+  color: var(--ui-text-secondary) !important;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid var(--ui-border) !important;
+  white-space: nowrap;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th::before {
+  display: none !important;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th:first-child {
+  border-start-start-radius: var(--ui-radius-sm);
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th:last-child {
+  border-start-end-radius: var(--ui-radius-sm);
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--ui-border-light);
+}
+
+.ant-table-wrapper .ant-table-tbody > tr:last-child > td {
+  border-bottom: none;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr:hover > td {
+  background: var(--ui-bg-hover) !important;
+}
+
+.ant-table-wrapper .ant-table-cell .ant-typography {
+  font-size: 12.5px;
+}
+
+.ant-table-wrapper .ant-table-pagination.ant-pagination {
+  margin: var(--ui-space-4) 0 0;
+}
+
+/* ── 空状态：比默认插画更克制，避免整块留白显得像加载失败 ── */
+.ant-empty {
+  padding: var(--ui-space-6) 0;
+}
+
+.ant-empty .ant-empty-description {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+}
+
+/* 空面板：用于可编辑列表的首次引导，避免一张只有表头的空表格 */
+.empty-panel {
+  display: flex;
+  justify-content: center;
+  padding: var(--ui-space-3) 0;
+  text-align: center;
+}
+
+.empty-panel .ant-empty {
+  padding: 0;
 }

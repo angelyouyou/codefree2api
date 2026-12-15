@@ -128,8 +128,13 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     expect(screen.getByText(/ai-sdk\/openai-compatible/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('OpenAI SDK'));
     expect(screen.getByText(/new OpenAI/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText('复制'));
+    const copyButtons = screen.getAllByRole('button', { name: /复\s*制/ });
+    expect(copyButtons).toHaveLength(3);
+    fireEvent.click(copyButtons[0]);
     await waitFor(() => expect(writeText).toHaveBeenCalled());
+    writeText.mockClear();
+    fireEvent.click(copyButtons[1]);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/setup.sh')));
   });
 
   it('TrafficBarCard and OverviewPage render charts, quota, recent requests, and usage', async () => {
@@ -161,6 +166,12 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
         if (s.includes('/model-usage')) {
           return new Response(JSON.stringify({ data: [{ model: 'GLM-5.3', count: 3 }, { model: 'DeepSeek-V4.1', count: 1 }] }), { status: 200 });
         }
+        if (s.includes('/requests')) {
+          return new Response(
+            JSON.stringify({ data: [{ id: 'resp_9', api: 'chat', model: 'GLM-5.3', status: 200, total_tokens: 3 }] }),
+            { status: 200 },
+          );
+        }
         return new Response(
           JSON.stringify({ data: [{ id: 'resp_9', model: 'GLM-5.3', status: 'completed' }, { id: 'resp_10', model: 'GLM-5.3', status: 'in_progress' }] }),
           { status: 200 },
@@ -175,7 +186,6 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     expect(screen.getByText(/峰值 3 次 \/ 5 分钟/)).toBeInTheDocument();
     expect(screen.getByText('峰值 3 次/5分')).toBeInTheDocument();
     expect(screen.getByText('已完成')).toBeInTheDocument();
-    expect(screen.getByText('进行中')).toBeInTheDocument();
     expect(screen.getByText('3 (75.0%)')).toBeInTheDocument();
 
     wrap(<TrafficBarCard points={[]} />);
@@ -183,8 +193,10 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
 
     wrap(<QuotaCard quota={{ available: false, message: '未授权' }} loading={false} onRefresh={() => { }} />);
     expect(screen.getByText('未授权')).toBeInTheDocument();
-    wrap(<QuotaCard quota={{ available: true, quota: { status: 'BYPASSED', work_start: '08:30', work_end: '17:30' } }} loading={false} onRefresh={() => { }} />);
+    wrap(<QuotaCard quota={{ available: true, quota: { status: 'BYPASSED', reason: 'OUTSIDE_WORK_TIME', work_start: '08:30', work_end: '17:30' } }} loading={false} onRefresh={() => { }} />);
     expect(screen.getByText(/非工作时段/)).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByText(/非工作时段/));
+    await waitFor(() => expect(screen.getByText(/Token 仅在工作日 08:30–17:30 累计/)).toBeInTheDocument());
     wrap(<QuotaCard quota={{ available: true, quota: { vip: true } }} loading={false} onRefresh={() => { }} />);
     expect(screen.getByText(/VIP/)).toBeInTheDocument();
     wrap(
@@ -314,7 +326,7 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 })));
     const tools = wrap(<ToolsPage />);
-    fireEvent.click(screen.getByRole('button', { name: /复\s*制/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /复\s*制/ })[0]);
     await waitFor(() => expect(screen.getByText(/复制失败/)).toBeInTheDocument());
     tools.unmount();
 

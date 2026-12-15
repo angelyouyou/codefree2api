@@ -341,7 +341,7 @@ func (s *Server) handleResponseByID(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "response_not_found", "response 不存在："+id)
 		return
 	}
-	var out json.RawMessage
+	var out responseDetail
 	if err := json.Unmarshal([]byte(stored.ResponseJSON), &out); err != nil {
 		s.writeError(w, http.StatusInternalServerError, "store_corrupt", "留档内容已损坏")
 		return
@@ -370,9 +370,21 @@ func (s *Server) handleDeleteResponse(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "store_error", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		fieldID: id, fieldObject: "response.deleted", "deleted": true,
-	})
+	writeJSON(w, http.StatusOK, deleteResponse{ID: id, Object: "response.deleted", Deleted: true})
+}
+
+// responseDetail 是留档响应的原样透传。
+//
+// 为什么是 map 而不是强类型：详情端点展示的是上游协议响应（Responses 或 Chat
+// Completions 都可能写入），字段随协议版本变化；前端只做 JSON 展示与复制。
+// 列表契约仍然用 consoleHistoryItem 收敛，不要把两者混成一个类型。
+type responseDetail map[string]any
+
+// deleteResponse 是删除留档记录的响应体。
+type deleteResponse struct {
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Deleted bool   `json:"deleted"`
 }
 
 // persistResponse 留档一次响应；失败只记日志，不影响已经返回给客户端的结果。

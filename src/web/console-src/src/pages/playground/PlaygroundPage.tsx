@@ -22,7 +22,7 @@ import {
   SPACING_XL,
   TEMPERATURE_STEP,
 } from '@/constants';
-import type { ModelInfo } from '@/types/api';
+import type { ModelInfo } from '@/api/generated/models';
 import { streamSseRequest } from '@/utils/sse';
 import { OutputPanel } from './OutputPanel';
 
@@ -99,7 +99,7 @@ function AdvancedFields(props: {
   const { t } = useTranslation();
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
-      <Space><span>{t('playground.stream')}</span><Switch checked={props.stream} onChange={props.onStream} /></Space>
+      <Space><Typography.Text strong>{t('playground.stream')}</Typography.Text><Switch checked={props.stream} onChange={props.onStream} /></Space>
       <Space wrap>
         <Form.Item label={t('playground.temperature')} style={{ marginBottom: 0 }}>
           <InputNumber min={0} max={MAX_TEMPERATURE} step={TEMPERATURE_STEP} value={props.temperature} onChange={(v) => props.onTemperature(v ?? DEFAULT_TEMPERATURE)} />
@@ -206,7 +206,7 @@ export function PlaygroundPage() {
             <Form.Item label={t('playground.systemPrompt')}><Input.TextArea rows={PROMPT_ROWS_SYSTEM} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} placeholder={t('playground.systemPlaceholder')} /></Form.Item>
             <Form.Item label={t('playground.prompt')}><Input.TextArea rows={PROMPT_ROWS_INPUT} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('playground.promptPlaceholder')} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void runner.handleSend(); } }} /></Form.Item>
             <Form.Item label={t('playground.imageLabel')}><ImageAttachmentField imageUrl={imageUrl} supported={supportsImage} onChange={setImageUrl} /></Form.Item>
-            <Collapse ghost size="small" items={[{ key: 'adv', label: t('playground.advanced'), children: <AdvancedFields mode={mode} stream={stream} temperature={temperature} maxTokens={maxTokens} prevRespId={prevRespId} onStream={setStream} onTemperature={setTemperature} onMaxTokens={setMaxTokens} onPrevRespId={setPrevRespId} /> }]} />
+            <Collapse ghost size="small" items={[{ key: 'adv', label: <Typography.Text strong>{t('playground.advanced')}</Typography.Text>, children: <AdvancedFields mode={mode} stream={stream} temperature={temperature} maxTokens={maxTokens} prevRespId={prevRespId} onStream={setStream} onTemperature={setTemperature} onMaxTokens={setMaxTokens} onPrevRespId={setPrevRespId} /> }]} />
             <Space style={{ width: '100%', marginTop: SPACING_LG, paddingTop: SPACING_LG, borderTop: '1px solid var(--ui-border)' }} wrap>
               <Button type="primary" icon={<SendOutlined />} loading={runner.sending} disabled={!prompt.trim()} onClick={() => void runner.handleSend()}>{runner.sending ? t('playground.sending') : t('playground.send')}</Button>
               <Button onClick={() => { setSystemPrompt(t('playground.sampleSystem')); setPrompt(t('playground.samplePrompt')); }}>{t('playground.fillSample')}</Button>

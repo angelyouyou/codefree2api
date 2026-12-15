@@ -4,6 +4,7 @@
 // 也不出现在 OpenAI/Anthropic 兼容契约里。清单见 §16.2：
 //   - GET/PUT /console/api/aliases     别名读写（TC-UI-07、TC-MDL-03/06）
 //   - GET     /console/api/responses   响应历史（cursor 分页）
+//   - GET     /console/api/requests    最近请求摘要（全部协议）
 //   - GET     /console/api/model-usage 近 24h 模型用量
 //   - GET     /console/api/request-history 近 1h 请求分布（5min 桶）
 //
@@ -51,6 +52,8 @@ const historyBucket = 5 * time.Minute
 type ConsoleData interface {
 	// ListResponses 按时间倒序分页返回留档。
 	ListResponses(limit int, cursor string) ([]store.StoredResponse, string, error)
+	// SearchResponses 按 ID/模型子串过滤留档（时间倒序）。
+	SearchResponses(limit int, query string) ([]store.StoredResponse, error)
 	// RequestHistory 返回最近的请求摘要（时间倒序）。
 	RequestHistory(limit int) ([]store.RequestRecord, error)
 	// ModelUsage 按模型聚合请求与 token 用量。
@@ -119,6 +122,10 @@ type consoleHistoryItem struct {
 	ParentResponseID string `json:"parent_response_id"`
 	// TotalTokens 是该次响应的总 token 用量（从留档 ResponseJSON.usage 提取；缺失时不返回）。
 	TotalTokens *int `json:"total_tokens,omitempty"`
+	// InputTokens 是输入 token 数（Responses 的 input_tokens 或 Chat 的 prompt_tokens）。
+	InputTokens *int `json:"input_tokens,omitempty"`
+	// OutputTokens 是输出 token 数（Responses 的 output_tokens 或 Chat 的 completion_tokens）。
+	OutputTokens *int `json:"output_tokens,omitempty"`
 }
 
 // consoleHistoryResponse 是 `GET /console/api/responses` 的响应体。
@@ -137,10 +144,69 @@ type consoleHistoryResponse struct {
 	NextCursor string `json:"next_cursor"`
 }
 
-// consoleListResponse 是 data 数组型端点的通用响应体。
-type consoleListResponse struct {
-	// Data 是数据条目。
-	Data []any `json:"data"`
+// requestHistoryPoint 是请求分布图上的一个 5 分钟桶。
+type requestHistoryPoint struct {
+	// Bucket 是桶起点（RFC3339）。
+	Bucket string `json:"bucket"`
+	// Count 是该桶内的请求数；空桶为 0。
+	Count int `json:"count"`
+}
+
+// requestHistoryResponse 是 `GET /console/api/request-history` 的响应体。
+type requestHistoryResponse struct {
+	// Data 按时间升序排列，固定 12 个桶。
+	Data []requestHistoryPoint `json:"data"`
+}
+
+// consoleRequestItem 是最近请求摘要的一条记录。
+//
+// 这是"所有协议"的轻量审计视图：只含状态、模型、token 与耗时，
+// 不含提示词和响应正文，因此 Chat Completions 也能安全展示。
+type consoleRequestItem struct {
+	// ID 是请求 trace id（响应头 X-Request-Id 同值）。
+	ID string `json:"id"`
+	// API 是协议族：chat / responses / anthropic。
+	API string `json:"api" openapi:"enum=chat|responses|anthropic"`
+	// Model 是客户端请求解析后的模型名。
+	Model string `json:"model"`
+	// Status 是返回给客户端的 HTTP 状态码。
+	Status int `json:"status"`
+	// CreatedAt 是请求开始时间（RFC3339，UTC）。
+	CreatedAt time.Time `json:"created_at"`
+	// LatencyMS 是端到端耗时（毫秒）。
+	LatencyMS int64 `json:"latency_ms"`
+	// PromptTokens 是上游报告的输入 token 数。
+	PromptTokens int `json:"prompt_tokens"`
+	// CompletionTokens 是上游报告的输出 token 数。
+	CompletionTokens int `json:"completion_tokens"`
+	// TotalTokens 是输入 + 输出 token 数，便于前端直接展示。
+	TotalTokens int `json:"total_tokens"`
+	// Error 是失败摘要；成功时为空串（保留键，前端无需判空分支）。
+	Error string `json:"error"`
+}
+
+// consoleRequestsResponse 是 `GET /console/api/requests` 的响应体。
+type consoleRequestsResponse struct {
+	// Data 按时间倒序排列。
+	Data []consoleRequestItem `json:"data"`
+}
+
+// modelUsageItem 是模型用量排行的一条记录。
+type modelUsageItem struct {
+	// Model 是规范化模型名。
+	Model string `json:"model"`
+	// Count 是请求数。
+	Count int `json:"count"`
+	// PromptTokens 是输入 token 总数。
+	PromptTokens int `json:"prompt_tokens"`
+	// CompletionTokens 是输出 token 总数。
+	CompletionTokens int `json:"completion_tokens"`
+}
+
+// modelUsageResponse 是 `GET /console/api/model-usage` 的响应体。
+type modelUsageResponse struct {
+	// Data 是模型用量列表。
+	Data []modelUsageItem `json:"data"`
 }
 
 // handleConsoleAliases 处理 `GET/PUT /console/api/aliases`。
@@ -310,7 +376,16 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, http.StatusBadRequest, "invalid_limit", "limit 必须是正整数")
 		return
 	}
-	rows, next, err := s.opts.ConsoleData.ListResponses(limit, strings.TrimSpace(r.URL.Query().Get("cursor")))
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	var (
+		rows []store.StoredResponse
+		next string
+	)
+	if query != "" {
+		rows, err = s.opts.ConsoleData.SearchResponses(limit, query)
+	} else {
+		rows, next, err = s.opts.ConsoleData.ListResponses(limit, strings.TrimSpace(r.URL.Query().Get("cursor")))
+	}
 	if err != nil {
 		// 游标坏是客户端参数错（400）；读库失败才是 500。两者混在一起会让
 		// 调用方要么重试无望的坏游标，要么把服务端故障当成自己的请求问题。
@@ -324,13 +399,16 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 	}
 	items := make([]consoleHistoryItem, 0, len(rows))
 	for _, row := range rows {
+		usage := extractResponseUsage(row.ResponseJSON)
 		item := consoleHistoryItem{
 			ID:               row.ID,
 			Model:            row.Model,
 			Status:           "completed",
 			CreatedAt:        row.CreatedAt.UTC(),
 			ParentResponseID: row.PreviousResponseID,
-			TotalTokens:      extractResponseTotalTokens(row.ResponseJSON),
+			TotalTokens:      usage.total,
+			InputTokens:      usage.input,
+			OutputTokens:     usage.output,
 		}
 		if retention := s.opts.Config.ResponseRetention; retention > 0 {
 			item.ExpiresAt = row.CreatedAt.Add(retention).UTC()
@@ -340,10 +418,57 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, consoleHistoryResponse{Object: "list", Data: items, NextCursor: next})
 }
 
-// extractResponseTotalTokens 从留档响应 JSON 的 usage 字段中提取总 token 数。
-func extractResponseTotalTokens(raw string) *int {
+// handleConsoleRequests 处理 `GET /console/api/requests?limit=`。
+//
+// 与响应归档不同，这里返回**全部协议**的请求摘要：Chat 对话不会进 responses 表，
+// 但每次转发都会落一条 requests 记录，"最近请求"必须读它才不会永远停在旧 Responses。
+func (s *Server) handleConsoleRequests(w http.ResponseWriter, r *http.Request) {
+	if s.opts.ConsoleData == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "history_unavailable", "留档库未启用，无法列出请求")
+		return
+	}
+	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid_limit", "limit 必须是正整数")
+		return
+	}
+	rows, err := s.opts.ConsoleData.RequestHistory(limit)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "list_failed", "读取请求摘要失败")
+		return
+	}
+	out := make([]consoleRequestItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, consoleRequestItem{
+			ID:               row.ID,
+			API:              row.API,
+			Model:            row.Model,
+			Status:           row.Status,
+			CreatedAt:        row.TS.UTC(),
+			LatencyMS:        row.LatencyMS,
+			PromptTokens:     row.PromptTokens,
+			CompletionTokens: row.CompletionTokens,
+			TotalTokens:      row.PromptTokens + row.CompletionTokens,
+			Error:            row.Error,
+		})
+	}
+	writeJSON(w, http.StatusOK, consoleRequestsResponse{Data: out})
+}
+
+// responseUsage 是留档响应里可用于列表展示的 token 统计。
+type responseUsage struct {
+	total  *int
+	input  *int
+	output *int
+}
+
+// extractResponseUsage 从留档响应 JSON 的 usage 字段提取总/输入/输出 token 数。
+//
+// 兼容 Responses API（input_tokens/output_tokens）与 Chat Completions
+// （prompt_tokens/completion_tokens）：历史记录可能由两种端点写入。
+func extractResponseUsage(raw string) responseUsage {
 	if len(raw) == 0 {
-		return nil
+		return responseUsage{}
 	}
 	var payload struct {
 		Usage *struct {
@@ -355,16 +480,32 @@ func extractResponseTotalTokens(raw string) *int {
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil || payload.Usage == nil {
-		return nil
+		return responseUsage{}
+	}
+	input := payload.Usage.InputTokens
+	if input <= 0 {
+		input = payload.Usage.PromptTokens
+	}
+	output := payload.Usage.OutputTokens
+	if output <= 0 {
+		output = payload.Usage.CompletionTokens
 	}
 	total := payload.Usage.TotalTokens
 	if total <= 0 {
-		total = max(payload.Usage.InputTokens+payload.Usage.OutputTokens, payload.Usage.PromptTokens+payload.Usage.CompletionTokens)
+		total = input + output
 	}
-	if total <= 0 {
-		return nil
+
+	out := responseUsage{}
+	if total > 0 {
+		out.total = &total
 	}
-	return &total
+	if input > 0 {
+		out.input = &input
+	}
+	if output > 0 {
+		out.output = &output
+	}
+	return out
 }
 
 // handleConsoleModelUsage 处理 `GET /console/api/model-usage`。
@@ -381,16 +522,16 @@ func (s *Server) handleConsoleModelUsage(w http.ResponseWriter, r *http.Request)
 		s.writeError(w, http.StatusInternalServerError, "usage_failed", "统计用量失败")
 		return
 	}
-	out := make([]any, 0, len(rows))
+	out := make([]modelUsageItem, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, map[string]any{
-			fieldModel:          row.Model,
-			"count":             row.Requests,
-			"prompt_tokens":     row.PromptTokens,
-			"completion_tokens": row.CompletionTokens,
+		out = append(out, modelUsageItem{
+			Model:            row.Model,
+			Count:            row.Requests,
+			PromptTokens:     row.PromptTokens,
+			CompletionTokens: row.CompletionTokens,
 		})
 	}
-	writeJSON(w, http.StatusOK, consoleListResponse{Data: out})
+	writeJSON(w, http.StatusOK, modelUsageResponse{Data: out})
 }
 
 // handleConsoleRequestHistory 处理 `GET /console/api/request-history`。
@@ -426,14 +567,14 @@ func (s *Server) handleConsoleRequestHistory(w http.ResponseWriter, r *http.Requ
 		counts[slot]++
 	}
 
-	out := make([]any, 0, int(historyWindow/historyBucket))
+	out := make([]requestHistoryPoint, 0, int(historyWindow/historyBucket))
 	for slot := start; !slot.After(end); slot = slot.Add(historyBucket) {
-		out = append(out, map[string]any{
-			"bucket": slot.Format(time.RFC3339),
-			"count":  counts[slot.Unix()],
+		out = append(out, requestHistoryPoint{
+			Bucket: slot.Format(time.RFC3339),
+			Count:  counts[slot.Unix()],
 		})
 	}
-	writeJSON(w, http.StatusOK, consoleListResponse{Data: out})
+	writeJSON(w, http.StatusOK, requestHistoryResponse{Data: out})
 }
 
 // parsePositiveInt 解析可选的整数查询参数；空串返回默认值。

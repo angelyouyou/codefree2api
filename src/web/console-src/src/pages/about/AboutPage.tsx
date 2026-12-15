@@ -6,29 +6,29 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { ABOUT_ICON_SIZE, MODAL_DETAIL_WIDTH, SPACING_MD, SPACING_XL, SPACING_XXL } from '@/constants';
-import type { HealthzResponse, SettingsResponse } from '@/types/api';
+import type { HealthzResponse, SettingsResponse } from '@/api/generated/models';
 import { formatLocalTime, resolveAuthModeLabelKey } from '@/utils/format';
 
 interface AboutPageProps {
-  healthz: HealthzResponse | null;
+  healthz: Partial<HealthzResponse> | null;
 }
 
 const DESCR_COLUMNS = { xs: 1, sm: 2 };
 
 /** 组装关于软件的描述项列表。 */
 function buildAboutItems(
-  healthz: HealthzResponse | null,
-  settings: SettingsResponse | null,
+  healthz: Partial<HealthzResponse> | null,
+  settings: Partial<SettingsResponse> | null,
   t: (k: string) => string,
 ): DescriptionsProps['items'] {
-  const h: HealthzResponse = healthz ?? {};
+  const h: Partial<HealthzResponse> = healthz ?? {};
   const s: Partial<SettingsResponse> = settings ?? {};
   const mono = (val?: string) => <span className="mono">{val || '—'}</span>;
   return [
-    { key: 'version', label: t('about.version'), children: <Tag color="blue" className="mono">{s.version || h.version || 'v1.0.0'}</Tag> },
-    { key: 'platform', label: t('about.platform'), children: mono(s.platform || h.platform) },
-    { key: 'buildTime', label: t('about.buildTime'), children: mono(formatLocalTime(s.build_time || h.build_time)) },
-    { key: 'listenAddr', label: t('about.listenAddr'), children: mono(s.listen_addr || h.listen_addr) },
+    { key: 'version', label: t('about.version'), children: <Tag color="blue" className="mono">{s.version || 'v1.0.0'}</Tag> },
+    { key: 'platform', label: t('about.platform'), children: mono(s.platform) },
+    { key: 'buildTime', label: t('about.buildTime'), children: mono(formatLocalTime(s.build_time)) },
+    { key: 'listenAddr', label: t('about.listenAddr'), children: mono(s.listen_addr) },
     { key: 'authMode', label: t('about.authMode'), children: t(resolveAuthModeLabelKey(h.auth_mode)) },
     { key: 'license', label: t('about.license'), children: <Tag>MIT License</Tag> },
   ];
@@ -71,7 +71,7 @@ export function AboutPage({ healthz }: AboutPageProps) {
 }
 
 /** 关于软件弹窗。 */
-export function AboutModal({ open, onClose, healthz }: { open: boolean; onClose: () => void; healthz: HealthzResponse | null }) {
+export function AboutModal({ open, onClose, healthz }: { open: boolean; onClose: () => void; healthz: Partial<HealthzResponse> | null }) {
   const { t } = useTranslation();
   return (
     <Modal open={open} onCancel={onClose} footer={null} title={t('about.title')} width={MODAL_DETAIL_WIDTH} destroyOnHidden>

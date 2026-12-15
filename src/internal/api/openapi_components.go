@@ -1,112 +1,48 @@
-// openapi_components.go 定义各业务域的 OpenAPI JSON Schema。
-
+// openapi_components.go 维护 DTO 到 OpenAPI components.schemas 的注册表。
+//
+// 字段不在这里手写：schema 由 openapi_dto_schema.go 从 handler DTO 反射生成。
+// 这个文件只回答两个问题：哪些类型要成为具名 schema、对外叫什么名字。
 package api
 
-// openAPISystemSchemas 定义系统健康、额度、统计与设置相关 Schema。
-func openAPISystemSchemas() map[string]any {
-	return map[string]any{
-		"HealthzResponse": objSchema(map[string]any{
-			"status": strProp("string"), "version": strProp("string"), "build_time": strProp("string"),
-			"platform": strProp("string"), "listen_addr": strProp("string"), "db_status": strProp("string"),
-			"auth_status": strProp("string"), "auth_mode": strProp("string"), "auth_user_id": strProp("string"), "auth_account": strProp("string"),
-			"auth_expires_at": nullableStrProp(), "auth_refresh_expires_at": nullableStrProp(),
-			"api_key_configured": strProp("boolean"), "models_count": strProp("integer"),
-			"active_requests": strProp("integer"), "max_concurrency": strProp("integer"),
-			"response_retention": strProp("string"),
-		}, "status"),
-		"QuotaWindow": objSchema(map[string]any{
-			"used": strProp("integer"), "limit": strProp("integer"), "remaining": strProp("integer"),
-			"reset_at": nullableStrProp(), "in_window": strProp("boolean"),
-		}),
-		"QuotaResponse": objSchema(map[string]any{
-			"status": strProp("string"), "available": strProp("boolean"), "reason": strProp("string"),
-			"grade": strProp("string"), "in_working_hours": strProp("boolean"), "working_hours": strProp("string"),
-			"timezone": strProp("string"), "fetched_at": nullableStrProp(),
-			"five_hour": schemaRef("QuotaWindow"), "seven_day": schemaRef("QuotaWindow"),
-		}),
-		"RequestHistoryPoint": objSchema(map[string]any{
-			"bucket": strProp("string"), "count": strProp("integer"),
-		}, "bucket", "count"),
-		"RequestHistoryResponse": objSchema(map[string]any{
-			"data": map[string]any{"type": "array", "items": schemaRef("RequestHistoryPoint")},
-		}),
-		"ModelUsageItem": objSchema(map[string]any{
-			"model": strProp("string"), "count": strProp("integer"),
-		}, "model", "count"),
-		"ModelUsageResponse": objSchema(map[string]any{
-			"data": map[string]any{"type": "array", "items": schemaRef("ModelUsageItem")},
-		}),
-		"SettingsResponse": objSchema(map[string]any{
-			"configurable": strProp("boolean"), "port_mode": map[string]any{"type": "string", "enum": []string{"auto", "fixed"}},
-			"port": strProp("integer"), "listen_addr": strProp("string"), "switched": strProp("boolean"),
-			"restart_required": strProp("boolean"), "default_port": strProp("integer"),
-			"min_port": strProp("integer"), "max_port": strProp("integer"),
-			"version": strProp("string"), "build_time": strProp("string"),
-		}, "configurable", "port_mode", "port"),
-		"SaveSettingsRequest": objSchema(map[string]any{
-			"port_mode": map[string]any{"type": "string", "enum": []string{"auto", "fixed"}},
-			"port":      strProp("integer"),
-		}, "port_mode", "port"),
-	}
+// openAPISchemaDef 把 Go 类型映射成一个稳定的 OpenAPI schema 名。
+//
+// 名字是前端 generated 类型的公共契约，改名等同于破坏性变更；新增类型只追加，
+// 不随 Go 的未导出类型名变化。
+type openAPISchemaDef struct {
+	Name  string
+	Value any
 }
 
-// openAPIModelSchemas 定义模型目录、刷新与别名 Schema。
-func openAPIModelSchemas() map[string]any {
-	return map[string]any{
-		"ModelCapabilities": objSchema(map[string]any{
-			"image": strProp("boolean"), "reasoning": strProp("boolean"), "tools": strProp("boolean"),
-		}),
-		"ModelInfo": objSchema(map[string]any{
-			"id": strProp("string"), "display_name": strProp("string"), "name": strProp("string"),
-			"context_window": strProp("integer"), "context_length": strProp("integer"),
-			"max_input_tokens": strProp("integer"), "max_output_tokens": strProp("integer"),
-			"capabilities": schemaRef("ModelCapabilities"),
-		}, "id"),
-		"ModelsListResponse": objSchema(map[string]any{
-			"object":                     strProp("string"),
-			"data":                       map[string]any{"type": "array", "items": schemaRef("ModelInfo")},
-			"last_synced_at":             nullableStrProp(),
-			"auto_sync_interval_seconds": strProp("integer"),
-		}),
-		"ModelsRefreshResponse": objSchema(map[string]any{
-			"status": strProp("string"), "count": strProp("integer"),
-			"synced": strProp("boolean"), "last_synced_at": nullableStrProp(),
-		}),
-		"AliasesResponse": objSchema(map[string]any{
-			"aliases":   map[string]any{"type": "object", "additionalProperties": strProp("string")},
-			"supported": map[string]any{"type": "array", "items": strProp("string")},
-		}, "aliases"),
-		"SaveAliasesRequest": objSchema(map[string]any{
-			"aliases": map[string]any{"type": "object", "additionalProperties": strProp("string")},
-		}, "aliases"),
-	}
-}
-
-// openAPIHistorySchemas 定义响应历史列表与详情 Schema。
-func openAPIHistorySchemas() map[string]any {
-	return map[string]any{
-		"ResponseItem": objSchema(map[string]any{
-			"id": strProp("string"), "model": strProp("string"), "status": strProp("string"),
-			"created_at": strProp("string"), "output_text": strProp("string"), "input_text": strProp("string"),
-			"total_tokens": strProp("integer"),
-		}, "id"),
-		"ResponsesListResponse": objSchema(map[string]any{
-			"data": map[string]any{"type": "array", "items": schemaRef("ResponseItem")},
-		}),
-	}
-}
-
-// openAPIAuthSchemas 定义 OAuth/PKCE 授权登录相关 Schema。
-func openAPIAuthSchemas() map[string]any {
-	return map[string]any{
-		"AuthStartResponse": objSchema(map[string]any{
-			"auth_url": strProp("string"), "state": strProp("string"), "redirect_uri": strProp("string"),
-		}),
-		"AuthCompleteRequest": objSchema(map[string]any{
-			"state": strProp("string"), "input": strProp("string"),
-		}, "state", "input"),
-		"AuthStatusResponse": objSchema(map[string]any{
-			"status": strProp("string"), "error": strProp("string"),
-		}),
-	}
+// openAPISchemaDefs 是 Console/Auth 契约的全部具名类型。
+//
+// 注册顺序不影响输出（JSON map 序列化时按键排序），但保持“系统 → 模型 → 历史 →
+// 授权”的业务顺序，便于 review 时发现漏注册的域。
+var openAPISchemaDefs = []openAPISchemaDef{
+	{"HealthzResponse", healthResponse{}},
+	{"Concurrency", concurrencyInfo{}},
+	{"QuotaResponse", quotaView{}},
+	{"QuotaSnapshot", QuotaSnapshot{}},
+	{"QuotaWindow", QuotaWindowSnapshot{}},
+	{"RequestHistoryPoint", requestHistoryPoint{}},
+	{"RequestHistoryResponse", requestHistoryResponse{}},
+	{"RequestItem", consoleRequestItem{}},
+	{"RequestsResponse", consoleRequestsResponse{}},
+	{"ModelUsageItem", modelUsageItem{}},
+	{"ModelUsageResponse", modelUsageResponse{}},
+	{"SettingsResponse", settingsView{}},
+	{"SaveSettingsRequest", settingsRequest{}},
+	{"ModelCapabilities", capabilities{}},
+	{"ModelInfo", modelItem{}},
+	{"ModelsListResponse", modelsResponse{}},
+	{"ModelsRefreshResponse", modelsRefreshResponse{}},
+	{"AliasesResponse", consoleAliasesResponse{}},
+	{"SaveAliasesRequest", consoleAliasesRequest{}},
+	{"ResponseItem", consoleHistoryItem{}},
+	{"ResponsesListResponse", consoleHistoryResponse{}},
+	{"ResponseDetail", responseDetail{}},
+	{"DeleteResponse", deleteResponse{}},
+	{"AuthStartResponse", authStartResponse{}},
+	{"AuthCompleteRequest", authCompleteRequest{}},
+	{"AuthStatusResponse", authStatusResponse{}},
+	{"AuthLogoutResponse", authLogoutResponse{}},
 }

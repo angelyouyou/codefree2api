@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { consoleApi, copyToClipboard } from '@/api/client';
 import { ModelBadge } from '@/components/ModelVendorIcon';
 import { API_PATHS, FONT_SIZE_SM, SELECT_MIN_WIDTH, SPACING_LG, SPACING_MD, SPACING_XL } from '@/constants';
-import type { ModelInfo } from '@/types/api';
+import type { ModelInfo } from '@/api/generated/models';
 import { buildClientSnippet, type ClientKind } from './snippets';
 
 const CLIENT_OPTIONS = [
@@ -20,6 +20,25 @@ const CLIENT_OPTIONS = [
 ];
 const GUTTER_LG: [number, number] = [SPACING_XL, SPACING_XL];
 const COL_HALF = { xs: 24, md: 12 };
+const COPY_BUTTON_RESERVE = 88;
+
+/** 一行安装命令 + 右上角复制按钮。 */
+function CopyableCommand({ command }: { command: string }) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(command);
+    message[ok ? 'success' : 'warning'](ok ? t('common.copied') : t('common.copyFailed'));
+  };
+  return (
+    <div style={{ position: 'relative', marginTop: SPACING_MD }}>
+      <Button size="small" icon={<CopyOutlined />} style={{ position: 'absolute', right: SPACING_MD, top: SPACING_MD, zIndex: 1 }} onClick={() => void handleCopy()}>
+        {t('common.copy')}
+      </Button>
+      <pre className="code-block" style={{ paddingRight: COPY_BUTTON_RESERVE }}>{command}</pre>
+    </div>
+  );
+}
 
 /** 渲染 macOS/Linux 与 Windows 客户端 CLI 安装命令卡片。 */
 function InstallCommandsCard({ baseUrl }: { baseUrl: string }) {
@@ -29,11 +48,11 @@ function InstallCommandsCard({ baseUrl }: { baseUrl: string }) {
       <Row gutter={GUTTER_LG}>
         <Col {...COL_HALF}>
           <Typography.Text strong>{t('tools.macosLinux')}</Typography.Text>
-          <pre className="code-block" style={{ marginTop: SPACING_MD }}>{`curl -fsSL ${baseUrl}${API_PATHS.SETUP_SH} | bash`}</pre>
+          <CopyableCommand command={`curl -fsSL ${baseUrl}${API_PATHS.SETUP_SH} | bash`} />
         </Col>
         <Col {...COL_HALF}>
           <Typography.Text strong>{t('tools.windows')}</Typography.Text>
-          <pre className="code-block" style={{ marginTop: SPACING_MD }}>{`irm ${baseUrl}${API_PATHS.SETUP_PS1} | iex`}</pre>
+          <CopyableCommand command={`irm ${baseUrl}${API_PATHS.SETUP_PS1} | iex`} />
         </Col>
       </Row>
     </Card>

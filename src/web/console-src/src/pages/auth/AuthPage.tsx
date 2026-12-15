@@ -1,31 +1,31 @@
 /**
  * 授权管理页：展示 OAuth 状态、流程 Steps、浏览器一键登录轮询与手动回调 URL 提交。
  */
-import { LoginOutlined, LogoutOutlined, SendOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, LoginOutlined, LogoutOutlined, SendOutlined } from '@ant-design/icons';
 import { App, Button, Card, Descriptions, Input, Space, Steps, Tag, Typography, type DescriptionsProps } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { AUTH_POLL_MS, SPACING_XL } from '@/constants';
-import type { HealthzResponse } from '@/types/api';
+import type { HealthzResponse } from '@/api/generated/models';
 import { formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 
 interface AuthPageProps {
-  healthz: HealthzResponse | null;
+  healthz: Partial<HealthzResponse> | null;
   onRefreshHealthz: () => void;
 }
 
-const STEP_COMPLETE = 2;
+const AUTH_STEP_COUNT = 3;
 const DESCR_COLUMNS = { xs: 1, sm: 2 };
 
 /** 格式化当前账号展示文案（优先展示脱敏账号并附带脱敏 ID）。 */
-function formatAccountDisplay(h: HealthzResponse | null): string {
+function formatAccountDisplay(h: Partial<HealthzResponse> | null): string {
   if (h?.auth_account && h?.auth_user_id) return `${h.auth_account} (${h.auth_user_id})`;
   return h?.auth_account || h?.auth_user_id || '—';
 }
 
 /** 构造授权状态描述列表项。 */
-function buildAuthDescriptions(healthz: HealthzResponse | null, t: (k: string) => string): DescriptionsProps['items'] {
+function buildAuthDescriptions(healthz: Partial<HealthzResponse> | null, t: (k: string) => string): DescriptionsProps['items'] {
   const meta = resolveAuthStatusMeta(healthz?.auth_status);
   return [
     {
@@ -95,9 +95,6 @@ function useAuthPolling(onRefreshHealthz: () => void) {
       stopPolling();
       message.success(t('auth.loginSuccess'));
       onRefreshHealthz();
-    } else if (st.error) {
-      stopPolling();
-      message.error(st.error);
     }
   };
 
@@ -137,11 +134,15 @@ export function AuthPage({ healthz, onRefreshHealthz }: AuthPageProps) {
   };
 
   const authed = healthz?.auth_status === 'authorized';
+  const stepTitles = [t('auth.step1'), t('auth.step2'), t('auth.step3')];
+  // 已授权时三步全部完成：步数越过末位让「授权生效」也显示勾，并统一用成功色，
+  // 避免它停在蓝色序号上被误读成"还没走完"。
+  const stepItems = stepTitles.map((title) => (authed ? { title, icon: <CheckCircleFilled style={{ color: 'var(--ui-success)' }} /> } : { title }));
   return (
     <Space orientation="vertical" size={SPACING_XL} style={{ width: '100%' }}>
       <Card title={t('auth.title')} extra={<Typography.Text type="secondary">{t('auth.sub')}</Typography.Text>}>
         <Descriptions bordered size="small" column={DESCR_COLUMNS} items={buildAuthDescriptions(healthz, t)} />
-        <Steps style={{ margin: '20px 0' }} current={authed ? STEP_COMPLETE : polling ? 1 : 0} items={[{ title: t('auth.step1') }, { title: t('auth.step2') }, { title: t('auth.step3') }]} />
+        <Steps style={{ margin: '20px 0' }} current={authed ? AUTH_STEP_COUNT : polling ? 1 : 0} items={stepItems} />
         <Space wrap>
           <Button type={authed ? 'default' : 'primary'} icon={<LoginOutlined />} loading={starting} onClick={() => void handleStart()}>
             {polling ? t('auth.polling') : authed ? t('auth.relogin') : t('auth.startLogin')}

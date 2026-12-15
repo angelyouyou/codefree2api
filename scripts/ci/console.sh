@@ -4,6 +4,7 @@ set -euo pipefail
 
 cd src/web/console-src
 npm ci --no-audit --no-fund
+(cd ../.. && go test ./internal/api -run 'OpenAPI' -count=1)
 (cd ../.. && go run ./cmd/openapi)
 npm run gen:api
 git diff --exit-code openapi.json src/api/generated

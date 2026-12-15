@@ -25,7 +25,7 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     vi.unstubAllGlobals();
   });
 
-  it('OverviewPage handles expired auth, rejected APIs, and RecentRequests detail button', async () => {
+  it('OverviewPage handles expired auth, rejected APIs, and recent Chat requests', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
@@ -35,14 +35,14 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
         }
         if (s.includes('/model-usage')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
         if (s.includes('/responses/resp_exp')) return new Response(JSON.stringify({ id: 'resp_exp', status: 'failed' }), { status: 200 });
-        return new Response(JSON.stringify({ data: [{ id: 'resp_exp', model: 'DeepSeek-V4.1', status: 'failed' }] }), { status: 200 });
+        return new Response(JSON.stringify({ data: [{ id: 'trace_chat', api: 'chat', model: 'DeepSeek-V4.1', status: 200, total_tokens: 3 }] }), { status: 200 });
       }),
     );
     wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'expired', auth_expires_at: '2026-12-14T10:00:00Z' }} />);
     await waitFor(() => expect(screen.getByText('授权已过期')).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText('resp_exp')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '详情' }));
-    await waitFor(() => expect(screen.getByText(/响应详情/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('trace_chat')).toBeInTheDocument());
+    expect(screen.getByLabelText('chat')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '详情' })).not.toBeInTheDocument();
   });
 
   it('TrafficBarCard handles single point and invalid bucket timestamp', () => {
@@ -55,8 +55,8 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] }), { status: 200 })));
     wrap(<ToolsPage />);
-    await waitFor(() => expect(screen.getByText('复制')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('复制'));
+    await waitFor(() => expect(screen.getAllByText('复制').length).toBe(3));
+    fireEvent.click(screen.getAllByText('复制')[0]);
     await waitFor(() => expect(screen.getByText(/复制失败/)).toBeInTheDocument());
   });
 
@@ -73,7 +73,7 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
       }),
     );
     const { unmount } = wrap(<SettingsPage />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /保存并切换端口/ })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /保存/ })).toBeDisabled());
     unmount();
 
     vi.stubGlobal(
@@ -88,7 +88,7 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     );
     wrap(<SettingsPage />);
     await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('保存并切换端口'));
+    fireEvent.click(screen.getByText('保存'));
     await vi.advanceTimersByTimeAsync(7000);
     await waitFor(() => expect(screen.getByText(/新端口连接超时/)).toBeInTheDocument());
     vi.useRealTimers();
@@ -112,8 +112,10 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     wrap(<HistoryPage />);
     await waitFor(() => expect(screen.getByText('resp_row')).toBeInTheDocument());
     fireEvent.click(screen.getByText('resp_row'));
-    expect(screen.queryByText(/响应详情/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: '响应历史' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: '响应历史' })).toHaveAttribute('aria-selected', 'true'));
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
-    await waitFor(() => expect(screen.getByText(/响应详情/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
   });
 });

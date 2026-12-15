@@ -99,15 +99,27 @@ STAGE="$(normalize_dir --stage "$STAGE")" || exit 2
 
 # dmg_probe 用一条最小 DMG 探测"本机到底能不能建盘映像"。
 #
-# hdiutil 建盘要 disk arbitration / 内核侧许可，容器、受限终端（含某些安全沙箱）里会
-# 直接报 "操作不被允许"。这不是 .app 的问题：此时 .app 已装配并可选签名，只是没法封成
+# 建盘要 disk arbitration / 内核侧许可，容器、受限终端（含某些安全沙箱）里会直接报
+# "操作不被允许"。这不是 .app 的问题：此时 .app 已装配并可选签名，只是没法封成
 # DMG。判成失败会让人以为是打包脚本坏了，而它其实完成了能完成的部分。所以先探测，
 # 探测不过就以退出码 3（仓库约定的"这台机器验不了"）结束，并明说 .app 在哪。
+#
+# macOS 26 起 hdiutil create/convert 被标记为 deprecated，改用
+# `diskutil image create from`；旧系统没有该子命令时回退 hdiutil。
+have_diskutil_image() {
+    diskutil image create --help >/dev/null 2>&1
+}
+
 dmg_probe() {
     local probe_dir probe_dmg
     probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/cf2api-dmgprobe.XXXXXX")" || return 1
     probe_dmg="$probe_dir/probe.dmg"
-    if hdiutil create -volname probe -srcfolder "$probe_dir" -ov -format UDZO "$probe_dmg" >/dev/null 2>&1; then
+    if have_diskutil_image; then
+        diskutil image create from "$probe_dir" "$probe_dmg" --format UDZO --volumeName probe >/dev/null 2>&1
+    else
+        hdiutil create -volname probe -srcfolder "$probe_dir" -ov -format UDZO "$probe_dmg" >/dev/null 2>&1
+    fi
+    if [ -s "$probe_dmg" ]; then
         rm -rf "$probe_dir"
         return 0
     fi
@@ -214,7 +226,7 @@ CodeFree 2API（macOS，版本 ${VERSION}）
 2. 退出：在应用包内运行 Contents/MacOS/stop（或在终端 kill 对应进程）。
 3. 开机自启：运行 deploy/macos/install-autostart.sh（写入 ~/Library/LaunchAgents）。
 
-说明：真机出包的版本在菜单栏有一个图标，点开是「打开控制台 / 打开数据目录 / 打开日志 /
+说明：真机出包的版本在菜单栏有一个图标，点开是「打开CodeFree 2API页面 / 打开数据目录 / 打开日志 /
       授权状态 / 开机自动启动 / 退出」，平时不需要看这个文件。
       若你手上的是**离线组装的结构样本**（非 macOS 上 --no-sign 的产物，包内二进制
       CGO_ENABLED=0，不含 AppKit），则没有菜单栏，请按上面 1/2 的方式启动与退出。
@@ -251,7 +263,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "[dry-run] launcher.sh 内容："
     launcher_script | sed 's/^/    /'
     if [ "$MAKE_DMG" -eq 1 ]; then
-        echo "[dry-run] DMG：hdiutil create -volname 'CodeFree 2API' -srcfolder $APP_DIR -ov -format UDZO $DMG_PATH"
+        echo "[dry-run] DMG：diskutil image create from $APP_DIR $DMG_PATH --format UDZO --volumeName 'CodeFree 2API'"
     else
         echo "[dry-run] 交付目录：$ROOT/${OUT}（本次只装配，不产 DMG）"
     fi
@@ -373,7 +385,8 @@ if [ "$MAKE_DMG" -eq 1 ]; then
     DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/cf2api-dmg.XXXXXX")"
     cp -R "$APP_DIR" "$DMG_STAGE/"
     ln -s /Applications "$DMG_STAGE/Applications"
-    # 背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）随仓库提供，
+    # 背景图（中间箭头 + 「拖到右侧应用程序文件夹」提示）随仓库提供，
+    # 1200x800 像素 + 144 DPI = 600x400pt，Retina 上 1:1 绘制不模糊；
     # CI 无需装 ImageMagick；图缺失时仍能出 DMG，只是没有背景示意。
     DMG_BG_SRC="$ROOT/packaging/macos/dmg-background.png"
     if [ -f "$DMG_BG_SRC" ]; then
@@ -381,7 +394,11 @@ if [ "$MAKE_DMG" -eq 1 ]; then
         cp "$DMG_BG_SRC" "$DMG_STAGE/.background/dmg-bg.png"
     fi
     DMG_RW="${DMG_STAGE}.rw.dmg"
-    hdiutil create -volname "CodeFree 2API" -srcfolder "$DMG_STAGE" -fs HFS+ -ov -format UDRW "$DMG_RW" >/dev/null
+    if have_diskutil_image; then
+        diskutil image create from "$DMG_STAGE" "$DMG_RW" --format UDRW --volumeName "CodeFree 2API" >/dev/null 2>&1
+    else
+        hdiutil create -volname "CodeFree 2API" -srcfolder "$DMG_STAGE" -fs HFS+ -ov -format UDRW "$DMG_RW" >/dev/null
+    fi
     # 建盘前先卸掉同名残留卷。Finder 的 `disk "<卷名>"` 是全局名字匹配：本机若已有同名卷，
     # 新盘会挂成 "CodeFree 2API 1"，AppleScript 把布局写进旧卷，新 DMG 悄悄退回默认视图
     # （无背景、图标堆在左上角）。2026-12-13 的交付物就是这样坏的，而 osascript 与脚本都
@@ -456,8 +473,8 @@ on run argv
                     set background picture of opts to (POSIX file (volPath & ".background/dmg-bg.png") as alias)
                 end try
             end if
-            -- 窗口内容 600x400（与背景图等大）；app {150,200} 与 Applications {450,200} 关于
-            -- 窗口中点 x=300 左右对称、y=200 垂直居中——这就是「图标居中」的判据。
+            -- 窗口内容 600x400pt（背景图 1200x800px/144DPI 正好铺满）；app {150,200} 与
+            -- Applications {450,200} 关于窗口中点 x=300 左右对称、y=200 垂直居中。
             -- 背景图里的箭头横跨 x≈212→412，正好落在两图标之间的空档、指向右侧 Applications。
             set position of item "CodeFree 2API.app" of container window to {150, 200}
             set position of item "Applications" of container window to {450, 200}
@@ -541,7 +558,11 @@ APPLESCRIPT
             echo "警告：重新挂载 $DMG_RW 失败，无法确认 DMG 卷图标位" >&2
         fi
     fi
-    hdiutil convert "$DMG_RW" -format UDZO -ov -o "${DMG_PATH%.dmg}" >/dev/null
+    if have_diskutil_image; then
+        diskutil image create from "$DMG_RW" "$DMG_PATH" --format UDZO >/dev/null 2>&1
+    else
+        hdiutil convert "$DMG_RW" -format UDZO -ov -o "${DMG_PATH%.dmg}" >/dev/null
+    fi
     # 转换后再确认一次：UDZO 里丢了 .DS_Store 时前面所有布局工作都白费，
     # 必须在交付前发现，而不是等用户打开 DMG 看见图标堆在左上角。
     FINAL_MNT="$(hdiutil attach "$DMG_PATH" -nobrowse -readonly -noautoopen 2>/dev/null | sed -n 's|.*\(/Volumes/.*\)|\1|p' | tail -n 1)"

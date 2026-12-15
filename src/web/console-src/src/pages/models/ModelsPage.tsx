@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { COLUMN_WIDTH_INDEX, FONT_SIZE_SM, SPACING_MD, SPACING_XL, SPACING_XS, TABLE_SCROLL_X_MODELS } from '@/constants';
-import type { ModelCapabilities, ModelInfo } from '@/types/api';
+import type { ModelCapabilities, ModelInfo } from '@/api/generated/models';
 import { formatInt, formatLocalTime } from '@/utils/format';
 import { AliasEditorCard } from './AliasEditorCard';
 import { ModelBadge } from '@/components/ModelVendorIcon';
@@ -22,11 +22,8 @@ const CAP_ITEMS: Array<{ key: keyof ModelCapabilities; labelKey: string; color: 
   { key: 'image', labelKey: 'models.capImage', color: 'cyan' },
 ];
 
-/** 渲染模型能力标签列表（兼容数组与对象两种返回形态）。 */
+/** 渲染模型能力标签列表。 */
 function renderCapabilities(caps: ModelInfo['capabilities'], t: (k: string) => string) {
-  if (Array.isArray(caps)) {
-    return caps.length ? <Space size={SPACING_XS} wrap>{caps.map((c) => <Tag key={c}>{c}</Tag>)}</Space> : '—';
-  }
   if (!caps) return '—';
   const tags = CAP_ITEMS.filter((item) => caps[item.key]);
   return tags.length ? <Space size={SPACING_XS} wrap>{tags.map((item) => <Tag key={item.key} color={item.color}>{t(item.labelKey)}</Tag>)}</Space> : '—';
@@ -41,8 +38,8 @@ function buildModelColumns(t: (k: string) => string): ColumnsType<ModelInfo> {
       dataIndex: 'id',
       render: (id: string) => <ModelBadge modelId={id} className="mono" />,
     },
-    { title: t('models.name'), render: (_v, r) => r.display_name || r.name || '—' },
-    { title: t('models.context'), align: 'right', render: (_v, r) => <span className="mono">{formatInt(r.context_window ?? r.context_length)}</span> },
+    { title: t('models.name'), render: (_v, r) => r.display_name || '—' },
+    { title: t('models.context'), align: 'right', render: (_v, r) => <span className="mono">{formatInt(r.context_window)}</span> },
     { title: t('models.maxInput'), dataIndex: 'max_input_tokens', align: 'right', render: (v?: number) => <span className="mono">{formatInt(v)}</span> },
     { title: t('models.maxOutput'), dataIndex: 'max_output_tokens', align: 'right', render: (v?: number) => <span className="mono">{formatInt(v)}</span> },
     { title: t('models.capabilities'), dataIndex: 'capabilities', render: (caps: ModelInfo['capabilities']) => renderCapabilities(caps, t) },

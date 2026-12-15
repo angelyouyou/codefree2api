@@ -52,8 +52,13 @@ func openAPIHistoryPaths() map[string]any {
 			}),
 		},
 		"/console/api/responses/{id}": map[string]any{
-			"get":    opDef("history", "getResponseDetail", "获取单条响应详情", "ResponseItem", "", []map[string]any{pathParam("id")}),
-			"delete": opDef("history", "deleteResponse", "删除单条响应记录", "GenericObject", "", []map[string]any{pathParam("id")}),
+			"get":    opDef("history", "getResponseDetail", "获取单条响应详情", "ResponseDetail", "", []map[string]any{pathParam("id")}),
+			"delete": opDef("history", "deleteResponse", "删除单条响应记录", "DeleteResponse", "", []map[string]any{pathParam("id")}),
+		},
+		"/console/api/requests": map[string]any{
+			"get": opDef("history", "listRequests", "查询最近请求摘要（全部协议）", "RequestsResponse", "", []map[string]any{
+				queryParam("limit", "integer", false),
+			}),
 		},
 	}
 }
@@ -65,7 +70,7 @@ func openAPIAuthPaths() map[string]any {
 			"post": opDef("auth", "startAuth", "发起授权登录会话", "AuthStartResponse", "", nil),
 		},
 		"/auth/codefree/complete": map[string]any{
-			"post": opDef("auth", "completeAuth", "提交回调 URL 或授权码", "GenericObject", "AuthCompleteRequest", nil),
+			"post": opDef("auth", "completeAuth", "提交回调 URL 或授权码", "AuthStatusResponse", "AuthCompleteRequest", nil),
 		},
 		"/auth/codefree/status": map[string]any{
 			"get": opDef("auth", "getAuthStatus", "轮询授权会话状态", "AuthStatusResponse", "", []map[string]any{
@@ -73,34 +78,7 @@ func openAPIAuthPaths() map[string]any {
 			}),
 		},
 		"/auth/codefree/logout": map[string]any{
-			"post": opDef("auth", "logoutAuth", "清除本地授权", "GenericObject", "", nil),
+			"post": opDef("auth", "logoutAuth", "清除本地授权", "AuthLogoutResponse", "", nil),
 		},
 	}
 }
-
-// buildOpenAPISchemas 汇总 OpenAPI components.schemas 定义。
-func buildOpenAPISchemas() map[string]any {
-	schemas := map[string]any{
-		"GenericObject": map[string]any{"type": "object", "additionalProperties": true},
-	}
-	mergePathMap(schemas, openAPISystemSchemas())
-	mergePathMap(schemas, openAPIModelSchemas())
-	mergePathMap(schemas, openAPIHistorySchemas())
-	mergePathMap(schemas, openAPIAuthSchemas())
-	return schemas
-}
-
-// objSchema 构造对象 Schema（减少重复样板）。
-func objSchema(props map[string]any, required ...string) map[string]any {
-	out := map[string]any{"type": "object", "properties": props}
-	if len(required) > 0 {
-		out["required"] = required
-	}
-	return out
-}
-
-// strProp 返回基础类型属性定义。
-func strProp(typ string) map[string]any { return map[string]any{"type": typ} }
-
-// nullableStrProp 返回可空字符串属性定义。
-func nullableStrProp() map[string]any { return map[string]any{"type": "string", "nullable": true} }

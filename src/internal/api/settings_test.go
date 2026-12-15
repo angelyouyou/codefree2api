@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"codefree2api/internal/desktop"
+	"codefree2api/internal/settings"
 )
 
 var (
@@ -21,19 +21,19 @@ var (
 
 // fakeSettings 记录保存结果，Load 返回预置值。
 type fakeSettings struct {
-	cur     desktop.Settings
+	cur     settings.Settings
 	loadErr error
-	saved   *desktop.Settings
+	saved   *settings.Settings
 	saveErr error
 }
 
 // LoadPortSettings 返回预置的读取结果。
-func (f *fakeSettings) LoadPortSettings() (desktop.Settings, error) {
+func (f *fakeSettings) LoadPortSettings() (settings.Settings, error) {
 	return f.cur, f.loadErr
 }
 
 // SavePortSettings 记录保存值；saveErr 非空时模拟落盘失败。
-func (f *fakeSettings) SavePortSettings(s desktop.Settings) error {
+func (f *fakeSettings) SavePortSettings(s settings.Settings) error {
 	if f.saveErr != nil {
 		return f.saveErr
 	}
@@ -58,7 +58,7 @@ func TestSettingsEndpointWithoutDesktop(t *testing.T) {
 	if view.Configurable {
 		t.Fatal("未注入时应标 configurable=false")
 	}
-	if view.PortMode != desktop.PortModeFixed || view.Port != desktop.DefaultPort {
+	if view.PortMode != settings.PortModeFixed || view.Port != settings.DefaultPort {
 		t.Fatalf("默认视图 = %+v", view)
 	}
 
@@ -76,7 +76,7 @@ func TestSettingsEndpointWithoutDesktop(t *testing.T) {
 // 127.0.0.1:0，页面无法从 location.port 推出真实端口。
 func TestSettingsEndpointReadsDesktopValue(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) {
-		o.DesktopSettings = &fakeSettings{cur: desktop.Settings{PortMode: desktop.PortModeAuto, Port: 9000}}
+		o.DesktopSettings = &fakeSettings{cur: settings.Settings{PortMode: settings.PortModeAuto, Port: 9000}}
 		o.ListenAddr = func() string { return "127.0.0.1:55984" }
 	})
 	rec := httptest.NewRecorder()
@@ -85,7 +85,7 @@ func TestSettingsEndpointReadsDesktopValue(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	if !view.Configurable || view.PortMode != desktop.PortModeAuto {
+	if !view.Configurable || view.PortMode != settings.PortModeAuto {
 		t.Fatalf("视图 = %+v", view)
 	}
 	if view.ListenAddr != "127.0.0.1:55984" {
@@ -121,14 +121,14 @@ func TestSettingsEndpointLoadErrorFallsBack(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	if view.PortMode != desktop.PortModeFixed || view.Port != desktop.DefaultPort {
+	if view.PortMode != settings.PortModeFixed || view.Port != settings.DefaultPort {
 		t.Fatalf("应回默认值，实际 %+v", view)
 	}
 }
 
 // 保存成功：返回 restart_required，且落盘的是归一化后的值。
 func TestSettingsEndpointSavePort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) {
 		o.DesktopSettings = fake
 		o.ProbePort = func(int) error { return nil }
@@ -153,7 +153,7 @@ func TestSettingsEndpointSavePort(t *testing.T) {
 
 // 非法端口：400 且不落盘，错误码可供前端定位。
 func TestSettingsEndpointRejectsBadPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) { o.DesktopSettings = fake })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"fixed","port":80}`))
@@ -171,7 +171,7 @@ func TestSettingsEndpointRejectsBadPort(t *testing.T) {
 
 // 坏 JSON：400，不落盘。
 func TestSettingsEndpointRejectsBadJSON(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) { o.DesktopSettings = fake })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{`))
@@ -186,7 +186,7 @@ func TestSettingsEndpointRejectsBadJSON(t *testing.T) {
 
 // auto 模式：非法 Port 不挡道（用户上次填过 80 又切自动），落盘为 auto。
 func TestSettingsEndpointAutoIgnoresPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) { o.DesktopSettings = fake })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"auto","port":80}`))
@@ -194,7 +194,7 @@ func TestSettingsEndpointAutoIgnoresPort(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT 状态 = %d，body=%s", rec.Code, rec.Body.String())
 	}
-	if fake.saved == nil || fake.saved.PortMode != desktop.PortModeAuto {
+	if fake.saved == nil || fake.saved.PortMode != settings.PortModeAuto {
 		t.Fatalf("落盘值 = %+v", fake.saved)
 	}
 }
@@ -202,7 +202,7 @@ func TestSettingsEndpointAutoIgnoresPort(t *testing.T) {
 // 端口被占用：400 + settings_port_in_use，且不落盘。
 // 这一条把"保存前试绑"的行为锁死：不能让用户存下一个重启后必然起不来的端口。
 func TestSettingsEndpointRejectsBusyPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) {
 		o.DesktopSettings = fake
 		o.ProbePort = func(port int) error {
@@ -231,7 +231,7 @@ func TestSettingsEndpointRejectsBusyPort(t *testing.T) {
 
 // 目标就是当前监听端口时不探测：旧实例还占着它，那是它自己，重启时会释放。
 func TestSettingsEndpointAllowsCurrentListenPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) {
 		o.Config.ListenAddr = "127.0.0.1:18080"
 		o.DesktopSettings = fake
@@ -251,7 +251,7 @@ func TestSettingsEndpointAllowsCurrentListenPort(t *testing.T) {
 // 自动端口时配置里是 :0，只能靠运行时地址认出"自己"：
 // 用户从地址栏抄下端口填进设置页，不该被判成冲突。
 func TestSettingsEndpointAllowsActualListenPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.Settings{PortMode: desktop.PortModeAuto, Port: desktop.DefaultPort}}
+	fake := &fakeSettings{cur: settings.Settings{PortMode: settings.PortModeAuto, Port: settings.DefaultPort}}
 	srv := newTestServer(t, func(o *Options) {
 		o.Config.ListenAddr = "127.0.0.1:0"
 		o.ListenAddr = func() string { return "127.0.0.1:55984" }
@@ -271,7 +271,7 @@ func TestSettingsEndpointAllowsActualListenPort(t *testing.T) {
 
 // 自动模式没有具体端口：不探测（探测 :0 没有意义）。
 func TestSettingsEndpointAutoSkipsProbe(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	probed := 0
 	srv := newTestServer(t, func(o *Options) {
 		o.DesktopSettings = fake
@@ -291,7 +291,7 @@ func TestSettingsEndpointAutoSkipsProbe(t *testing.T) {
 // 保存失败：500 并把原因带回（磁盘只读/无权限时用户要能看出为什么）。
 func TestSettingsEndpointSaveError(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) {
-		o.DesktopSettings = &fakeSettings{cur: desktop.DefaultSettings(), saveErr: errTestSave}
+		o.DesktopSettings = &fakeSettings{cur: settings.DefaultSettings(), saveErr: errTestSave}
 	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/console/api/settings", strings.NewReader(`{"port_mode":"auto"}`))
@@ -319,11 +319,11 @@ func TestSettingsEndpointIgnoresGatewayAuth(t *testing.T) {
 
 // 热切换端口：SwitchPort 注入时返回 switched=true 与新地址，不返回 restart_required。
 func TestSettingsEndpointSwitchPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) {
 		o.DesktopSettings = fake
 		o.ProbePort = func(int) error { return nil }
-		o.SwitchPort = func(s desktop.Settings) (string, error) {
+		o.SwitchPort = func(s settings.Settings) (string, error) {
 			return "127.0.0.1:18081", nil
 		}
 	})
@@ -347,11 +347,11 @@ func TestSettingsEndpointSwitchPort(t *testing.T) {
 
 // 热切换失败：SwitchPort 返回错误时回 400 settings_port_in_use。
 func TestSettingsEndpointSwitchPortError(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.DefaultSettings()}
+	fake := &fakeSettings{cur: settings.DefaultSettings()}
 	srv := newTestServer(t, func(o *Options) {
 		o.DesktopSettings = fake
 		o.ProbePort = func(int) error { return nil }
-		o.SwitchPort = func(desktop.Settings) (string, error) {
+		o.SwitchPort = func(settings.Settings) (string, error) {
 			return "", errors.New("bind: address already in use")
 		}
 	})
@@ -368,14 +368,14 @@ func TestSettingsEndpointSwitchPortError(t *testing.T) {
 
 // 热切换后再切回启动初始端口（7863 -> 7864）：不能被启动时的 Config.ListenAddr=7864 误判为无需切换。
 func TestSettingsEndpointSwitchBackToStartupPort(t *testing.T) {
-	fake := &fakeSettings{cur: desktop.Settings{PortMode: desktop.PortModeFixed, Port: 7863}}
+	fake := &fakeSettings{cur: settings.Settings{PortMode: settings.PortModeFixed, Port: 7863}}
 	switched := false
 	srv := newTestServer(t, func(o *Options) {
 		o.Config.ListenAddr = "127.0.0.1:7864"
 		o.ListenAddr = func() string { return "127.0.0.1:7863" }
 		o.DesktopSettings = fake
 		o.ProbePort = func(int) error { return nil }
-		o.SwitchPort = func(s desktop.Settings) (string, error) {
+		o.SwitchPort = func(s settings.Settings) (string, error) {
 			switched = true
 			return "127.0.0.1:7864", nil
 		}

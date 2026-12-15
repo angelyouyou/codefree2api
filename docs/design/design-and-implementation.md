@@ -87,7 +87,7 @@ codefree2api/
 │   ├── cmd/openapi/                        # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/                     # 函数规模门禁（圈复杂度 ≤10 / NBNC ≤50）
 │   ├── internal/                           # api / auth / autostart / config / desktop / logging /
-│   │                                       # model / platform / setup / store / testutil / upstream
+│   │                                       # model / platform / settings / setup / store / testutil / upstream
 │   ├── web/console-src/                    # 控制台前端源码（React + TS + Vite + Ant Design 6 + Orval + i18n）
 │   ├── web/console/                        # Go embed 包装（all:dist）与嵌入/主题单测
 │   └── testdata/                           # 包内测试夹具
@@ -1101,7 +1101,8 @@ GET/PUT /console/api/aliases → 别名读写
 GET  /console/api/quota                 → 上游额度（5H/7D 双窗口，20s 缓存，?force=1 穿透）
 GET  /console/api/model-usage           → 按模型聚合响应数
 GET  /console/api/request-history       → 近 1 小时请求直方图（5min 桶 {bucket,count}）
-GET  /console/api/responses?limit=&cursor= → 响应历史（cursor 分页，返回 next_cursor）
+GET  /console/api/responses?limit=&cursor=&q= → 响应历史（Responses API 完整留档；cursor 分页，q 按 ID/模型子串搜索）
+GET  /console/api/requests?limit=           → 最近请求摘要（全部协议，不含对话正文）
 POST /auth/codefree/start    → 生成 PKCE + 回调 state，返回 {authorization_url, state, callback_url}
 GET  /auth/codefree/status?state= → {completed}（一次性 state 消费后置 true）
 POST /auth/codefree/complete → {state, input}：粘贴回调 URL 或授权码完成登录
@@ -1610,7 +1611,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 **哪个制品带托盘，必须分清（v1.26 踩过的坑）**：`dist/bin/windows-amd64/codefree2api-server.exe` 是四平台矩阵构建的**形态 A** 制品，**不带** `-tags desktop`，`newDesktop` 落到 `desktop_stub.go`，只起 HTTP 服务、永远没有图标；带托盘的是 `make win-package` 产出的 `dist/staging/win-package-amd64/codefree2api-server.exe`（`-tags desktop` + `-H windowsgui`，PE `Subsystem==2`）。2026-12-12 在真机上就因为这个跑了半天"没有托盘图标"——程序没错，是拿错了二进制。要机器判定托盘在不在，看三处任一即可：日志里有 `{"msg":"桌面端已启动"}`、进程有窗口类 `CodeFree2APITray`（`EnumWindows` + `GetWindowThreadProcessId` 按 PID 过滤）、注册表 `HKCU\Control Panel\NotifyIconSettings` 下有 `ExecutablePath` 指向该 exe 且 `IsPromoted=1`。
 
 菜单内容（`internal/desktop.BuildMenu`，固定顺序）：
-`打开控制台` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
+`打开CodeFree 2API页面` / `打开数据目录` / `打开日志` / `—` / `授权状态：<status>`（置灰） / `开机自动启动`（勾选） / `—` / `退出`。
 
 > **v1.34 补：菜单图标与文案**。用户反馈菜单里「打开控制台 (http://127.0.0.1:7864/console/)」把地址
 > 拼在标题上、且各项都没有图标。改法：① 菜单文案只留动作名——地址在控制台页与
@@ -1648,7 +1649,7 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 | `.app` 结构 + Info.plist | ✅ 脚本 + 7 项断言 | `packaging/macos/bundle.sh`；`LSUIElement=true`、`CFBundleExecutable=launcher.sh`、`CFBundleIconFile=AppIcon` |
 | 应用图标 | ✅ 已接线（结构可验，观感需真机） | 真源 `packaging/icons/Icon.icns`（`scripts/build/gen-icons.py` 制品）→ `Contents/Resources/AppIcon.icns`；找不到就**报错**而不是静默跳过（v1.28 修） |
 | 双击可用性 | ✅ 设计为"启动服务→读服务打印的 `console_url=` 行→`open` 控制台→等退出"（端口可由设置页改成自动，读不到才退回 `127.0.0.1:7864`） | `launcher.sh` 由脚本生成；`stop` 脚本负责优雅停止 |
-| DMG | ✅ 脚本已就绪（`hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过；卷图标 = 卷根 `.VolumeIcon.icns`（与 `.app` 同一张 `Icon.icns`）+ `SetFile -a C`，Finder 卸载时会覆盖 C 位，所以在 `hdiutil convert` 前重新读写挂载再设一次并回读；`check-dmg-layout.py` 断言图标与 C 位 |
+| DMG | ✅ 脚本已就绪（`diskutil image create`，旧系统回退 `hdiutil`） | 仅 macOS 可执行；`--no-dmg` 可跳过；卷图标 = 卷根 `.VolumeIcon.icns`（与 `.app` 同一张 `Icon.icns`）+ `SetFile -a C`，Finder 卸载时会覆盖 C 位，所以在转 UDZO 前重新读写挂载再设一次并回读；`check-dmg-layout.py` 断言图标与 C 位 |
 | 离线组装 + 结构校验 | ✅ 任意平台可跑 | `bash packaging/macos/bundle.sh --no-sign` 产出真实目录结构；`scripts/gates/check-macos-bundle.py` 7 项断言 + 4 个负向对照 |
 | 菜单栏图标（AppKit/NSStatusItem） | ✅ 已实现，macOS CI 编译 + 8 项自检 | `desktop_darwin.go/.m/.h`；`CGO_ENABLED=1`；模板图 + `setActivationPolicy:Accessory`；自检退出码 3 = 本 runner 无图形会话 |
 
@@ -2030,7 +2031,7 @@ tidy / clean / help
 | `make build-all` | windows-{amd64,arm64}、darwin-{arm64,amd64} | 任意（CGO=0） | ✅ 四制品实测（元数据/格式/摘要，`docs/reports/build-matrix.md`） |
 | `make matrix` | 同上 + `dist/reports/build-matrix.json` + `docs/reports/build-matrix.md` | 任意 + Python 3 | ✅ 2026-12-10 实测 |
 | `make universal` | `dist/bin/darwin-universal/codefree2api-server` | 仅 macOS（`lipo`） | 待 macOS 机器 |
-| `make app` | `dist/staging/macos/CodeFree 2API.app` + `dist/release/*.dmg` | 真打包仅 macOS（`codesign`/`hdiutil`） | ✅ 脚本 + CI 真打包（`desktop` job 在 macOS 上出 `.app`/DMG；`CGO_ENABLED=1`） |
+| `make app` | `dist/staging/macos/CodeFree 2API.app` + `dist/release/*.dmg` | 真打包仅 macOS（`codesign`/`diskutil`） | ✅ 脚本 + CI 真打包（`desktop` job 在 macOS 上出 `.app`/DMG；`CGO_ENABLED=1`） |
 | `make win-package` | `dist/release/codefree2api_<ver>_windows_<arch>_desktop.zip`（`-Arch amd64\|arm64`，默认 amd64） | Windows + PowerShell（无需 make） | ✅ 实测（`Subsystem=2`、6 条目、约 5.6 MB、同名 `.sha256`）；`_desktop` 形态后缀是为了不与 `make release` 的 CLI 归档撞名 |
 | `make desktop-check` | `dist/bin/windows-amd64/codefree2api-desktop.exe`、darwin 制品 | 任意（CGO=0 交叉） | ✅ 编译实测；托盘运行时见 §9.5 |
 
@@ -2060,7 +2061,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 | 四平台构建矩阵 + 元数据校验 | ✅ | ✅ | `CGO=0` 全平台交叉 |
 | 本机平台制品冒烟 | ✅ windows | ✅ darwin | 只跑能在这台机器上执行的制品 |
 | Windows 桌面包 + 兜底冒烟（逐项实跑，本轮 53 项）+ 托盘自检 9 项 + 安装/卸载往返 | ✅ | ⛔ 跳过 | 需要 PowerShell 与 Win32 |
-| macOS `.app` / DMG | ⛔ 跳过 | ✅ | 需要 `hdiutil`/`codesign` |
+| macOS `.app` / DMG | ⛔ 跳过 | ✅ | 需要 `diskutil`（旧系统 `hdiutil`）/`codesign` |
 
 > Linux 上没有这一行：脚本在 Linux 上直接以退出码 2 拒绝运行（ADR-0005），不再"跑一半、
 > 跳一半，最后打印一屏绿"——那是最容易让人误以为受支持的输出。
@@ -2105,7 +2106,7 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 > 「/healthz 有应答」当就绪（快机器会抢在数据库打开与首个健康快照之间读到 503，随后断言
 > `/v1/models` 未返回模型）、`check-console-browser.py` 在 503 分支里忙等且把被信号杀死的浏览器
 > 判成产品失败、`bundle.sh` 把"宿主不允许建盘映像"判成打包失败。现在三处都按真实原因分类：
-> 就绪等 200、浏览器信号死亡与 hdiutil 被拒记环境跳过（退出码 3）。
+> 就绪等 200、浏览器信号死亡与建盘被拒记环境跳过（退出码 3）。
 > **v1.29.8 变化**：默认步数 **20 → 21**，新增第 3 步「脚本语法（`scripts/` 与 `build/` 的 python
 > 全部可编译）」。加这一步的直接原因很丢人：改 `check-package-smoke.py` 时往双引号字符串里塞了
 > 一句带 ASCII 双引号的 `print`，本机改完没再跑就提交——Go 编译全绿、门禁全绿，Windows runner
@@ -3025,6 +3026,10 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 ### 16.2 控制台 API 契约（前端实际消费的全部端点）
 
 > 下列端点已全部实现，落地细节、决策与实测记录见 §16.10。
+>
+> 字段契约以 handler DTO 为 SSOT：`internal/api/openapi_components.go` 只注册类型名，
+> `openapi_dto_schema.go` 反射生成 `components.schemas`，契约测试直接校验真实响应。
+> 方案与验收见 [OpenAPI DTO SSOT](openapi-dto-ssot.md)。
 
 | 端点 | 方法 | 用途 | 关键字段 |
 |---|---|---|---|
@@ -3038,14 +3043,22 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/console/api/chat/completions` | POST | 控制台「对话补全」页（**免网关凭据**，复用 `/v1/chat/completions` 全部逻辑） | 请求/响应与 `/v1/chat/completions` 完全同构；页面不持 `api_key`，直连 `/v1` 会 401 |
 | `/console/api/responses` | POST | 控制台「任务调用」页（免凭据，复用 `/v1/responses`） | 同上，流式与留档行为一致 |
 | `/console/api/responses/{id}` | GET/DEL | 控制台历史详情/级联删除（免凭据） | 同 `/v1/responses/{id}` |
-| `/console/api/settings` | GET/PUT | 桌面端系统设置（端口自动/手动，**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port/listen_addr（当前实际监听地址，自动端口模式下推不出来）；PUT 同构回显并带 `restart_required:true`；手动端口保存前试绑 `127.0.0.1:<port>`，占用回 400 `settings_port_in_use`（当前监听端口跳过探测）；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
+| `/console/api/settings` | GET/PUT | 桌面端系统设置（端口自动/手动，**免网关凭据，与其余 `/console/api/*` 同取舍**） | GET：port_mode(auto/fixed)/port/configurable/restart_required/default_port/min_port/max_port/listen_addr（当前实际监听地址，自动端口模式下推不出来）/version/build_time/platform；PUT 同构回显并带 `restart_required:true`；手动端口保存前试绑 `127.0.0.1:<port>`，占用回 400 `settings_port_in_use`（当前监听端口跳过探测）；非桌面形态 GET 回 `configurable:false`、PUT 回 501 |
 | `/console/api/models/refresh` | POST | 手动同步上游目录 | 按钮置灰 + "正在从上游拉取…" |
 | `/console/api/aliases` | GET/PUT | 别名读写 | 表格行内编辑，立即生效 |
 | `/console/api/quota` | GET | 概览"上游额度"卡片（5 小时 / 7 天双窗口） | available/reason/message + quota{level,status,reason,five_hour,seven_day,work_start,work_end,work_time_zone,can_upgrade,next_level,next_upgrade_at,fetched_at}；读不到时 200 + available:false（reason: not_configured/unauthorized/upstream_error），前端按原因给一句人话；`?force=1` 跳过 20s 缓存 |
-| `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count} |
+| `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count,prompt_tokens,completion_tokens} |
 | `/console/api/request-history` | GET | 概览"近 1 小时请求分布"柱状图（5min 桶） | data[]{bucket,count}，标注峰值 |
-| `/console/api/responses?limit=&cursor=` | GET | 响应历史（cursor 分页，limit=50） | data[]{id,model,status,created_at,expires_at,parent_response_id}、next_cursor |
+| `/console/api/requests?limit=` | GET | 概览"最近请求"与历史页「请求历史」页签 | data[]{id,api,model,status,created_at,latency_ms,prompt_tokens,completion_tokens,total_tokens,error}；覆盖 chat/responses/anthropic，读 `requests` 摘要表 |
+| `/console/api/responses?limit=&cursor=&q=` | GET | 历史页「响应历史」页签（cursor 分页，limit=50，q 按 ID/模型子串搜索） | data[]{id,model,status,created_at,expires_at,parent_response_id,total/input/output_tokens}、next_cursor；含 Responses 与 Chat 的最终响应正文 |
 | `/v1/responses/{id}` | GET/DEL | 历史详情弹窗（pretty JSON）/ 级联删除 | DELETE 前置 confirm："删除该响应及其全部后代响应？" |
+
+**为什么「最近请求」不再读 `/console/api/responses`**：Chat Completions 与 Anthropic 请求只写 `requests`
+摘要表，不写 `responses` 归档；旧实现用响应归档渲染"最近请求"，于是新对话永远不可见，页面看起来像"不刷新"。
+现在概览与历史页「请求历史」统一读 `/console/api/requests`，按 `api` 字段区分协议；「响应历史」展示
+Responses 与 Chat 的最终响应正文。产品取舍调整为：**Chat 只落最终响应、不落请求体**（避免内联 base64
+图片把 7 天留档库撑大），Anthropic 仍只保留请求摘要；请求摘要表继续保存全部协议的 ID、模型、状态、
+token、耗时，二者职责分离。
 
 ### 16.3 授权交互（关键设计，必须复刻）
 
@@ -3126,8 +3139,8 @@ chunk.usage             → 最后一个覆盖显示
 2. **打包方式**：Go `//go:embed all:dist`（[embed.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/web/console/embed.go) 通过 `fs.Sub` 暴露根目录），双平台二进制内嵌同一份构建产物；
 3. **服务方式**：`net/http.ServeMux`（[server.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/server.go) 与 [console.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/console.go)）提供 `/console/`、`/console/assets/{asset}` 与 `/console/{asset}`，严格校验单段/assets/ 路径防穿越，统一设置 `Content-Type`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 与 `Cross-Origin-Resource-Policy: same-origin`；
 4. **前端工程化与 OpenAPI/Orval 契约对接**：
-   - 后端在 [openapi.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/openapi.go) 中维护 OpenAPI 3.0.3 规范，通过 `GET /console/api/openapi.json` 暴露并经 `cmd/openapi` 导出至 `src/web/console-src/openapi.json`；
-   - 前端通过 `orval.config.ts`（`npm run gen:api` / `make gen-api`）生成强类型请求客户端到 `src/api/generated/`，配合 `src/api/mutator.ts`（`customFetch`）统一解包 JSON 与服务端错误；
+   - 后端以 handler DTO 为字段 SSOT：`openapi_dto_schema.go` 反射生成 `components.schemas`，`openapi_schemas.go` 只维护路径/参数/operationId；`GET /console/api/openapi.json` 暴露并经 `cmd/openapi` 导出至 `src/web/console-src/openapi.json`；
+   - 前端通过 `orval.config.ts`（`npm run gen:api` / `make gen-api`）生成强类型请求客户端到 `src/api/generated/`；`pregen:api` 先清空目录避免已删除 schema 的陈旧文件残留，业务代码直接消费生成类型，配合 `src/api/mutator.ts`（`customFetch`）统一解包 JSON 与服务端错误；
    - 后端端点路径与前端路由分别集中于 `src/constants/api-paths.ts`（`API_PATHS`）与 `src/constants/routes.ts`（`ROUTE_KEYS` / `ROUTE_HASHES`），业务页面禁止散落硬编码路径；
    - 模型厂商图标统一使用 `@lobehub/icons-static-svg` 官方 SVG 资产（`ModelVendorIcon.tsx`）；
    - 模型目录接口 `GET /console/api/models` 与 `POST /console/api/models/refresh` 附带 `last_synced_at` 与 `auto_sync_interval_seconds`（3600s，启动同步 + 每小时自动刷新）；
@@ -3917,6 +3930,10 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.10 | 2026-12-14 | §16.11 桌面端系统设置支持保存后进程内热切换监听端口（`Options.SwitchPort` + `desk.SetConsoleURL`），前端轮询新端口就绪后自动跳转 |
 | v2.11 | 2026-12-14 | 控制台二期易用性与视觉打磨：新增「关于软件」页与全站表格序号/token 单位；消除深色模式刷新白闪；概览首行 4 卡等高与最近请求直达详情；模型 ID 复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空/Tab 角标、详情弹窗复制 JSON、设置页目标地址实时预览 |
 | v2.12 | 2026-12-14 | 控制台 React+AntD 6 重构与工程化闭环：接入 OpenAPI 3.0.3（`GET /console/api/openapi.json`、`src/cmd/openapi/`）+ Orval 强类型客户端、`check:i18n` / `depcruise`（禁止 `..`）/ 单文件 ≥ 90% 覆盖率门禁；补充调试台多模态上传、模型自动同步时间戳、中英文一键切换、关于软件弹窗及全站用户可见文案去研发化治理 |
+| v2.13 | 2026-12-15 | OpenAPI 契约改为 handler DTO SSOT：反射生成 `components.schemas`、真实响应契约测试、前端删除手写 `types/api.ts` 并直接消费 generated 类型；§16.2/§16.7 同步 |
+| v2.14 | 2026-12-15 | 修复动态页读旧数据：新增 `/console/api/requests`（全部协议摘要），概览「最近请求」与历史页默认「请求历史」页签改读该端点；`/console/api/responses` 补 `q` 搜索；历史页拆「请求历史 / 响应归档」双页签并 30s 轮询。额度卡补非工作时段说明：上游对 `OUTSIDE_WORK_TIME` 请求不拦也不计入，已用数字冻结不是刷新失效 |
+| v2.15 | 2026-12-15 | 控制台时间与请求状态修正：最近请求/请求分布悬浮提示统一显示完整 `YYYY-MM-DD HH:mm:ss`；历史与最近请求表重新分配列宽，模型名不再被截断；额度双窗口卡片加高；「响应归档」页签更名为「响应历史」并明确只含 Responses API 完整正文；HTTP 2xx 但 trace 带 `error` 的请求显示「已中断」、缺失 usage 显示 `—`，避免把客户端断流误报为成功且 0 token |
+| v2.16 | 2026-12-15 | 「响应历史」补 Chat 最终响应留档：非流式直接存归一化 completion，流式按增量拼正文/思维链、按 index 合并 tool_calls，只存响应不存请求体；概览上下两行统一 12/12 栅格，使卡片竖直分界与顶部四张 KPI 卡的中缝对齐；最近请求表把协议收进请求 ID 行圆点，额度重置时间缩短为 `MM-DD HH:mm`（完整时间在 tooltip），额度/流量两张大卡最小高度 300px，双窗口面板标题与状态放在左上角，80px 环图配已用/上限、剩余额度与重置时间；概览与模型页去掉数据库、端点、解析等实现措辞，可见 Token 单位统一大写 |
 
 ## 附录 B：术语表
 
@@ -3951,4 +3968,3 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | [代码质量](code-quality.md) / [注释审计](code-comment-audit.md) | 复杂度口径与注释规范的可执行判定 | 改门禁阈值或写注释前 |
 | [ADR](../adr/) | 已定型的架构决策（单代码库、CGO 隔离、纯 Go SQLite、测试黑盒、弃 Linux） | 想推翻某个结构决定前 |
 | [生成报告](../reports/) | `ci`/`build-matrix`/`coverage`/`platform-parity` 的最近一次机器结果 | 想看最近一次实测数据（勿手改） |
-

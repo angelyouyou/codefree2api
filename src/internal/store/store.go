@@ -92,6 +92,9 @@ const (
 	sqlDeleteExpiredResponses = `DELETE FROM ` + tableResponses + ` WHERE created_at < ?`
 	sqlResponseKeysetWhere    = ` WHERE (created_at < ?) OR (created_at = ? AND id < ?)`
 	sqlResponsePageOrder      = ` ORDER BY created_at DESC, id DESC LIMIT ?`
+	sqlSearchResponses        = `SELECT ` + responseColumns + ` FROM ` + tableResponses + `
+		WHERE id LIKE ? ESCAPE '\' OR model LIKE ? ESCAPE '\'
+		ORDER BY created_at DESC, id DESC LIMIT ?`
 
 	// requests 表语句。
 	sqlUpsertRequest = `INSERT INTO ` + tableRequests + `(id, ts, api, model, status, latency_ms, prompt_tokens, completion_tokens, error)

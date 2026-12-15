@@ -1,6 +1,6 @@
 /**
  * 控制台主壳层（对齐 ZhiYu-Backend/frontend/src/layouts/components/ConsoleSider.tsx）：
- * - 左侧可折叠 Sider（监控 / 测试 / 配置三组带父级图标的可展开 SubMenu + 底部状态）
+ * - 左侧可折叠 Sider（运行监控 / 接口测试 / 配置中心三组带父级图标的可展开 SubMenu + 底部状态）
  * - 顶部毛玻璃 Header（面包屑、在线状态胶囊、中英文切换、深浅色切换）
  * - 移动端 Drawer 菜单兜底
  */
@@ -29,7 +29,7 @@ import { DRAWER_WIDTH, LANG_EN_US, SIDER_COLLAPSED_WIDTH, SIDER_WIDTH_EN, SIDER_
 import { useTheme } from '@/contexts/ThemeContext';
 import { AboutModal } from '@/pages/about/AboutPage';
 import { ROUTES, type RouteKey } from '@/router/routes';
-import type { HealthzResponse } from '@/types/api';
+import type { HealthzResponse } from '@/api/generated/models';
 import styles from './ConsoleLayout.module.css';
 
 const { Sider, Header, Content, Footer } = Layout;
@@ -44,7 +44,7 @@ interface ConsoleLayoutProps {
   route: RouteKey;
   onNavigate: (next: RouteKey) => void;
   liveStatus: LiveStatus;
-  healthz?: HealthzResponse | null;
+  healthz?: Partial<HealthzResponse> | null;
   children: ReactNode;
 }
 

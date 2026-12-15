@@ -37,7 +37,7 @@ describe('Branch coverage for App routes, Auth, Models, History, Settings', () =
       window.location.hash = hash;
       fireEvent(window, new HashChangeEvent('hashchange'));
     }
-    await waitFor(() => expect(screen.getByText('保存并切换端口')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('保存')).toBeInTheDocument());
   });
 
   it('ModelsPage syncs upstream and saves aliases', async () => {
@@ -93,7 +93,7 @@ describe('Branch coverage for App routes, Auth, Models, History, Settings', () =
     await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
     fireEvent.click(screen.getByText('手动指定固定端口'));
     expect(screen.getByText(/端口号（1024/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText('保存并切换端口'));
+    fireEvent.click(screen.getByText('保存'));
     await waitFor(() => expect(screen.getByText(/正在跳转到新地址/)).toBeInTheDocument());
   });
 
@@ -105,7 +105,7 @@ describe('Branch coverage for App routes, Auth, Models, History, Settings', () =
     vi.stubGlobal('fetch', fetchMock);
     wrap(<SettingsPage />);
     await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('保存并切换端口'));
+    fireEvent.click(screen.getByText('保存'));
     await waitFor(() => expect(screen.getAllByText('port busy').length).toBeGreaterThan(0));
   });
 });

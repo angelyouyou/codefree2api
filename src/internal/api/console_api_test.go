@@ -53,6 +53,25 @@ func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]store.Store
 	return f.responses[start:end], next, nil
 }
 
+// SearchResponses 在内存里做大小写不敏感的子串过滤，模拟 SQL LIKE 的常用语义。
+func (f *fakeConsoleData) SearchResponses(limit int, query string) ([]store.StoredResponse, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	needle := strings.ToLower(query)
+	out := make([]store.StoredResponse, 0, limit)
+	for _, row := range f.responses {
+		if strings.Contains(strings.ToLower(row.ID), needle) ||
+			strings.Contains(strings.ToLower(row.Model), needle) {
+			out = append(out, row)
+			if len(out) == limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // RequestHistory 返回全部记录（时间窗由 handler 过滤）。
 func (f *fakeConsoleData) RequestHistory(limit int) ([]store.RequestRecord, error) {
 	if f.historyErr != nil {
@@ -328,6 +347,7 @@ func TestConsoleDataUnavailable(t *testing.T) {
 	srv := newTestServer(t, func(o *Options) { o.Catalog = model.NewCatalog(nil, nil) })
 	for _, target := range []string{
 		"/console/api/responses",
+		"/console/api/requests",
 		"/console/api/model-usage",
 		"/console/api/request-history",
 	} {
@@ -402,6 +422,35 @@ func TestConsoleRequestHistoryBuckets(t *testing.T) {
 	}
 }
 
+// TestConsoleRequests 验证"最近请求"返回全部协议摘要，并换算总 token。
+func TestConsoleRequests(t *testing.T) {
+	now := time.Date(2026, 12, 15, 10, 38, 0, 0, time.UTC)
+	srv, _ := newConsoleServer(t, &fakeConsoleData{records: []store.RequestRecord{
+		{ID: "trace_chat", API: "chat", Model: "m-chat", Status: 200, TS: now, PromptTokens: 10, CompletionTokens: 4, LatencyMS: 42},
+		{ID: "trace_resp", API: "responses", Model: "m-resp", Status: 502, TS: now.Add(-time.Minute), Error: "upstream"},
+	}})
+
+	code, out := doJSON(t, srv, http.MethodGet, "/console/api/requests?limit=5", "")
+	if code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d", code)
+	}
+	items := out["data"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("应返回 2 条，实际 %d", len(items))
+	}
+	first := items[0].(map[string]any)
+	if first["api"] != "chat" || first["total_tokens"].(float64) != 14 {
+		t.Fatalf("字段映射不符：%v", first)
+	}
+	if first["created_at"] != "2026-12-15T10:38:00Z" {
+		t.Fatalf("时间应格式化为 UTC RFC3339，实际 %v", first["created_at"])
+	}
+	second := items[1].(map[string]any)
+	if second["status"].(float64) != 502 || second["error"] != "upstream" {
+		t.Fatalf("失败摘要不符：%v", second)
+	}
+}
+
 // TC-OPS-02：留档库读失败是服务端错误（500），不是客户端参数错（400）；
 // 响应里也不能带内部错误原文（可能含表名/路径）。
 func TestConsoleDataFailures(t *testing.T) {
@@ -412,6 +461,7 @@ func TestConsoleDataFailures(t *testing.T) {
 		data *fakeConsoleData
 	}{
 		{"历史列表", "/console/api/responses", &fakeConsoleData{listErr: boom}},
+		{"最近请求", "/console/api/requests", &fakeConsoleData{historyErr: boom}},
 		{"请求分布", "/console/api/request-history", &fakeConsoleData{historyErr: boom}},
 		{"模型用量", "/console/api/model-usage", &fakeConsoleData{usageErr: boom}},
 	}
@@ -451,12 +501,12 @@ func TestAliasValidationAndReplacementEdgeCases(t *testing.T) {
 	}
 }
 
-// TestConsoleResponsesIncludesTotalTokens 验证历史列表从留档 ResponseJSON.usage 提取 total_tokens。
+// TestConsoleResponsesIncludesTotalTokens 验证历史列表从留档 ResponseJSON.usage 提取总/输入/输出 token。
 func TestConsoleResponsesIncludesTotalTokens(t *testing.T) {
 	data := &fakeConsoleData{
 		responses: []store.StoredResponse{
-			{ID: "r1", Model: "m1", ResponseJSON: `{"usage":{"total_tokens":321}}`},
-			{ID: "r2", Model: "m2", ResponseJSON: `{"usage":{"input_tokens":10,"output_tokens":20}}`},
+			{ID: "r1", Model: "m1", ResponseJSON: `{"usage":{"total_tokens":321,"input_tokens":120,"output_tokens":201}}`},
+			{ID: "r2", Model: "m2", ResponseJSON: `{"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30}}`},
 			{ID: "r3", Model: "m3", ResponseJSON: `{}`},
 		},
 	}
@@ -467,8 +517,10 @@ func TestConsoleResponsesIncludesTotalTokens(t *testing.T) {
 	}
 	var out struct {
 		Data []struct {
-			ID          string `json:"id"`
-			TotalTokens *int   `json:"total_tokens"`
+			ID           string `json:"id"`
+			TotalTokens  *int   `json:"total_tokens"`
+			InputTokens  *int   `json:"input_tokens"`
+			OutputTokens *int   `json:"output_tokens"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
@@ -480,8 +532,14 @@ func TestConsoleResponsesIncludesTotalTokens(t *testing.T) {
 	if out.Data[0].TotalTokens == nil || *out.Data[0].TotalTokens != 321 {
 		t.Fatalf("r1 total_tokens 应为 321，实际 %v", out.Data[0].TotalTokens)
 	}
+	if out.Data[0].InputTokens == nil || *out.Data[0].InputTokens != 120 || out.Data[0].OutputTokens == nil || *out.Data[0].OutputTokens != 201 {
+		t.Fatalf("r1 输入/输出 token 应为 120/201，实际 %v/%v", out.Data[0].InputTokens, out.Data[0].OutputTokens)
+	}
 	if out.Data[1].TotalTokens == nil || *out.Data[1].TotalTokens != 30 {
-		t.Fatalf("r2 total_tokens 应回退为 input+output=30，实际 %v", out.Data[1].TotalTokens)
+		t.Fatalf("r2 total_tokens 应为 30，实际 %v", out.Data[1].TotalTokens)
+	}
+	if out.Data[1].InputTokens == nil || *out.Data[1].InputTokens != 10 || out.Data[1].OutputTokens == nil || *out.Data[1].OutputTokens != 20 {
+		t.Fatalf("r2 应兼容 Chat 的 prompt/completion token，实际 %v/%v", out.Data[1].InputTokens, out.Data[1].OutputTokens)
 	}
 	if out.Data[2].TotalTokens != nil {
 		t.Fatalf("无 usage 的记录不应输出 total_tokens，实际 %d", *out.Data[2].TotalTokens)

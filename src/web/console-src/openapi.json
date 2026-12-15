@@ -17,7 +17,8 @@
           }
         },
         "required": [
-          "aliases"
+          "aliases",
+          "supported"
         ],
         "type": "object"
       },
@@ -36,43 +37,82 @@
         ],
         "type": "object"
       },
+      "AuthLogoutResponse": {
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "AuthStartResponse": {
         "properties": {
-          "auth_url": {
+          "authorization_url": {
             "type": "string"
           },
-          "redirect_uri": {
+          "callback_url": {
             "type": "string"
           },
           "state": {
             "type": "string"
           }
         },
+        "required": [
+          "authorization_url",
+          "state"
+        ],
         "type": "object"
       },
       "AuthStatusResponse": {
         "properties": {
-          "error": {
+          "completed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "completed"
+        ],
+        "type": "object"
+      },
+      "Concurrency": {
+        "properties": {
+          "active": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "DeleteResponse": {
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
             "type": "string"
           },
-          "status": {
+          "object": {
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "GenericObject": {
-        "additionalProperties": true,
+        "required": [
+          "id",
+          "object",
+          "deleted"
+        ],
         "type": "object"
       },
       "HealthzResponse": {
         "properties": {
-          "active_requests": {
-            "type": "integer"
-          },
-          "api_key_configured": {
-            "type": "boolean"
-          },
           "auth_account": {
             "type": "string"
           },
@@ -93,36 +133,36 @@
           "auth_user_id": {
             "type": "string"
           },
-          "build_time": {
+          "concurrency": {
+            "$ref": "#/components/schemas/Concurrency"
+          },
+          "configuration": {
             "type": "string"
           },
-          "db_status": {
+          "database": {
             "type": "string"
           },
-          "listen_addr": {
-            "type": "string"
-          },
-          "max_concurrency": {
-            "type": "integer"
-          },
-          "models_count": {
-            "type": "integer"
-          },
-          "platform": {
-            "type": "string"
+          "gateway_auth_required": {
+            "type": "boolean"
           },
           "response_retention": {
             "type": "string"
           },
           "status": {
             "type": "string"
-          },
-          "version": {
-            "type": "string"
           }
         },
         "required": [
-          "status"
+          "status",
+          "configuration",
+          "database",
+          "auth_mode",
+          "auth_status",
+          "auth_user_id",
+          "auth_expires_at",
+          "auth_refresh_expires_at",
+          "response_retention",
+          "concurrency"
         ],
         "type": "object"
       },
@@ -138,17 +178,34 @@
             "type": "boolean"
           }
         },
+        "required": [
+          "image",
+          "reasoning",
+          "tools"
+        ],
         "type": "object"
       },
       "ModelInfo": {
         "properties": {
-          "capabilities": {
-            "$ref": "#/components/schemas/ModelCapabilities"
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
-          "context_length": {
-            "type": "integer"
+          "capabilities": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModelCapabilities"
+              }
+            ],
+            "nullable": true
           },
           "context_window": {
+            "type": "integer"
+          },
+          "created": {
+            "format": "int64",
             "type": "integer"
           },
           "display_name": {
@@ -163,27 +220,41 @@
           "max_output_tokens": {
             "type": "integer"
           },
-          "name": {
+          "object": {
+            "type": "string"
+          },
+          "owned_by": {
             "type": "string"
           }
         },
         "required": [
-          "id"
+          "id",
+          "object",
+          "created",
+          "owned_by"
         ],
         "type": "object"
       },
       "ModelUsageItem": {
         "properties": {
+          "completion_tokens": {
+            "type": "integer"
+          },
           "count": {
             "type": "integer"
           },
           "model": {
             "type": "string"
+          },
+          "prompt_tokens": {
+            "type": "integer"
           }
         },
         "required": [
           "model",
-          "count"
+          "count",
+          "prompt_tokens",
+          "completion_tokens"
         ],
         "type": "object"
       },
@@ -196,6 +267,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "data"
+        ],
         "type": "object"
       },
       "ModelsListResponse": {
@@ -217,6 +291,10 @@
             "type": "string"
           }
         },
+        "required": [
+          "object",
+          "data"
+        ],
         "type": "object"
       },
       "ModelsRefreshResponse": {
@@ -235,6 +313,11 @@
             "type": "boolean"
           }
         },
+        "required": [
+          "status",
+          "count",
+          "synced"
+        ],
         "type": "object"
       },
       "QuotaResponse": {
@@ -242,18 +325,49 @@
           "available": {
             "type": "boolean"
           },
+          "message": {
+            "type": "string"
+          },
+          "quota": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaSnapshot"
+              }
+            ],
+            "nullable": true
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "QuotaSnapshot": {
+        "properties": {
+          "can_upgrade": {
+            "type": "boolean"
+          },
           "fetched_at": {
-            "nullable": true,
+            "format": "date-time",
             "type": "string"
           },
           "five_hour": {
             "$ref": "#/components/schemas/QuotaWindow"
           },
-          "grade": {
+          "grading_pending": {
+            "type": "boolean"
+          },
+          "level": {
             "type": "string"
           },
-          "in_working_hours": {
-            "type": "boolean"
+          "next_level": {
+            "type": "string"
+          },
+          "next_upgrade_at": {
+            "type": "string"
           },
           "reason": {
             "type": "string"
@@ -262,36 +376,84 @@
             "$ref": "#/components/schemas/QuotaWindow"
           },
           "status": {
+            "enum": [
+              "ACTIVE",
+              "BYPASSED",
+              "DEGRADED"
+            ],
             "type": "string"
           },
-          "timezone": {
+          "vip": {
+            "type": "boolean"
+          },
+          "work_end": {
             "type": "string"
           },
-          "working_hours": {
+          "work_start": {
+            "type": "string"
+          },
+          "work_time_zone": {
             "type": "string"
           }
         },
+        "required": [
+          "level",
+          "vip",
+          "status",
+          "five_hour",
+          "seven_day",
+          "can_upgrade",
+          "grading_pending",
+          "fetched_at"
+        ],
         "type": "object"
       },
       "QuotaWindow": {
         "properties": {
-          "in_window": {
-            "type": "boolean"
-          },
           "limit": {
+            "format": "int64",
             "type": "integer"
           },
-          "remaining": {
-            "type": "integer"
-          },
-          "reset_at": {
-            "nullable": true,
+          "period": {
+            "enum": [
+              "5H",
+              "7D"
+            ],
             "type": "string"
           },
+          "reset_at": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "NOT_STARTED",
+              "ACTIVE",
+              "EXHAUSTED"
+            ],
+            "type": "string"
+          },
+          "usage_percent": {
+            "type": "integer"
+          },
           "used": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "warning_percent": {
             "type": "integer"
           }
         },
+        "required": [
+          "period",
+          "status",
+          "used",
+          "limit",
+          "usage_percent",
+          "warning_percent"
+        ],
         "type": "object"
       },
       "RequestHistoryPoint": {
@@ -318,34 +480,125 @@
             "type": "array"
           }
         },
+        "required": [
+          "data"
+        ],
         "type": "object"
       },
-      "ResponseItem": {
+      "RequestItem": {
         "properties": {
+          "api": {
+            "enum": [
+              "chat",
+              "responses",
+              "anthropic"
+            ],
+            "type": "string"
+          },
+          "completion_tokens": {
+            "type": "integer"
+          },
           "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
             "type": "string"
           },
           "id": {
             "type": "string"
           },
-          "input_text": {
-            "type": "string"
+          "latency_ms": {
+            "format": "int64",
+            "type": "integer"
           },
           "model": {
             "type": "string"
           },
-          "output_text": {
-            "type": "string"
+          "prompt_tokens": {
+            "type": "integer"
           },
           "status": {
-            "type": "string"
+            "type": "integer"
           },
           "total_tokens": {
             "type": "integer"
           }
         },
         "required": [
-          "id"
+          "id",
+          "api",
+          "model",
+          "status",
+          "created_at",
+          "latency_ms",
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens",
+          "error"
+        ],
+        "type": "object"
+      },
+      "RequestsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RequestItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "ResponseDetail": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ResponseItem": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "parent_response_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "total_tokens": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "status",
+          "created_at",
+          "expires_at",
+          "parent_response_id"
         ],
         "type": "object"
       },
@@ -356,8 +609,19 @@
               "$ref": "#/components/schemas/ResponseItem"
             },
             "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
           }
         },
+        "required": [
+          "object",
+          "data",
+          "next_cursor"
+        ],
         "type": "object"
       },
       "SaveAliasesRequest": {
@@ -413,6 +677,9 @@
           "min_port": {
             "type": "integer"
           },
+          "platform": {
+            "type": "string"
+          },
           "port": {
             "type": "integer"
           },
@@ -434,15 +701,20 @@
           }
         },
         "required": [
-          "configurable",
           "port_mode",
-          "port"
+          "port",
+          "configurable",
+          "default_port",
+          "min_port",
+          "max_port",
+          "listen_addr"
         ],
         "type": "object"
       }
     }
   },
   "info": {
+    "description": "本规范覆盖控制台与授权端点（/healthz、/console/api/*、/auth/codefree/*）。/v1/* 网关协议遵循 OpenAI/Anthropic 兼容契约，不在本文件范围内。",
     "title": "CodeFree 2API Console API",
     "version": "v1.0.0"
   },
@@ -466,7 +738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GenericObject"
+                  "$ref": "#/components/schemas/AuthStatusResponse"
                 }
               }
             },
@@ -487,7 +759,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GenericObject"
+                  "$ref": "#/components/schemas/AuthLogoutResponse"
                 }
               }
             },
@@ -717,6 +989,37 @@
         ]
       }
     },
+    "/console/api/requests": {
+      "get": {
+        "operationId": "listRequests",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "查询最近请求摘要（全部协议）",
+        "tags": [
+          "history"
+        ]
+      }
+    },
     "/console/api/responses": {
       "get": {
         "operationId": "listResponses",
@@ -774,7 +1077,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GenericObject"
+                  "$ref": "#/components/schemas/DeleteResponse"
                 }
               }
             },
@@ -803,7 +1106,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResponseItem"
+                  "$ref": "#/components/schemas/ResponseDetail"
                 }
               }
             },

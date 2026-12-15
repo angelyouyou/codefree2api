@@ -17,9 +17,9 @@ import (
 
 	"codefree2api/internal/api"
 	"codefree2api/internal/config"
-	"codefree2api/internal/desktop"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
+	"codefree2api/internal/settings"
 	"codefree2api/internal/store"
 	"codefree2api/internal/upstream"
 )
@@ -239,7 +239,7 @@ func (a *application) serveListener(hs *http.Server, ln net.Listener) {
 
 // switchListenPort 在线切换监听端口：先绑定新端口成功，再切换活动服务器并延迟优雅关闭旧端口，
 // 保证当前设置请求的 HTTP 响应先完整写回浏览器。
-func (a *application) switchListenPort(next desktop.Settings) (string, error) {
+func (a *application) switchListenPort(next settings.Settings) (string, error) {
 	if !desktopShellEnabled || a.apiSrv == nil {
 		return "", fmt.Errorf("当前运行形态不支持在线切换端口")
 	}

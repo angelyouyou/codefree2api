@@ -52,7 +52,8 @@ export function ModelBadge({ modelId, className }: { modelId: string; className?
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}>
       <ModelVendorIcon modelId={modelId} />
-      <span className={className} title={modelId} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      {/* minWidth:0 是 flex 子项能收缩的前提；否则长模型名会越出列宽，压到相邻列上。 */}
+      <span className={className} title={modelId} style={{ minWidth: 0, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {modelId}
       </span>
     </span>

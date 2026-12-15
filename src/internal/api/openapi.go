@@ -1,5 +1,8 @@
 // openapi.go 导出控制台与认证接口的 OpenAPI 3.0.3 规范，供 `GET /console/api/openapi.json`
-// 与前端 Orval 代码生成器共用同一份接口契约（Single Source of Truth）。
+// 与前端 Orval 代码生成器共用同一份接口契约。
+//
+// 字段的唯一来源是 handler DTO（openapi_components.go 注册、openapi_dto_schema.go 生成）；
+// 这里只负责把路径与组件拼成文档，不手写任何响应字段。
 
 package api
 
@@ -9,10 +12,11 @@ import (
 )
 
 const (
-	openAPIVersion    = "3.0.3"
-	openAPITitle      = "CodeFree 2API Console API"
-	openAPIDefaultVer = "v1.0.0"
-	openAPIContentCT  = "application/json; charset=utf-8"
+	openAPIVersion     = "3.0.3"
+	openAPITitle       = "CodeFree 2API Console API"
+	openAPIDescription = "本规范覆盖控制台与授权端点（/healthz、/console/api/*、/auth/codefree/*）。/v1/* 网关协议遵循 OpenAI/Anthropic 兼容契约，不在本文件范围内。"
+	openAPIDefaultVer  = "v1.0.0"
+	openAPIContentCT   = "application/json; charset=utf-8"
 )
 
 // OpenAPISpec 生成格式化的 OpenAPI 3.0.3 JSON 规范字节流。
@@ -23,14 +27,17 @@ func OpenAPISpec(version string) ([]byte, error) {
 	doc := map[string]any{
 		"openapi": openAPIVersion,
 		"info": map[string]any{
-			"title":   openAPITitle,
-			"version": version,
+			"title":       openAPITitle,
+			"version":     version,
+			"description": openAPIDescription,
 		},
 		"paths": buildOpenAPIPaths(),
-		"components": map[string]any{
-			"schemas": buildOpenAPISchemas(),
-		},
 	}
+	schemas, err := buildOpenAPISchemas()
+	if err != nil {
+		return nil, err
+	}
+	doc["components"] = map[string]any{"schemas": schemas}
 	return json.MarshalIndent(doc, "", "  ")
 }
 

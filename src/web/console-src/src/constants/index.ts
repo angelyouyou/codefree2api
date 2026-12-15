@@ -21,9 +21,11 @@ export const SWITCH_TOAST_DURATION_SEC = 6;
 
 export const HEALTHZ_POLL_MS = 30000;
 export const OVERVIEW_POLL_MS = 60000;
+export const HISTORY_POLL_MS = 30000;
 export const AUTH_POLL_MS = 2000;
-export const RECENT_RESPONSES_LIMIT = 5;
+export const RECENT_REQUESTS_LIMIT = 5;
 export const HISTORY_PAGE_LIMIT = 50;
+export const REQUESTS_PAGE_LIMIT = 200;
 export const HISTORY_TABLE_PAGE_SIZE = 15;
 export const DEFAULT_MAX_CONCURRENT = 8;
 export const DEFAULT_TEMPERATURE = 0.7;
@@ -55,13 +57,13 @@ export const SECONDS_PER_MINUTE = 60;
 export const SSE_PREFIX_LEN = 5;
 
 export const COLUMN_WIDTH_INDEX = 64;
-export const COLUMN_WIDTH_INDEX_WIDE = 68;
 export const COLUMN_WIDTH_ACTION = 80;
-export const COLUMN_WIDTH_ACTION_WIDE = 120;
-export const COLUMN_WIDTH_TOKENS = 110;
-export const COLUMN_WIDTH_STATUS = 120;
-export const COLUMN_WIDTH_TIME = 175;
-export const TABLE_SCROLL_X_HISTORY = 760;
+export const TABLE_SCROLL_X_HISTORY = 1128;
+export const TABLE_SCROLL_X_REQUESTS = 1180;
+
+/** HTTP 2xx 区间；请求摘要用它判断成功/失败。 */
+export const HTTP_OK_MIN = 200;
+export const HTTP_REDIRECT_MIN = 300;
 export const TABLE_SCROLL_X_MODELS = 800;
 export const SEARCH_MAX_WIDTH = 360;
 export const SELECT_MIN_WIDTH = 280;

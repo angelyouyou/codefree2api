@@ -17,10 +17,10 @@ import (
 	"codefree2api/internal/api"
 	"codefree2api/internal/auth"
 	"codefree2api/internal/config"
-	"codefree2api/internal/desktop"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
 	"codefree2api/internal/platform"
+	"codefree2api/internal/settings"
 	"codefree2api/internal/store"
 	"codefree2api/internal/upstream"
 	"codefree2api/web/console"
@@ -42,7 +42,7 @@ func loadStartupConfig(args []string, stderr io.Writer) (cfg *config.Config, don
 	return cfg, false, exitOK
 }
 
-// applyDesktopPortSettings 在桌面形态下用 dataDir/desktop.json 覆盖监听地址。
+// applyDesktopPortSettings 在桌面形态下用 dataDir/settings.json 覆盖监听地址。
 //
 // 为什么只在桌面形态生效：命令行/服务形态的端口由 `-listen-addr` 或 config.yaml
 // 决定，多一个来源会让排障时"到底谁覆盖了谁"说不清。桌面端用户双击图标启动，
@@ -56,7 +56,7 @@ func applyDesktopPortSettings(cfg *config.Config, args []string, stderr io.Write
 	if listenAddrExplicit(args) {
 		return
 	}
-	s, found, err := desktop.LoadSettingsFile(cfg.DataDir)
+	s, found, err := settings.LoadSettingsFile(cfg.DataDir)
 	if err != nil {
 		// 文件坏了不是启动失败：回默认值并留一句人话，用户可以在设置页重新保存。
 		fmt.Fprintf(stderr, "警告：%v，本次仍用配置里的端口（%s）。\n", err, cfg.ListenAddr)

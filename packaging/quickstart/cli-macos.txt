@@ -62,7 +62,7 @@ CodeFree 2API（CLI 形态，macOS amd64/arm64，版本 {version}）
    发布页提供 DMG（内含 .app），本 CLI 包不含 .app。要从源码构建：
      make app VERSION={version}        # 需 macOS + Xcode 命令行工具、hdiutil、codesign
    不打算签名时先跑 make app DRY=1 看它会做什么（任意平台可跑的只读检查）。
-   真机出包后，菜单栏点开是「打开控制台 / 打开数据目录 / 打开日志 / 授权状态 /
+   真机出包后，菜单栏点开是「打开CodeFree 2API页面 / 打开数据目录 / 打开日志 / 授权状态 /
    开机自动启动 / 退出」；外观与鼠标交互仍属人工验收项。
 
 10. 排障三件套

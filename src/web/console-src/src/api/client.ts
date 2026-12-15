@@ -4,24 +4,12 @@
  * - 统一处理 JSON 解析与服务端错误消息提取。
  */
 import { completeAuth, getAuthStatus, logoutAuth, startAuth } from '@/api/generated/auth/auth';
-import { deleteResponse, getResponseDetail, listResponses } from '@/api/generated/history/history';
+import { deleteResponse, getResponseDetail, listRequests, listResponses } from '@/api/generated/history/history';
 import { getAliases, getModels, refreshModels, saveAliases } from '@/api/generated/models/models';
 import { getModelUsage, getQuota, getRequestHistory } from '@/api/generated/overview/overview';
 import { getSettings, saveSettings } from '@/api/generated/settings/settings';
 import { getHealthz } from '@/api/generated/system/system';
 import { customFetch } from '@/api/mutator';
-import type {
-  AliasesResponse,
-  AuthStartResponse,
-  AuthStatusResponse,
-  HealthzResponse,
-  ModelInfo,
-  ModelUsageItem,
-  QuotaResponse,
-  RequestHistoryPoint,
-  ResponseItem,
-  SettingsResponse,
-} from '@/types/api';
 
 interface ApiFetchOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -53,35 +41,25 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 export const consoleApi = {
-  getHealthz: async () => (await getHealthz()).data as HealthzResponse,
-  getQuota: async (force = false) =>
-    (await getQuota(force ? { force: '1' } : undefined)).data as QuotaResponse,
-  getRequestHistory: async () =>
-    (await getRequestHistory()).data as { data?: RequestHistoryPoint[] },
+  getHealthz: async () => (await getHealthz()).data,
+  getQuota: async (force = false) => (await getQuota(force ? { force: '1' } : undefined)).data,
+  getRequestHistory: async () => (await getRequestHistory()).data,
   getResponses: async (limit = DEFAULT_RESPONSE_LIMIT, query = '') =>
-    (await listResponses(query ? { limit, q: query } : { limit })).data as { data?: ResponseItem[] },
-  getResponseDetail: async (id: string) => (await getResponseDetail(id)).data as ResponseItem,
-  deleteResponse: async (id: string) =>
-    (await deleteResponse(id)).data as Record<string, unknown>,
-  getModelUsage: async () => (await getModelUsage()).data as { data?: ModelUsageItem[] },
-  getModels: async () =>
-    (await getModels()).data as {
-      data?: ModelInfo[];
-      last_synced_at?: string | null;
-      auto_sync_interval_seconds?: number;
-    },
-  refreshModels: async () =>
-    (await refreshModels()).data as { count?: number; last_synced_at?: string | null },
-  getAliases: async () => (await getAliases()).data as AliasesResponse,
+    (await listResponses(query ? { limit, q: query } : { limit })).data,
+  getRequests: async (limit = DEFAULT_RESPONSE_LIMIT) => (await listRequests({ limit })).data,
+  getResponseDetail: async (id: string) => (await getResponseDetail(id)).data,
+  deleteResponse: async (id: string) => (await deleteResponse(id)).data,
+  getModelUsage: async () => (await getModelUsage()).data,
+  getModels: async () => (await getModels()).data,
+  refreshModels: async () => (await refreshModels()).data,
+  getAliases: async () => (await getAliases()).data,
   saveAliases: async (aliases: Record<string, string>) =>
-    (await saveAliases({ aliases })).data as AliasesResponse,
-  startAuth: async () => (await startAuth()).data as AuthStartResponse,
-  completeAuth: async (state: string, input: string) =>
-    (await completeAuth({ state, input })).data as Record<string, unknown>,
-  getAuthStatus: async (state: string) =>
-    (await getAuthStatus({ state })).data as AuthStatusResponse,
-  logoutAuth: async () => (await logoutAuth()).data as Record<string, unknown>,
-  getSettings: async () => (await getSettings()).data as SettingsResponse,
+    (await saveAliases({ aliases })).data,
+  startAuth: async () => (await startAuth()).data,
+  completeAuth: async (state: string, input: string) => (await completeAuth({ state, input })).data,
+  getAuthStatus: async (state: string) => (await getAuthStatus({ state })).data,
+  logoutAuth: async () => (await logoutAuth()).data,
+  getSettings: async () => (await getSettings()).data,
   saveSettings: async (portMode: 'auto' | 'fixed', port: number) =>
-    (await saveSettings({ port_mode: portMode, port })).data as SettingsResponse,
+    (await saveSettings({ port_mode: portMode, port })).data,
 };

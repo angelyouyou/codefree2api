@@ -6,9 +6,32 @@ package api
 import (
 	"errors"
 	"io"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+// TestBeginSSEStreamSetsSharedHeaders 锁住三个兼容面共用的 SSE 头。
+// 少任一页都可能被反代缓冲；Connection 曾只在 chat 面设置。
+func TestBeginSSEStreamSetsSharedHeaders(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if _, ok := beginSSEStream(rec); !ok {
+		t.Fatal("httptest.ResponseRecorder 应支持 Flush")
+	}
+	want := map[string]string{
+		"Cache-Control":     "no-cache",
+		"X-Accel-Buffering": "no",
+		"Connection":        "keep-alive",
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Errorf("Content-Type = %q，期望 text/event-stream", ct)
+	}
+	for k, v := range want {
+		if got := rec.Header().Get(k); got != v {
+			t.Errorf("%s = %q，期望 %q", k, got, v)
+		}
+	}
+}
 
 // collect 读完所有分片。
 func collect(t *testing.T, stream string) ([]*chatChunk, error) {

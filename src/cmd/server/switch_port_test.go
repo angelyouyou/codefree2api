@@ -17,8 +17,8 @@ import (
 
 	"codefree2api/internal/api"
 	"codefree2api/internal/config"
-	"codefree2api/internal/desktop"
 	"codefree2api/internal/logging"
+	"codefree2api/internal/settings"
 )
 
 type spyDesktopShell struct {
@@ -57,7 +57,7 @@ func TestSwitchListenPortRealTCP(t *testing.T) {
 		t.Fatalf("原端口 A /healthz = %d", code)
 	}
 
-	addrB, err := app.switchListenPort(desktop.Settings{PortMode: desktop.PortModeAuto})
+	addrB, err := app.switchListenPort(settings.Settings{PortMode: settings.PortModeAuto})
 	if err != nil {
 		t.Fatalf("switchListenPort 失败: %v", err)
 	}
@@ -147,7 +147,7 @@ func assertSwitchBusyPortFails(t *testing.T, app *application, keepAliveAddr str
 	defer busyLn.Close()
 	_, busyPortStr, _ := net.SplitHostPort(busyLn.Addr().String())
 	busyPort, _ := strconv.Atoi(busyPortStr)
-	if _, err := app.switchListenPort(desktop.Settings{PortMode: desktop.PortModeFixed, Port: busyPort}); err == nil {
+	if _, err := app.switchListenPort(settings.Settings{PortMode: settings.PortModeFixed, Port: busyPort}); err == nil {
 		t.Fatal("目标端口被占用时 switchListenPort 应返回错误")
 	}
 	if code := mustGET(t, "http://"+keepAliveAddr+"/healthz"); code != http.StatusOK {

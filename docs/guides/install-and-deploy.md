@@ -37,7 +37,7 @@
 > `-tags desktop -H windowsgui` 制品，打包脚本会回读 PE 头断言「机器类型对、子系统是 GUI」；
 > 区别只在本机（x64）只能实跑 amd64 那份，arm64 那份靠 PE 头证明没打错架构。
 >
-> **macOS 的 `.app`（含菜单栏）与 DMG 需在 Mac 上打包**（`hdiutil`/`codesign`；菜单栏是 AppKit + CGO）。
+> **macOS 的 `.app`（含菜单栏）与 DMG 需在 Mac 上打包**（`diskutil`/`codesign`；菜单栏是 AppKit + CGO）。
 > 在 macOS 上 `make app VERSION=<version>` 即可产出 `dist/staging/macos/CodeFree 2API.app` 与
 > `dist/release/codefree2api_<version>_macos_<arch>.dmg`（文件名带架构；ad-hoc 签名、未公证；菜单栏 `NSStatusItem` 已实现，
 > 并被 `-desktop-selftest` 8 项覆盖）。任意平台可先 `make app-assemble` 产结构样本、`make app DRY=1` 只看脚本逻辑。
@@ -68,11 +68,11 @@
 1. 把 `codefree2api_<version>_windows_amd64_desktop.zip` 解压到任意目录（**不要**放 `C:\Program Files`，
    放系统目录只会让数据目录权限变麻烦）。
 2. 双击 `codefree2api-server.exe`。**不弹黑窗口、不弹启动框**，任务栏通知区出现托盘图标。
-3. 右键托盘 →「打开控制台」，浏览器打开 `http://127.0.0.1:7864/console/`。
+3. 右键托盘 →「打开CodeFree 2API页面」，浏览器打开 `http://127.0.0.1:7864/console/`。
 4. 首次使用点控制台「授权管理」页里的「打开授权登录页」（最省事），或按第 3 节打开 `import_local_auth` 让它导入本机
    codefree-o 的登录态（**注意**：导入会接管那份刷新令牌，codefree-o 之后需要重新登录）。
 
-托盘菜单项：打开控制台 / 系统设置… / 打开数据目录 / 打开日志 / 授权状态（只读）/ 开机自动启动 / 退出。
+托盘菜单项：打开CodeFree 2API页面 / 系统设置… / 打开数据目录 / 打开日志 / 授权状态（只读）/ 开机自动启动 / 退出。
 「系统设置…」直达控制台「系统设置」页（端口自动/手动），「打开日志」在没有日志文件时置灰。
 
 打完包自检：`codefree2api-server.exe -desktop-selftest`（退出码 0=通过，1=有失败，
@@ -392,7 +392,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、TC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 注册表 Run 优先，逐层降级到计划任务/启动文件夹；三层逻辑已实现（注册表层真机未验） | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
-| 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<version>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`hdiutil` |
+| 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<version>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`diskutil`（旧系统用 `hdiutil`） |
 | 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |
 | 代码签名 | 未签名（SmartScreen 会提示） | ad-hoc `codesign --sign -`（第 20 步真跑）；**正式签名/公证未做**，需 Apple Developer 账号，Gatekeeper 首次可能拦 |
 

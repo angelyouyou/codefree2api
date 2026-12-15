@@ -18,9 +18,9 @@ import (
 // QuotaWindowSnapshot 是单个额度窗口的只读快照（已由装配层从 upstream 折算）。
 type QuotaWindowSnapshot struct {
 	// Period 是窗口标识：`5H` / `7D`。
-	Period string `json:"period"`
+	Period string `json:"period" openapi:"enum=5H|7D"`
 	// Status 是 NOT_STARTED / ACTIVE / EXHAUSTED。
-	Status string `json:"status"`
+	Status string `json:"status" openapi:"enum=NOT_STARTED|ACTIVE|EXHAUSTED"`
 	// Used 是已用 token 数。
 	Used int64 `json:"used"`
 	// Limit 是窗口额度（token）。
@@ -42,7 +42,7 @@ type QuotaSnapshot struct {
 	// VIP 表示不限量。
 	VIP bool `json:"vip"`
 	// Status 是 ACTIVE / BYPASSED / DEGRADED。
-	Status string `json:"status"`
+	Status string `json:"status" openapi:"enum=ACTIVE|BYPASSED|DEGRADED"`
 	// Reason 是 BYPASSED/DEGRADED 的原因（OUTSIDE_WORK_TIME / VIP / CONFIG_UNAVAILABLE）。
 	Reason string `json:"reason,omitempty"`
 	// FiveHour 是 5 小时窗口。

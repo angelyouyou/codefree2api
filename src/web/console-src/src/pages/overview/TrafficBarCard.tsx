@@ -6,7 +6,8 @@ import { Card, Empty, Space, Tag, Tooltip, Typography } from 'antd';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { FONT_SIZE_SM, FONT_SIZE_XS, SPACING_SM, TIME_PAD_WIDTH } from '@/constants';
-import type { RequestHistoryPoint } from '@/types/api';
+import type { RequestHistoryPoint } from '@/api/generated/models';
+import { formatLocalTime } from '@/utils/format';
 
 interface TrafficBarCardProps {
   points: RequestHistoryPoint[];
@@ -14,6 +15,7 @@ interface TrafficBarCardProps {
 
 const SVG_W = 480;
 const SVG_H = 128;
+const TRAFFIC_CARD_MIN_HEIGHT = 300;
 const PAD_TOP = 20;
 const PAD_BOTTOM = 8;
 const HALF = 0.5;
@@ -75,7 +77,7 @@ function ChartSvg({ points, maxCount, t }: { points: RequestHistoryPoint[]; maxC
       role="img"
       aria-label={t('overview.trafficTitle')}
       viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-      style={{ width: '100%', height: 112, display: 'block' }}
+      style={{ width: '100%', height: 160, display: 'block' }}
       preserveAspectRatio="none"
     >
       <defs>
@@ -93,7 +95,7 @@ function ChartSvg({ points, maxCount, t }: { points: RequestHistoryPoint[]; maxC
       <path d={areaPath} fill="url(#trafficAreaGrad)" />
       <path d={linePath} fill="none" stroke="var(--ui-primary)" strokeWidth={TREND_STROKE_W} strokeLinecap="round" strokeLinejoin="round" />
       {coords.map((pt, idx) => (
-        <Tooltip key={`${pt.bucket}-${idx}`} title={`${formatBucketLabel(pt.bucket)} · ${t('overview.reqCount', { count: pt.val })}`}>
+        <Tooltip key={`${pt.bucket}-${idx}`} title={`${formatLocalTime(pt.bucket)} · ${t('overview.reqCount', { count: pt.val })}`}>
           <rect x={idx * stepX} y={0} width={stepX} height={SVG_H} fill="transparent" style={{ cursor: 'pointer' }} />
         </Tooltip>
       ))}
@@ -110,7 +112,7 @@ export function TrafficBarCard({ points }: TrafficBarCardProps) {
 
   return (
     <Card
-      style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+      style={{ height: '100%', minHeight: TRAFFIC_CARD_MIN_HEIGHT, display: 'flex', flexDirection: 'column' }}
       styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' } }}
       title={<div><div>{t('overview.trafficTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.trafficSub')}</Typography.Text></div>}
       extra={
@@ -123,7 +125,7 @@ export function TrafficBarCard({ points }: TrafficBarCardProps) {
       {points.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('common.empty')} />
       ) : (
-        <div>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
           <ChartSvg points={points} maxCount={maxCount} t={t} />
           <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: FONT_SIZE_XS, color: 'var(--ui-text-muted)', marginTop: 4 }}>
             <span>{formatBucketLabel(points[0]?.bucket ?? '')}</span>

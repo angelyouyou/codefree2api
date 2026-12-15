@@ -323,6 +323,36 @@ func TestListResponsesPagination(t *testing.T) {
 	assertNewestFirstAndCursorValidation(t, s)
 }
 
+// 搜索按 ID/模型子串命中，且 LIKE 通配符按普通字符处理。
+func TestSearchResponses(t *testing.T) {
+	s := newStore(t, nil)
+	base := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	for i, row := range []StoredResponse{
+		{ID: "resp_alpha", Model: "glm-5.3"},
+		{ID: "resp_beta", Model: "qwen-3"},
+		{ID: "resp_100%", Model: "glm-5.3"},
+	} {
+		row.CreatedAt = base.Add(time.Duration(i) * time.Second)
+		if err := s.Put(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := s.SearchResponses(10, "alpha")
+	if err != nil || len(got) != 1 || got[0].ID != "resp_alpha" {
+		t.Fatalf("按 ID 搜索不符：%v %v", got, err)
+	}
+	got, err = s.SearchResponses(10, "GLM-5.3")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("按模型搜索应大小写不敏感命中 2 条：%v %v", got, err)
+	}
+	// `%` 若不转义，会命中全部三条。
+	got, err = s.SearchResponses(10, "100%")
+	if err != nil || len(got) != 1 || got[0].ID != "resp_100%" {
+		t.Fatalf("通配符应按字面值搜索：%v %v", got, err)
+	}
+}
+
 // 过期清理只删老数据，且返回删除条数。
 func TestCleanupRemovesOnlyExpired(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)

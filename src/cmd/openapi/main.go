@@ -1,4 +1,5 @@
 // main.go 导出后端控制台 API 的 OpenAPI 3.0.3 规范 JSON，供 Orval 生成前端强类型客户端。
+// 规范里的 components.schemas 由 internal/api 从 handler DTO 反射生成。
 
 package main
 

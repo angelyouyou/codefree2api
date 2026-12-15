@@ -108,3 +108,12 @@ export function formatLocalTime(iso?: string | null): string {
   const pad = (n: number) => String(n).padStart(TIME_PAD_WIDTH, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+/** 将 ISO 时间格式化为本地短时间（MM-DD HH:mm），用于空间受限的额度重置提示。 */
+export function formatLocalShortTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(TIME_PAD_WIDTH, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

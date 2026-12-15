@@ -1,5 +1,5 @@
 // desk_settings_test.go 覆盖桌面端系统设置（端口自动/手动）与启动流程的衔接：
-// 桌面形态读 desktop.json，显式 -listen-addr 优先，命令行形态完全不碰。
+// 桌面形态读 settings.json，显式 -listen-addr 优先，命令行形态完全不碰。
 
 package main
 
@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"codefree2api/internal/config"
-	"codefree2api/internal/desktop"
+	"codefree2api/internal/settings"
 )
 
 // useDesktopShell 让纯逻辑用例在无 desktop 标签的测试构建里也进入桌面分支。
@@ -27,7 +27,7 @@ func useDesktopShell(t *testing.T) {
 func TestApplyDesktopPortSettingsAuto(t *testing.T) {
 	useDesktopShell(t)
 	dir := t.TempDir()
-	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
+	if err := settings.SaveSettings(dir, settings.Settings{PortMode: settings.PortModeAuto}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
@@ -45,7 +45,7 @@ func TestApplyDesktopPortSettingsAuto(t *testing.T) {
 func TestApplyDesktopPortSettingsFixed(t *testing.T) {
 	useDesktopShell(t)
 	dir := t.TempDir()
-	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeFixed, Port: 18080}); err != nil {
+	if err := settings.SaveSettings(dir, settings.Settings{PortMode: settings.PortModeFixed, Port: 18080}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
@@ -69,7 +69,7 @@ func TestApplyDesktopPortSettingsNoFileKeepsConfig(t *testing.T) {
 func TestApplyDesktopPortSettingsExplicitFlagWins(t *testing.T) {
 	useDesktopShell(t)
 	dir := t.TempDir()
-	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
+	if err := settings.SaveSettings(dir, settings.Settings{PortMode: settings.PortModeAuto}); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
@@ -90,13 +90,13 @@ func TestApplyDesktopPortSettingsIgnoresNonDesktop(t *testing.T) {
 		t.Skip("本测试构建带 desktop 标签，跳过非桌面分支断言")
 	}
 	dir := t.TempDir()
-	if err := desktop.SaveSettings(dir, desktop.Settings{PortMode: desktop.PortModeAuto}); err != nil {
+	if err := settings.SaveSettings(dir, settings.Settings{PortMode: settings.PortModeAuto}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
 	applyDesktopPortSettings(cfg, []string{"-listen-addr", "127.0.0.1:7864"}, &bytes.Buffer{})
 	if cfg.ListenAddr != "127.0.0.1:7864" {
-		t.Fatalf("命令行形态不该读 desktop.json，实际 %q", cfg.ListenAddr)
+		t.Fatalf("命令行形态不该读 settings.json，实际 %q", cfg.ListenAddr)
 	}
 }
 
@@ -104,13 +104,13 @@ func TestApplyDesktopPortSettingsIgnoresNonDesktop(t *testing.T) {
 func TestApplyDesktopPortSettingsCorruptWarns(t *testing.T) {
 	useDesktopShell(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, desktop.SettingsFileName), []byte("{oops"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, settings.SettingsFileName), []byte("{oops"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{DataDir: dir, ListenAddr: "127.0.0.1:7864"}
 	var stderr bytes.Buffer
 	applyDesktopPortSettings(cfg, []string{"-desktop"}, &stderr)
-	if cfg.ListenAddr != desktop.DefaultSettings().ListenAddr() {
+	if cfg.ListenAddr != settings.DefaultSettings().ListenAddr() {
 		t.Fatalf("坏文件应回默认端口，实际 %q", cfg.ListenAddr)
 	}
 	if !strings.Contains(stderr.String(), "警告") {

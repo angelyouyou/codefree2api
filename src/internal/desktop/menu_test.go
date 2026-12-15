@@ -54,8 +54,8 @@ func assertMenuFlags(t *testing.T, menu Menu) {
 		t.Fatal("自启开启时该项应显示勾选")
 	}
 	// 菜单只写动作名：每条都拼一遍 URL 会把菜单撑长、也难扫；地址在控制台页可查。
-	if menu.Items[0].Label != "打开控制台" {
-		t.Fatalf("控制台项文案应只有四字动作名：%q", menu.Items[0].Label)
+	if menu.Items[0].Label != "打开CodeFree 2API页面" {
+		t.Fatalf("控制台项文案应为动作名：%q", menu.Items[0].Label)
 	}
 	if strings.Contains(menu.Items[0].Label, "://") {
 		t.Fatalf("控制台项不应打印 URL：%q", menu.Items[0].Label)

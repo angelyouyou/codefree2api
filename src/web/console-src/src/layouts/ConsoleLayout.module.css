@@ -9,16 +9,16 @@
 }
 
 .sider {
-  background: rgba(250, 251, 252, 0.82) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-right: 1px solid var(--ui-border);
+  background: rgba(var(--ui-bg-sider-rgb), 0.82) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-right: 1px solid var(--ui-border-light);
   display: flex;
   flex-direction: column;
 }
 
 :global(html.dark) .sider {
-  background: rgba(16, 19, 27, 0.78) !important;
+  background: rgba(var(--ui-bg-sider-rgb), 0.8) !important;
 }
 
 .siderInner {
@@ -79,7 +79,7 @@
   background: var(--ui-bg-header) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--ui-border);
+  border-bottom: 1px solid var(--ui-border-light);
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -85,6 +86,17 @@ type upstreamCompletion struct {
 	} `json:"choices"`
 	// Usage 是上游用量原始 JSON，按各面自己的形状转换。
 	Usage json.RawMessage `json:"usage"`
+}
+
+// chatArchivedToolCall 是流式工具调用留档时的合并累加器。
+//
+// 上游把一次 function call 拆成 name/arguments 多个分片，响应历史需要还原成
+// 可读的最终形状，而不是把分片原样堆在详情里。
+type chatArchivedToolCall struct {
+	ID        string
+	Type      string
+	Name      string
+	Arguments strings.Builder
 }
 
 // Error 实现 error。
@@ -224,6 +236,8 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Read
 	roleSent := false
 	var usage json.RawMessage
 	finish := ""
+	var content, reasoning strings.Builder
+	toolCalls := map[int]*chatArchivedToolCall{}
 
 	reader := newChunkReader(body)
 	for {
@@ -243,6 +257,9 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Read
 		if chunk.Delta.FinishReason != "" {
 			finish = chunk.Delta.FinishReason
 		}
+		content.WriteString(chunk.Delta.Content)
+		reasoning.WriteString(chunk.Delta.Reasoning)
+		mergeChatToolCalls(toolCalls, chunk.Delta.ToolCalls)
 		// 上游终片（choices:[]）也要发：客户端靠它拿 usage（N-05）。
 		if !chunk.HasChoices && len(chunk.Usage) == 0 {
 			continue
@@ -255,6 +272,91 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Read
 
 	// 上游若只给了 usage 而没给 finish_reason（正常情况两者都有），补一个收尾片。
 	s.finishChatStream(w, flusher, id, model, created, usage, finish)
+	s.persistChatStream(id, model, created, content.String(), reasoning.String(), finish, usage, toolCalls)
+}
+
+// mergeChatToolCalls 把一片 tool_calls 增量并入累加器；非法 JSON 直接忽略。
+func mergeChatToolCalls(dst map[int]*chatArchivedToolCall, raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	var deltas []struct {
+		Index    int    `json:"index"`
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal(raw, &deltas); err != nil {
+		return
+	}
+	for _, d := range deltas {
+		call := dst[d.Index]
+		if call == nil {
+			call = &chatArchivedToolCall{}
+			dst[d.Index] = call
+		}
+		if d.ID != "" {
+			call.ID = d.ID
+		}
+		if d.Type != "" {
+			call.Type = d.Type
+		}
+		if d.Function.Name != "" {
+			call.Name += d.Function.Name
+		}
+		call.Arguments.WriteString(d.Function.Arguments)
+	}
+}
+
+// persistChatStream 留档流式 chat 的最终消息；正文由增量拼接，工具调用按 index 合并。
+func (s *Server) persistChatStream(id, model string, created int64, content, reasoning, finish string, usage json.RawMessage, calls map[int]*chatArchivedToolCall) {
+	message := map[string]any{fieldRole: "assistant", "content": content}
+	if reasoning != "" {
+		message["reasoning_content"] = reasoning
+	}
+	if len(calls) > 0 {
+		indexes := make([]int, 0, len(calls))
+		for index := range calls {
+			indexes = append(indexes, index)
+		}
+		sort.Ints(indexes)
+		out := make([]any, 0, len(indexes))
+		for _, index := range indexes {
+			call := calls[index]
+			out = append(out, map[string]any{
+				"id": call.ID, "type": call.Type,
+				"function": map[string]any{"name": call.Name, "arguments": call.Arguments.String()},
+			})
+		}
+		message["tool_calls"] = out
+	}
+	if finish == "" {
+		finish = "stop"
+	}
+	archived := map[string]any{
+		fieldID: id, fieldObject: "chat.completion", fieldCreated: created, fieldModel: model,
+		fieldChoices: []any{map[string]any{
+			fieldIndex: 0, fieldMessage: message, fieldFinishReason: finish,
+		}},
+	}
+	if len(usage) > 0 {
+		archived["usage"] = usage
+	}
+	s.persistChatResponse(id, model, archived)
+}
+
+// persistChatResponse 把 Chat 最终响应写入本地留档，供「响应历史」查看。
+//
+// 只存响应正文，不存请求体：Chat 请求可能内联大体积 base64 图片，存请求体会
+// 让 7 天留档库迅速膨胀；请求摘要仍在 requests 表里，二者职责分开。
+func (s *Server) persistChatResponse(id, model string, response map[string]any) {
+	if id == "" || response == nil {
+		return
+	}
+	s.persistResponse(id, model, "", map[string]any{}, response)
 }
 
 // writeChatOnce 处理非流式：把上游 JSON 归一化成标准 completion 形状。
@@ -292,6 +394,7 @@ func (s *Server) writeChatOnce(w http.ResponseWriter, body io.Reader, model stri
 		out["usage"] = up.Usage
 	}
 	writeJSON(w, http.StatusOK, out)
+	s.persistChatResponse(out[fieldID].(string), model, out)
 }
 
 // chatCompletionMessage 把上游首个候选压成 OpenAI completion 的 message 与 finish_reason。
@@ -323,18 +426,11 @@ func chatCompletionMessage(up *upstreamCompletion) (map[string]any, string) {
 //
 // 头在 WriteHeader 之前设置，之后 flush 一次让客户端立刻进入"接收中"状态。
 func (s *Server) beginChatSSE(w http.ResponseWriter) (http.Flusher, bool) {
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := beginSSEStream(w)
 	if !ok {
 		s.writeError(w, http.StatusInternalServerError, "stream_unsupported", "当前连接不支持流式输出")
 		return nil, false
 	}
-	h := w.Header()
-	h.Set(headerContentType, contentTypeSSE)
-	h.Set(headerCacheControl, cacheControlNoCache)
-	// 关掉 nginx 之类反代的缓冲，否则流式会被攒成一次性输出。
-	h.Set(headerAccelBuffering, accelBufferingDisabled)
-	h.Set(headerConnection, connectionKeepAlive)
-	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 	return flusher, true
 }

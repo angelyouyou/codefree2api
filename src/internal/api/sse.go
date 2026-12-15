@@ -99,6 +99,8 @@ func beginSSEStream(w http.ResponseWriter) (http.Flusher, bool) {
 	h.Set(headerCacheControl, cacheControlNoCache)
 	// 关掉 nginx 之类反代的缓冲，否则流式会被攒成一次性输出。
 	h.Set(headerAccelBuffering, accelBufferingDisabled)
+	// 长连接显式声明 keep-alive；三个兼容面必须一致。
+	h.Set(headerConnection, connectionKeepAlive)
 	w.WriteHeader(http.StatusOK)
 	return flusher, true
 }

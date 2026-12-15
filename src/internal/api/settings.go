@@ -2,7 +2,7 @@
 //
 // 桌面端用户没法改命令行参数：双击图标启动后，端口就固定在程序里。这里让菜单
 // 「系统设置…」把控制台开到 #settings，页内选自动/手动，保存到数据目录下的
-// desktop.json，重启后由启动流程读取。非桌面形态不注入 DesktopSettings，
+// settings.json，重启后由启动流程读取。非桌面形态不注入 DesktopSettings，
 // 端点返回 501，页面只读展示——命令行用户继续用 -listen-addr。
 
 package api
@@ -15,7 +15,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"codefree2api/internal/desktop"
+	"codefree2api/internal/settings"
 )
 
 // DesktopSettings 是桌面端设置的读写口，由 cmd/server 注入。
@@ -24,15 +24,15 @@ import (
 // PUT 返回 501，而不是假装保存成功。
 type DesktopSettings interface {
 	// LoadPortSettings 返回当前设置（文件不存在/损坏时回默认值）。
-	LoadPortSettings() (desktop.Settings, error)
+	LoadPortSettings() (settings.Settings, error)
 	// SavePortSettings 校验并落盘（调用方负责在下次启动时应用）。
-	SavePortSettings(desktop.Settings) error
+	SavePortSettings(settings.Settings) error
 }
 
 // settingsView 是 GET/PUT 的响应体。
 type settingsView struct {
 	// PortMode 是 auto / fixed。
-	PortMode string `json:"port_mode"`
+	PortMode string `json:"port_mode" openapi:"enum=auto|fixed"`
 	// Port 是固定端口（auto 时为上次填过的值，仅供参考）。
 	Port int `json:"port"`
 	// Configurable 为 false 表示本进程不接管端口（非桌面形态）。
@@ -57,18 +57,18 @@ type settingsView struct {
 
 // settingsRequest 是 PUT 的入参；只收这两个字段，多余字段忽略。
 type settingsRequest struct {
-	PortMode string `json:"port_mode"`
+	PortMode string `json:"port_mode" openapi:"enum=auto|fixed"`
 	Port     int    `json:"port"`
 }
 
 // handleGetSettings 处理 `GET /console/api/settings`。
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	view := settingsView{
-		PortMode:    desktop.PortModeFixed,
-		Port:        desktop.DefaultPort,
-		DefaultPort: desktop.DefaultPort,
-		MinPort:     desktop.MinPort,
-		MaxPort:     desktop.MaxPort,
+		PortMode:    settings.PortModeFixed,
+		Port:        settings.DefaultPort,
+		DefaultPort: settings.DefaultPort,
+		MinPort:     settings.MinPort,
+		MaxPort:     settings.MaxPort,
 	}
 	if s.opts.DesktopSettings == nil {
 		view.ListenAddr = s.currentListenAddr()
@@ -84,7 +84,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		if s.opts.Logger != nil {
 			s.opts.Logger.Warn("读取桌面设置失败，按默认值展示", "err", err)
 		}
-		cur = desktop.DefaultSettings()
+		cur = settings.DefaultSettings()
 	}
 	view.PortMode = cur.PortMode
 	view.Port = cur.Port
@@ -141,7 +141,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "settings_bad_json", "请求体不是合法 JSON")
 		return
 	}
-	next := desktop.Settings{PortMode: req.PortMode, Port: req.Port}.Normalize()
+	next := settings.Settings{PortMode: req.PortMode, Port: req.Port}.Normalize()
 	if err := next.Validate(); err != nil {
 		s.writeError(w, http.StatusBadRequest, "settings_invalid_port", err.Error())
 		return
@@ -160,32 +160,32 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // probeTargetPort 在保存前探测固定端口是否空闲；自动模式或目标正是当前端口时跳过。
-func (s *Server) probeTargetPort(next desktop.Settings) error {
-	if next.PortMode != desktop.PortModeFixed || s.isCurrentListenPort(next.Port) {
+func (s *Server) probeTargetPort(next settings.Settings) error {
+	if next.PortMode != settings.PortModeFixed || s.isCurrentListenPort(next.Port) {
 		return nil
 	}
 	probe := s.opts.ProbePort
 	if probe == nil {
-		probe = desktop.ProbePort
+		probe = settings.ProbePort
 	}
 	return probe(next.Port)
 }
 
 // respondSavedSettings 在设置落盘后按需触发在线热切换并写回响应视图。
-func (s *Server) respondSavedSettings(w http.ResponseWriter, next desktop.Settings) {
+func (s *Server) respondSavedSettings(w http.ResponseWriter, next settings.Settings) {
 	view := settingsView{
 		PortMode:     next.PortMode,
 		Port:         next.Port,
 		Configurable: true,
-		DefaultPort:  desktop.DefaultPort,
-		MinPort:      desktop.MinPort,
-		MaxPort:      desktop.MaxPort,
+		DefaultPort:  settings.DefaultPort,
+		MinPort:      settings.MinPort,
+		MaxPort:      settings.MaxPort,
 		ListenAddr:   s.currentListenAddr(),
 		Version:      s.opts.Version,
 		BuildTime:    s.opts.BuildTime,
 		Platform:     runtime.GOOS + "/" + runtime.GOARCH,
 	}
-	needSwitch := next.PortMode == desktop.PortModeAuto || !s.isCurrentListenPort(next.Port)
+	needSwitch := next.PortMode == settings.PortModeAuto || !s.isCurrentListenPort(next.Port)
 	if s.opts.SwitchPort != nil && needSwitch {
 		newAddr, err := s.opts.SwitchPort(next)
 		if err != nil {

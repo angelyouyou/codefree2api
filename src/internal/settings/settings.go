@@ -4,7 +4,7 @@
 // "高级玩法"（命令行/服务形态共用），而这几个开关是托盘菜单里点出来的，
 // 需要一个**不会被手工编辑搞坏、也不会撑爆主配置**的小文件。读写都只碰
 // 数据目录下的 desktop.json，损坏时回默认值而不是让程序起不来。
-package desktop
+package settings
 
 import (
 	"encoding/json"

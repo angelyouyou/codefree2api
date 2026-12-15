@@ -146,6 +146,38 @@ func (s *Store) ListResponses(limit int, cursor string) ([]StoredResponse, strin
 	return out, next, nil
 }
 
+// SearchResponses 按 ID/模型子串过滤留档，按时间倒序返回最近 limit 条。
+//
+// 控制台搜索框是"包含"语义，不是前缀匹配；`%` 与 `_` 按普通字符处理，
+// 否则用户搜 "resp_1" 会意外命中 "respX1"。
+func (s *Store) SearchResponses(limit int, query string) ([]StoredResponse, error) {
+	limit = clampPageLimit(limit)
+	pattern := "%" + escapeLike(strings.TrimSpace(query)) + "%"
+	rows, err := s.db.Query(sqlSearchResponses, pattern, pattern, limit)
+	if err != nil {
+		return nil, fmt.Errorf("搜索留档失败：%w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]StoredResponse, 0, limit)
+	for rows.Next() {
+		r, err := scanStoredResponse(rows)
+		if err != nil {
+			return nil, fmt.Errorf("扫描留档行失败：%w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历留档行失败：%w", err)
+	}
+	return out, nil
+}
+
+// escapeLike 转义 SQL LIKE 的通配符；配合 SQL 里的 `ESCAPE '\'` 使用。
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 type responsePageBound struct {
 	created int64
 	id      string

@@ -33,6 +33,7 @@
 | [上游计费与限额](analysis/upstream-quota-billing.md) | L1 | 上游按 token 记账的双窗口额度、状态机、耗尽协议（实测 + 代码还原） | 上游接口或规则变化时更新 |
 | [需求追踪矩阵](requirements/rtm-ir-sr-ar.md) | L1 | IR→SR→AR→TC 的编号、状态、任务跟踪、逐轮变更 | 需求状态变化、验收结论变化 |
 | [设计与实现文档](design/design-and-implementation.md) | L2 | 协议、转换、控制台、桌面、存储、构建、测试用例定义 | 设计决策变化 |
+| [OpenAPI DTO SSOT 方案与实施记录](design/openapi-dto-ssot.md) | L2 | 以 handler DTO 为契约源、schema 生成、契约测试与实施证据 | 契约方案或实施阶段变化 |
 | [ADR](adr/) | L2 | 已定型的架构决策与取舍（只增不改，废止在头部标注） | 出现新的不可逆决策 |
 | [工程目录规划](design/workspace-layout.md) | L3 | 目录树、准入规则、dist 四个制品目录、布局守卫判据 | 目录结构或门禁规则变化 |
 | [代码质量](design/code-quality.md) | L3 | 圈复杂度/NBNC 口径、扫描工具、豁免与坏味道清单 | 阈值或工具变化 |
@@ -125,6 +126,8 @@ adr（决策记录）解释 design 的"为什么"，不改设计正文
 | v1.0 | 2026-12-13 | 首版：六层模型、文档清单、六条阅读路径、依赖图、编号/附录/引用/版本规范、维护规则与自检命令 |
 | v1.1 | 2026-12-13 | 修正交叉引用示例锚点：设计文档 §15 的实际标题是「测试用例」，锚点改为 `#15-测试用例` |
 | v1.2 | 2026-12-14 | 同步 React 19 + Ant Design 6 前端架构、OpenAPI 3.0.3 / Orval 契约链路（`cmd/openapi`、`make gen-api`）以及前后端 90% 覆盖率/魔鬼数字/注释门禁说明 |
+| v1.3 | 2026-12-15 | 新增《OpenAPI DTO SSOT 方案与实施计划》条目；明确契约范围为 Console/Auth API |
+| v1.4 | 2026-12-15 | OpenAPI DTO SSOT 阶段 1–4 实施完成；文档更名为“方案与实施记录”，补 CI 契约门禁 |
 
 ## 附录 B：文档自检命令
 

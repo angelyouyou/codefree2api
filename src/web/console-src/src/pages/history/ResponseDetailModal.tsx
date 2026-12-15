@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi, copyToClipboard } from '@/api/client';
 import { MODAL_DETAIL_WIDTH, PREVIEW_HEIGHT_MD } from '@/constants';
-import type { ResponseItem } from '@/types/api';
+import type { ResponseDetail } from '@/api/generated/models';
 
 interface ResponseDetailModalProps {
   responseId: string | null;
@@ -21,7 +21,7 @@ export function ResponseDetailModal({ responseId, onClose }: ResponseDetailModal
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
-  const [detail, setDetail] = useState<ResponseItem | null>(null);
+  const [detail, setDetail] = useState<ResponseDetail | null>(null);
 
   useEffect(() => {
     if (!responseId) {

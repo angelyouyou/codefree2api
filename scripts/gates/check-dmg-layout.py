@@ -37,7 +37,9 @@ APP_POSITION = (150, 200)
 LINK_ITEM = "Applications"
 LINK_POSITION = (450, 200)
 WINDOW_SIZE = (600, 422)
-BACKGROUND_SIZE = (600, 400)
+# Finder 以点为单位铺背景；1200x800 + 144 DPI 才等价于 600x400pt，
+# 并在 Retina 上按 2x 像素 1:1 绘制（600x400/72DPI 会被放大成模糊图）。
+BACKGROUND_SIZE = (1200, 800)
 ICON_SIZE = 96
 
 

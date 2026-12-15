@@ -1,5 +1,5 @@
 /**
- * 系统设置页：桌面端监听端口配置（自动 / 固定）、目标地址实时预览与保存后热切换探活跳转。
+ * 系统设置页：桌面端监听端口配置（自动 / 固定）与保存后热切换探活跳转。
  */
 import { LoadingOutlined, SaveOutlined } from '@ant-design/icons';
 import { App, Button, Card, Col, InputNumber, Radio, Row, Space, Tag, Typography, Alert } from 'antd';
@@ -169,16 +169,13 @@ export function SettingsPage() {
   const { t } = useTranslation();
   const { portMode, setPortMode, port, setPort, activePort, configurable, saving, notice, handleSave } = useSettingsState();
 
-  const previewPort = portMode === 'fixed' ? port : activePort;
   return (
     <Card title={<div><div>{t('settings.title')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('settings.sub')}</Typography.Text></div>}>
       <Space orientation="vertical" size={SPACING_XL} style={{ width: '100%' }}>
         <div style={{ padding: '10px 14px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACING_MD }}>
           <Space><Tag color="success">{t('settings.currentPort')}</Tag><Typography.Text strong className="mono">127.0.0.1:{activePort}</Typography.Text></Space>
-          <Typography.Text type="secondary">{t('settings.defaultHint')}</Typography.Text>
         </div>
         <PortModeCards portMode={portMode} port={port} configurable={configurable} onChange={setPortMode} onPortChange={setPort} />
-        <Typography.Text type="secondary">{t('settings.targetPreview')}: <code className="mono">{`http://127.0.0.1:${previewPort}/console/#settings`}</code></Typography.Text>
         {notice && (
           <Alert
             showIcon
@@ -188,7 +185,7 @@ export function SettingsPage() {
             description={notice.link ? <a href={notice.link}>{notice.link}</a> : undefined}
           />
         )}
-        <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!configurable} onClick={() => void handleSave()}>{t('settings.saveSwitch')}</Button>
+        <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!configurable} onClick={() => void handleSave()}>{t('settings.save')}</Button>
       </Space>
     </Card>
   );

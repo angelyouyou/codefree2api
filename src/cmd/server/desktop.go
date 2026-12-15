@@ -32,7 +32,7 @@ var desktopShellEnabled = desktopShellBuilt
 
 // desktopConfig 是外壳的启动参数，全部由 run 在监听成功后填充。
 type desktopConfig struct {
-	// ConsoleURL 是控制台首页地址，菜单里"打开控制台"用它。
+	// ConsoleURL 是控制台首页地址，菜单里"打开 CodeFree 2API 页面"用它。
 	ConsoleURL string
 	// DataDir 是数据目录，"打开数据目录"与自启日志用它。
 	DataDir string
