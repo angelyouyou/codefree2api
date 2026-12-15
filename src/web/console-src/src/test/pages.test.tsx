@@ -53,9 +53,12 @@ describe('Console business pages', () => {
 
     await waitFor(() => expect(screen.getByText('trace_chat')).toBeInTheDocument());
     expect(screen.getByText('Qwen-3')).toBeInTheDocument();
+    const callsBeforeSearch = fetchMock.mock.calls.length;
     fireEvent.change(screen.getByPlaceholderText('搜索请求 ID / 模型 / 协议...'), { target: { value: 'chat' } });
     await waitFor(() => expect(screen.queryByText('trace_resp')).not.toBeInTheDocument());
     expect(screen.getByText('trace_chat')).toBeInTheDocument();
+    // 搜索是本地过滤，不能因为输入再发一次请求（审计 M4 的空查询覆盖回归）。
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeSearch);
 
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());

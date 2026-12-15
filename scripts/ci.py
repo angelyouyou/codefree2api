@@ -243,6 +243,22 @@ def build_steps(args, go, bash, py):
             [py, "scripts/gates/check-package-boundary.py", "--go", go],
         )
     )
+    # 审计发现的结构回退：入口重新变厚、SSE 头重新散落、页面重新用 setInterval、
+    # 防火墙/自启搬回 desktop。先跑负向对照，确认守卫本身能报错。
+    add(
+        Step(
+            "audit-regressions-selftest",
+            "审计回归守卫自检（坏样本必须被报出来）",
+            [py, "scripts/gates/check-audit-regressions.py", "--self-test"],
+        )
+    )
+    add(
+        Step(
+            "audit-regressions",
+            "审计回归不变量（入口 / SSE / 轮询 / 平台归属）",
+            [py, "scripts/gates/check-audit-regressions.py"],
+        )
+    )
     add(
         Step(
             "docaudit",

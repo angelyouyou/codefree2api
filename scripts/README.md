@@ -13,20 +13,21 @@ scripts/
 └── dev/                # 本机开发入口
 ```
 
-## gates/ —— 静态门禁（23 个）
+## gates/ —— 静态门禁
 
 这些脚本**不产生交付物**，只做断言；`ci.py --quick` 会全部跑一遍（约 10 秒）。
 
 | 脚本 | 守什么 |
 |---|---|
 | `check-encoding.sh` / `.ps1` | 无 BOM；源码 LF；含中文的 `.ps1` 必须带 BOM（PS 5.1 按 ANSI 解码） |
-| `check-layout.py` | `dist/` 只有 `bin/ stage/ report/ out/`；目录归属固定；旧路径不得复活 |
+| `check-layout.py` | `dist/` 只有 `bin/ staging/ reports/ release/`；目录归属固定；旧路径不得复活 |
 | `check-traceability.py` | 128 条 TC 与需求/测试双向闭合 |
 | `check-complexity.py` | 函数圈复杂度 ≤10、NBNC ≤50（基线 1 + 判定点口径见 `src/cmd/complexity`） |
 | `check-duplication.py` | Go 源码重复片段 |
 | `check-gofmt.py` | gofmt -l 为空 |
 | `check-shell-portability.py` | bash 5 + GNU 写法在 macOS bash 3.2 上也能跑 |
 | `check-package-boundary.py` | internal 包不得循环依赖/越界 import；`api`/`model` 不得直接依赖 `store`，`api` 不得依赖 `desktop` |
+| `check-audit-regressions.py` | 审计结论的结构不变量：`cmd/server` 只做入口、SSE 头只在 `sse.go`、前端定时器只在 `usePolling`、防火墙/自启归属不回退 |
 | `check-migration.py` | 换二进制后旧 `data/` 仍可读（用真制品跑导入导出） |
 | `check-encoding.ps1` | 上面 shell 版的 PowerShell 等价物（Windows runner 用） |
 | `check-console-browser.py` | 控制台首屏真浏览器冒烟（无 Chromium 时退 3 跳过） |

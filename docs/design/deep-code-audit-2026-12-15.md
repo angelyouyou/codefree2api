@@ -191,7 +191,31 @@ chat、Anthropic、Responses 三套 SSE 各写一份响应头，`Connection`、`
 3. `constants/index.ts` 仍是一个统一出口，未按 UI/运行时/API 再拆分；
 4. `modernc.org/sqlite` 仍是纯 Go 实现，极端并发下的性能没有专项压测。
 
-## 六、一句话总结
+## 六、CI 防回归
+
+审计发现的问题不能只靠"这次改对了"，已把可静态判定的结构约束接入 CI：
+
+- **M1 / OpenAPI 漂移**：`scripts/ci/console.sh` 先跑 `go test ./internal/api -run 'OpenAPI'`，
+  再重新生成 `openapi.json` 与前端客户端，`git diff --exit-code` 发现漂移即失败；
+- **M2 / R3 越层依赖**：`check-package-boundary.py` 在 CI 的 `platform-isolation` job 中执行，
+  直接 import `store`/`desktop` 即失败；
+- **M3 / SSE 协议头**：新增 `scripts/gates/check-audit-regressions.py`，断言
+  `beginSSEStream` 只定义一次，`internal/api` 其他生产文件不得再手写 `X-Accel-Buffering`
+  或 `text/event-stream`；
+- **M4 / 历史搜索**：`src/web/console-src/src/test/pages.test.tsx` 记录搜索前的请求次数，
+  输入搜索词后断言请求次数不变，防止空查询或搜索请求覆盖本地过滤；
+- **R1 / 入口变厚**：同一守卫断言 `cmd/server` 只有 `main.go`、不超过 80 行、只有
+  `func main`，且只 import 标准库与 `internal/bootstrap`；
+- **R2 / 归属回退**：同一守卫断言 `platform/firewall.go`、`autostart/config.go` 存在，
+  旧的 `desktop/firewall.go` 不得复活，`launchd.go` 不得重新 import `internal/desktop`；
+- **R4 / 轮询散落**：同一守卫只允许 `hooks/usePolling.ts` 出现 `setInterval`，并要求
+  App / Auth / History / Overview 四个页面继续使用 `usePolling`。
+
+守卫自身带 `--self-test` 负向样本，已接入 `scripts/ci/guard.sh`、`scripts/ci/go-verify.sh`、
+`make lint`、`scripts/ci.py --quick` 和 `.github/workflows/reusable-guard.yml`；坏样本必须先被报出，
+否则门禁本身失败。
+
+## 七、一句话总结
 
 审计报告已完成，必须修 4 项全部关闭；`cmd/server` 拆分、契约 SSOT、SSE 统一、历史搜索、
 同步时间、`contract` 解耦、平台/自启归位和前端轮询收敛都已落地。唯一保留项是

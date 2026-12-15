@@ -164,6 +164,9 @@ lint:
 	@bash scripts/gates/check-encoding.sh
 	@$(MAKE) --no-print-directory trace-check
 	@python3 scripts/gates/check-layout.py
+	@python3 scripts/gates/check-package-boundary.py
+	@python3 scripts/gates/check-audit-regressions.py --self-test
+	@python3 scripts/gates/check-audit-regressions.py
 	@python3 scripts/gates/check-version-ssot.py
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1

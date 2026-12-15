@@ -6,3 +6,5 @@ set -euo pipefail
 python scripts/gates/check-go-coverage.py
 (cd src && go vet ./... && test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; })
 python scripts/gates/check-darwin-cgo-gating.py
+python scripts/gates/check-audit-regressions.py --self-test
+python scripts/gates/check-audit-regressions.py
