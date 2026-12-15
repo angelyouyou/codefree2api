@@ -766,3 +766,25 @@ macOS 菜单栏的人眼四项（图标观感、浏览器前置、深浅色反�
 - **门禁与覆盖率快照已更新**：当前 `scripts/ci.py` 为 44 步，2026-12-15 本机 35 通过 / 0 失败 /
   9 环境跳过；覆盖率归属为 86 `auto` / 29 `partial` / 4 `creds` / 7 `os` / 2 `gui`，104 通过 /
   3 环境跳过。详见 `docs/reports/ci-report.md` 与 `docs/reports/coverage.md`。
+
+## 31. 二轮清理（2026-12-15）
+
+首轮清理提交后，又做了一遍"活跃陈述、当前数字、文档索引"的交叉核对，追加修正：
+
+- **代码规模当前值**：`code-quality.md` 顶部从 1920 个函数校准为 **2381 个函数 / 0 超限 / 0 豁免**，
+  重复代码 **0.60%（124/20680 行）**；历史首版数字保留在变更记录里。
+- **注释审计口径**：`code-comment-audit.md` 顶部 90 文件 / 19455 行是首轮快照，补提示指向第十六批的
+  **147 个 Go 文件 / 34983 行**，并注明旧的原生前端四资产已随 React 重构移除。
+- **安装指南版本来源**：`install-and-deploy.md` 原写"打包脚本缺省 `dev`"，与脚本实际读取根 `VERSION`
+  不符；改为 `VERSION` 为 SSOT、`make` 优先 `git describe`、无 tag 回退 `VERSION`，并同步 TC 覆盖日期。
+- **脚本索引**：`scripts/README.md` 补 `build/package-windows.py` 与 `ci/` 下全部组合步骤
+  （`build-and-probe`、`desktop-verify`、`package-macos`、`run-migration-import`、`run-soft-gate`）。
+- **孤儿文档**：`deep-code-audit-2026-12-15.md` 此前无任何入口，已收录进 `docs/README.md` 的 L5
+  清单，并在文末追加 staticcheck 已接入、2381 函数、覆盖率口径的后续校正。
+- **状态矛盾**：`TC-DIFF-06` 在 RTM 的 SR 行已按 run `49071100389` 关闭，但 RTM 的 TC 表与
+  设计文档 §12/§15 仍写“联调”；三处统一为 ✅ 关闭，并保留“本机只能出未对拍分支”的边界。
+- **格式修复**：拆开 RTM 修订记录中粘在 v1.24 段尾的 `v1.23` 条目；对拍报告里的
+  `scripts/check-platform-parity.py` 旧路径改为 `scripts/gates/`；剩余工作规划的版本头补上
+  "v1.29.6 快照 + v1.30–v1.33 补记"。
+
+验证：`make lint` 退出 0；Markdown 相对链接 0 处失效；`git diff --check` 无空白错误。
