@@ -64,7 +64,7 @@
 | **A（默认交付）** | 0 | 无 | `codefree2api-server.exe` | `codefree2api-server`（arm64/amd64/universal） | 任意机交叉编译 |
 | **B（增强交付）** | 0（Windows）/ 0（macOS，菜单栏已实现） | 托盘 / 菜单栏 | `codefree2api-server.exe`（GUI 子系统，无控制台窗口） | `CodeFree 2API.app` + DMG | Windows 托盘：任意机；macOS `.app`：仅 macOS |
 
-两种形态共享全部核心代码；平台差异仅在 `src/cmd/server/desktop.go`（无标签，接口与装配）、`desktop_windows.go` / `desktop_win_ffi_windows.go` / `desktop_win_menu_windows.go`（`//go:build desktop && windows`）、`desktop_stub.go`（`//go:build !(desktop && windows)`）与 `src/internal/platform/*_windows.go *_darwin.go *_unix.go`。
+两种形态共享全部核心代码；平台差异仅在 `src/internal/desktopapp/desktop.go`（无标签，接口与装配）、`desktop_windows.go` / `desktop_win_ffi_windows.go` / `desktop_win_menu_windows.go`（`//go:build desktop && windows`）、`desktop_stub.go`（`//go:build !(desktop && windows)`）与 `src/internal/platform/*_windows.go *_darwin.go *_unix.go`。
 
 > 与早期设计的偏差：原计划三份实现（windows / darwin+cgo / stub）。实际先落 Windows + stub 两份，
 > **darwin 需要 CGO**——macOS 菜单栏是 AppKit 代码（`desktop_darwin.m`），`CGO_ENABLED=0` 的 darwin 构建会**显式回落**到 `desktop_stub.go`（仍然能编、能跑，只是没有图标）。这条路保留是有意的：交叉编译 CLI 的人不该因为缺 clang 就构建失败。见 §9.3。
@@ -81,13 +81,15 @@ codefree2api/
 ├── docs/                                   # 文档：analysis / requirements / design / guides / adr / assets / reports
 ├── src/                                    # ══ 源码区（module codefree2api）══
 │   ├── go.mod
-│   ├── cmd/server/                         # 装配与平台壳：main / run_* / desktop_* / addrinuse_* /
-│   │                                       # authflow / autostart_darwin / firewall
+│   ├── cmd/server/                         # 进程入口：main.go（版本注入与退出码）+ rsrc_windows_*.syso
 │   ├── cmd/winres/                         # .ico + app.manifest → PE .rsrc（RT_ICON / RT_MANIFEST）生成与 -check 对拍
 │   ├── cmd/openapi/                        # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/                     # 函数规模门禁（圈复杂度 ≤10 / NBNC ≤50）
-│   ├── internal/                           # api / auth / autostart / config / desktop / logging /
-│   │                                       # model / platform / settings / setup / store / testutil / upstream
+│   ├── internal/                           # 业务核心 + 组合根/桌面壳
+│   │   ├── bootstrap/                      # 启动装配、服务循环、生命周期：run_* / authflow / firewall
+│   │   ├── desktopapp/                     # 桌面外壳：托盘/菜单栏/自检/防火墙/自启
+│   │   └── ...                             # api / auth / autostart / config / desktop / logging / model /
+│   │                                       # platform / settings / setup / store / testutil / upstream
 │   ├── web/console-src/                    # 控制台前端源码（React + TS + Vite + Ant Design 6 + Orval + i18n）
 │   ├── web/console/                        # Go embed 包装（all:dist）与嵌入/主题单测
 │   └── testdata/                           # 包内测试夹具
@@ -208,10 +210,10 @@ codefree2api/
 
 | 包/文件 | 内容 | 验证方式 | 状态 |
 |---|---|---|---|
-| `src/cmd/server/main.go` | 极薄入口：`version` 变量（供 `-X main.version` 注入）、`os.Exit(run(...))`；退出码 0/1/2 约定 | 用例覆盖 `run` 的各分支 | 已实现 |
-| `src/cmd/server/run.go` | 装配流水线：preflight → `config.LoadWith`（注入 `platform.DataDir`/`EnsureDir`）→ 横幅 → `api.New` → **先 `net.Listen` 再 `Serve`**（把端口冲突变成可读提示，TC-OPS-04）→ `signal.NotifyContext` → `Shutdown`（10s 上限） | `TestRunLifecycle`：进程内起真实监听 → 请求 → 取消 context → 断言退出码 0 且端口已释放；`TestRunReleasesListenerAfterStop`；`TestRunReportsPortInUse`（Windows 上真实撞 WSAEADDRINUSE） | 已实现 |
-| `src/cmd/server/banner.go` | 启动横幅：版本/平台、监听地址、控制台 URL（`0.0.0.0` 自动换 `127.0.0.1`）、**数据目录及其来源**、配置文件是否真读到、授权模式、并发上限、留档保留期、网关鉴权状态；末尾原样输出 `Config.Warnings()` | `TestBannerReportsSourcesAndWarnings` 用真实 `LoadWith` 生成配置后断言每一项 | 已实现 |
-| `src/cmd/server/addrinuse_{windows,unix}.go` | 端口占用判定 + **占用者 PID**：Windows 用 `WSAEADDRINUSE(10048)`（`syscall.EADDRINUSE` 在 Windows 上与 WSA 错误码不等价）并以 `iphlpapi.GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` 查 PID；Unix 用 `errors.Is(err, syscall.EADDRINUSE)` 并以 `lsof -nP -iTCP:<port> -sTCP:LISTEN -t` 查 PID | Windows：`TestListenerPID_FindsSelf/WildcardAddr/NoListener/RejectsBadAddr/TestNTOHS` 5 例 + `TestRunReportsPortInUse` 断言 stderr 里 PID 等于真实占用进程；Unix 的 lsof 分支**本机未实测**（仅交叉编译） | 已实现 |
+| `src/cmd/server/main.go` | 极薄入口：`version` 变量（供 `-X main.version` 注入）、`os.Exit(bootstrap.Run(...))`；退出码 0/1/2 约定 | `internal/bootstrap` 用例覆盖 `run` 的各分支 | 已实现 |
+| `src/internal/bootstrap/run.go` | 装配流水线（由 `main.go` 调用）：preflight → `config.LoadWith`（注入 `platform.DataDir`/`EnsureDir`）→ 横幅 → `api.New` → **先 `net.Listen` 再 `Serve`**（把端口冲突变成可读提示，TC-OPS-04）→ `signal.NotifyContext` → `Shutdown`（10s 上限） | `TestRunLifecycle`：进程内起真实监听 → 请求 → 取消 context → 断言退出码 0 且端口已释放；`TestRunReleasesListenerAfterStop`；`TestRunReportsPortInUse`（Windows 上真实撞 WSAEADDRINUSE） | 已实现 |
+| `src/internal/bootstrap/banner.go` | 启动横幅：版本/平台、监听地址、控制台 URL（`0.0.0.0` 自动换 `127.0.0.1`）、**数据目录及其来源**、配置文件是否真读到、授权模式、并发上限、留档保留期、网关鉴权状态；末尾原样输出 `Config.Warnings()` | `TestBannerReportsSourcesAndWarnings` 用真实 `LoadWith` 生成配置后断言每一项 | 已实现 |
+| `src/internal/bootstrap/addrinuse_{windows,unix}.go` | 端口占用判定 + **占用者 PID**：Windows 用 `WSAEADDRINUSE(10048)`（`syscall.EADDRINUSE` 在 Windows 上与 WSA 错误码不等价）并以 `iphlpapi.GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` 查 PID；Unix 用 `errors.Is(err, syscall.EADDRINUSE)` 并以 `lsof -nP -iTCP:<port> -sTCP:LISTEN -t` 查 PID | Windows：`TestListenerPID_FindsSelf/WildcardAddr/NoListener/RejectsBadAddr/TestNTOHS` 5 例 + `TestRunReportsPortInUse` 断言 stderr 里 PID 等于真实占用进程；Unix 的 lsof 分支**本机未实测**（仅交叉编译） | 已实现 |
 | `src/internal/api/server.go` | `Options`（Config/Console/DatabaseStatus/AuthInfo/ActiveRequests/Now 全部可注入）、`New` 校验、`routes()` 用 Go 1.22 方法路由；`/{$}` 精确匹配根路径 | 13 个用例 | 已实现 |
 | `src/internal/api/health.go` | `/healthz` 十项字段（`status/configuration/database/auth_mode/auth_status/auth_user_id/auth_expires_at/auth_refresh_expires_at/response_retention/concurrency`）+ 可选 `gateway_auth_required`；**库未就绪返回 503 `degraded`**；用户 ID 脱敏 `1***9`；不输出任何 token | `TestHealthFieldSetAndNoToken`（断言含 token 的配置下响应体不含 token）、`TestHealthOmitsGatewayAuthWhenDisabled`（字段必须缺席）、`TestHealthReportsGatewayAuthWhenEnabled` | 已实现 |
 | `src/internal/model/catalog.go` | 目录 + 别名：`NewCatalog` 从库恢复/回落内置、`Resolve`（别名→canonical，大小写不敏感）、`Sync`（全量替换 + 新增计数）、`ParseCatalog`/`ParseModel`（兼容 snake/camel、`data` 信封与裸数组） | `TestResolveAliasAndCaseInsensitive`、`TestSyncCountsAndReplaces`、`TestParseCatalogShapes`、`TestCatalogPersistsAcrossReopen` | 已实现 |
@@ -496,7 +498,7 @@ codefree2api/
 ### 5.3.1 已落地实现（PKCE 登录链路，2026-12-11 校正为 v1.23）
 
 文件：`pkce.go`（S256 参数 + authorize URL + 本机回调地址校验）、`login.go`（会话表 + 换 token + 粘贴解析）、
-`api/auth.go`（5 个 HTTP 端点 + 回调页）、`cmd/server/authflow.go`（适配 `api.AuthControl`）。
+`api/auth.go`（5 个 HTTP 端点 + 回调页）、`internal/bootstrap/authflow.go`（适配 `api.AuthControl`）。
 
 | 端点（§6.2 契约） | 行为 |
 |---|---|
@@ -871,7 +873,7 @@ OAuthCredential {
 2. `auth.SaveFile`：**先** 收紧目录 → `os.CreateTemp` → **再** 收紧临时文件 → 写内容 → `Sync` → `Rename`。
    顺序不能反：Windows 上新文件继承**目录**的 ACE，而目录里也放 `codefree2api.db`、`gateway.log`，
    "先建文件再改目录"会留下一个别人可读的时间窗；
-3. `cmd/server/run.go` 启动时对**已存在**的 auth 文件补一次 `HardenFile`：老版本写下的文件带着继承 DACL，
+3. `internal/bootstrap/run.go` 启动时对**已存在**的 auth 文件补一次 `HardenFile`：老版本写下的文件带着继承 DACL，
    不补的话升级用户要等到下一次令牌轮换才收紧（cf 令牌 30 分钟、JWT 24 小时，可能很久）。
 
 **为什么第 2 条是"注入"而不是直接 import**（v1.29 首次上 Actions 后修正）：`internal/auth` 是核心包，§14.2 的分层约束要求
@@ -1008,7 +1010,7 @@ func (c *Client) Acquire(ctx) (release func(), err error) {
 ### 5.6.1 已落地实现（并发闸门 + 追踪 ID + 429 退避，2026-12-09）
 
 文件 `internal/api/limiter.go`（闸门 + `acquireFor`）、`internal/api/middleware.go`（`withTraceID`）、
-`internal/upstream/client.go`（`RateLimitError`）、`cmd/server/upstream_wire.go`（错误翻译）。
+`internal/upstream/client.go`（`RateLimitError`）、`internal/bootstrap/upstream_wire.go`（错误翻译）。
 
 | 主题 | 决定 | 理由 |
 |---|---|---|
@@ -1554,9 +1556,9 @@ tool_update:"addition-only" }   ← Anthropic 能力元数据，§6.3 转换层�
 | 层 | 文件 | 构建约束 | 职责 |
 | --- | --- | --- | --- |
 | 菜单模型 | `src/internal/desktop/menu.go` | 无（任何平台可编译） | 菜单项顺序/禁用/勾选、launchd plist、`schtasks` 参数、XML 与引号转义 |
-| 接口与装配 | `src/cmd/server/desktop.go` | 无 | `desktopShell` 接口、`desktopConfig`、控制台地址推导、`-print-autostart` / `-apply-autostart` |
-| Windows 实现 | `src/cmd/server/desktop_windows.go`、`desktop_win_ffi_windows.go`、`desktop_win_menu_windows.go` | `desktop && windows` | Win32 隐藏窗口、消息循环、`Shell_NotifyIconW` 托盘、`PerMonitorV2` DPI 适配、`uxtheme` 深色弹出菜单、16×16 菜单图标绘制与事件分发 |
-| 降级实现 | `src/cmd/server/desktop_stub.go` | `!(desktop && windows)` | 空实现：`Enabled()==false`，`Run` 立即返回 |
+| 接口与装配 | `src/internal/desktopapp/desktop.go` | 无 | `desktopShell` 接口、`desktopConfig`、控制台地址推导、`-print-autostart` / `-apply-autostart` |
+| Windows 实现 | `src/internal/desktopapp/desktop_windows.go`、`desktop_win_ffi_windows.go`、`desktop_win_menu_windows.go` | `desktop && windows` | Win32 隐藏窗口、消息循环、`Shell_NotifyIconW` 托盘、`PerMonitorV2` DPI 适配、`uxtheme` 深色弹出菜单、16×16 菜单图标绘制与事件分发 |
+| 降级实现 | `src/internal/desktopapp/desktop_stub.go` | `!(desktop && windows)` | 空实现：`Enabled()==false`，`Run` 立即返回 |
 
 ```go
 // desktop.go —— 两平台共享的契约（实际代码，非示意）
@@ -1664,10 +1666,10 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/cmd/server/desktop_darwin.go`（`//go:build desktop && darwin`） | 实现 `desktopShell`；`Run` 里 `runtime.LockOSThread()` → `NSApplicationLoad` → 建 `NSStatusItem` → `[NSApp run]`；菜单点击按「模型下标」翻译成动作 ID，业务动作另起 goroutine |
-| `src/cmd/server/desktop_darwin.m` / `.h` | ObjC 薄壳，只做 AppKit 调用；`retain/release` 显式配对（不用 ARC），所有权在 cgo 边界上看得见 |
-| `src/cmd/server/desktop_selftest_darwin.go` | `-desktop-selftest` 的 8 项，JSON 键名与 Windows 那份一致 |
-| `src/cmd/server/desktop_stub.go`、`desktop_selftest_stub.go` | 构建约束收紧为 `!((desktop && windows) \|\| (desktop && darwin && cgo))`：**没开 CGO 的 darwin 构建继续回落到 stub**，而不是变成一个编不过的目标 |
+| `src/internal/desktopapp/desktop_darwin.go`（`//go:build desktop && darwin`） | 实现 `desktopShell`；`Run` 里 `runtime.LockOSThread()` → `NSApplicationLoad` → 建 `NSStatusItem` → `[NSApp run]`；菜单点击按「模型下标」翻译成动作 ID，业务动作另起 goroutine |
+| `src/internal/desktopapp/desktop_darwin.m` / `.h` | ObjC 薄壳，只做 AppKit 调用；`retain/release` 显式配对（不用 ARC），所有权在 cgo 边界上看得见 |
+| `src/internal/desktopapp/desktop_selftest_darwin.go` | `-desktop-selftest` 的 8 项，JSON 键名与 Windows 那份一致 |
+| `src/internal/desktopapp/desktop_stub.go`、`desktop_selftest_stub.go` | 构建约束收紧为 `!((desktop && windows) \|\| (desktop && darwin && cgo))`：**没开 CGO 的 darwin 构建继续回落到 stub**，而不是变成一个编不过的目标 |
 
 菜单内容不另写一份：`Run` 里直接调 `menuFor(...)`（= `internal/desktop.BuildMenu`），
 与 Windows 的文案、顺序、置灰/勾选规则、动作 ID 完全同源。
@@ -1817,9 +1819,9 @@ codefree2api-server -apply-autostart on|off                  # 直接开关
 > - 逻辑在 `src/internal/autostart/launchd.go`（**无构建标签**）：生成 plist → `mkdir -p ~/Library/LaunchAgents`
 >   → 写文件（0644）→ `launchctl unload`（忽略失败，首装必然失败）→ `launchctl load -w`（失败必须报错并带上 plist 路径）；
 >   关闭时 `unload` → 删文件 → 兜底 `launchctl remove`；状态判定要求「文件在 **且** `launchctl list <label>` 成功」。
-> - 接线在 `src/cmd/server/autostart_darwin.go`（`//go:build darwin`）：`os.Executable()` + `EvalSymlinks` 写进 plist，
+> - 接线在 `src/internal/desktopapp/autostart_darwin.go`（`//go:build darwin`）：`os.Executable()` + `EvalSymlinks` 写进 plist，
 >   错误信息带上 launchctl 自己的输出（plist 语法错/标签冲突的唯一线索）。
-> - 无自启能力的构建（Windows 命令行版、以及所有非交付平台）移到 `src/cmd/server/autostart_unavailable.go`，行为不变：显式报不支持。
+> - 无自启能力的构建（Windows 命令行版、以及所有非交付平台）移到 `src/internal/desktopapp/autostart_unavailable.go`，行为不变：显式报不支持。
 > - `deploy/macos/install-autostart.sh` 改成**薄包装**（`exec "$EXE" -apply-autostart on`），不再自己拼 XML。
 >
 > 因此这部分能在开发机（Windows）上单测：`go test ./internal/autostart` 8 例全过（含幂等、加载失败保留 plist、
@@ -2509,7 +2511,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | R-09 | 两平台路径/编码差异（大小写敏感、GBK 控制台、长路径） | 文件/日志异常 | 路径一律走 `filepath` 且支持 `\\?\` 长路径；日志固定 UTF-8；控制台输出避免依赖代码页 | 已缓解 |
 | R-10 | Windows 命名互斥体跨会话（`Global\` 需权限） | 单实例失效 | 默认用 `Local\` 作用域；仅当配置为跨用户单实例时用 `Global\` 并处理权限失败 | 已缓解 |
 | R-11 | 法律/授权 | — | 仅分析自有授权账号，遵循上游服务条款；网关不提供破解或绕过付费能力 | — |
-| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`cmd/server/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份制品）、`packaging/windows/package.ps1`、`packaging/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`TC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 制品真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
+| R-12 | **形态 B 剩余项（v1.20 再缩小：Windows 侧只剩"人眼/人手"部分）**：已落地 `internal/desktop`（菜单模型 + launchd/schtasks 生成 + 图标字节）、`internal/desktopapp/desktop{,_stub,_windows}.go`（Win32 托盘）、`desktop_selftest_windows.go`（9 项机器可判定自检）、`desktop_actions_windows_test.go`（命令表时序回归）、`scripts/build/gen-icons.py`（`.ico`/模板图/`.icns` 四份制品）、`packaging/windows/package.ps1`、`packaging/macos/bundle.sh`、`deploy/{windows,macos,linux}`；**已补**（v1.22）exe 文件图标（纯 Go 手拼 `.rsrc`，`check-exe-icon.py` 58 项断言）、（v1.28）macOS `.app` 图标接线 + 离线组装 + 结构校验；**仍缺** ① macOS 菜单栏（AppKit/CGO，只能在 macOS 编）② "图标好不好看、双击能不能起、点击有没有反应、注销重登会不会自启"的人工验收 | 「托盘图标在不在」已不再靠人看：`-desktop-selftest` 用 `Shell_NotifyIconGetRect` 拿到真实屏幕坐标、用 `GetMenuItemCount/GetMenuStringW/GetMenuState` 把菜单读回来逐项比对，并用 `NIM_DELETE` 后的查询失败做负向对照；冒烟脚本 48/48 覆盖到"解压后真跑 + 自启载荷真执行 + 投递菜单命令"（这一节做过负向对照：摘掉 `initActions()` 后报 4 项失败）。`TC-WIN-01` 仍是 `partial`，纯粹因为剩下的是人眼与人手 | 剩余项按 T-M5-01（macOS 菜单栏 + `.app` 图标接线）与 §9.6 人工清单推进；CI 保证"能编译 + 打包自校验 + 制品真跑 + 托盘自检"，不再把"能编译"当成"能验收"（v1.17 的乐观判断已在 v1.19 改正，本版继续往下压） | **开放（仅剩「人眼/人手」与「凭证」）**：菜单栏已落地（v1.29.7，`desktop_darwin.go/.m/.h` + 8 项自检在 macOS CI 跑）。现在剩下的都是**机器无法判定**的：图标观感、双击 `.app` 能否起、点击后浏览器是否前置、深浅色反相、注销重登自启、DMG 外观、Finder 图标、签名/公证。触发条件：有 macOS 真机或 Apple 开发者资质时 |
 | R-13 | ~~库结构没有按 `user_version` 递增的迁移函数~~ | — | **已撤销（v1.19）：这条判断本身是错的**。`internal/store/schema.go` 一直有 `schema_migrations` 表 + `migrations []string` 顺序迁移 + 事务化 `migrate()` + "版本超前则拒绝启动"；本轮补了 `TestMigrateForwardAppliesNewVersion`（注入 v2 迁移：加列、保数据、二次启动不重跑）与 `TestMigrateFailureRollsBack`（坏 SQL 整体回滚、版本不前进、不留半截列），并把 `currentSchemaVersion` 从 `const` 改成 `var` **仅供测试注入**（生产代码只读，注释里写明）。教训：写风险清单前要先读代码，否则会把"我没看到"写成"不存在"，让真正该做的事被一条假风险挡住。 | **已关闭（v1.19，原判断有误）** |
 | R-14 | **`-desktop` 是个未注册的参数，等于"开机自启写了但永远起不来"**：自启命令（Windows"启动"文件夹的 `.cmd`、macOS LaunchAgent 的 `ProgramArguments`、`package.ps1` 生成的安装脚本）里都写着 `exe -desktop`，但 `internal/config` 的 flag 集合里没有这个名字，`flag` 包遇到未定义参数会直接 `启动失败：flag provided but not defined: -desktop` 并退出。用户侧表现是"自启已开启、登录后什么都没有、也没有报错弹窗"——因为它写进日志就退出了 | 打包制品冒烟（`scripts/gates/check-package-smoke.py` 的"自启载荷真跑"）撞出：`-desktop-selftest` 之外的那条隔离端口变体直接拿到 `flag provided but not defined` | **已修复（v1.20）**：`-desktop` 注册为合法参数（GUI 仍由构建标签决定，它只作显式声明），`TestDesktopFlagAccepted` 守住回归（拼错 `-desktopk` 仍必须报错）；无桌面端的构建带 `-desktop` 启动会向 stderr 明说"本构建不含桌面端，已按无界面方式运行" | **已关闭（v1.20）** |
 | R-15 | **菜单的命令表只在"弹菜单"时填充，外部送来的 `WM_COMMAND` 被静默丢弃**：`dispatch(id)` 依赖 `t.actions`，而 `t.actions` 原本只在 `showMenu()` 里赋值。于是任何**没先弹过菜单**就收到命令的进程（自动化验收、辅助工具、测试脚本）都会走 `dispatch` 的空查表分支——什么都不做，也不报错、不打日志。真实鼠标点击必然先弹菜单，所以人工点不出这个问题；危害在于"自动化验证这件事本身"会假通过：投了消息、看起来没崩，就当成验证过了 | 写"投递 `WM_COMMAND`"这条冒烟检查时，先拿摘掉初始化的构建跑了一遍负向对照，4 项全红（自启状态不变、`exit=None`、端口不释放、日志无退出行）——说明若不修，这条检查一旦被写成"投了就算过"就会给出假证据 | **已修复（v1.20）**：新增 `initActions()`，在 `Run()` 进入消息循环**之前**就用 `buildHMENU` 的同一份编号把命令表备好（复用同一函数，不复制编号规则）；自检加一项「命令表在菜单弹出前就已就绪，且与弹菜单那份完全一致（`DeepEqual`）」；单测 `TestInitActions_TC_WIN_01` 守住契约 | **已关闭（v1.20）** |
@@ -2650,7 +2652,7 @@ func SetAutostart(enabled bool, exePath string) error
 type Notifier interface{ Notify(title, body string) error }
 func OpenBrowser(url string) error
 
-// cmd/server/desktop.go（平台无关接口，实现见 desktop_windows.go / desktop_stub.go）
+// internal/desktopapp/desktop.go（平台无关接口，实现见 desktop_windows.go / desktop_stub.go）
 type desktopShell interface {
     Enabled() bool                        // 本构建是否真的带 GUI
     Run(ctx context.Context, quit func()) // 阻塞至 ctx 结束或用户点"退出"
@@ -3353,7 +3355,7 @@ cd ../.. && make build-all && make win-package-py && make app
 
 **测试**：`internal/api/settings_test.go` 12 组（GET 默认/注入、PUT 405/坏 JSON/越界/端口被占/当前端口放行/auto 不探测/写失败/成功）、
 `internal/desktop/settings_test.go` 9 组（默认值、归一化、校验、监听换算、读写原子性、`ProbePort` 真绑先占后放）、
-`cmd/server/desk_settings_test.go` 7 组（auto/fixed/无文件/显式优先/非桌面/坏文件/注入条件）、
+`internal/bootstrap/desk_settings_test.go` 7 组（auto/fixed/无文件/显式优先/非桌面/坏文件/注入条件）、
 `tests/console/smoke.mjs` 新增 7 条设置页断言（回显、禁用联动、保存载荷、重启提示、端口占用提示）。
 
 > 未验证：Windows 真机托盘点击（两端派发代码同构，`desktop_shell_open_windows_test.go` 已断言目标

@@ -7,10 +7,10 @@ mode="${1:-stub-and-desktop}"
 (
     cd src
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/staging/desktop/plain/codefree2api-server ./cmd/server
-    CGO_ENABLED=0 go test ./cmd/server -run 'TestStubDesktopRunReturnsImmediately' -count=1
+    CGO_ENABLED=0 go test ./internal/desktopapp -run 'TestStubDesktopRunReturnsImmediately' -count=1
     CGO_ENABLED=0 go build -trimpath -tags desktop -ldflags "-s -w" -o ../dist/staging/desktop/tagged/codefree2api-server ./cmd/server
     CGO_ENABLED=0 go vet -tags desktop ./...
-    CGO_ENABLED=0 go test -tags desktop ./cmd/server ./internal/desktop -count=1
+    CGO_ENABLED=0 go test -tags desktop ./internal/desktopapp ./internal/desktop -count=1
 )
 
 if [ "$mode" = "macos" ]; then

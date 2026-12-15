@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """校验 macOS 菜单栏的 C/ObjC 源文件只在「desktop + cgo」这一种构建里参与。
 
-为什么需要它：`cmd/server` 目录里同时有 `desktop_darwin.m`（AppKit）与 `desktop_stub.go`
+为什么需要它：`internal/desktopapp` 目录里同时有 `desktop_darwin.m`（AppKit）与 `desktop_stub.go`
 （无 GUI 回退）。Go 有一条容易被忽略的硬规则——**目标平台上出现了 .m 而本次构建没开 cgo，
 整个包就不合法**：
 
-    package codefree2api/cmd/server: Objective-C source files not allowed when not using cgo
+    package codefree2api/internal/desktopapp: Objective-C source files not allowed when not using cgo
     or SWIG: desktop_darwin.m
 
 它不是编译错误，是包装载阶段就被拒，所以连 `GOOS=darwin CGO_ENABLED=0 go build -tags desktop`
@@ -73,7 +73,7 @@ def run_list(go, cgo, tags):
     cmd = [go, "list", "-f", GO_FMT]
     if tags:
         cmd += ["-tags", ",".join(tags)]
-    cmd += ["./cmd/server"]
+    cmd += ["./internal/desktopapp"]
     proc = subprocess.run(cmd, cwd=SRC, env=env, capture_output=True, text=True, timeout=180)
     if proc.returncode != 0:
         raise RuntimeError("go list 失败（CGO=%s tags=%s）：%s"

@@ -32,7 +32,7 @@ cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
    `go:embed` 只能引用包内路径，所以必须有一份在包里（这是唯一一份"副本"，源头仍是脚本）。
 2. `src/internal/desktop/icons.go` 用 `//go:embed assets/tray.ico` 把字节打进二进制并暴露
    `desktop.TrayICO()`。
-3. `cmd/server/desktop_windows.go` 的 `iconHandle()` 把字节写到 `<数据目录>/tray.ico`，再用
+3. `internal/desktopapp/desktop_windows.go` 的 `iconHandle()` 把字节写到 `<数据目录>/tray.ico`，再用
    `LoadImageW(..., IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE)` 换成 `HICON`；
    任何一步失败都静默退回 `IDI_APPLICATION`（图标不显示是小事，托盘起不来是大事）。
 4. `-desktop-selftest` 断言 `hIcon != LoadIconW(nil, IDI_APPLICATION)`，并把它打印出来：

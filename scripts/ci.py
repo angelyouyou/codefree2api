@@ -627,7 +627,7 @@ def platform_notes():
         lines.append("本机（非交付平台）不受支持：Linux 既无打包制品也不进 CI（ADR-0005）。")
     lines.append("macOS 开机自启已实现（internal/autostart：写 plist + launchctl，8 例单测在 Windows 上跑通），"
                  "真机 launchctl 与登录触发未验。")
-    lines.append("macOS 菜单栏（AppKit/NSStatusItem）**已实现**（src/cmd/server/desktop_darwin.go/.m/.h），"
+    lines.append("macOS 菜单栏（AppKit/NSStatusItem）**已实现**（src/internal/desktopapp/desktop_darwin.go/.m/.h），"
                  "但**本机编不了 cgo**：它的编译与 8 项自检由 CI 的 desktop job 在 macOS 上做"
                  "（`CGO_ENABLED=1 go build -tags desktop` + `-desktop-selftest`）。"
                  "本机能验的只有 `CGO_ENABLED=0` 的回退构建（stub）与 `.app` 结构样本。"

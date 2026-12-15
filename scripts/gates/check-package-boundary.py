@@ -24,6 +24,14 @@ import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本
 
 ROOT = layout.ROOT
 PLATFORM_SUFFIX = "/internal/platform"
+# 组合根与桌面壳不是业务核心：bootstrap 负责把 platform 能力注入各核心包，
+# desktopapp 是带构建标签的平台外壳。它们在语义上属于可执行层，但因为要被 cmd
+# 与 bootstrap 共享而放在 internal/；作为例外单独列出，避免把"核心包"判据稀释成"所有包"。
+EXEMPT_SUFFIXES = (
+    PLATFORM_SUFFIX,
+    "/internal/bootstrap",
+    "/internal/desktopapp",
+)
 
 
 def run_go(go, args, module_dir):
@@ -55,12 +63,12 @@ def main():
         return 2
 
     packages = [line.strip() for line in out.splitlines() if line.strip()]
-    core = [p for p in packages if not p.endswith(PLATFORM_SUFFIX)]
+    core = [p for p in packages if not p.endswith(EXEMPT_SUFFIXES)]
     if not core:
         print("尚无 internal 核心包，跳过。")
         return 0
 
-    print("检查 %d 个核心包（已排除 %s 本身）：" % (len(core), PLATFORM_SUFFIX))
+    print("检查 %d 个核心包（已排除 platform / bootstrap / desktopapp）：" % len(core))
     violations = []
     for pkg in core:
         rc, deps_out, deps_err = run_go(args.go, ["list", "-deps", pkg], module_dir)

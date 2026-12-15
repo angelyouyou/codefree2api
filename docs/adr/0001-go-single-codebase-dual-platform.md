@@ -16,7 +16,7 @@
 
 采用 **B：单一 Go 代码库 + 构建标签**。平台差异只允许出现在三处：
 
-1. `src/cmd/server/desktop_{windows,darwin,stub}.go`（桌面集成）；
+1. `src/internal/desktopapp/desktop_{windows,darwin,stub}.go`（桌面集成；组合根在 `src/internal/bootstrap/`）；
 2. `src/internal/platform/*_{windows,darwin,unix}.go`（数据目录、单实例、自启、通知、浏览器）；
 3. `build/`、`deploy/`、`Makefile`、`.github/workflows/`（打包与 CI）。
 

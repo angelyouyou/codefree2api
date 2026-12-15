@@ -137,7 +137,7 @@
     {
       "id": "TC-AUTH-12",
       "kind": "partial",
-      "check": "go test ./cmd/server -run ^TestAuthControllerLogout$",
+      "check": "go test ./internal/bootstrap -run ^TestAuthControllerLogout$",
       "runnable": true,
       "note": "本地文件删除与状态切换已断言；调用上游撤销端点需真实 token"
     },
@@ -521,7 +521,7 @@
     {
       "id": "TC-MAC-01",
       "kind": "partial",
-      "check": "go test ./internal/desktop ./cmd/server -run 'TC_MAC_01|TC_WIN_01'",
+      "check": "go test ./internal/desktop ./internal/desktopapp -run 'TC_MAC_01|TC_WIN_01'",
       "runnable": true,
       "note": "菜单模型平台无关、已单测；AppKit 渲染已实现（desktop_darwin.go/.m），macOS CI 上 -desktop-selftest 8 项覆盖「NSStatusItem 有效 / 已进状态栏 / 菜单逐项与模型一致 / 动作全有实现 / 移除后查不到」"
     },
@@ -599,7 +599,7 @@
     {
       "id": "TC-OPS-01",
       "kind": "partial",
-      "check": "go test ./cmd/server -run ^TestRunReleasesListenerAfterStop$",
+      "check": "go test ./internal/bootstrap -run ^TestRunReleasesListenerAfterStop$",
       "runnable": true,
       "note": "停监听/关库/日志 flush 已断言；Windows 无法投递 SIGTERM，POSIX 上的 10s 退出待 CI"
     },
@@ -619,7 +619,7 @@
     {
       "id": "TC-OPS-04",
       "kind": "auto",
-      "check": "go test ./cmd/server -run '^TestRunReportsPortInUse$|^TestListenerPID'",
+      "check": "go test ./internal/bootstrap -run '^TestRunReportsPortInUse$|^TestListenerPID'",
       "runnable": true
     },
     {
@@ -784,7 +784,7 @@
     {
       "id": "TC-BLD-04",
       "kind": "partial",
-      "check": "go test ./cmd/server -run ^TestStubDesktopRunReturnsImmediately_TC_BLD_04$",
+      "check": "go test ./internal/desktopapp -run ^TestStubDesktopRunReturnsImmediately_TC_BLD_04$",
       "runnable": true,
       "note": "desktop_stub 已落地（!(desktop && windows) 构建即降级）；本机无 make，仅等价命令实测"
     },
@@ -797,7 +797,7 @@
     {
       "id": "TC-WIN-01",
       "kind": "partial",
-      "check": "go test ./internal/desktop ./cmd/server -run 'TC_WIN_01|TC_MAC_01|TC_BLD_04'",
+      "check": "go test ./internal/desktop ./internal/desktopapp -run 'TC_WIN_01|TC_MAC_01|TC_BLD_04'",
       "runnable": true,
       "note": "菜单模型/地址推导有单测；托盘侧机器证据四处：①`-desktop-selftest` 9 项（图标注册且有屏幕坐标、HMENU 读回逐项一致、命令表早于弹菜单就绪、NIM_DELETE 负向对照、自带图标句柄）；②发布包冒烟按窗口类名投 `WM_COMMAND`（自启真翻转并复原、quit 后进程自己退出 exit=0 且端口释放）；③`TestInitActions_TC_WIN_01`（`-tags desktop`，本脚本不带标签故未纳入批次，CI 的 desktop 作业会跑）；④`TestDispatchOpenActions_SendExactTargets`（同上标签）证明\"打开控制台/数据目录\"交给 Shell 的目标逐字正确，负向对照证明\"授权状态\"与未知 ID 一次都不调 Shell。图标外观、鼠标命中那一下、窗口是否到前台、注销重登仍需人工（§9.6）"
     },

@@ -4,7 +4,7 @@
 # 现状（必须说清楚）：
 #   * 打包本身是完整可用的：双击 .app 会起服务、等它打印 console_url 再打开控制台；
 #     退出用 Contents/MacOS/stop（或 launchctl）。
-#   * 菜单栏外壳（形态 B）**已实现**：AppKit + CGO，代码在 src/cmd/server/desktop_darwin.m。
+#   * 菜单栏外壳（形态 B）**已实现**：AppKit + CGO，代码在 src/internal/desktopapp/desktop_darwin.m。
 #     因此**打 .app 需要 Command Line Tools（clang）**：没有 C 编译器时链接会失败，
 #     这不是可选依赖。拿不到编译器的机器可以用 `--binary` 复用别人编好的二进制。
 #     自检：`Contents/MacOS/codefree2api-server -desktop-selftest`，退出码 3 = 环境不具备。

@@ -34,7 +34,7 @@
 
 - 发布流水线需 windows + macos 两个 runner 产形态 B，另加一个 linux runner 产四平台形态 A；
 - `go.sum` 会引入 systray 及其平台依赖，但仅形态 B 编译时参与链接；
-- **禁止**把 CGO 依赖下沉到 `internal/`（会污染形态 A），只能存在于 `cmd/server/desktop_*` 与 `internal/platform`。
+- **禁止**把 CGO 依赖下沉到 `internal/` 业务核心包（会污染形态 A）；当时只能存在于 `cmd/server/desktop_*` 与 `internal/platform`。2026-12-15 的边界修订见文末。
 
 ---
 
@@ -51,3 +51,23 @@
 CGO 仍然只留给 **macOS 菜单栏（AppKit/NSStatusItem）**——这部分需要 Objective-C 桥接，只能在 macOS 上编译，
 因此一度**搁置**（见《设计文档》R-12）；v1.29.7 起该目录由 macOS CI 上 `CGO_ENABLED=1` 的构建 + 自检覆盖，`desktop_stub.go` 仍保证「没开 CGO 时」降级为形态 A 而不是构建失败，
 这正是本 ADR 第二条要求的具体兑现。
+
+---
+
+## 修订（2026-12-15）：组合根下沉后的 CGO 边界
+
+`cmd/server` 原来同时承担进程入口、启动装配与桌面壳，导致入口包随功能增长变成第二个
+`internal`。本次把两件事拆开：启动装配移到 `internal/bootstrap`，桌面壳移到
+`internal/desktopapp`，`cmd/server` 只保留 `main.go` 与 Windows 资源段。
+
+这触到了本 ADR 原文「禁止把 CGO 依赖下沉到 `internal/`」的字面边界，因此把决策重述为
+**「禁止 CGO 进入业务核心包」**，而不是按目录名一刀切：
+
+- `internal/{api,auth,model,store,upstream,config,...}` 仍不得直接或间接引入 CGO；
+- `internal/desktopapp` 是桌面外壳的叶子包，允许承载 AppKit/Objective-C，但必须继续由
+  `desktop && darwin && cgo` 构建标签包住，且 `desktop_stub.go` 保证其他构建回落形态 A；
+- `internal/bootstrap` 是组合根，允许依赖 `platform` 与 `desktopapp`，但不得被业务核心包反向 import；
+- 门禁同步更新：`check-package-boundary.py` 把 `bootstrap`/`desktopapp` 视为组合层而非核心包；
+  `check-darwin-cgo-gating.py` 继续证明 `.m` 不会进入非 desktop/cgo 构建。
+
+这样既保留了「形态 A 永不因桌面代码而编不过」的原意，也避免把组合根和平台壳塞回入口包。

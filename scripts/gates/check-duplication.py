@@ -21,6 +21,7 @@
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -126,10 +127,14 @@ def main():
         print("重复代码门禁跳过：没有找到 Go 文件（环境跳过）")
         return 3
 
-    code, out = run(
-        ["go", "run", DUPL_MODULE, "-threshold", str(args.threshold), "."],
-        SRC,
-    )
+    # 优先用已安装的 dupl（CI/开发机的 PATH 或 GOPATH/bin），离线时也能跑；
+    # 没有二进制才回退到 `go run`，保持工具版本可复现。
+    dupl = shutil.which("dupl")
+    if dupl:
+        cmd = [dupl, "-threshold", str(args.threshold), "."]
+    else:
+        cmd = ["go", "run", DUPL_MODULE, "-threshold", str(args.threshold), "."]
+    code, out = run(cmd, SRC)
     if code == 127:
         print("重复代码门禁跳过：本机没有 go（环境跳过，不等于通过）")
         return 3

@@ -112,7 +112,7 @@ flowchart LR
 2. **转换层**把客户端请求翻成上游模型请求（模型名、角色、工具、思考开关），并准备把 SSE 事件翻回去；
 3. **上游层**（`src/internal/upstream/`）加签、发请求、解析 SSE；令牌快过期时由 `src/internal/auth/` 刷新后重试；
 4. 响应回程按原协议组装（流式逐事件写出），同时往**存储层**写一条留档；
-5. **Web 控制台**（`src/web/console/`，`/console/`）与**桌面端**（`src/cmd/server/` 的托盘/菜单栏）是旁路：
+5. **Web 控制台**（`src/web/console/`，`/console/`）与**桌面端**（`src/internal/desktopapp/` 的托盘/菜单栏）是旁路：
    控制台读存储层出页面，外壳调平台层做自启/通知/开浏览器，都不在请求链路上。
 
 | 层 | 职责 | 代码位置 |
@@ -122,7 +122,7 @@ flowchart LR
 | 上游层 | 与 CodeFree 的私有协议：请求签名、SSE 解析 | `src/internal/upstream/`；令牌刷新在 `src/internal/auth/` |
 | 存储层 | SQLite 留档：请求历史、响应正文、模型用量、别名 | `src/internal/store/` |
 | 平台层 | 数据目录、单实例锁、自启、通知、开浏览器、文件权限 | `src/internal/platform/` |
-| 外壳 | 窗口/托盘/菜单栏、Web 控制台静态资源 | `src/cmd/server/`（含 `desktop_win_*_windows.go`）、`src/web/console/` |
+| 外壳 | 窗口/托盘/菜单栏、Web 控制台静态资源 | `src/internal/desktopapp/`（含 `desktop_win_*_windows.go`）、`src/web/console/` |
 
 > 前端控制台源码位于 `src/web/console-src/`，采用 **React + TypeScript + Ant Design 6 + Vite + i18n** 架构：通过 `cmd/openapi` 导出 OpenAPI 3.0.3 规范并用 **Orval** 生成 `src/api/` 类型化客户端，由 **dependency-cruiser** 强制校验单向分层（`pages → components / contexts / router → api / utils → constants / types`）与零循环依赖，构建产物输出到 `src/web/console/dist/` 由 Go `go:embed all:dist` 内嵌。
 
@@ -310,7 +310,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 只允许以下三处出现平台分支，其余代码必须平台无关：
 
-1. `src/cmd/server/desktop*.go/.m/.h` —— Windows 托盘 / macOS 菜单栏（AppKit/CGO）/ 无桌面回退，以及自检与命令表测试；
+1. `src/internal/desktopapp/desktop*.go/.m/.h` —— Windows 托盘 / macOS 菜单栏（AppKit/CGO）/ 无桌面回退，以及自检与命令表测试；
 2. `src/internal/platform/*_{windows,darwin,unix}.go` —— 数据目录、单实例锁、自启、通知、开浏览器、凭据权限；
 3. `packaging/`、`deploy/`、`Makefile`、`.github/workflows/` —— 打包与 CI。
 
@@ -569,15 +569,17 @@ codefree2api/
 ### 6.2 源码
 
 `cmd/` 是入口与工具，`internal/` 是主体；`internal/` 下每个包只看第一行注释就知道职责。
-读代码建议从 `cmd/server/main.go` 进，再到 `internal/api/server.go`，最后跟一次请求进 `internal/upstream/`。
+读代码建议从 `cmd/server/main.go` 进，沿 `internal/bootstrap/run.go` 的装配顺序读，再看 `internal/api/server.go`，最后跟一次请求进 `internal/upstream/`。
 
 ```
 src/
-├── cmd/server/          # 装配 + 桌面集成（托盘/菜单栏/自检/防火墙/自启）
+├── cmd/server/          # 进程入口：main.go + Windows 资源段（.syso）
 ├── cmd/openapi/         # OpenAPI 3.0.3 规范导出工具（供 Orval 生成前端客户端）
 ├── cmd/winres/          # PE 资源段生成器（图标 + app.manifest / RT_MANIFEST 入库）
 ├── cmd/complexity/      # 函数规模门禁（圈复杂度 / NBNC）
-├── internal/            # 核心逻辑（平台无关）+ platform/（唯一平台差异层）
+├── internal/            # 核心逻辑（平台无关）+ 组合根/桌面壳
+│   ├── bootstrap/       # 启动装配、服务循环、生命周期（被 main 调用）
+│   ├── desktopapp/      # 桌面外壳：托盘/菜单栏/自检/防火墙/自启
 │   ├── api/             # 路由、鉴权、SSE、协议转换、控制台 API、OpenAPI 导出
 │   ├── upstream/        # 上游私有协议与 SSE 解析
 │   ├── auth/            # OAuth PKCE、令牌刷新、凭据权限收紧

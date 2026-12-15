@@ -117,11 +117,11 @@ def check_product_ssot(errors):
         if display_name not in loc_text or f"{license_name} License" not in loc_text:
             errors.append(f"前端 i18n ({locale}/common.json) 与 packaging/product.json 不一致")
 
-    if display_name not in read_text("src/cmd/server/desktop_windows.go"):
-        errors.append("src/cmd/server/desktop_windows.go 托盘文案未与 display_name 一致")
+    if display_name not in read_text("src/internal/desktopapp/desktop_windows.go"):
+        errors.append("src/internal/desktopapp/desktop_windows.go 托盘文案未与 display_name 一致")
 
-    if display_name not in read_text("src/cmd/server/desktop_darwin.m"):
-        errors.append("src/cmd/server/desktop_darwin.m 菜单栏名称未与 display_name 一致")
+    if display_name not in read_text("src/internal/desktopapp/desktop_darwin.m"):
+        errors.append("src/internal/desktopapp/desktop_darwin.m 菜单栏名称未与 display_name 一致")
 
     return meta
 
