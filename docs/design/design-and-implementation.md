@@ -5,8 +5,8 @@
 > 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建制品与桌面集成层**。
-> 文档版本：v2.7（2026-12-13，用例编号 `UC-*` → `TC-*`（Test Case）；§9.6 记录 macOS 菜单栏图标
-> 已由用户真机确认；覆盖报告命令与制品名去掉编号前缀（`make coverage` / `coverage.py`））
+> 文档版本：v2.18（2026-12-15，文档清理：门禁步数校准为 44 步 / 35 通过 / 9 跳过，覆盖率快照
+> 对齐 2026-12-15 报告，修正失效链接与已废弃测试目录的说明）
 > 历史版本见[附录 A](#附录-a修订记录)；逐轮项目变更（v1.x）的权威记录在
 > [需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
 
@@ -549,9 +549,10 @@ https://www.srdcloud.cn/login/oauth/authorize?client_id=2542334461226y3rzqmr
 | `GET /console/` | 200，含 `#authPasteInput` 与「用粘贴的内容完成登录」 |
 | 日志检查 | 无授权码、无长 state 原文（grep 断言） |
 
-**前端接线已验证**：`tests/console/auth-flow.mjs`（jsdom + fetch 桩，驱动真实 `app.js`）——未授权首屏、
-点登录调 `start`、弹窗被导航、轮询带 state、`completed` 后停止、健康状态刷新、按钮翻转、脱敏、退出、
-无控制台错误；新增「粘贴回调地址完成登录」用例（`complete` 端点 + 成功后刷新）。
+**前端接线已验证**：现行实现由 `src/web/console-src/src/test/` 的 Vitest 用例覆盖——未授权首屏、
+点登录调 `start`、弹窗被导航、轮询带 state、`completed` 后停止、健康状态刷新、按钮翻转、脱敏、退出，
+以及「粘贴回调地址完成登录」（`complete` 端点 + 成功后刷新）。v2.2 的 `tests/console/auth-flow.mjs`
+（jsdom + fetch 桩驱动原生 `app.js`）已随 React/Vite 重构废弃，不再作为当前证据。
 
 ---
 
@@ -2050,7 +2051,7 @@ tidy / clean / help
 
 ```bash
 python3 scripts/ci.py                  # 静态检查 → 单测 → 四平台构建 → 本机打包 → 冒烟
-python3 scripts/ci.py --quick          # 只跑静态检查与单测（改文档/小改动，约 2 分钟）
+python3 scripts/ci.py --quick          # 只跑静态检查与单测（改文档/小改动，约 30 秒）
 python3 scripts/ci.py --with-coverage  # 追加 128 条 TC 逐条执行（约 20 分钟）
 python3 scripts/ci.py --with-release   # 追加四平台发布归档 + checksums + 篡改自检
 python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译器）
@@ -2072,10 +2073,10 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 平台跑同一条命令**。每次运行写 `dist/reports/ci-report.json`，加 `--markdown docs/reports/ci-report.md`
 可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
-实测（2026-12-13，macOS arm64 本机，Go 1.27.5）：`--quick` 22 步、静态检查与单测全过约 15 s；
-默认全量 **43 步**（本机 34 通过 / 0 失败 / 9 跳过，85 s；跳过项按平台与宿主能力判定，见下），
-加 `--with-coverage` 变 **44 步**、约 1200 s（TC 覆盖那一步独占 980 s 左右）。
-"> **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 39**（新增 4 步、删掉旧的「安装/卸载脚本」1 步），
+实测（2026-12-15，macOS arm64 本机，Go 1.27.5）：`--quick` **23 步**、静态检查与单测全过约 30 s；
+默认全量 **44 步**（本机 35 通过 / 0 失败 / 9 跳过，约 76 s；跳过项按平台与宿主能力判定，见下），
+加 `--with-coverage` 变 **45 步**、约 1200 s（TC 覆盖那一步独占 980 s 左右）。
+> **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 39**（新增 4 步、删掉旧的「安装/卸载脚本」1 步），
 > 新增「安装包脚本语义自检」「安装包脚本语义」（任意平台）与「Windows 安装包（Inno Setup 7.1）」
 > 「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」（Windows）。直接原因是用户要求 Windows 交付
 > Inno Setup 7.1 安装包：zip 是绿色版，装完在「设置 → 应用」里找不到；PowerShell 安装脚本能补，
@@ -2411,28 +2412,27 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 1. **闭合**：§15 定义的用例集合与登记表必须相等——少一条（漏登记）、多一条（ID 拼错或已删除）都报错；
 2. **引用**：`go test` 的 `-run` 正则在目标包内**必须匹配到至少一个真实测试函数**，脚本路径必须存在——
    测试改名后映射立刻变红，而不是静默失效；
-3. **真跑**：`--run` 把 100 条可执行检查逐条执行，同一包的用例合并成一批（失败再逐条定位到具体 TC）。
+3. **真跑**：`--run` 把 107 条可执行检查逐条执行，同一包的用例合并成一批（失败再逐条定位到具体 TC）。
 
-实测（2026-12-10，windows/amd64，`--run` 全量）：
+实测（2026-12-15，macOS arm64，`--run` 全量；证据见 [`docs/reports/coverage.md`](../reports/coverage.md)）：
 
 | 归属 | 条数 | 本次执行 |
 |---|---|---|
-| 自动可跑 `auto` | 82 | 全部通过 |
-| 部分自动化 `partial` | 30 | 其中 23 条可执行且通过；其余 7 条依赖真机/真实凭据，仅登记 |
+| 自动可跑 `auto` | 86 | 84 条通过；1 条环境跳过；1 条按报告约定不重复执行（`TC-MIG-02`，同一链路由 `ci.py` 的 migexport/migimport 覆盖） |
+| 部分自动化 `partial` | 29 | 20 条可执行且通过；2 条环境跳过；其余 7 条依赖真机/真实凭据，仅登记 |
 | 需要真实凭据 `creds` | 4 | 未执行（`TC-DIFF-01~03` + 真实成功面） |
-| 需要目标平台真机 `os` | 10 | 未执行（macOS 界面/launchd/flock、`-race`、双向迁移） |
+| 需要目标平台真机 `os` | 7 | 未执行（macOS 界面/launchd/flock、`-race`） |
 | 需要真实界面 `gui` | 2 | 未执行（浏览器流式渲染、Safari/Edge 回归） |
 | 依赖未实现功能 `blocked` | 0 | —— 桌面端落地后本类清零（R-12 剩余项转 `partial`） |
-| **合计** | **128** | 可执行 107 条：**107 通过 / 0 失败**（83 批 `go test` + 15 个脚本检查） |
+| **合计** | **128** | 可执行 107 条：**104 通过 / 0 失败 / 3 环境跳过**；其余 21 条按归属不执行 |
 
 两个反直觉的读数，比"全绿"有用：
 
-- `partial` 有 25 条，说明**主干断言≠用例全兑现**。例如 `TC-CHAT-06`（`max_tokens` 截断）只测了本地截断分支，
+- `partial` 有 29 条，说明**主干断言≠用例全兑现**。例如 `TC-CHAT-06`（`max_tokens` 截断）只测了本地截断分支，
   上游真截断需要凭据；`TC-MDL-03`（别名→canonical）只证明"我们发的是 canonical"，"上游确实收到"要抓包。
-- `os` 10 条里 5 条是 `TC-MAC-*` 的界面/渲染项，压在 macOS 菜单栏上——**菜单栏一天不实现，这几条一天不动**；
-  这比在里程碑里写"待开发"更能说明阻塞点在哪。桌面端本轮落地后，`blocked` 从 3 条清零，
-  代价是 `partial` 从 25 涨到 30：**菜单模型、plist、schtasks 参数都能单测，但"图标真的出现、点击真的生效"
-  单测证明不了**，只能靠 §9.6 的人工清单。把这类项从 `blocked` 改成 `auto` 才是真正的自欺。
+- `os` 7 条里 4 条是 `TC-MAC-*` 的界面/权限项。菜单栏已实现，但**"图标真的出现、点击真的生效"
+  单测证明不了**，只能靠 §9.6 的人工清单；把它们标成 `auto` 才是真正的自欺。
+- `blocked` 已清零；`partial` 的通过只覆盖 note 写明的主干，未执行项仍按 `creds` / `os` / `gui` 分类，不折算成通过。
 
 **边界**：`auto` 通过 = 该测试通过，**不等于**真实上游成功面成立（`creds` 那 4 条正是成功面对拍）；
 `partial` 的"通过"只覆盖 note 里写明的主干。报告不会把未执行项写成"通过"。
@@ -2876,7 +2876,7 @@ TC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**TC-CH
 | TC-DIFF-03 | P0 | mitmproxy 抓双版本上游请求 | 头/体除 nonce、时间戳、签名外一致 | ⏸ 等待黑盒（需 mitmproxy + 凭据） |
 | TC-DIFF-04 | P1 | 双版本 /v1/models | 模型集合一致 | 🔶 已对拍形状：原版目录不可用时 503，我们用内置兜底回 200（有意差异 §18.4-2）；集合本身因目录不同不逐项相同 |
 | TC-DIFF-05 | P1 | 双版本控制台 API（aliases/responses/history） | 字段结构一致 | ✅ 关闭（`GET aliases` 为 `{aliases,supported}`、`GET responses` 为 `{object,data,next_cursor}`、`PUT aliases` 错误码 `invalid_target`/`param=aliases` 均与原版一致；`next_cursor` 取值为不透明串，§18.4-8） |
-| TC-DIFF-06 | P0 | 双平台全 TC 回归 + 归一化对拍（§11.2-3、§18.9） | 除 `TC-WIN-*`/`TC-MAC-*` 外全部通过且结果一致 | 联调（本机 windows/amd64：107 条可执行检查全通、128 条全登记；v1.31 起 macOS 侧由 CI `coverage-macos` 真跑、`parity` 作业相减并出《双平台一致性对拍》，本机只出「未对拍」分支） |
+| TC-DIFF-06 | P0 | 双平台全 TC 回归 + 归一化对拍（§11.2-3、§18.9） | 除 `TC-WIN-*`/`TC-MAC-*` 外全部通过且结果一致 | 联调（128 条全登记、107 条可执行检查均有明确结果：当前 macOS 104 通过 / 3 环境跳过；v1.31 起 macOS 侧由 CI `coverage-macos` 真跑、`parity` 作业相减并出《双平台一致性对拍》，本机只出「未对拍」分支） |
 
 ### 15.8 控制台与 setup
 
@@ -3141,8 +3141,8 @@ chunk.usage             → 最后一个覆盖显示
 **当前实现（React 19 + TypeScript + Vite + Ant Design 6 + i18n）**：
 
 1. **源码与构建**：前端源码位于 `src/web/console-src/`（对齐 `ZhiYu-Backend/frontend` 的 `tokens.css` 4px 栅格双主题体系、`global.css`、`ConfigProvider` 与 `i18next` 中英文多语言），经 `npm run build`（`tsc -b && vite build`）产出静态资产到 `src/web/console/dist/`；
-2. **打包方式**：Go `//go:embed all:dist`（[embed.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/web/console/embed.go) 通过 `fs.Sub` 暴露根目录），双平台二进制内嵌同一份构建产物；
-3. **服务方式**：`net/http.ServeMux`（[server.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/server.go) 与 [console.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/console.go)）提供 `/console/`、`/console/assets/{asset}` 与 `/console/{asset}`，严格校验单段/assets/ 路径防穿越，统一设置 `Content-Type`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 与 `Cross-Origin-Resource-Policy: same-origin`；
+2. **打包方式**：Go `//go:embed all:dist`（[embed.go](../../src/web/console/embed.go) 通过 `fs.Sub` 暴露根目录），双平台二进制内嵌同一份构建产物；
+3. **服务方式**：`net/http.ServeMux`（[server.go](../../src/internal/api/server.go) 与 [console.go](../../src/internal/api/console.go)）提供 `/console/`、`/console/assets/{asset}` 与 `/console/{asset}`，严格校验单段/assets/ 路径防穿越，统一设置 `Content-Type`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 与 `Cross-Origin-Resource-Policy: same-origin`；
 4. **前端工程化与 OpenAPI/Orval 契约对接**：
    - 后端以 handler DTO 为字段 SSOT：`openapi_dto_schema.go` 反射生成 `components.schemas`，`openapi_schemas.go` 只维护路径/参数/operationId；`GET /console/api/openapi.json` 暴露并经 `cmd/openapi` 导出至 `src/web/console-src/openapi.json`；
    - 前端通过 `orval.config.ts`（`npm run gen:api` / `make gen-api`）生成强类型请求客户端到 `src/api/generated/`；`pregen:api` 先清空目录避免已删除 schema 的陈旧文件残留，业务代码直接消费生成类型，配合 `src/api/mutator.ts`（`customFetch`）统一解包 JSON 与服务端错误；
@@ -3214,7 +3214,7 @@ cd ../.. && make build-all && make win-package-py && make app
 
 四件套合计 90,575 B（88.5 KB），比基线 117,148 B 小 22.7%（文案更紧凑、CSS 去重、无冗余注释），**结构等价而非字节等价**——符合 §16.8 三层对齐法。
 
-**自测（可复跑）**：`tests/console/`（jsdom，无浏览器）**`smoke.mjs` 75/75、`auth-flow.mjs` 24/24、`error-paths.mjs` 18/18** 通过，覆盖：
+**自测（v2.2 历史记录；对应 `tests/console` 已废弃，现行测试见 §16.7）**：当时的 `tests/console/`（jsdom，无浏览器）**`smoke.mjs` 75/75、`auth-flow.mjs` 24/24、`error-paths.mjs` 18/18** 通过，覆盖：
 
 | 组 | 关键断言 | TC |
 |---|---|---|
@@ -3941,6 +3941,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.15 | 2026-12-15 | 控制台时间与请求状态修正：最近请求/请求分布悬浮提示统一显示完整 `YYYY-MM-DD HH:mm:ss`；历史与最近请求表重新分配列宽，模型名不再被截断；额度双窗口卡片加高；「响应归档」页签更名为「响应历史」并明确只含 Responses API 完整正文；HTTP 2xx 但 trace 带 `error` 的请求显示「已中断」、缺失 usage 显示 `—`，避免把客户端断流误报为成功且 0 token |
 | v2.16 | 2026-12-15 | 「响应历史」补 Chat 最终响应留档：非流式直接存归一化 completion，流式按增量拼正文/思维链、按 index 合并 tool_calls，只存响应不存请求体；概览上下两行统一 12/12 栅格，使卡片竖直分界与顶部四张 KPI 卡的中缝对齐；最近请求表把协议收进请求 ID 行圆点，额度重置时间缩短为 `MM-DD HH:mm`（完整时间在 tooltip），额度/流量两张大卡最小高度 300px，双窗口面板标题与状态放在左上角，80px 环图配已用/上限、剩余额度与重置时间；概览与模型页去掉数据库、端点、解析等实现措辞，可见 Token 单位统一大写 |
 | v2.17 | 2026-12-15 | 历史页合并为单表：去掉「请求历史 / 响应历史」双页签，响应历史行尾的「查看/删除」并入请求表；`requests` 表新增 `response_id`（迁移 v2）把摘要与响应留档关联，「查看」在一个弹窗里同时展示请求摘要和响应正文，没有留档时明确说明；新增 `DELETE /console/api/requests/{id}`，同一事务删除摘要与关联响应，避免留下打不开详情的半条记录 |
+| v2.18 | 2026-12-15 | 文档清理：门禁步数校准为 44 步 / 35 通过 / 9 跳过（`--quick` 23 步、`--with-coverage` 45 步）；§15 覆盖率快照对齐 2026-12-15 报告（86 `auto` / 29 `partial` / 4 `creds` / 7 `os` / 2 `gui`，104 通过 / 3 环境跳过）；修正版本头、失效链接与 `tests/console` 的废弃说明；`make ci` 现在自动刷新 `docs/reports/ci-report.md` |
 
 ## 附录 B：术语表
 
@@ -3958,7 +3959,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | **对拍** | 双平台同一 TC 的响应逐字段比对，比较前先归一化平台差异字段 | §18 |
 | **归一化** | 对拍前抹掉时间戳、随机 id、路径等不可比字段 | §18 |
 | **桶（bucket）** | `dist/` 下的四类制品目录：`bin`/`staging`/`reports`/`release` | [工程目录规划](workspace-layout.md) §3 |
-| **门禁（gate）** | `scripts/ci.py` 的一次完整检查（默认 43 步），CI 与本机跑同一份实现 | §11 |
+| **门禁（gate）** | `scripts/ci.py` 的一次完整检查（默认 44 步），CI 与本机跑同一份实现 | §11 |
 | **迁移快照** | 迁移测试时对数据目录做的可回滚副本，落在 `dist/staging/migration/` | §19 |
 | **模板图（template image）** | macOS 菜单栏图标的一种渲染模式，系统按明暗主题自动着色 | §9.5 |
 

@@ -152,6 +152,7 @@ trace-check:
 ## 一键：静态检查 → 单测 → 四平台构建 → 打包 → 冒烟（本机平台全量；COVERAGE=1 追加用例覆盖，RELEASE=1 追加发布归档）
 ci:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ci.py --version "$(VERSION)" \
+	  --markdown docs/reports/ci-report.md \
 	  $(if $(COVERAGE),--with-coverage,) $(if $(RELEASE),--with-release,)
 
 ## 同上但不打包、不起服务（改代码时快速自检）

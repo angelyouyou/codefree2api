@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """后端 Go 魔鬼数字与裸字符串门禁：防止未命名常量散落在业务函数体中。
 
-默认检查本次控制台架构重点维护的 Go 文件（console.go / embed.go / theme_test.go），
-传入 `--all` 可对 `src/` 全量 Go 源码进行审计。
+默认检查控制台重点维护的 Go 文件（console.go / embed.go / theme_test.go）；
+需要审计其它文件时，把路径作为位置参数传入（支持多个）。
 """
 
 import argparse

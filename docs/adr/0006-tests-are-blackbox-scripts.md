@@ -4,6 +4,10 @@
 - 日期：2026-12-13
 - 关联：ADR-0004（被本 ADR 废止第 2 条）、ADR-0001
 
+> **后续变化（2026-12-15）**：控制台改为 React + Vite 后，`tests/console/` 的 jsdom 脚本
+> 因所读静态资产被构建产物替代而废弃，前端测试迁到 `src/web/console-src/src/test/`（Vitest）。
+> 本 ADR 的核心决策（`tests/` 不建 Go module、黑盒脚本优先）不变，仅具体前端测试位置变化。
+
 ## 背景
 
 ADR-0004 在做目录规划时，把 `tests/` 定为独立 Go module（`module codefree2api/tests`，

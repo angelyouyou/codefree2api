@@ -5,9 +5,9 @@
 差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
-> 门禁 `python scripts/ci.py` 已增至 **43 步**；macOS 本机实测 **34 通过 / 0 失败 / 9 环境跳过**（跳过的
-> 是 Windows 专属步骤、双平台逐字段比对、以及本机沙箱不允许的两项：Chromium 起不了自己的沙箱、`hdiutil`
-> 建盘被拒——两项都记"环境跑不了"，不伪装成通过），`go test -race ./...` 16 包全绿；128 条 TC 逐条执行，
+> 门禁 `python3 scripts/ci.py` 已增至 **44 步**；macOS 本机实测 **35 通过 / 0 失败 / 9 环境跳过**（跳过的
+> 是 Windows 专属的资源/桌面包/安装包/冒烟、双平台逐字段比对，以及本机未提权无法真建防火墙规则——
+> 都记"环境跑不了"，不伪装成通过），`go test -race ./...` 全部 Go 包通过；128 条 TC 逐条执行，
 > Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
 > **不提供任何服务担保，也不替代官方客户端**，详见 §9 免责声明。
 
@@ -199,7 +199,7 @@ SSE 解析按行切帧，专门处理跨 chunk 的半帧与 CRLF；流内 `{"err
 
 #### 1.3.5 控制台
 
-控制台前端源码位于 `src/web/console-src/`（React 19 + TypeScript + Vite + Ant Design 6 + `i18next` 中英文双语 + `@lobehub/icons-static-svg` 模型厂商图标），经 `npm run build`（或 `make console-build`）构建为静态资产落盘到 `src/web/console/dist/`，再由 Go `//go:embed all:dist` 嵌入双平台单一二进制；发行版用户无需安装 Node.js。路由采用 Hash（`#overview`、`#history`、`#playground`、`#auth`、`#models`、`#tools`、`#settings`），并在顶栏提供 `AboutModal`（关于软件）、主题/语言切换与在线状态展示；前后端契约由后端 [openapi.go](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/internal/api/openapi.go)（`GET /console/api/openapi.json` / `make gen-api`）导出并通过 Orval 生成强类型客户端。调试台的对话补全与任务调用直接消费网关自身的 SSE，等于把接入层当上游用一遍。
+控制台前端源码位于 `src/web/console-src/`（React 19 + TypeScript + Vite + Ant Design 6 + `i18next` 中英文双语 + `@lobehub/icons-static-svg` 模型厂商图标），经 `npm run build`（或 `make console-build`）构建为静态资产落盘到 `src/web/console/dist/`，再由 Go `//go:embed all:dist` 嵌入双平台单一二进制；发行版用户无需安装 Node.js。路由采用 Hash（`#overview`、`#history`、`#playground`、`#auth`、`#models`、`#tools`、`#settings`），并在顶栏提供 `AboutModal`（关于软件）、主题/语言切换与在线状态展示；前后端契约由后端 [openapi.go](src/internal/api/openapi.go)（`GET /console/api/openapi.json` / `make gen-api`）导出并通过 Orval 生成强类型客户端。调试台的对话补全与任务调用直接消费网关自身的 SSE，等于把接入层当上游用一遍。
 
 #### 1.3.6 平台层
 
@@ -515,7 +515,7 @@ make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 
 | 入口 | 内容 |
 | --- | --- |
-| `python3 scripts/ci.py` | 43 步：静态检查、边界、单测、四平台构建、打包、冒烟等 |
+| `python3 scripts/ci.py` | 44 步：静态检查、边界、单测、四平台构建、打包、冒烟等 |
 | `make test` | `go test ./...`（含跨目录黑盒测试的编排） |
 | `make coverage` | 128 条 TC 逐条归属与真跑，写 `docs/reports/coverage.md` |
 | `make trace-check` | 需求追踪矩阵守卫（TC 双向闭合、编号格式、章节号连续） |
@@ -600,11 +600,12 @@ src/
 
 | 目录 | 职责 |
 | --- | --- |
-| `tests/console/` | 控制台黑盒测试（Node，`smoke.mjs` + `auth-flow.mjs`） |
+| `src/web/console-src/` | 控制台 React 前端与 Vitest 测试（`npm test`；当前 41 例） |
+| `tests/console/` | 已废弃的 jsdom 冒烟脚本（对应 v2.2 原生四文件）；现行测试见上一行 |
 | `tests/diff/` | 与原版逐字段比对（compare / probe / run + expected.json） |
 | `tests/setup/` | 安装器功能测试 + sh/ps1 两份脚本逐项比对 |
 | `tests/coverage/` | `registry.json`：128 条 TC 的判据与归属 |
-| `scripts/ci.py` | 一键门禁（43 步，含跳过原因） |
+| `scripts/ci.py` | 一键门禁（44 步，含跳过原因） |
 | `scripts/gates/` | 各专项守卫（布局、追溯、边界、PE 导入、图标、安装包语义等） |
 | `scripts/build/` | 构建矩阵、图标生成 |
 | `scripts/release/` | 发布归档与校验 |
@@ -730,7 +731,7 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 代码质量门禁 | [docs/design/code-quality.md](docs/design/code-quality.md) | 圈复杂度 ≤10 / NBNC ≤50 的口径、工具、豁免与坏味道清单 |
 | 剩余工作规划 | [docs/design/remaining-work-plan.md](docs/design/remaining-work-plan.md) | 逐项关闭后剩余项的分类与优先级（带时效声明） |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起，只增不改 |
-| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 43 步结果与耗时 |
+| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 44 步结果与耗时 |
 | 用例覆盖（生成物） | [docs/reports/coverage.md](docs/reports/coverage.md) | 128 条 TC 的判据、归属与最近一次结果 |
 | 构建矩阵（生成物） | [docs/reports/build-matrix.md](docs/reports/build-matrix.md) | 四平台制品的元数据校验结果 |
 | 双平台结果比对（生成物） | [docs/reports/platform-parity.md](docs/reports/platform-parity.md) | 两平台 TC 结果相减与黑盒响应对齐情况 |
@@ -786,3 +787,4 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | 2026-12-14 | 控制台 UI 升级（4 列 KPI、树形导航、Segmented、语义 Tag、一键复制、顶部居中 Toast）；桌面端系统设置支持保存后在线热切换端口并自动跳转新地址 |
 | 2026-12-14 | 同步控制台与工程演进：补充调试台多模态/任务调用、模型自动同步、OpenAPI 3.0.3 + Orval 契约生成（`make gen-api` / `src/cmd/openapi/`）、Node.js 22 构建要求与前端门禁说明，校准「打开授权登录页」等用户可见文案 |
 | 2026-12-14 | 新增「关于软件」页面、全站表格序号列与 token 单位、暗色模式防白闪、模型 ID 一键复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空、设置页目标地址实时预览 |
+| 2026-12-15 | 文档清理：门禁 43 → 44 步（本机 35 通过 / 9 跳过）；覆盖率与目录说明对齐当日报告；`tests/console` 标记为已废弃，前端测试统一指向 `src/web/console-src` 的 Vitest；`make ci` 自动刷新 CI 报告 |

@@ -8,14 +8,16 @@ scripts/
 ├── layout.py           # 公共布局常量（dist 四桶路径），被所有脚本 import
 ├── gates/              # 静态门禁：只读仓库，失败即停
 ├── build/              # 构建与制品矩阵
+├── ci/                 # GitHub Actions 作业复用的组合步骤（guard / go-verify / 打包 / 发布）
 ├── release/            # 发布归档与防篡改
 ├── ops/                # 覆盖率统计、平台探针
-└── dev/                # 本机开发入口
+├── dev/                # 本机开发入口
+└── tools/              # 一次性诊断工具（如只读查上游额度）
 ```
 
 ## gates/ —— 静态门禁
 
-这些脚本**不产生交付物**，只做断言；`ci.py --quick` 会全部跑一遍（约 10 秒）。
+这些脚本**不产生交付物**，只做断言；`ci.py --quick` 会跑其中除构建/打包/长跑之外的静态门禁。
 
 | 脚本 | 守什么 |
 |---|---|
@@ -25,6 +27,8 @@ scripts/
 | `check-complexity.py` | 函数圈复杂度 ≤10、NBNC ≤50（基线 1 + 判定点口径见 `src/cmd/complexity`） |
 | `check-duplication.py` | Go 源码重复片段 |
 | `check-gofmt.py` | gofmt -l 为空 |
+| `check-go-coverage.py` | 核心 Go 包语句覆盖率 ≥ 90.0%（按语句数汇总，排除 bootstrap/desktopapp 装配层） |
+| `check-go-magic.py` | Go 魔鬼数字与裸字符串门禁（默认控制台重点文件；其余文件按位置参数传入） |
 | `check-shell-portability.py` | bash 5 + GNU 写法在 macOS bash 3.2 上也能跑 |
 | `check-package-boundary.py` | internal 包不得循环依赖/越界 import；`api`/`model` 不得直接依赖 `store`，`api` 不得依赖 `desktop` |
 | `check-audit-regressions.py` | 审计结论的结构不变量：`cmd/server` 只做入口、SSE 头只在 `sse.go`、前端定时器只在 `usePolling`、防火墙/自启归属不回退 |
@@ -40,6 +44,7 @@ scripts/
 | `check-package-smoke.py` | 打包制品启动冒烟 |
 | `check-pe-imports.py` | Windows exe 只依赖系统 DLL |
 | `check-platform-parity.py` | Windows/macOS 两侧 TC 快照逐条对拍 |
+| `check-version-ssot.py` | `VERSION` 与 `packaging/product.json` 为版本/产品元数据唯一源，构建/打包/前端/winres 保持一致 |
 | `check-soak.py` | 长跑/泄漏探针 |
 | `check-winres.py` | `.syso` 版本资源与图标 |
 | `check-layout.py --self-test` | 负向对照：坏样本必须被报出来 |
@@ -73,6 +78,24 @@ scripts/
 | 脚本 | 用途 |
 |---|---|
 | `dev.sh` / `dev.ps1` | 起本地网关（默认 `127.0.0.1:7864`），带热重载参数 |
+
+## ci/ —— CI 组合步骤
+
+GitHub Actions 的 job 直接调用这些 shell 脚本，保证远端与本机跑同一组命令；
+`scripts/ci.py` 仍是本机的一键入口，两者共用 `gates/` 下的断言。
+
+| 脚本 | 用途 |
+|---|---|
+| `guard.sh` | 前置静态守卫（编码 / 追溯 / 布局 / SSOT / 注释 / 复杂度 / 魔鬼数字 / 重复） |
+| `go-verify.sh` | `go test -race`、覆盖率门禁、vet/gofmt、CGO 门控 |
+| `console.sh` | 前端 typecheck / lint / 测试 / 构建 |
+| `package-*.sh` / `release.sh` | 各平台打包与发布归档 |
+
+## tools/ —— 一次性诊断
+
+| 脚本 | 用途 |
+|---|---|
+| `quota.py` | 只读查询上游 5H/7D 额度，用于核对控制台展示（见 `docs/analysis/upstream-quota-billing.md`） |
 
 ## 新增脚本的约定
 

@@ -8,7 +8,7 @@
 > 一并废弃）。
 > 机器可执行的版本是 `scripts/gates/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
 >
-> 版本：v1.3（2026-12-13，dist 四桶正名 staging/reports/release / packaging 改名 / 布局守卫加"脚本不得自拼 ROOT"）
+> 版本：v1.4（2026-12-15，测试目录说明更新：`tests/console` 标记为已废弃，现行前端测试在 `src/web/console-src`）
 > 设计原则见《设计与实现文档》§1.2 双平台原则
 
 ---
@@ -66,7 +66,7 @@ codefree2api/
 │   └── testdata/                   # 就近夹具（Go test 约定）
 │
 ├── tests/                          # ══ 黑盒测试（无 go.mod）════════════════
-│   ├── console/                    # 一个 package：smoke.mjs(44) + auth-flow.mjs(23) + lock
+│   ├── console/                    # 已废弃：v2.2 原生四文件的 jsdom 脚本；现行测试在 src/web/console-src
 │   ├── diff/                       # 与原版逐字段对拍（compare/probe/run + expected.json）
 │   ├── setup/                      # 安装器功能测试 + sh/ps1 双胞胎对拍
 │   └── coverage/                   # registry.json（128 条 TC 的判据与归属）
@@ -91,9 +91,11 @@ codefree2api/
 │   ├── README.md                   # 目录职责、脚本索引与新增脚本约定
 │   ├── gates/                      # 只读断言：check-*.{py,sh,ps1}（编码/追踪/布局/…）
 │   ├── build/                      # build-matrix.py  hostbin.py  gen-icons.py
+│   ├── ci/                         # GitHub Actions 复用的组合步骤（guard / go-verify / 打包 / 发布）
 │   ├── release/                    # make-release.py  tamper-manifest.py
 │   ├── ops/                        # probe-platform.py  coverage.py
-│   └── dev/                        # dev.{sh,ps1}（本机热启）
+│   ├── dev/                        # dev.{sh,ps1}（本机热启）
+│   └── tools/                      # 一次性诊断（quota.py 只读查上游额度）
 │
 ├── dist/                           # ── 制品（.gitignore，四个目录，见 §3）────────
 │   ├── bin/<goos>-<goarch>/        # 编译制品
@@ -167,13 +169,15 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 
 | 目录 | 语言 | 跑法 |
 |---|---|---|
-| `tests/console/` | Node + jsdom | `cd tests/console && npm install && npm run test:all`（48 + 24 + 18 项） |
+| `src/web/console-src/` | TypeScript + React + Vitest | `npm --prefix src/web/console-src test`（41 例，CI 的 `console-test` 步骤） |
+| `tests/console/` | Node + jsdom（历史） | **已废弃**：脚本读的是 v2.2 的 `src/web/console/{index.html,app.js}`，这些资产已被 Vite 构建产物替代，`npm test` 不再可跑；保留仅供追溯 |
 | `tests/diff/` | Python | `make diff-test REF=/路径/原版`（逐字段对拍） |
 | `tests/setup/` | Python + sh/ps1 | `make setup-test` / `make setup-parity` |
 | `tests/coverage/` | JSON 数据 | `make coverage`（`coverage.py` 读它） |
 
-`tests/console` 曾分成 `tests/console`（jsdom ^26）与另一个目录（jsdom ^27）两份 package，
-同一件事两套依赖；现已合并为一个 `package.json` + `package-lock.json`（lock 入库，CI 可复现）。
+`tests/console` 在 v2.2 原生四文件阶段承担 jsdom 契约冒烟；React + Vite 重构后，这批脚本
+读取的静态资产已不存在，测试已迁到 `src/web/console-src/src/test/`（Vitest）。旧目录暂保留
+以追溯历史断言，不作为门禁，也不再接受新用例。
 
 ---
 
@@ -278,3 +282,4 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | v1.1 | 2026-12-10 | 报告分树（`docs/assets/` → 生成物进 `docs/reports/`）、`tests/ui/` 并入 `tests/console/`、布局守卫接入 `make lint`/CI | <!-- layout-guard:ok -->
 | v1.2 | 2026-12-13 | `dist/` 四桶（`stage`/`report`/`out`）；安装脚本归 `deploy/`（P9）；废除 `build/` 命名 |
 | v1.3 | 2026-12-13 | 四桶正名 `staging`/`reports`/`release`；`build/` 改名 `packaging/`；守卫新增"脚本不得自拼 ROOT"（`scripts/layout.py` 是唯一来源）、旧字样补反斜杠写法 |
+| v1.4 | 2026-12-15 | `tests/console` 标记为已废弃（静态资产已移除，脚本不可运行）；测试表改用 `src/web/console-src` 的 Vitest 入口 |

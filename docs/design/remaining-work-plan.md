@@ -73,7 +73,6 @@ CI 的 `desktop-macos-latest` job 现在会**真的**在 macOS 上 `CGO_ENABLED=
 长跑与留档清理`（v1.31 的 `scripts/gates/check-soak.py`：限速压 20 s、808 次请求 0 失败、168h/1s 双对照，
 见《设计文档》§18.11）、`IR-014 / SR-014-01 / A-32 / TC-MIG-01,03 跨平台迁移`
 （两台 runner 交换数据目录，见 §18.12）。第一项原判断是「要管理员、进程内做不了」——
-前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了原判断是「要管理员、进程内做不了」——
 前半句对，后半句错：**不需要进程内拦包**，需求要的是"告警 + 给出可执行命令"。v1.31 补了
 `-print-firewall-command`（横幅、安装脚本、文档取同一份文本）与 `scripts/gates/check-firewall.py`
 （在 `windows-latest` 的提权 runner 上真建规则 → 回读 7 项 → 删净 → 2 项负向对照，硬门禁）。

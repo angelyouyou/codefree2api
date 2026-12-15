@@ -1,6 +1,6 @@
 # OpenAPI DTO SSOT 方案与实施计划
 
-> **文档版本**：v1.0
+> **文档版本**：v1.3
 > **体系定位**：L2 设计决策 + 实施计划 · 上位 [设计文档](design-and-implementation.md) §16.2 · 关联 [代码质量](code-quality.md) · 索引：[docs/README.md](../README.md)
 > **状态**：已实施（阶段 1–4 完成；实施证据见 §6）
 > **触发**：代码审计发现 OpenAPI spec 与 handler 实际响应大面积不一致，生成客户端未被业务代码使用
@@ -439,10 +439,11 @@ type settingsView struct {
 | v1.0 | 2026-12-15 | 首版：确定 handler DTO 为 SSOT、反射生成 schema、契约测试与四阶段实施计划 |
 | v1.1 | 2026-12-15 | 阶段 1–4 落地：注册表 + 反射生成、真实 handler 契约测试、前端删除手写类型、CI 增加契约门禁；补 §6.5 实施证据 |
 | v1.2 | 2026-12-15 | 新增 `/console/api/requests` 的 `RequestItem` / `RequestsResponse` 契约，覆盖全部协议摘要；契约测试与前端生成类型同步 |
+| v1.3 | 2026-12-15 | 修正失效的 ADR 相对链接（`adr/` → `../adr/`）；文档版本头从 v1.0 对齐到当前 v1.3 |
 
 ## 附录 C：相关文档
 
 - [设计与实现文档](design-and-implementation.md) §16.2 控制台 API
 - [代码质量](code-quality.md) 门禁与函数规模
 - [工程目录规划](workspace-layout.md) 目录与生成物规则
-- [ADR-0001](adr/0001-go-single-codebase-dual-platform.md) 单仓双平台
+- [ADR-0001](../adr/0001-go-single-codebase-dual-platform.md) 单仓双平台

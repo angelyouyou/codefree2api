@@ -239,6 +239,6 @@ APIKey string
 
 ## 13. 前端注释规范扩展（2026-12-14）
 
-前端源码（`src/web/console-src/src/`，跳过 `test/`、`locales/`、`dist/` 与 Orval 生成的 `api/generated/`）已接入 `npm run check:comments`（[check-comments.mjs](file:///Users/constantine/Documents/work/code/projects/codefree2api/src/web/console-src/scripts/check-comments.mjs)），并在 CI `console` 作业中强制执行：
+前端源码（`src/web/console-src/src/`，跳过 `test/`、`locales/`、`dist/` 与 Orval 生成的 `api/generated/`）已接入 `npm run check:comments`（[check-comments.mjs](../../src/web/console-src/scripts/check-comments.mjs)），并在 CI `console` 作业中强制执行：
 - 非测试模块文件顶部必须有文件用途 JSDoc/块注释；
 - 所有顶层函数（`function` / `export function` / `export async function`）与导出的 `interface` / `type` 声明前必须有职责注释。
