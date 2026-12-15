@@ -11,15 +11,6 @@ import (
 	"io"
 )
 
-// 自检共用的固定输入。
-const (
-	// selfTestConsoleURL 是自检用的控制台地址，端口取默认监听端口，保证与真实运行一致。
-	selfTestConsoleURL = "http://127.0.0.1:7864/console/"
-	// selfTestAuthStatus 是喂给菜单模型的授权状态：只要非空，菜单就会渲染出状态项，
-	// 从而让"项数/文案"的比对覆盖到只读项。
-	selfTestAuthStatus = "selftest"
-)
-
 // selfTestCheck 是一条自检结果，既打印给人看，也汇成 JSON 给脚本解析。
 type selfTestCheck struct {
 	Name   string `json:"name"`

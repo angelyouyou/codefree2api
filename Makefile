@@ -172,9 +172,11 @@ lint:
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
 	@python3 scripts/gates/check-complexity.py --top 10
 	@python3 scripts/gates/check-duplication.py
-	@command -v staticcheck >/dev/null 2>&1 \
-	  && (cd src && staticcheck ./...) \
-	  || echo "staticcheck 未安装，跳过（go install honnef.co/go/tools/cmd/staticcheck@latest）"
+	@if command -v staticcheck >/dev/null 2>&1; then \
+	  cd src && staticcheck ./...; \
+	else \
+	  echo "staticcheck 未安装，跳过（go install honnef.co/go/tools/cmd/staticcheck@latest）"; \
+	fi
 	@cd src && unformatted=$$(gofmt -l .); \
 	  if [ -n "$$unformatted" ]; then echo "gofmt 需要格式化："; echo "$$unformatted"; exit 1; fi
 fmt:

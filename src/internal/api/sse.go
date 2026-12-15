@@ -68,8 +68,7 @@ type chatChunk struct {
 
 // chunkReader 逐事件读取上游 SSE。
 type chunkReader struct {
-	sc  *bufio.Scanner
-	err error
+	sc *bufio.Scanner
 	// done 标记已收到 [DONE]。
 	done bool
 	// sawEvent 标记是否读到过任何 data 行（用于区分"空流"与"瞬时结束"）。
@@ -109,18 +108,16 @@ func beginSSEStream(w http.ResponseWriter) (http.Flusher, bool) {
 //
 // 上游没发 [DONE] 就断流时返回 ErrStreamTruncated（调用方据此告知客户端"回答不完整"）。
 func (r *chunkReader) Next() (*chatChunk, error) {
-	for {
-		data, err := r.nextDataLine()
-		if err != nil {
-			return nil, err
-		}
-		if data == sseDoneMarker {
-			r.done = true
-			return nil, io.EOF
-		}
-		r.sawEvent = true
-		return decodeChunk([]byte(data))
+	data, err := r.nextDataLine()
+	if err != nil {
+		return nil, err
 	}
+	if data == sseDoneMarker {
+		r.done = true
+		return nil, io.EOF
+	}
+	r.sawEvent = true
+	return decodeChunk([]byte(data))
 }
 
 // nextDataLine 读到下一条 data 行的内容，跳过空行与对 chat 无用的 SSE 控制行。

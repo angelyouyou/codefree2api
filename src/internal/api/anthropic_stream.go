@@ -96,14 +96,13 @@ func writeAnthropicStop(w io.Writer, flusher http.Flusher, sawTool bool, finish 
 }
 
 type anthropicStreamState struct {
-	w         interface{ Write([]byte) (int, error) }
-	f         http.Flusher
-	index     int
-	open      bool
-	kind      string
-	sawTool   bool
-	think     strings.Builder
-	toolIndex map[int]bool
+	w       interface{ Write([]byte) (int, error) }
+	f       http.Flusher
+	index   int
+	open    bool
+	kind    string
+	sawTool bool
+	think   strings.Builder
 }
 
 // delta 处理一个上游分片。

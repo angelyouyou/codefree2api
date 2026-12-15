@@ -47,9 +47,6 @@ func (s *stubDesktop) SetAutostart(_ bool) {}
 // SetConsoleURL 空实现：没有菜单可刷新。
 func (s *stubDesktop) SetConsoleURL(_ string) {}
 
-// openInBrowser 在无 GUI 构建里是空实现（形态 A 没有菜单可点）。
-func openInBrowser(_ string) {}
-
 // showDesktopStartupError 在无 GUI 构建里为空操作（命令行端已有 stderr 输出）。
 func showDesktopStartupError(_, _ string) {}
 

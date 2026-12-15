@@ -129,32 +129,14 @@ const (
 	fieldPreviousResponseID = "previous_response_id"
 	// fieldStore 是留档开关键。
 	fieldStore = "store"
-	// fieldTools 是工具定义数组键。
-	fieldTools = "tools"
-	// fieldToolChoice 是工具选择策略键。
-	fieldToolChoice = "tool_choice"
-	// fieldTemperature 是采样温度键。
-	fieldTemperature = "temperature"
-	// fieldTopP 是 nucleus 采样键。
-	fieldTopP = "top_p"
 	// fieldMaxTokens 是输出上限键。
 	fieldMaxTokens = "max_tokens"
 	// fieldParallelToolCalls 是并行工具调用键。
 	fieldParallelToolCalls = "parallel_tool_calls"
-	// fieldMetadata 是附加元数据键。
-	fieldMetadata = "metadata"
 	// fieldInput 是 Responses 输入键。
 	fieldInput = "input"
-	// fieldInstructions 是 Responses 顶层系统提示键。
-	fieldInstructions = "instructions"
-	// fieldData 是列表数据键。
-	fieldData = "data"
 	// fieldCallID 是工具调用 id 键。
 	fieldCallID = "call_id"
-	// fieldParameters 是工具 JSON Schema 键。
-	fieldParameters = "parameters"
-	// fieldDescription 是工具说明键。
-	fieldDescription = "description"
 	// fieldOutputIndex 是事件里条目在 output 数组中的下标键。
 	fieldOutputIndex = "output_index"
 	// fieldContentIndex 是事件里内容块在条目中的下标键。

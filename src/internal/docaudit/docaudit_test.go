@@ -70,15 +70,6 @@ func goFiles(t *testing.T, root string) []string {
 	return files
 }
 
-// relTo 返回相对 src/ 的展示路径，便于报告阅读。
-func relTo(root, path string) string {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return path
-	}
-	return filepath.ToSlash(rel)
-}
-
 // hasFileHeader 实现 R1：package 之前存在含文件名或包文档标记的注释。
 func hasFileHeader(f *ast.File, base string) bool {
 	for _, cg := range f.Comments {

@@ -57,10 +57,6 @@ const (
 	// 为一个只影响菜单文案的展示加订阅机制不划算；5s 一次的开销可以忽略。
 	desktopAuthPollInterval = 5 * time.Second
 
-	// defaultListenPort 是未指定端口时的默认监听端口。防火墙命令与桌面自检的
-	// 示例地址都取它，保证"打印出来的端口"与"默认真的监听的端口"不会各说一套。
-	defaultListenPort = 7864
-
 	// instanceLockName 是单实例锁的名字（按登录会话命名，见 newSingleton 的说明）。
 	instanceLockName = "codefree2api"
 
