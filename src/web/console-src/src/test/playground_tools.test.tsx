@@ -131,6 +131,65 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     expect(screen.queryByAltText('attachment')).not.toBeInTheDocument();
   });
 
+  it('PlaygroundPage sends Responses reasoning, tools and store flag', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+      if (String(u).includes('/models')) return new Response(JSON.stringify({ data: [{ id: 'GLM-5.3' }] }), { status: 200 });
+      return new Response(JSON.stringify({ output_text: 'Resp reply' }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    wrap(<PlaygroundPage />);
+
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getByText('任务调用'));
+    fireEvent.click(screen.getByText('高级参数'));
+    fireEvent.click(screen.getAllByRole('switch')[0]); // 关闭流式，走非流式分支
+
+    const combos = screen.getAllByRole('combobox');
+    fireEvent.mouseDown(combos[combos.length - 1]);
+    fireEvent.click(await screen.findByText('高'));
+
+    const toolsInput = screen.getByPlaceholderText(/lookup/);
+    fireEvent.change(toolsInput, { target: { value: '[{"type":"function","name":"lookup"}]' } });
+    expect(screen.getByRole('switch', { name: '保存响应' })).toBeChecked();
+
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(screen.getByText('Resp reply')).toBeInTheDocument());
+    const first = fetchMock.mock.calls.find(([u]) => String(u).includes('/responses'));
+    const firstBody = JSON.parse((first?.[1] as RequestInit).body as string);
+    expect(firstBody.reasoning).toEqual({ effort: 'high' });
+    expect(firstBody.tools).toEqual([{ type: 'function', name: 'lookup' }]);
+    expect(firstBody.store).toBe(true);
+
+    fireEvent.click(screen.getByRole('switch', { name: '保存响应' }));
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => {
+      const calls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/responses'));
+      expect(calls).toHaveLength(2);
+    });
+    const second = fetchMock.mock.calls.filter(([u]) => String(u).includes('/responses'))[1];
+    expect(JSON.parse((second[1] as RequestInit).body as string).store).toBe(false);
+  });
+
+  it('PlaygroundPage rejects invalid Responses tools JSON before sending', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
+      if (String(u).includes('/models')) return new Response(JSON.stringify({ data: [{ id: 'GLM-5.3' }] }), { status: 200 });
+      return new Response(JSON.stringify({ output_text: 'Resp reply' }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    wrap(<PlaygroundPage />);
+
+    fireEvent.click(screen.getByText('填充示例'));
+    fireEvent.click(screen.getByText('任务调用'));
+    fireEvent.click(screen.getByText('高级参数'));
+    fireEvent.change(screen.getByPlaceholderText(/lookup/), { target: { value: '{bad' } });
+    expect(screen.getByText('工具定义必须是合法 JSON 数组')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('发送'));
+    fireEvent.click(screen.getByText('错误信息'));
+    await waitFor(() => expect(screen.getAllByText('工具定义必须是合法 JSON 数组').length).toBeGreaterThan(1));
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/responses'))).toHaveLength(0);
+  });
+
   it('ToolsPage switches client snippets and copies code', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

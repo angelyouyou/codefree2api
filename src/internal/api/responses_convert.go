@@ -74,7 +74,30 @@ func applyResponsesOptions(payload map[string]any, req *responsesRequest) error 
 	if req.ParallelToolCalls != nil {
 		payload["parallel_tool_calls"] = *req.ParallelToolCalls
 	}
+	if err := applyResponsesReasoning(payload, req); err != nil {
+		return err
+	}
 	return applyResponsesTools(payload, req)
+}
+
+// applyResponsesReasoning 把 Responses 的 reasoning.effort 映射为 chat 的 reasoning_effort。
+//
+// Responses 用对象 `{"effort":"high"}`，Chat Completions 用顶层字符串 `reasoning_effort`；
+// 上游对后者宽松透传。空对象/空 effort 视为未指定，不写字段。
+func applyResponsesReasoning(payload map[string]any, req *responsesRequest) error {
+	if len(req.Reasoning) == 0 {
+		return nil
+	}
+	var reasoning struct {
+		Effort string `json:"effort"`
+	}
+	if err := json.Unmarshal(req.Reasoning, &reasoning); err != nil {
+		return fmt.Errorf("reasoning 必须是包含 effort 的对象：%w", err)
+	}
+	if strings.TrimSpace(reasoning.Effort) != "" {
+		payload["reasoning_effort"] = reasoning.Effort
+	}
+	return nil
 }
 
 // applyResponsesTools 转换并写入 tools 与 tool_choice。

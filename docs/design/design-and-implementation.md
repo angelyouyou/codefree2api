@@ -1198,6 +1198,8 @@ content_block_delta → content_block_stop → message_delta → message_stop`�
 - 入参 `input` 可为字符串或 items 数列（message/reasoning/function_call/function_call_output）→ `itemsToChatMessages` / `normalizeResponseInput` 逐项转换；`instructions` 顶层字段并入 system；
 - `previous_response_id` → `Store.Chain` 取回历史 items 拼接上下文（存 SQLite，支持跨请求）；
 - `store:true` 时 `saveResponse` 留档，`GET/DELETE /v1/responses/{id}` 可回查；
+- `reasoning:{"effort":"low|medium|high"}` 映射为上游 chat 的 `reasoning_effort`（顶层字符串），
+  不把 Responses 的 `reasoning` 对象原样透传；`tools` / `tool_choice` 转换为 chat 的 function 定义；
 - 流式 `responseStream` 事件：`response.created` → `response.output_item.added` → `response.output_text.delta`（reasoning 走 `response.reasoning_text.delta`）→ `response.output_item.done` → `response.completed`（含 usage、`id`、`previous_response_id` 链）；
 - 帧格式按 OpenAI 规范写成 `event: <type>` + `data: <json>`（`data.type` 同时保留、与事件名一致）：只发 `data:` 时，按事件名分派的客户端（官方 SDK、控制台）会把所有事件当成 `message`，控制台表现为点“发送”后正文不更新、看起来像卡住；chat 面不适用——它本来就没有事件名，不能共用这条写出路径。
 - 内置工具（web_search 等）：`convertResponseTools`/`hostedResponseTool` 把 Responses 内置工具映射为上游可理解的定义，不支持的返回 invalid_request。
@@ -3126,7 +3128,7 @@ delta.tool_calls[]      → 按 index 合并 {id, function{name, arguments 拼�
 chunk.usage             → 最后一个覆盖显示
 ```
 
-**任务调用**：模型、输入内容、指令、上一条响应 ID、可选图片（带图时 input 转为 `[{role:"user",content:[input_text, input_image]}]`，无图保持字符串）、流式输出开关；请求发往 `/console/api/responses`。该协议不接收 `temperature` / `max_tokens`，界面隐藏这两个控件，避免展示无效参数。设计稿中的推理强度、工具定义 JSON、保存响应尚未落地，当前只保留协议差异所需字段。事件处理：`response.created`（取 id）→ `response.output_text.delta`（追加）→ `response.completed`（取 final/usage）；事件流以原始事件尾迹显示（尾部 5000 字截断）。
+**任务调用**：模型、输入内容、指令、可选图片（带图时 input 转为 `[{role:"user",content:[input_text, input_image]}]`，无图保持字符串）、上一条响应 ID、推理强度、工具定义 JSON、保存响应开关与流式输出开关；请求发往 `/console/api/responses`。推理强度取「默认 / 低 / 中 / 高」，发送 `reasoning:{effort}`，后端映射为上游 `reasoning_effort`；工具定义为 OpenAI function 数组，发送前校验 JSON，非法时内联报错且不发请求；保存响应默认开启（`store:true`），开启后才能用本轮响应 ID 继续追问。该协议不接收 `temperature` / `max_tokens`，界面隐藏这两个控件，避免展示无效参数。事件处理：`response.created`（取 id）→ `response.output_text.delta`（追加）→ `response.completed`（取 final/usage）；事件流以原始事件尾迹显示（尾部 5000 字截断）。
 
 ### 16.6 内置 Markdown 渲染器（安全要点）
 

@@ -61,6 +61,8 @@ type responsesRequest struct {
 	Tools json.RawMessage `json:"tools"`
 	// ToolChoice 是工具选择策略。
 	ToolChoice json.RawMessage `json:"tool_choice"`
+	// Reasoning 是推理强度配置（{"effort":"low|medium|high"}），映射为 chat 的 reasoning_effort。
+	Reasoning json.RawMessage `json:"reasoning"`
 	// ParallelToolCalls 透传。
 	ParallelToolCalls *bool `json:"parallel_tool_calls"`
 	// Metadata 是附加元数据（原样存回响应）。

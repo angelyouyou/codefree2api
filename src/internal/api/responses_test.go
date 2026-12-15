@@ -802,6 +802,27 @@ func TestResponsesInputItemsAndToolChoice(t *testing.T) {
 	}
 }
 
+// TestResponsesReasoningEffortMapping 覆盖 reasoning.effort → reasoning_effort 的映射。
+func TestResponsesReasoningEffortMapping(t *testing.T) {
+	fc := &fakeChat{body: `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
+	s := newResponsesServer(t, fc, &fakeResponseStore{})
+	body := `{"model":"` + modelsFirstID(t) + `","input":"hi","reasoning":{"effort":"high"}}`
+	if rec := postResponses(t, s, body); rec.Code != http.StatusOK {
+		t.Fatalf("带 reasoning 应返回 200，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+	if got := fc.gotPayload["reasoning_effort"]; got != "high" {
+		t.Fatalf("reasoning_effort 应映射为 high，实际 %v", got)
+	}
+	if _, ok := fc.gotPayload["reasoning"]; ok {
+		t.Fatal("不应把 Responses 的 reasoning 对象原样透传给 chat 上游")
+	}
+
+	invalid := `{"model":"` + modelsFirstID(t) + `","input":"hi","reasoning":"high"}`
+	if rec := postResponses(t, s, invalid); rec.Code != http.StatusBadRequest {
+		t.Fatalf("reasoning 形状错误应返回 400，实际 %d（%s）", rec.Code, rec.Body.String())
+	}
+}
+
 // TestResponsesStreamStoreTextAndUsage 覆盖流式文本响应的 store 留档与 usage 记录。
 func TestResponsesStreamStoreTextAndUsage(t *testing.T) {
 	sse := "data: {\"choices\":[{\"delta\":{\"content\":\"hello \"},\"finish_reason\":\"\"}]}\n\n" +

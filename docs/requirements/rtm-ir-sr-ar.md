@@ -3,8 +3,8 @@
 > **体系定位**：L1 需求层 · 下位 [设计文档](../design/design-and-implementation.md)（§15 TC 定义）· 证据 [生成报告](../reports/) · 读者：评审、开发 · 索引：[docs/README.md](../README.md)
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
-> 文档版本：**v1.51**（2026-12-15）
-> 逐轮变更记录（v1.0 → v1.51）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
+> 文档版本：**v1.52**（2026-12-15）
+> 逐轮变更记录（v1.0 → v1.52）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
 > 用途：开发落地时的需求-实现-测试-任务四向追踪，防止功能遗漏与实现偏差。
 
 ---
@@ -78,7 +78,7 @@
 | SR-005-03 | environment：env 凭据直连，缺参报配置错误 | IR-005 | ✅ 关闭（2026-12-09：`CODEFREE_*` 读取、状态 `environment`、只读不刷新；缺 token 即未授权） |
 | SR-006-01 | 过期前 60s 自动刷新；并发 10 请求仅 1 次刷新 | IR-006 | ✅ 关闭（v1.29.5 复核：`DefaultRefreshMargin = 60s` + `refreshMu` 单飞，`TestSnapshotConcurrent` 断言「并发刷新应合并为 1 次请求」） |
 | SR-006-02 | AR-006-02 | TC-SEC-02 / TC-AUTH-04 / TC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
-| SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | ✅ 关闭（前端 Vitest 47 例；后端端点已补齐并实测；真实 Edge 无头回归 5 项断言通过，见 `scripts/gates/check-console-browser.py`） |
+| SR-007-01 | 七视图齐备、11 个控制台 API 契约一致、SSE/Markdown 手写实现 | IR-007 | ✅ 关闭（前端 Vitest 49 例；后端端点已补齐并实测；真实 Edge 无头回归 5 项断言通过，见 `scripts/gates/check-console-browser.py`） |
 | SR-007-02 | 主题 cookie 持久化；Safari 16+ / Chrome / Edge 兼容 | IR-007 | 前端已就位（cookie + theme-dark 已验证，React/Vite 构建）；Safari/Edge 实机待验 |
 | SR-008-01 | setup.sh：健康检查（200 / 503）→ 鉴权判定 → 模型拉取 → 配置 → 验证 | IR-008 | ✅ 关闭（端点 + origin 改写 + 回环 Host 白名单；`tests/setup` 覆盖鉴权/模型/配置全链） |
 | SR-008-02 | 备份清单机制：写前备份、动作 9 完整恢复安装前状态 | IR-008 | ✅ 关闭（恢复后逐字节一致、absent 文件被删、未涉及文件不动） |
@@ -181,7 +181,7 @@
 | SR-005-03 | AR-005-03 | TC-AUTH-10, TC-AUTH-11 | T-M1-03 | — | ✅ 关闭（真实二进制实测 `auth_status=environment` 路径已由单测覆盖） |
 | SR-006-01 | AR-006-01 | TC-AUTH-07, TC-AUTH-08, TC-AUTH-09 | T-M1-04 | — | ✅ 关闭（单飞刷新 + 错误可读；2026-12-12 实测 `cf_token` 过期后自动续期且两令牌轮换） |
 | SR-006-02 | AR-006-02 | TC-SEC-02 / TC-AUTH-04 / TC-OPS-06 | T-M1-04 | — | ✅ 关闭（原子写 + POSIX `0600`/`0700`；**Windows 侧改为写受保护 DACL（仅当前用户 + SYSTEM + 管理员）**，`icacls` 实测三条非继承 ACE，5 用例含 2 个负向对照，见 §5.5.5） |
-| SR-007-01 | AR-007-01 | TC-UI-01, TC-UI-02, TC-UI-03, TC-UI-07 / TC-DIFF-05 | T-M3-02 | — | ✅ 关闭（前端 Vitest 47 例；后端端点含 `/setup.sh` 均已就位；控制台 JSON 形状已与原版对拍，§18.3；真实 Edge 无头回归通过） |
+| SR-007-01 | AR-007-01 | TC-UI-01, TC-UI-02, TC-UI-03, TC-UI-07 / TC-DIFF-05 | T-M3-02 | — | ✅ 关闭（前端 Vitest 49 例；后端端点含 `/setup.sh` 均已就位；控制台 JSON 形状已与原版对拍，§18.3；真实 Edge 无头回归通过） |
 | SR-007-02 | AR-007-02 | TC-UI-01(Safari/Edge)/TC-UI-08 | T-M3-02 | — | 联调（React/Vite 构建；Edge 侧已由真实浏览器回归验过，Safari 侧需 macOS 真机） |
 | SR-008-01 | AR-008-01 | TC-UI-03, TC-UI-04, TC-UI-05, TC-UI-06 | T-M3-03 | — | ✅ 关闭（§8.3 联调证据） |
 | SR-008-02 | AR-008-02 | TC-SET-01 | T-M3-03 | — | ✅ 关闭（C 组 12 断言） |
@@ -330,7 +330,7 @@
 | A-14 | environment 凭据模式（§5.5） | SR-005-03 | TC-AUTH-10,11 | ✅ 关闭（v1.29.5 复核：`auth.AuthModeEnvironment` + `internal/auth/env.go`） |
 | A-15 | token 单飞刷新（§5.5） | SR-006-01 | TC-AUTH-07~09 | ✅ 关闭（单飞 + `error_description` 优先；**R-16** 过期时间改为与原版同形的 Unix 毫秒） |
 | A-16 | 凭据私有权限+原子+脱敏（§5.5/§4.3） | SR-006-02 | TC-SEC-02 / TC-OPS-06 | ✅ 关闭（原子替换 + 脱敏已实测；私有权限两平台闭合——POSIX `0600`/`0700`、Windows 受保护 DACL 经 `icacls` 断言，含 2 个负向对照，见 §5.5.5；原版格式互操作见 **R-16**） |
-| A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | TC-UI-01~03,07 | ✅ 关闭（前端 Vitest 47 例 + 后端端点全部就位；真实 Edge 无头回归通过） |
+| A-17 | 控制台七视图+11 API（§16.1/16.2） | SR-007-01 | TC-UI-01~03,07 | ✅ 关闭（前端 Vitest 49 例 + 后端端点全部就位；真实 Edge 无头回归通过） |
 | A-18 | 主题 cookie/浏览器兼容（§16.1） | SR-007-02 | TC-UI-08 | 联调（前端就位；Edge 侧已由真实浏览器回归验过，Safari 侧待 macOS 真机） |
 | A-19 | setup.sh 主流程+鉴权判定（§8.2） | SR-008-01 | TC-UI-03~06 | ✅ 关闭（§8.3） |
 | A-20 | 备份清单/恢复（§8.2） | SR-008-02 | TC-SET-01 | ✅ 关闭（逐字节回滚实测） |
@@ -370,6 +370,8 @@
 文档结构层面的版本（v2.x）记在《设计文档》附录 A。
 
 - **v1.51：调试台改为单页协议选择器（2026-12-15）**：用户指出「对话补全」「任务调用」两个 tab 除提示文案外完全相同，询问是否必要。根因是设计稿中的 Responses 专属能力（推理强度、工具定义、保存响应）未落地，页内只剩端点与请求体差异，却仍以两个并列 tab 呈现。改为单页「接口调试」，表单首项「接口协议」切换两种协议；切换时清空上一协议输出与上一轮响应 ID；Responses 下隐藏不参与请求体的温度 / Max Tokens，Chat 下保留；提示行继续显示各自端点。验证：前端 typecheck/lint/i18n **232 键**/Vitest **47 例**/build 通过。**未验**：未补真实桌面截图；协议切换的视觉过渡由组件测试覆盖。
+
+- **v1.52：补齐 Responses 专属的推理强度、工具定义与保存响应（2026-12-15）**：上一轮把两个 tab 合成单页协议选择器时，设计稿中的 Responses 专属能力仍未落地。本轮在「高级参数」补齐：① 推理强度（默认/低/中/高）发送 `reasoning:{effort}`，后端新增 `reasoning` 入参并映射为上游 chat 的 `reasoning_effort`，非法形状返回 400；② 工具定义 JSON，发送前校验必须为数组，非法时内联报错且不发请求，后端转换 function 工具；③ 保存响应开关默认开启并发送 `store`，开启后才能用响应 ID 链式追问。验证：`go test ./internal/api -run TestResponses` 通过（新增 reasoning 映射用例），前端 typecheck/lint/依赖/注释/构建通过，i18n **243 键**对齐，Vitest **49 例**（8 文件）与覆盖率通过（statements 99.08%，branches 94.78%）。**未验**：未补真实桌面截图；工具调用仅验证请求体转换，未验证上游真实执行工具。
 
 - **v1.50：额度不可用提示改为可操作文案（2026-12-15）**：用户指出未正确授权时额度卡片会展示一堆原始后台错误。根因有两层：`handleConsoleQuota` 把 `err.Error()` 直接写进 `message`，前端 `QuotaCard` 又原样渲染 `quota.message`。修法：后端按 `not_configured` / `unauthorized` / `upstream_error` 输出稳定提示，原始错误只进 `Logger.Warn`；前端不再渲染后端报文，按 `reason` 映射中英提示，「未配置」与「未授权」提供「去授权管理」按钮，上游失败提示稍后刷新，同时隐藏不可用时会产生误导的等级/限额标签；`getQuota` 请求本身失败时也落到 `upstream_error`，首次失败给提示、已有快照保留，避免一次网络抖动清空额度。验证：`go test ./internal/api`（含不再透出 `401` / `HTTP 500` / `boom` 的断言）、前端 typecheck/lint/依赖/注释/构建、Vitest **46 例**与覆盖率通过，i18n **230 键**对齐。**未验**：真实未授权桌面界面的视觉截图；本机为已授权状态，失败态由测试夹具覆盖。
 
