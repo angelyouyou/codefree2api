@@ -8,7 +8,7 @@
 > 一并废弃）。
 > 机器可执行的版本是 `scripts/gates/check-layout.py`（接入 `make lint`、`scripts/ci.py` 与 CI `guard` 作业）。
 >
-> 版本：v1.4（2026-12-15，测试目录说明更新：`tests/console` 标记为已废弃，现行前端测试在 `src/web/console-src`）
+> 版本：v1.5（2026-12-15，二轮清理：目录树补齐 `scripts/ci` 与 `scripts/tools`，测试目录说明同步）
 > 设计原则见《设计与实现文档》§1.2 双平台原则
 
 ---
@@ -283,3 +283,4 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | v1.2 | 2026-12-13 | `dist/` 四桶（`stage`/`report`/`out`）；安装脚本归 `deploy/`（P9）；废除 `build/` 命名 |
 | v1.3 | 2026-12-13 | 四桶正名 `staging`/`reports`/`release`；`build/` 改名 `packaging/`；守卫新增"脚本不得自拼 ROOT"（`scripts/layout.py` 是唯一来源）、旧字样补反斜杠写法 |
 | v1.4 | 2026-12-15 | `tests/console` 标记为已废弃（静态资产已移除，脚本不可运行）；测试表改用 `src/web/console-src` 的 Vitest 入口 |
+| v1.5 | 2026-12-15 | 目录树补齐 `scripts/ci`（GitHub Actions 组合步骤）与 `scripts/tools`（一次性诊断），避免脚本索引与真实目录不一致 |

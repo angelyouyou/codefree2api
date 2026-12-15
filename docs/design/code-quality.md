@@ -4,7 +4,7 @@
 
 > 落地日期：2026-12-13
 > 触发：用户要求"圈复杂度不超过 10、NBNC 不超过 50 行，注释完善，清理魔鬼数字/字符/字符串与坏味道"
-> 结论：**首轮扫描 1166 个函数、107 个超限；重构后 0 超限（当前扫描 1920 个函数，业务代码 883 个）**，由 `src/cmd/complexity` + `scripts/gates/check-complexity.py` 常驻把关；重复代码 0.6%（阈值 3%）
+> 结论：**首轮扫描 1166 个函数、107 个超限；重构后 0 超限（2026-12-15 当前扫描 2381 个函数、0 豁免）**，由 `src/cmd/complexity` + `scripts/gates/check-complexity.py` 常驻把关；重复代码 0.60%（124/20680 行，阈值 3%）
 > 关联文档：《代码注释审计》（R1–R4）、《工作区布局》§8（守卫清单）、`scripts/ci.py`
 
 ---
@@ -194,3 +194,4 @@ python3 scripts/ci.py --quick
 | 2026-12-13 | 增加闭包度量（`#lit<行号>`），防止把逻辑塞进 goroutine/`t.Run` 回调绕过门禁；新增 `check-duplication.py`（dupl token 匹配，重复行占比 ≤3%，当前 0.59%） |
 | 2026-12-14 | 新增后端 `check-go-magic.py`（魔鬼数字与裸字符串门禁）与 `check-go-coverage.py`（核心后端语句覆盖率 ≥ 90.0%，当前 2188 个函数 0 超限、覆盖率 90.2%）；前端对齐同一质量标准：ESLint（`complexity ≤ 10`、NBNC ≤ 50、`no-magic-numbers`、禁止 `..` 相对路径导入）、`check-comments.mjs`、`jscpd`（≤ 3%）与 Vitest 单文件语句/分支覆盖率 ≥ 90%（`perFile: true`） |
 | 2026-12-15 | 修正 Go 覆盖率统计口径并补测试：`check-go-coverage.py` 现在按语句数汇总 profile，排除 `internal/bootstrap`（进程装配/信号/生命周期，由 lifecycle 与三平台冒烟覆盖）与 `internal/desktopapp`（GUI 外壳/平台自启，由 `desktop-verify.sh` 与真机验收覆盖）；阈值仍为 90.0%，核心包当前 **91.2%（4889/5362）**，未排除的全量口径也已达到 **90.1%（5599/6216）**。同步补 `cliargs`、`desktopapp` 公共面、bootstrap 启动/监听/关闭/配额适配、API 协议与 SSE 边界、settings/config 失败路径测试，并修复 `rawToText` 对非对象 JSON（数字/布尔）的类型断言 panic |
+| 2026-12-15 | 校准顶部当前值：复杂度门禁实际扫描 **2381 个函数**（0 超限、0 豁免），重复代码 **0.60%**（124/20680 行，7 组）；历史首版数字保留在第 9 节首条 |

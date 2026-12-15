@@ -58,6 +58,7 @@ scripts/
 | `build-matrix.py` | 四平台交叉编译 + 元数据校验 + 本机冒烟 + `docs/reports/build-matrix.md` |
 | `hostbin.py` | 当前平台制品路径（供冒烟步骤定位） |
 | `gen-icons.py` | 从 SVG 生成 `.ico` / `.icns` / `.syso` 所需图标 |
+| `package-windows.py` | Windows 桌面 zip / 安装包（Inno Setup）打包，含 PE 与包内条目的硬校验 |
 
 ## release/ —— 发布
 
@@ -89,7 +90,12 @@ GitHub Actions 的 job 直接调用这些 shell 脚本，保证远端与本机�
 | `guard.sh` | 前置静态守卫（编码 / 追溯 / 布局 / SSOT / 注释 / 复杂度 / 魔鬼数字 / 重复） |
 | `go-verify.sh` | `go test -race`、覆盖率门禁、vet/gofmt、CGO 门控 |
 | `console.sh` | 前端 typecheck / lint / 测试 / 构建 |
-| `package-*.sh` / `release.sh` | 各平台打包与发布归档 |
+| `build-and-probe.sh` | 四平台交叉编译、产物存在检查、迁移导出与黑盒探测 |
+| `desktop-verify.sh` | 桌面端单测、macOS AppKit/CGO 构建与菜单栏自检 |
+| `package-macos.sh` | 打包 `.app` + DMG，并回读 DMG 布局 |
+| `run-migration-import.sh` | 导入跨平台迁移夹具并用本机二进制启动，随后做篡改清单负向对照 |
+| `run-soft-gate.sh` | 统一执行"退出码 3 = 环境不具备、记跳过"的门禁命令 |
+| `release.sh` | 四平台发布归档、合并 Windows 安装包并生成校验和 |
 
 ## tools/ —— 一次性诊断
 
@@ -99,7 +105,7 @@ GitHub Actions 的 job 直接调用这些 shell 脚本，保证远端与本机�
 
 ## 新增脚本的约定
 
-1. **放对目录**：产生交付物 → `build/` 或 `release/`；只读断言 → `gates/`；一次性分析 → `ops/`。
+1. **放对目录**：产生交付物 → `build/` 或 `release/`；只读断言 → `gates/`；可复用统计/探针 → `ops/`；人工一次性诊断 → `tools/`。
 2. **顶层 `import layout`**：公共模块 `layout.py` 在 `scripts/`，子目录脚本必须先
    `sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))`。
 3. **仓库根**：`ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))`

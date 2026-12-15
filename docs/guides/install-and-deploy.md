@@ -5,7 +5,7 @@
 面向"拿到一个压缩包，想把它跑起来并接到自己的 AI 客户端"的人。开发、构建、测试流程见
 [设计与实现文档](../design/design-and-implementation.md)，需求与验收状态见 [RTM](../requirements/rtm-ir-sr-ar.md)。
 
-- 适用版本：`<version>`（`make` 缺省取 `git describe` 结果，打包脚本缺省 `dev`；以产物内 `VERSION.txt` 或 `-version` 输出为准）
+- 适用版本：`<version>`（版本号 SSOT 是仓库根 `VERSION`；`make` 优先取 `git describe --tags --match 'v*'`，无匹配 tag 时回退 `VERSION`，打包脚本直接读 `VERSION`；以产物内 `VERSION.txt` 或 `-version` 输出为准）
 - 网关默认监听：`http://127.0.0.1:7864`（仅本机回环，不对外）
 - 控制台：`http://127.0.0.1:7864/console/`
 
@@ -389,7 +389,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 
 | 项 | Windows | macOS |
 |---|---|---|
-| 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、TC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-13） |
+| 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、TC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-15） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 注册表 Run 优先，逐层降级到计划任务/启动文件夹；三层逻辑已实现（注册表层真机未验） | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
 | 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<version>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`diskutil`（旧系统用 `hdiutil`） |
@@ -432,3 +432,5 @@ python3 scripts/ci.py --with-release          # 一条命令跑完全套并重�
 | 2026-12-13 | 增补 Inno Setup 7.1 安装包与「从旧 PowerShell 安装迁移」；删除已废弃的 `install.ps1` 相关步骤 |
 | 2026-12-13 | 同步到 1.34.x：版本号、校验/重打包示例、数据目录权限收紧（v1.29 起）、目录权威说明指向工作区规划 |
 | 2026-12-13 | 校准事实：版本与归档命名统一为 `<version>`（默认 `dev`）与下划线格式，删除过时字节数；Windows 桌面 zip 的打包校验写明「硬校验必备 4 项 + 打印实际条目数」；自启首选注册表 Run、再降级计划任务/启动文件夹；补 `-api-key` 对 `/healthz`、`/console/*`、`/console/api/*`、`/auth/codefree/*` 免鉴权的完整口径 |
+| 2026-12-15 | 把 TC 覆盖证据的日期从 2026-12-13 更新为最近一次 2026-12-15 报告（104 通过 / 0 失败 / 3 环境跳过），数字本身未变 |
+| 2026-12-15 | 修正版本来源：版本号 SSOT 是根 `VERSION`，`make` 优先 `git describe`、无 tag 回退 `VERSION`，打包脚本直接读 `VERSION`；删除“打包脚本缺省 `dev`”的过期说法 |

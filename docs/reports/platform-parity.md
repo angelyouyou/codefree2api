@@ -1,6 +1,6 @@
 # 双平台一致性对拍（IR-019）
 
-> 由 `scripts/check-platform-parity.py` 生成。输入是各平台各自的 `coverage.py --run --json` 快照与 `probe-platform.py` 黑盒响应，**不解析中文报告文本**，只比机器可读的结果。
+> 由 `scripts/gates/check-platform-parity.py` 生成。输入是各平台各自的 `scripts/ops/coverage.py --run --json` 快照与 `scripts/ops/probe-platform.py` 黑盒响应，**不解析中文报告文本**，只比机器可读的结果。
 
 ## 1. 参与对拍的机器
 
@@ -44,4 +44,3 @@
 - **比较的是契约，不是字节**：状态码、媒体类型、响应体类别、JSON 键集合与 `error.type`/`error.code`/`object`/`type` 取值必须一致；时间戳、`id`、耗时、数据目录路径等易变字段按 §18.4 归一化后不参与比较。
 - **未对拍 ≠ 一致**：一侧因环境缺失（无图形会话、无 Chromium、无 powershell）没跑起来的用例单独计数并写明原因，不给"已通过"的表述。
 - **仅单平台**的检查（`platforms` 声明）不参与对拍：它们物理上只存在于一个平台（例如必须调 powershell 跑 `package.ps1` 的打包断言、必须拿 Windows 原版 exe 的对拍），这与"结果差异"是两回事。
-

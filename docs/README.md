@@ -3,7 +3,7 @@
 > 本文是 `docs/` 的入口与总纲：说明文档怎么分层、每份文档的唯一职责、不同角色按什么顺序读、
 > 以及修改文档时必须遵守的体例。面向使用者请先看根目录 [README](../README.md)。
 >
-> 文档版本：v1.5（2026-12-15，文档清理：校准各文档版本头、CI 步数与覆盖率快照，修正失效链接，标记废弃测试目录）
+> 文档版本：v1.6（2026-12-15，二轮文档清理：补收录深度审计报告，校准代码质量/注释审计的当前值，修正对拍脚本路径）
 
 ## 1. 分层模型
 
@@ -16,10 +16,11 @@
 | L2 设计 | 为什么这样设计、协议与模块怎么划分 | [设计与实现文档](design/design-and-implementation.md)、[ADR](adr/) | 开发 |
 | L3 实现规范 | 代码放哪、写成什么样、门禁怎么判 | [工程目录规划](design/workspace-layout.md)、[代码质量](design/code-quality.md)、[注释审计](design/code-comment-audit.md) | 开发 |
 | L4 使用指南 | 怎么装、怎么接客户端、怎么排障 | [安装部署与使用指南](guides/install-and-deploy.md) | 使用者、运维 |
-| L5 记录与证据 | 最近一次实测是什么结果、历史审计查过什么 | [生成报告](reports/)、[文档审计](design/document-audit.md)、[剩余工作规划](design/remaining-work-plan.md)、各文档附录 | 所有人 |
+| L5 记录与证据 | 最近一次实测是什么结果、历史审计查过什么 | [生成报告](reports/)、[文档审计](design/document-audit.md)、[深度代码审计](design/deep-code-audit-2026-12-15.md)、[剩余工作规划](design/remaining-work-plan.md)、各文档附录 | 所有人 |
 
-约定：**L5 不是规范**。`document-audit.md`、`remaining-work-plan.md` 是带时效的历史快照，
-`reports/` 是脚本生成的最近一次结果——三者都不能当作"当前要求"引用。
+约定：**L5 不是规范**。`document-audit.md`、`deep-code-audit-2026-12-15.md`、
+`remaining-work-plan.md` 是带时效的历史快照，`reports/` 是脚本生成的最近一次结果——
+它们都不能当作"当前要求"引用。
 
 ## 2. 文档清单（唯一职责）
 
@@ -40,6 +41,7 @@
 | [注释审计](design/code-comment-audit.md) | L3 | 文件头/导出符号/测试函数注释的规范与逐批记录 | 注释规则变化、新批次 |
 | [安装部署与使用指南](guides/install-and-deploy.md) | L4 | 交付物清单、安装、授权、接入、自启、升级、排障 | 制品命名或安装流程变化 |
 | [文档审计](design/document-audit.md) | L5 | 历次文档审计的结论与遗留缺口（历史快照） | 仅追加新审计轮次 |
+| [深度代码审计（2026-12-15）](design/deep-code-audit-2026-12-15.md) | L5 | 2026-12-15 深度代码审计的结论、整改提交与保留项（历史快照） | 仅追加后续校正 |
 | [剩余工作规划](design/remaining-work-plan.md) | L5 | 某时点的欠账与优先级（历史快照） | 仅追加新快照 |
 | [生成报告](reports/) | L5 | `ci` / `build-matrix` / `coverage` / `platform-parity` 的机器结果 | 由脚本重生成，禁止手改 |
 
@@ -129,6 +131,7 @@ adr（决策记录）解释 design 的"为什么"，不改设计正文
 | v1.3 | 2026-12-15 | 新增《OpenAPI DTO SSOT 方案与实施计划》条目；明确契约范围为 Console/Auth API |
 | v1.4 | 2026-12-15 | OpenAPI DTO SSOT 阶段 1–4 实施完成；文档更名为“方案与实施记录”，补 CI 契约门禁 |
 | v1.5 | 2026-12-15 | 文档清理：设计文档 v2.7 → v2.18、RTM v1.36 → v1.46、OpenAPI 文档 v1.0 → v1.3 的版本头对齐；CI 口径校准为 44 步 / 35 通过 / 9 跳过，覆盖率快照对齐 86/29/4/7/2；修掉 `file:///` 与 `adr/` 失效链接；`tests/console` 标记为已废弃，现行前端测试指向 `src/web/console-src`；`make ci` 自动刷新 CI 报告 |
+| v1.6 | 2026-12-15 | 二轮清理：补收录《深度代码审计（2026-12-15）》并标注历史快照；校准代码质量当前值（2381 个函数 / 0.60% 重复）与注释审计的口径提示；修正 `platform-parity.md` 对拍脚本旧路径；给剩余工作规划版本头补上 v1.30–v1.33 补记说明 |
 
 ## 附录 B：文档自检命令
 
