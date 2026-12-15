@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"codefree2api/internal/store"
 )
@@ -325,6 +326,28 @@ func testParseCatalogPartialEntries(t *testing.T) {
 	partial, err := ParseCatalog([]byte(`{"data":[{"id":"ok"},{"display_name":"no id"}]}`))
 	if err != nil || len(partial) != 1 || partial[0].ID != "ok" {
 		t.Fatalf("部分坏条目应跳过: %v %v", partial, err)
+	}
+}
+
+// 重启后从库加载目录时，LastSyncedAt 必须取持久化的写入时间，而不是归零。
+func TestLoadRestoresLastSyncedAt(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "gateway.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	syncedAt := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
+	if err := st.SetSupportedModels([]store.ModelSpec{
+		{ID: "m1", JSON: `{"id":"m1"}`, UpdatedAt: syncedAt},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := NewCatalog(nil, st)
+	if got := c.LastSyncedAt(); !got.Equal(syncedAt) {
+		t.Fatalf("重启后 LastSyncedAt = %v，期望 %v", got, syncedAt)
+	}
+	if c.UsingBuiltin() {
+		t.Fatal("从库恢复的目录不应标记为内置")
 	}
 }
 

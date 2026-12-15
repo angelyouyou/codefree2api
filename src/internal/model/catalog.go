@@ -141,8 +141,17 @@ func (c *Catalog) loadStoredModels() {
 		c.warn("读取模型目录失败，使用内置列表", "err", err)
 		return
 	}
+	var lastSynced time.Time
 	for _, rec := range recs {
 		c.loadModelRecord(rec)
+		if rec.UpdatedAt.After(lastSynced) {
+			lastSynced = rec.UpdatedAt
+		}
+	}
+	// 目录写入时间是持久化事实：重启后控制台不能把"从库里恢复的目录"说成从未同步。
+	// 旧库若没有可用时间（UpdatedAt 为零），保持零值，避免编造同步时间。
+	if !lastSynced.IsZero() {
+		c.lastSyncedAt = lastSynced
 	}
 }
 
