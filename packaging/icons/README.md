@@ -7,20 +7,23 @@ python scripts/build/gen-icons.py          # .ico / .icns / 预览图 / go:embed
 cd src && go run ./cmd/winres        # .ico → Windows 资源段（.syso）
 ```
 
-图形统一为**亮蓝渐变 + 白色双箭头（⇄）**：
+图形统一为**圆角方块 + 白色双箭头（⇄）**，按用途分两套绘制：
 
-- 渐变 `#72B2FF → #2868F6`，顶部一条白色柔光带、底部压暗，做出"上亮下暗"的球面感；
+- **应用图标**用亮蓝渐变 `#72B2FF → #2868F6`，顶部一条白色柔光带、底部压暗，做出
+  "上亮下暗"的球面感；
+- **Windows 托盘**用更深的品牌蓝 `#2563EB → #173FB4`，箭头杆加粗到 3px（16px 档）、
+  箭尖 5px 高，左右只留约 12% 蓝边；16px 下仍能看出完整的双向箭头，不会糊成两条横线；
 - 符号是**一进一出两个反向箭头**——CodeFree 的请求进来、OpenAI 兼容的响应出去，
   表达"转换/中转"，而不是单纯"转发"；
-- 两条箭头共用同一对端点（`0.195w` / `0.805w`），左右严格对齐；
-- 16/32px 单独放大杆宽与箭尖，避免缩小后糊成两条横线；
+- 应用图标的两条箭头共用同一对端点（`0.195w` / `0.805w`），左右严格对齐；
+- 应用图标在 16/32px 单独放大杆宽与箭尖，避免缩小后糊成两条横线；
 - 应用图标**自带超椭圆圆角**（四角透明，n=5 逼近 Apple 连续曲率）：实测 macOS 26 不会替
   第三方 `icns` 自动裁圆角——Finder 预览里就是一张直角方图，所以由脚本裁好；Dock/Launchpad
   套上同形状底板时不会多出一层。
 
 | 文件 | 用途 | 状态 |
 | --- | --- | --- |
-| `tray.ico` | Windows 托盘图标（16/24/32/48 多尺寸） | 已生成，**已嵌入二进制并实测非默认句柄** |
+| `tray.ico` | Windows 托盘图标（16/24/32/48 多尺寸，深蓝加粗版） | 已生成，**已嵌入二进制并实测非默认句柄** |
 | `app.ico` | Windows **exe 文件图标**（16~256，含大图标视图用的 256） | 已生成，**已进 `.rsrc` 段并逐字节核对**（见下） |
 | `preview-128.png` | 预览图，方便人眼检查 + 供文档引用 | 已生成 |
 | `IconTemplate.png` / `IconTemplate@2x.png` | macOS 菜单栏模板图（纯黑 + alpha） | 已生成且与主图标同形；**当前实现仍走 SF Symbol + `setTemplate:YES`**，这两张是「要换自定义造型」时的备用件 |
@@ -78,8 +81,9 @@ RVA 要等链接才知道，所以那一格必须留 `ADDR32NB` 重定位（amd6
   `CFBundleIconFile=AppIcon`；DMG 里再复制成 `.VolumeIcon.icns` 并用 `SetFile -a C` 设卷图标位。
 - 结构由门禁 `scripts/gates/check-macos-bundle.py` 保证（8 个 icns 区块、四角不透明、
   满画布无自绘圆角）；**Finder/Dock 里的观感只能人眼看**。
-- 菜单栏图标走 SF Symbol（`arrow.left.arrow.right.circle`），与图标里的双箭头同一语义，
-  但它是矢量、随系统字号缩放，不读 `IconTemplate.png`。
+- 菜单栏图标走 SF Symbol（`arrow.left.arrow.right.square.fill`），与图标里的双箭头同一语义；
+  用 `NSImageSymbolConfiguration` 把字号定在 18pt，否则状态栏会把实心方块画得比邻居小一圈。
+  它是矢量、随系统字号缩放，不读 `IconTemplate.png`。
 
 ## 网页图标
 

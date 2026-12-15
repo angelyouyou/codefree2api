@@ -93,9 +93,21 @@ void *cf_macos_status_item_create(const char *tooltip, const char *fallback_titl
 		if (button != nil) {
 			int icon_set = 0;
 			if (@available(macOS 11.0, *)) {
-				NSImage *image = [NSImage imageWithSystemSymbolName:@"arrow.left.arrow.right.circle"
+				// 实心方框比细线圆环更有“托盘图标”的分量：16px 下轮廓仍然完整，
+				// 白色双箭头作为负形也看得清；与品牌方图标的圆角方块同形。
+				NSImage *image = [NSImage imageWithSystemSymbolName:@"arrow.left.arrow.right.square.fill"
 				                           accessibilityDescription:@"CodeFree 2API"];
 				if (image != nil) {
+					// 符号默认按 16pt 画，实心方块在 24pt 高的菜单栏里比邻居小一圈。
+					// 这里把字号烘进 symbol configuration 再交给状态栏；只改 image.size
+					// 会被 NSStatusBarButton 按原始 symbol 尺寸重新排版，实测无效。
+					NSImageSymbolConfiguration *config =
+					    [NSImageSymbolConfiguration configurationWithPointSize:18
+					                                                    weight:NSFontWeightRegular];
+					NSImage *configured = [image imageWithSymbolConfiguration:config];
+					if (configured != nil) {
+						image = configured;
+					}
 					// 模板图交给系统按深浅色反相，这就是 TC-MAC-03 的实现方式：
 					// 不要自绘两套颜色（已知坑 4）。
 					[image setTemplate:YES];

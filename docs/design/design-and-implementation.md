@@ -1632,12 +1632,16 @@ RegisterClassExW + CreateWindowExW（0 尺寸、从不显示的宿主窗口）
 **v1.21 补「打开日志」与原版托盘对齐**：原版菜单是 `状态行 / 打开控制台 / 打开日志 / 退出`，我们此前只有"打开数据目录"（还要用户自己在资源管理器里找日志文件）。现在这一项**直接打开日志文件本身**（`ShellExecuteW("open", cfg.LogFile)`），因为用户点它的目的是"看日志内容"，不是"找文件在哪"；未配置日志文件（只输出到终端）时该项**置灰**而非隐藏——点了弹"文件不存在"的系统错误框比看得见点不动更糟。菜单从 7 项变 8 项，`menu_test.go` 锁顺序与置灰、`desktop_selftest` 的 HMENU 读回自动跟着变（它按模型逐项比对，不写死项数）、`TestDispatchOpenActions_SendExactTargets` 逐字断言送出的三个目标。
 
 **图标不是外部文件**：`scripts/build/gen-icons.py` 画出 `tray.ico`（16/24/32/48），
+托盘版在相同双箭头几何上加深品牌蓝、加粗杆和箭尖，16px 下仍保留完整轮廓；
 `src/internal/desktop/icons.go` 用 `//go:embed` 把字节打进二进制，
 `desktop_windows.go` 的 `iconHandle()` 落到 `<数据目录>/tray.ico` 后用
 `LoadImageW(..., IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE)` 换成 `HICON`，
 失败才退回 `IDI_APPLICATION`。选 `LR_LOADFROMFILE` 而不是"从内存造 HICON"，是因为后者要
 `CreateIconFromResourceEx` 再自己解析位图与掩码；写一个文件简单且可验证（`-desktop-selftest`
 能看出拿到的是自带图标还是系统默认图标）。发布包仍是单 exe，图标不会丢。
+macOS 菜单栏用 `arrow.left.arrow.right.square.fill` 实心方框模板图，并通过
+`NSImageSymbolConfiguration` 定到 18pt；16pt 的默认符号在 24pt 高的菜单栏里会明显小于相邻
+系统图标（实测白块仅 23px，邻居 32px）。
 
 **`-desktop-selftest`**（`desktop_selftest_windows.go`）：不弹界面、不起服务，跑完即退。
 它把过去"只能人盯屏幕"的部分变成 9 条可判定检查（详见 §9.5），退出码
