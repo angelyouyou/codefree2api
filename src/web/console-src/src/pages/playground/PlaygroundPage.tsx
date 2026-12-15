@@ -202,6 +202,7 @@ export function PlaygroundPage() {
   const supportsImage = supportsModelImage(models.find((m) => m.id === model));
   const runner = usePlaygroundRunner(mode, model, stream, temperature, maxTokens, systemPrompt, prompt, prevRespId, supportsImage ? imageUrl : '');
   const switchMode = (next: PlaygroundMode) => {
+    runner.abort();
     setMode(next);
     setPrevRespId('');
     runner.clearOutput();
