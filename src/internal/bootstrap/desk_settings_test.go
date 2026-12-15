@@ -133,3 +133,20 @@ func TestDesktopSettingsForOnlyDesktop(t *testing.T) {
 		t.Fatalf("非桌面构建应返回 nil，实际 %T", got)
 	}
 }
+
+// 设置读写口必须真的落到 dataDir/settings.json，而不是只返回一个接口。
+func TestDesktopSettingsStoreRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	store := desktopSettingsStore{dataDir: dir}
+	want := settings.Settings{PortMode: settings.PortModeFixed, Port: 18081}
+	if err := store.SavePortSettings(want); err != nil {
+		t.Fatalf("保存设置失败：%v", err)
+	}
+	got, err := store.LoadPortSettings()
+	if err != nil {
+		t.Fatalf("读取设置失败：%v", err)
+	}
+	if got.PortMode != want.PortMode || got.Port != want.Port {
+		t.Fatalf("设置往返 = %+v，期望 %+v", got, want)
+	}
+}

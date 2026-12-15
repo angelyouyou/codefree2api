@@ -519,9 +519,9 @@ func rawToText(raw json.RawMessage) (string, error) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return "", errors.New("output 不是合法 JSON")
 	}
-	if text, ok := v.(map[string]any)["content"]; ok {
-		if s, ok := text.(string); ok {
-			return s, nil
+	if object, ok := v.(map[string]any); ok {
+		if text, ok := object["content"].(string); ok {
+			return text, nil
 		}
 	}
 	encoded, err := json.Marshal(v)

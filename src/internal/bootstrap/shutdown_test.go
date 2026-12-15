@@ -1,0 +1,113 @@
+// shutdown_test.go 覆盖 awaitAndShutdown 的三条退出原因与桌面分支的收尾。
+//
+// 完整生命周期用例走真实 HTTP 服务，成本高且只覆盖"正常停止"；这里用最小
+// application 直接喂 serveErr/ctx/quit，守住异常退出码与后台 goroutine 的等待顺序。
+
+package bootstrap
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"testing"
+	"time"
+
+	"codefree2api/internal/desktopapp"
+	"codefree2api/internal/logging"
+)
+
+// shutdownApp 构造只含收尾所需字段的 application。
+func shutdownApp(t *testing.T) (*application, *bytes.Buffer) {
+	t.Helper()
+	lg, err := logging.New(logging.Options{Writer: io.Discard})
+	if err != nil {
+		t.Fatalf("构造日志器失败：%v", err)
+	}
+	cleanupDone := make(chan struct{})
+	catalogDone := make(chan struct{})
+	close(cleanupDone)
+	close(catalogDone)
+	out := &bytes.Buffer{}
+	return &application{
+		lg:          lg,
+		stdout:      out,
+		stderr:      io.Discard,
+		ctx:         context.Background(),
+		serveErr:    make(chan error, 1),
+		cleanupDone: cleanupDone,
+		catalogDone: catalogDone,
+	}, out
+}
+
+// 服务自身报错时直接返回运行期错误，不进入 Shutdown 分支。
+func TestAwaitAndShutdownServeError(t *testing.T) {
+	app, out := shutdownApp(t)
+	app.serveErr <- errors.New("accept failed")
+	if code := app.awaitAndShutdown(); code != exitRuntime {
+		t.Fatalf("退出码 = %d，期望 %d", code, exitRuntime)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("异常退出不应打印正常关闭文案：%q", out.String())
+	}
+}
+
+// 收到信号后：打印关闭提示、等在途请求收尾、返回 0。
+func TestAwaitAndShutdownContextCanceled(t *testing.T) {
+	app, out := shutdownApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	app.ctx = ctx
+	cancel()
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		app.serveErr <- nil
+	}()
+	if code := app.awaitAndShutdown(); code != exitOK {
+		t.Fatalf("退出码 = %d，期望 %d", code, exitOK)
+	}
+	if !bytes.Contains(out.Bytes(), []byte("收到退出信号")) {
+		t.Fatalf("缺少退出原因文案：%q", out.String())
+	}
+}
+
+// 桌面菜单退出要额外调用 stop()，并返回 0。
+func TestAwaitAndShutdownDesktopQuit(t *testing.T) {
+	app, out := shutdownApp(t)
+	quit := make(chan struct{})
+	close(quit)
+	app.quit = quit
+	stopped := false
+	app.stop = func() { stopped = true }
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		app.serveErr <- nil
+	}()
+	if code := app.awaitAndShutdown(); code != exitOK {
+		t.Fatalf("退出码 = %d，期望 %d", code, exitOK)
+	}
+	if !stopped {
+		t.Fatal("桌面退出应调用 stop() 取消后台任务")
+	}
+	if !bytes.Contains(out.Bytes(), []byte("从桌面菜单退出")) {
+		t.Fatalf("缺少桌面退出文案：%q", out.String())
+	}
+}
+
+// 无 GUI 构建里 runDesktopOrAwait 直接走服务收尾。
+func TestRunDesktopOrAwaitWithoutGUI(t *testing.T) {
+	app, out := shutdownApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	app.ctx = ctx
+	cancel()
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		app.serveErr <- nil
+	}()
+	desk := desktopapp.New(desktopapp.Config{})
+	if code := runDesktopOrAwait(desk, app, func() {}, "http://127.0.0.1:7864/console/"); code != exitOK {
+		t.Fatalf("退出码 = %d，期望 %d", code, exitOK)
+	}
+	if out.Len() == 0 {
+		t.Fatal("应走一次 awaitAndShutdown")
+	}
+}
