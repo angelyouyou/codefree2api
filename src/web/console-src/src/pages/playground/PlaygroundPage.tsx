@@ -216,7 +216,7 @@ export function PlaygroundPage() {
       <Col {...COL_FORM}>
         <Card
           style={{ height: '100%' }}
-          title={t('playground.pageTitle')}
+          title={t('playground.requestTitle')}
         >
           <Form layout="vertical">
             <ProtocolField mode={mode} onChange={switchMode} />
