@@ -19,6 +19,7 @@ import {
   PROMPT_ROWS_INPUT,
   PROMPT_ROWS_SYSTEM,
   SPACING_LG,
+  SPACING_SM,
   SPACING_XL,
   TEMPERATURE_STEP,
 } from '@/constants';
@@ -45,6 +46,21 @@ function extractDeltaText(payload: unknown, mode: PlaygroundMode): string {
   const obj = payload as Record<string, unknown>;
   if (mode === 'chat') return extractChatText(obj);
   return String(obj.delta ?? obj.output_text ?? '');
+}
+
+/** 协议选择：同一套输入区在 Chat Completions / Responses 两套协议间切换。 */
+function ProtocolField({ mode, onChange }: { mode: PlaygroundMode; onChange: (next: PlaygroundMode) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Form.Item label={t('playground.protocol')}>
+      <Space orientation="vertical" size={SPACING_SM} style={{ width: '100%' }}>
+        <Segmented block value={mode} onChange={(v) => onChange(v as PlaygroundMode)} options={[{ label: t('playground.chatMode'), value: 'chat' }, { label: t('playground.responsesMode'), value: 'responses' }]} />
+        <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>
+          {t(mode === 'chat' ? 'playground.chatHint' : 'playground.responsesHint')}
+        </Typography.Text>
+      </Space>
+    </Form.Item>
+  );
 }
 
 /** 根据当前模式、参数与可选图片附件组装 API 请求体。 */
@@ -100,14 +116,17 @@ function AdvancedFields(props: {
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
       <Space><Typography.Text strong>{t('playground.stream')}</Typography.Text><Switch checked={props.stream} onChange={props.onStream} /></Space>
-      <Space wrap>
-        <Form.Item label={t('playground.temperature')} style={{ marginBottom: 0 }}>
-          <InputNumber min={0} max={MAX_TEMPERATURE} step={TEMPERATURE_STEP} value={props.temperature} onChange={(v) => props.onTemperature(v ?? DEFAULT_TEMPERATURE)} />
-        </Form.Item>
-        <Form.Item label={t('playground.maxTokens')} style={{ marginBottom: 0 }}>
-          <InputNumber min={MIN_MAX_TOKENS} max={MAX_TOKENS_CAP} step={MAX_TOKENS_STEP} value={props.maxTokens} onChange={(v) => props.onMaxTokens(v ?? DEFAULT_MAX_TOKENS)} />
-        </Form.Item>
-      </Space>
+      {/* Responses 协议不接收 temperature / max_tokens，避免展示无效控件。 */}
+      {props.mode === 'chat' && (
+        <Space wrap>
+          <Form.Item label={t('playground.temperature')} style={{ marginBottom: 0 }}>
+            <InputNumber min={0} max={MAX_TEMPERATURE} step={TEMPERATURE_STEP} value={props.temperature} onChange={(v) => props.onTemperature(v ?? DEFAULT_TEMPERATURE)} />
+          </Form.Item>
+          <Form.Item label={t('playground.maxTokens')} style={{ marginBottom: 0 }}>
+            <InputNumber min={MIN_MAX_TOKENS} max={MAX_TOKENS_CAP} step={MAX_TOKENS_STEP} value={props.maxTokens} onChange={(v) => props.onMaxTokens(v ?? DEFAULT_MAX_TOKENS)} />
+          </Form.Item>
+        </Space>
+      )}
       {props.mode === 'responses' && (
         <Form.Item label={t('playground.previousResponseId')} style={{ marginBottom: 0 }}>
           <Input value={props.prevRespId} onChange={(e) => props.onPrevRespId(e.target.value)} />
@@ -182,6 +201,11 @@ export function PlaygroundPage() {
   const [imageUrl, setImageUrl] = useState('');
   const supportsImage = supportsModelImage(models.find((m) => m.id === model));
   const runner = usePlaygroundRunner(mode, model, stream, temperature, maxTokens, systemPrompt, prompt, prevRespId, supportsImage ? imageUrl : '');
+  const switchMode = (next: PlaygroundMode) => {
+    setMode(next);
+    setPrevRespId('');
+    runner.clearOutput();
+  };
 
   useEffect(() => {
     consoleApi.getModels().then((res) => { const l = res.data ?? []; setModels(l); if (l.length && !model) setModel(l[0].id); }).catch(() => {});
@@ -192,16 +216,10 @@ export function PlaygroundPage() {
       <Col {...COL_FORM}>
         <Card
           style={{ height: '100%' }}
-          title={
-            <div>
-              <Segmented value={mode} onChange={(v) => setMode(v as PlaygroundMode)} options={[{ label: t('playground.chatMode'), value: 'chat' }, { label: t('playground.responsesMode'), value: 'responses' }]} />
-              <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: FONT_SIZE_SM, fontWeight: 400 }}>
-                {t(mode === 'chat' ? 'playground.chatHint' : 'playground.responsesHint')}
-              </Typography.Text>
-            </div>
-          }
+          title={t('playground.pageTitle')}
         >
           <Form layout="vertical">
+            <ProtocolField mode={mode} onChange={switchMode} />
             <Form.Item label={t('playground.model')}><Select showSearch optionFilterProp="value" value={model || undefined} onChange={setModel} options={models.map((m) => ({ value: m.id, label: <ModelBadge modelId={m.id} /> }))} /></Form.Item>
             <Form.Item label={t('playground.systemPrompt')}><Input.TextArea rows={PROMPT_ROWS_SYSTEM} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} placeholder={t('playground.systemPlaceholder')} /></Form.Item>
             <Form.Item label={t('playground.prompt')}><Input.TextArea rows={PROMPT_ROWS_INPUT} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('playground.promptPlaceholder')} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void runner.handleSend(); } }} /></Form.Item>

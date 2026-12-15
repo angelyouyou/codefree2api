@@ -136,6 +136,8 @@
     "statusInProgress": "进行中"
   },
   "playground": {
+    "pageTitle": "接口调试",
+    "protocol": "接口协议",
     "chatMode": "对话补全",
     "chatHint": "调用 /v1/chat/completions · 支持系统提示词与流式输出",
     "responsesMode": "任务调用",

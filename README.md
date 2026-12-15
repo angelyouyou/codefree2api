@@ -600,7 +600,7 @@ src/
 
 | 目录 | 职责 |
 | --- | --- |
-| `src/web/console-src/` | 控制台 React 前端与 Vitest 测试（`npm test`；当前 46 例） |
+| `src/web/console-src/` | 控制台 React 前端与 Vitest 测试（`npm test`；当前 47 例） |
 | `tests/console/` | 已废弃的 jsdom 冒烟脚本（对应 v2.2 原生四文件）；现行测试见上一行 |
 | `tests/diff/` | 与原版逐字段比对（compare / probe / run + expected.json） |
 | `tests/setup/` | 安装器功能测试 + sh/ps1 两份脚本逐项比对 |

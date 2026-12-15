@@ -136,6 +136,8 @@
     "statusInProgress": "In Progress"
   },
   "playground": {
+    "pageTitle": "API Playground",
+    "protocol": "Protocol",
     "chatMode": "Chat Completions",
     "chatHint": "Calls /v1/chat/completions · supports system prompts and streaming",
     "responsesMode": "Responses API",

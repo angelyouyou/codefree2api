@@ -47,7 +47,27 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     fireEvent.click(screen.getByText('发送'));
     await waitFor(() => expect(screen.getByText('Chat reply')).toBeInTheDocument());
 
+    // 重复点击当前协议不应清空输出。
+    fireEvent.click(screen.getByText('对话补全'));
+    expect(screen.getByText('Chat reply')).toBeInTheDocument();
+
+    // 无系统提示词的对话请求不应拼出 system 消息。
+    fireEvent.change(screen.getByPlaceholderText(/可选：设定角色或回复要求/), { target: { value: '' } });
+    fireEvent.change(screen.getByPlaceholderText(/输入消息内容/), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByText('发送'));
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/console/api/chat/completions', expect.objectContaining({ body: expect.not.stringContaining('"role":"system"') })));
+
+    // 空输入时快捷发送应被忽略，不产生新请求。
+    fireEvent.change(screen.getByPlaceholderText(/输入消息内容/), { target: { value: '' } });
+    const callsBeforeEmptySend = fetchMock.mock.calls.length;
+    fireEvent.keyDown(screen.getByPlaceholderText(/输入消息内容/), { key: 'Enter', ctrlKey: true });
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeEmptySend);
+    fireEvent.click(screen.getByText('填充示例'));
+
     fireEvent.click(screen.getByText('任务调用'));
+    // 切换协议应清空上一协议的输出，并隐藏 Responses 不支持的采样参数。
+    expect(screen.queryByText('Chat reply')).not.toBeInTheDocument();
+    expect(screen.queryByText('随机性 (Temperature)')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('发送'));
     await waitFor(() => expect(screen.getByText('Resp reply')).toBeInTheDocument());
 
@@ -352,5 +372,13 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     wrap(<PlaygroundPage />);
     await waitFor(() => expect(screen.getByText('当前模型不支持图片输入')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /上传图片/ })).toBeDisabled();
+  });
+
+  it('PlaygroundPage treats image capability arrays as multimodal', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      data: [{ id: 'Vision-Array', capabilities: ['image', 'reasoning'] }],
+    }), { status: 200 })));
+    wrap(<PlaygroundPage />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /上传图片/ })).toBeEnabled());
   });
 });

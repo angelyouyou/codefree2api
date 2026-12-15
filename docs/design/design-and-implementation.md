@@ -3115,9 +3115,9 @@ async function readSSE(response, onEvent) {
 
 ### 16.5 试聊视图规格
 
-侧边栏把两个试聊视图收在一个「调试台」入口下，页内 tab 切换「对话补全」（`#chat`）与「任务调用」（`#responses`），两个 hash 仍可直达；每个面板顶部一句话说明适用场景。
+侧边栏只有一个「调试台」入口（`#playground`）。页内不拆成两个并列 tab，而是在表单首项用「接口协议」选择器切换「对话补全」与「任务调用」；两种协议复用同一套输入区，切换协议会清空上一协议输出与上一轮响应 ID，提示行显示各自实际调用的控制台端点。
 
-**对话补全**（`#chat`）：模型下拉（来自 /v1/models）、系统提示、用户消息、温度、最大输出长度、可选图片、流式输出开关；输出面板四 Tab——正文 / 思考过程 / 工具调用 / 用量。流式聚合规则（后端测试样本应覆盖）：
+**对话补全**：模型下拉（来自 /v1/models）、系统提示、用户消息、温度、最大输出长度、可选图片、流式输出开关；请求发往 `/console/api/chat/completions`。输出面板三 Tab——正文 / 原始事件 / 错误信息。流式聚合规则（后端测试样本应覆盖）：
 
 ```
 delta.content           → 追加正文
@@ -3126,7 +3126,7 @@ delta.tool_calls[]      → 按 index 合并 {id, function{name, arguments 拼�
 chunk.usage             → 最后一个覆盖显示
 ```
 
-**任务调用**（`#responses`）：模型、输入内容、指令、上一条响应 ID、推理强度（低/中/高）、可选图片（带图时 input 转为 `[{role:"user",content:[input_text, input_image{detail:"high"}]}]`，无图保持字符串）、工具定义 JSON、保存响应/流式输出开关。事件处理：`response.created`（取 id）→ `response.output_text.delta`（追加）→ `response.completed`（取 final/usage/function_calls）；事件流以 `事件名 #sequence_number` 尾迹显示（尾部 5000 字截断）。
+**任务调用**：模型、输入内容、指令、上一条响应 ID、可选图片（带图时 input 转为 `[{role:"user",content:[input_text, input_image]}]`，无图保持字符串）、流式输出开关；请求发往 `/console/api/responses`。该协议不接收 `temperature` / `max_tokens`，界面隐藏这两个控件，避免展示无效参数。设计稿中的推理强度、工具定义 JSON、保存响应尚未落地，当前只保留协议差异所需字段。事件处理：`response.created`（取 id）→ `response.output_text.delta`（追加）→ `response.completed`（取 final/usage）；事件流以原始事件尾迹显示（尾部 5000 字截断）。
 
 ### 16.6 内置 Markdown 渲染器（安全要点）
 
