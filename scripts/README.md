@@ -26,7 +26,7 @@ scripts/
 | `check-duplication.py` | Go 源码重复片段 |
 | `check-gofmt.py` | gofmt -l 为空 |
 | `check-shell-portability.py` | bash 5 + GNU 写法在 macOS bash 3.2 上也能跑 |
-| `check-package-boundary.py` | internal 包之间不得循环依赖/越界 import |
+| `check-package-boundary.py` | internal 包不得循环依赖/越界 import；`api`/`model` 不得直接依赖 `store`，`api` 不得依赖 `desktop` |
 | `check-migration.py` | 换二进制后旧 `data/` 仍可读（用真制品跑导入导出） |
 | `check-encoding.ps1` | 上面 shell 版的 PowerShell 等价物（Windows runner 用） |
 | `check-console-browser.py` | 控制台首屏真浏览器冒烟（无 Chromium 时退 3 跳过） |

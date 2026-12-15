@@ -2,8 +2,8 @@
 
 > 审计日期：2026-12-15
 > 初始基线：`ae2cff7` 加当时未提交的工作树改动
-> 整改提交：`6de8adc`、`811d2c0`、`e2441b8`
-> 报告状态：审计完成；必须修 3/4 关闭，1 项部分关闭；建议重构 1/5 关闭，3 项部分完成，1 项保留
+> 整改提交：`6de8adc`、`811d2c0`、`e2441b8`、`b6e1014`
+> 报告状态：审计完成；必须修 4/4 关闭；建议重构 4/5 关闭，1 项保留
 
 ## 一、结论
 
@@ -16,7 +16,8 @@
 3. `cmd/server` 过厚，CLI、装配、生命周期、桌面壳、防火墙混在一起；
 4. 若干具体缺陷：SSE 头重复、历史页搜索被空查询覆盖、模型目录同步时间重启丢失。
 
-本轮已把第 1、3、4 项和大部分第 2 项修掉；`api → store` 的类型级耦合仍是明确的残余项，不能声称整改全部收口。
+本轮已把四项全部修掉。必须修项没有部分关闭；建议重构中只剩 `api.Options` 作为
+有明确理由的保留项，不再把它算作整改遗漏。
 
 ## 二、必须修
 
@@ -36,7 +37,7 @@
 
 `go test ./internal/api` 与前端 `npm run typecheck` 均通过；生成客户端类型已进入页面和 `consoleApi`。
 
-### M2 `internal/api` 越层依赖 `desktop` / `store`（部分关闭）
+### M2 `internal/api` 越层依赖 `desktop` / `store`（已关闭）
 
 **原问题**
 
@@ -48,19 +49,20 @@
 
 - 抽出中性包 `src/internal/settings`，`api` 不再 import `internal/desktop`；
 - `bootstrap` 负责把桌面设置适配为 `settings.Settings`；
-- `check-package-boundary.py` 增加组合层例外，同时继续强制业务核心包与 `platform` 解耦。
+- 新增中性记录包 `src/internal/contract/records.go`，定义 `StoredResponse`、`RequestRecord`、
+  `ModelUsage`、`ModelSpec`、`Alias` 与 `ErrInvalidCursor`；
+- `store` 用类型别名保留公开名字，`*store.Store` 的方法集不变，仍直接满足 API 端口；
+- `api` 的 `ResponseStore`、`ConsoleData`、`RequestRecorder` 全部改用 `contract` 类型
+  （`src/internal/api/responses.go:29-39`、`console_api.go:51-63`、`record.go:23-27`）；
+- `check-package-boundary.py` 新增直接依赖禁令：`api` 不得 import `desktop`/`store`，
+  `model` 不得 import `store`（`scripts/gates/check-package-boundary.py:39-44`）。
 
-**仍存在的残余**
+**验证**
 
-`api` 仍直接使用 `store` 类型：
+`grep` 确认 `src/internal/api` 与 `src/internal/model` 生产代码均无 `internal/store`；
+包边界门禁 16 个核心包全部通过。
 
-- `src/internal/api/console_api.go:17`
-- `src/internal/api/responses.go:26`
-- `src/internal/api/record.go:15`
-
-这与原报告建议的“API DTO 不复用 store 记录类型”仍有差距。当前没有包循环，测试也通过，但 HTTP 层还不能完全脱离存储实现做替换。
-
-**结论**：`api → desktop` 已关闭；`api → store` 类型耦合保留，作为下一轮重构项。
+**结论**：`api → desktop` 与 `api → store` 均已关闭。HTTP 层现在只依赖中性记录与端口接口。
 
 ### M3 SSE 写出重复、协议头不一致（已关闭）
 
@@ -86,14 +88,14 @@ chat、Anthropic、Responses 三套 SSE 各写一份响应头，`Connection`、`
 
 历史页改为客户端过滤已加载行：
 
-- `src/web/console-src/src/pages/history/HistoryPage.tsx:115`
-- 过滤逻辑在 `HistoryPage.tsx:122-127`
+- `src/web/console-src/src/pages/history/HistoryPage.tsx:116`
+- 过滤逻辑在 `HistoryPage.tsx:118-124`
 
 搜索不再发请求，也不会被空查询覆盖；轮询仍按原间隔刷新。
 
 **验证**
 
-前端 `vitest` 39 例通过，历史页删除、搜索、轮询路径均有覆盖。
+前端 `vitest` 41 例通过，历史页删除、搜索、轮询路径均有覆盖。
 
 ## 三、建议重构
 
@@ -108,49 +110,52 @@ chat、Anthropic、Responses 三套 SSE 各写一份响应头，`Connection`、`
 
 `cmd/server` 现在只剩 `main.go` 与 Windows 资源段。覆盖率注册表和 CI 门禁路径已同步。
 
-### R2 平台/自启归位（部分完成）
+### R2 平台/自启归位（已关闭）
 
 已完成：
 
-- 自启逻辑集中到 `src/internal/autostart/launchd.go`，可在非 darwin 平台单测；
+- 防火墙命令从 `internal/desktop` 迁入 `internal/platform/firewall.go`，`bootstrap` 只负责打印；
+- 自启配置集中到 `src/internal/autostart/config.go`，`launchd.go` 不再 import `internal/desktop`；
 - `desktopapp` 只保留平台适配层；
+- `internal/desktop` 现在只保留菜单模型与图标资产，不再承担防火墙或自启配置；
 - 桌面设置类型移入 `internal/settings`。
 
-仍保留：
+自启测试随实现迁到 `src/internal/autostart/config_test.go`，覆盖率注册表中的
+`TC-MAC-05`、`TC-WIN-03`、`TC-OPS-08` 已同步。
 
-- `src/internal/desktop/` 仍有菜单、图标、防火墙实现；
-- `desktopapp` 与 `internal/desktop` 的职责还需再收一次，尤其是 firewall 仍偏“桌面”而不是“平台命令生成”。
-
-### R3 `internal/model → internal/store` 类型耦合与同步时间（部分完成）
+### R3 `internal/model → internal/store` 类型耦合与同步时间（已关闭）
 
 已完成：
 
 - `src/internal/model/catalog.go:137` 的 `loadStoredModels` 从持久化记录的 `UpdatedAt` 恢复 `lastSyncedAt`；
 - 旧库没有可用时间时保持零值，不编造同步时间；
-- 新增真实 SQLite 往返测试。
+- 新增真实 SQLite 往返测试；
+- `model.Persistence` 改用 `contract.ModelSpec` / `contract.Alias`（`catalog.go:94-104`），
+  领域层不再 import `store`。
 
-仍保留：
+**边界说明**：`contract` 不是 HTTP DTO，而是跨层持久化记录。协议响应结构仍由
+`api` 自己定义，二者没有合并。
 
-- `model.Persistence` 仍直接使用 `store.ModelSpec` / `store.Alias`（`catalog.go:101-105`）；
-- 领域模型与存储 DTO 尚未分离。
-
-### R4 前端契约层与数据层（部分完成）
+### R4 前端契约层与数据层（已关闭）
 
 已完成：
 
 - 删除手写 `types/api.ts`，页面改用 generated 类型；
 - `consoleApi` 内部改为调用 generated client，不再维护第二套手写请求；
-- 历史页搜索改为客户端过滤。
+- 历史页搜索改为客户端过滤；
+- 新增统一 `src/web/console-src/src/hooks/usePolling.ts`，轮询收敛到 App、Auth、History、Overview 四处；
+- 页面隐藏时暂停，恢复可见时立即补一次；授权轮询用 `enabled` 按需启停；
+- `ToolsPage` 初始化模型的 effect 去掉 `[model]` 依赖，避免保存模型选择后重复拉取目录；
+- 新增 `src/web/console-src/src/test/usePolling.test.tsx` 覆盖立即执行、间隔、卸载清理与可见性恢复。
 
-仍保留：
-
-- 轮询仍分散在 `App.tsx`、`AuthPage.tsx`、`HistoryPage.tsx`、`OverviewPage.tsx`，没有统一 `usePolling`；
-- `constants/index.ts` 仍是跨域常量集合；
-- `consoleApi` 作为薄封装仍承担错误归一化，是否保留应在契约稳定后再决定。
+**保留的实现选择**：`constants/index.ts` 仍是统一出口，`consoleApi` 仍做错误归一化。
+两者不影响分层与数据流，作为低风险实现细节保留，不再列为整改项。
 
 ### R5 `api.Options` 与路由装配（保留）
 
-`api.Options` 仍有约 24 个注入字段，`buildAPIServer` 仍集中组装。它是组合根的依赖参数，每个字段都有明确用途；继续拆会引入一层转发结构。当前按“可接受的技术债”保留，不作为阻塞项。
+`api.Options` 仍有 22 个注入字段，`buildAPIServer` 仍集中组装。它是组合根的依赖参数，
+每个字段都有明确用途；继续拆会引入一层转发结构，收益低于迁移成本。当前按
+“可接受的技术债”保留，不作为阻塞项，也不声称本轮关闭。
 
 ## 四、可接受 / 正面
 
@@ -164,24 +169,30 @@ chat、Anthropic、Responses 三套 SSE 各写一份响应头，`Connection`、`
 
 ## 五、验证与残余风险
 
-本轮实际执行：
+本轮实际执行（2026-12-15，提交 `b6e1014`）：
 
 - `go test ./...`：通过；
 - `go test -tags desktop ./...`：通过；
-- Windows amd64、Linux amd64 交叉构建：通过；
 - `go vet ./...`：通过；
-- `make lint`：通过；复杂度门禁全绿，重复代码 0.60%；
-- 前端 `typecheck`、`eslint`、`check:i18n`、`lint:deps`、`vitest`：通过；
-- macOS `.app` 重建、`-desktop-selftest` 8/8、bundle 校验 7/7、打包二进制 `/healthz` 200：通过。
+- Windows amd64、Linux amd64 交叉构建：通过；
+- `make lint`：通过；2292 个函数复杂度全绿，重复代码 0.60%；`staticcheck` 未安装，跳过；
+- 前端 `typecheck`、`eslint`、`check:i18n`、`lint:deps`、`check:comments`、`vitest`：通过
+  （7 个测试文件、41 例）；
+- `scripts/ops/coverage.py --run --write docs/reports/coverage.md`：104 条通过，3 条因缺
+  PowerShell/macOS 环境跳过，0 失败；
+- macOS `.app` 重建：通过；bundle 校验 7/7、`-desktop-selftest` 8/8、打包二进制 `/healthz` 200；
+- 新 DMG：`dist/release/codefree2api_0.0.1.1_macos_arm64.dmg`，
+  SHA-256 `531564d08031ba2da4edc04b93aed5158f59774d0c32c84bf3dbd22497ca00d1`。
 
 残余风险：
 
-1. `api → store` 类型耦合仍在，替换存储实现时需要改 handler；
-2. `internal/model` 仍依赖 `store` DTO，领域层不是完全独立；
-3. 前端轮询和常量仍未收敛；
-4. `api.Options` 字段较多，新增依赖的边际成本仍高；
-5. `modernc.org/sqlite` 仍是纯 Go 实现，极端并发下的性能没有专项压测。
+1. `internal/contract` 记录形状仍带持久化语义；替换存储后端时字段映射要一起改，但它不污染 HTTP 协议 DTO；
+2. `api.Options` 字段较多，新增依赖的边际成本仍高（明确保留，见 R5）；
+3. `constants/index.ts` 仍是一个统一出口，未按 UI/运行时/API 再拆分；
+4. `modernc.org/sqlite` 仍是纯 Go 实现，极端并发下的性能没有专项压测。
 
 ## 六、一句话总结
 
-审计报告已完成，必须修项已关闭 3 项、部分关闭 1 项；`cmd/server` 拆分、契约 SSOT、SSE 统一、历史搜索和同步时间都已落地，剩余工作主要是 `api → store` 类型解耦和前端轮询收敛。
+审计报告已完成，必须修 4 项全部关闭；`cmd/server` 拆分、契约 SSOT、SSE 统一、历史搜索、
+同步时间、`contract` 解耦、平台/自启归位和前端轮询收敛都已落地。唯一保留项是
+`api.Options`，理由与边界见 R5。

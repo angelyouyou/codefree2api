@@ -347,7 +347,7 @@
 | A-31 | 形态 B 桌面集成（§9） | SR-013-02 | TC-MAC-01~07 / TC-WIN-01~03 | 联调（Windows 托盘/打包实测；macOS 菜单栏已实现并在 macOS CI 上构建 + 自检；真机人眼项见 §9.6） |
 | A-32 | Windows↔macOS 数据迁移（§4.3/§11.3） | SR-014-01 | TC-MIG-01,03 | ✅ 关闭（`check-migration.py --export/--import` + CI 双 runner 交换件，§18.12；ACL 自动修正仍属 R-12，另行跟踪） |
 | A-33 | 覆盖升级保数据（§11） | SR-014-02 | TC-MIG-02 | ✅ 关闭（§19.3：换目录换二进制后数据原样可用；**R-18** 起放进原版目录也能启动：留档库识别后原文件不动、改用 `<base>-v2.db`） |
-| A-34 | 回环默认/https 校验/告警（§4.4） | SR-015-01 | TC-CFG-02,07,08 / TC-SEC-04 | ✅ 关闭（回环默认 + 非回环无密钥告警 + 非回环 `base_url` 强制 https，`internal/config` 用例覆盖；TC-SEC-04 的「给出可执行防火墙命令」已由 `desktop.FirewallAdviceFor` + 横幅接入 + `check-firewall.py` 覆盖，见 §18.10） |
+| A-34 | 回环默认/https 校验/告警（§4.4） | SR-015-01 | TC-CFG-02,07,08 / TC-SEC-04 | ✅ 关闭（回环默认 + 非回环无密钥告警 + 非回环 `base_url` 强制 https，`internal/config` 用例覆盖；TC-SEC-04 的「给出可执行防火墙命令」已由 `platform.FirewallAdviceFor` + 横幅接入 + `check-firewall.py` 覆盖，见 §18.10） |
 | A-35 | 并发闸/goroutine 无泄漏（§14.5） | SR-016-01 | TC-CHAT-05,09 / TC-OPS-03 | ✅ 关闭（名额归还与 `Close()` 已断言；`-race` 由 CI 三平台矩阵跑过，本机无 C 编译器） |
 | A-36 | 优雅退出/panic 恢复（§14.5） | SR-016-02 | TC-OPS-01 / TC-MAC-04 / TC-WIN-02 | ✅ 关闭（真实端口冲突 + panic 单测） |
 | A-37 | 端口冲突报错（新增） | SR-016-03 | TC-OPS-04 | ✅ 关闭（真实端口冲突实测） |
