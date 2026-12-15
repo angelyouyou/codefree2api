@@ -58,7 +58,7 @@ const (
 	// 顺序必须与 scanStoredResponse 的 Scan 目标一致。
 	responseColumns = "id, created_at, model, request_json, response_json, previous_response_id"
 	// requestColumns 是 RequestRecord 的读取列清单，顺序与 RequestHistory 的 Scan 一致。
-	requestColumns = "id, ts, api, model, status, latency_ms, prompt_tokens, completion_tokens, error"
+	requestColumns = "id, ts, api, model, status, latency_ms, prompt_tokens, completion_tokens, error, response_id"
 
 	// cursorSeparator 分隔游标的 Unix 毫秒与 id；编码/解码两端必须一致。
 	cursorSeparator = "|"
@@ -97,14 +97,17 @@ const (
 		ORDER BY created_at DESC, id DESC LIMIT ?`
 
 	// requests 表语句。
-	sqlUpsertRequest = `INSERT INTO ` + tableRequests + `(id, ts, api, model, status, latency_ms, prompt_tokens, completion_tokens, error)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+	sqlUpsertRequest = `INSERT INTO ` + tableRequests + `(id, ts, api, model, status, latency_ms, prompt_tokens, completion_tokens, error, response_id)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			ts=excluded.ts, api=excluded.api, model=excluded.model, status=excluded.status,
 			latency_ms=excluded.latency_ms, prompt_tokens=excluded.prompt_tokens,
-			completion_tokens=excluded.completion_tokens, error=excluded.error`
-	sqlSelectRequestHistory = `SELECT ` + requestColumns + ` FROM ` + tableRequests + ` ORDER BY ts DESC, id DESC LIMIT ?`
-	sqlModelUsage           = `SELECT model, count(*) AS n,
+			completion_tokens=excluded.completion_tokens, error=excluded.error,
+			response_id=excluded.response_id`
+	sqlSelectRequestHistory    = `SELECT ` + requestColumns + ` FROM ` + tableRequests + ` ORDER BY ts DESC, id DESC LIMIT ?`
+	sqlSelectRequestResponseID = `SELECT response_id FROM ` + tableRequests + ` WHERE id = ?`
+	sqlDeleteRequest           = `DELETE FROM ` + tableRequests + ` WHERE id = ?`
+	sqlModelUsage              = `SELECT model, count(*) AS n,
 		COALESCE(sum(prompt_tokens), 0), COALESCE(sum(completion_tokens), 0)
 		FROM ` + tableRequests + ` GROUP BY model ORDER BY n DESC, model ASC`
 )
@@ -160,6 +163,8 @@ type RequestRecord struct {
 	CompletionTokens int
 	// Error 是失败摘要（成功时为空）。
 	Error string
+	// ResponseID 是关联的响应留档主键；空串表示没有可查看的响应正文。
+	ResponseID string
 }
 
 // ModelUsage 是按模型聚合的用量。

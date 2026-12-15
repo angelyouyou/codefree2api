@@ -4,7 +4,7 @@
  * - 统一处理 JSON 解析与服务端错误消息提取。
  */
 import { completeAuth, getAuthStatus, logoutAuth, startAuth } from '@/api/generated/auth/auth';
-import { deleteResponse, getResponseDetail, listRequests, listResponses } from '@/api/generated/history/history';
+import { deleteRequest, deleteResponse, getResponseDetail, listRequests, listResponses } from '@/api/generated/history/history';
 import { getAliases, getModels, refreshModels, saveAliases } from '@/api/generated/models/models';
 import { getModelUsage, getQuota, getRequestHistory } from '@/api/generated/overview/overview';
 import { getSettings, saveSettings } from '@/api/generated/settings/settings';
@@ -49,6 +49,7 @@ export const consoleApi = {
   getRequests: async (limit = DEFAULT_RESPONSE_LIMIT) => (await listRequests({ limit })).data,
   getResponseDetail: async (id: string) => (await getResponseDetail(id)).data,
   deleteResponse: async (id: string) => (await deleteResponse(id)).data,
+  deleteRequest: async (id: string) => (await deleteRequest(id)).data,
   getModelUsage: async () => (await getModelUsage()).data,
   getModels: async () => (await getModels()).data,
   refreshModels: async () => (await refreshModels()).data,

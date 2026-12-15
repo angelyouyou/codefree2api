@@ -60,6 +60,9 @@ func openAPIHistoryPaths() map[string]any {
 				queryParam("limit", "integer", false),
 			}),
 		},
+		"/console/api/requests/{id}": map[string]any{
+			"delete": opDef("history", "deleteRequest", "删除单条请求及其响应留档", "DeleteResponse", "", []map[string]any{pathParam("id")}),
+		},
 	}
 }
 

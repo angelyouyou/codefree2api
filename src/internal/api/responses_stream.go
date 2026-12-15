@@ -211,7 +211,7 @@ func (st *responsesStreamState) finish(payload map[string]any) {
 	st.flusher.Flush()
 
 	if st.req.Store {
-		st.srv.persistResponse(st.respID, st.model, st.req.PreviousResponseID, payload, final)
+		st.trace.linkResponse(st.respID, st.srv.persistResponse(st.respID, st.model, st.req.PreviousResponseID, payload, final))
 	}
 }
 

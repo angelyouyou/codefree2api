@@ -16,6 +16,7 @@ export interface RequestItem {
   latency_ms: number;
   model: string;
   prompt_tokens: number;
+  response_id: string;
   status: number;
   total_tokens: number;
 }

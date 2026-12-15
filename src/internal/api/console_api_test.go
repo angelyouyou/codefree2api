@@ -83,6 +83,18 @@ func (f *fakeConsoleData) RequestHistory(limit int) ([]store.RequestRecord, erro
 	return f.records, nil
 }
 
+// DeleteRequest 从内存记录里移除一条请求，模拟真实库的删除语义。
+func (f *fakeConsoleData) DeleteRequest(id string) (bool, error) {
+	for i, rec := range f.records {
+		if rec.ID != id {
+			continue
+		}
+		f.records = append(f.records[:i], f.records[i+1:]...)
+		return true, nil
+	}
+	return false, nil
+}
+
 // ModelUsage 返回预置聚合结果。
 func (f *fakeConsoleData) ModelUsage() ([]store.ModelUsage, error) {
 	if f.usageErr != nil {
@@ -426,7 +438,7 @@ func TestConsoleRequestHistoryBuckets(t *testing.T) {
 func TestConsoleRequests(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 38, 0, 0, time.UTC)
 	srv, _ := newConsoleServer(t, &fakeConsoleData{records: []store.RequestRecord{
-		{ID: "trace_chat", API: "chat", Model: "m-chat", Status: 200, TS: now, PromptTokens: 10, CompletionTokens: 4, LatencyMS: 42},
+		{ID: "trace_chat", API: "chat", Model: "m-chat", Status: 200, TS: now, PromptTokens: 10, CompletionTokens: 4, LatencyMS: 42, ResponseID: "resp_chat"},
 		{ID: "trace_resp", API: "responses", Model: "m-resp", Status: 502, TS: now.Add(-time.Minute), Error: "upstream"},
 	}})
 
@@ -445,9 +457,26 @@ func TestConsoleRequests(t *testing.T) {
 	if first["created_at"] != "2026-12-15T10:38:00Z" {
 		t.Fatalf("时间应格式化为 UTC RFC3339，实际 %v", first["created_at"])
 	}
+	if first["response_id"] != "resp_chat" {
+		t.Fatalf("应透出关联的响应留档 ID，实际 %v", first["response_id"])
+	}
 	second := items[1].(map[string]any)
 	if second["status"].(float64) != 502 || second["error"] != "upstream" {
 		t.Fatalf("失败摘要不符：%v", second)
+	}
+}
+
+// TestConsoleDeleteRequest 验证删除请求摘要后同一条记录不再出现在列表里。
+func TestConsoleDeleteRequest(t *testing.T) {
+	data := &fakeConsoleData{records: []store.RequestRecord{{ID: "trace_chat", API: "chat"}}}
+	srv, _ := newConsoleServer(t, data)
+	code, out := doJSON(t, srv, http.MethodDelete, "/console/api/requests/trace_chat", "")
+	if code != http.StatusOK || out["deleted"] != true {
+		t.Fatalf("删除应成功：code=%d out=%v", code, out)
+	}
+	code, _ = doJSON(t, srv, http.MethodDelete, "/console/api/requests/missing", "")
+	if code != http.StatusNotFound {
+		t.Fatalf("删除不存在的请求应为 404，实际 %d", code)
 	}
 }
 

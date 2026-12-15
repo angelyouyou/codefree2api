@@ -111,11 +111,8 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
     );
     wrap(<HistoryPage />);
     await waitFor(() => expect(screen.getByText('resp_row')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('resp_row'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: '响应历史' }));
-    await waitFor(() => expect(screen.getByRole('tab', { name: '响应历史' })).toHaveAttribute('aria-selected', 'true'));
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    expect(screen.getByText('该请求没有可查看的响应正文（Anthropic、失败请求或未留档的请求）。')).toBeInTheDocument();
   });
 });

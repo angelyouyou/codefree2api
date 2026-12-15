@@ -21,7 +21,7 @@ func (s *Store) RecordRequest(rec RequestRecord) error {
 	}
 	_, err := s.db.Exec(sqlUpsertRequest,
 		rec.ID, ts.UnixMilli(), rec.API, rec.Model, rec.Status, rec.LatencyMS,
-		rec.PromptTokens, rec.CompletionTokens, rec.Error)
+		rec.PromptTokens, rec.CompletionTokens, rec.Error, rec.ResponseID)
 	if err != nil {
 		return fmt.Errorf("写入请求记录失败：%w", err)
 	}
@@ -45,7 +45,7 @@ func (s *Store) RequestHistory(limit int) ([]RequestRecord, error) {
 			err sql.NullString
 		)
 		if err := rows.Scan(&r.ID, &ts, &r.API, &r.Model, &r.Status, &r.LatencyMS,
-			&r.PromptTokens, &r.CompletionTokens, &err); err != nil {
+			&r.PromptTokens, &r.CompletionTokens, &err, &r.ResponseID); err != nil {
 			return nil, fmt.Errorf("扫描请求记录失败：%w", err)
 		}
 		r.TS = time.UnixMilli(ts)
@@ -56,6 +56,39 @@ func (s *Store) RequestHistory(limit int) ([]RequestRecord, error) {
 		return nil, fmt.Errorf("遍历请求记录失败：%w", err)
 	}
 	return out, nil
+}
+
+// DeleteRequest 删除一条请求摘要及其关联的响应留档。
+//
+// 返回 false 表示请求摘要不存在。删除放在同一事务里：控制台的一条历史记录
+// 对用户是一个整体，不能出现“摘要删了、正文还在”或相反的半截状态。
+func (s *Store) DeleteRequest(id string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("开始删除请求事务失败：%w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var responseID string
+	err = tx.QueryRow(sqlSelectRequestResponseID, id).Scan(&responseID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("查询请求记录失败：%w", err)
+	}
+	if responseID != "" {
+		if _, err := tx.Exec(sqlDeleteResponse, responseID); err != nil {
+			return false, fmt.Errorf("删除关联响应失败：%w", err)
+		}
+	}
+	if _, err := tx.Exec(sqlDeleteRequest, id); err != nil {
+		return false, fmt.Errorf("删除请求记录失败：%w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("提交删除请求事务失败：%w", err)
+	}
+	return true, nil
 }
 
 // ModelUsage 按模型聚合请求次数与 token 总量（控制台"用量"卡片用）。

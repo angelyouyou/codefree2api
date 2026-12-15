@@ -58,6 +58,41 @@ export const listRequests = async (params?: ListRequestsParams, options?: Parame
 );}
 
 
+export type deleteRequestResponse200 = {
+  data: DeleteResponse
+  status: 200
+}
+
+export type deleteRequestResponseSuccess = (deleteRequestResponse200) & {
+  headers: Headers;
+};
+;
+
+export type deleteRequestResponse = (deleteRequestResponseSuccess)
+
+export const getDeleteRequestUrl = (id: string,) => {
+
+
+
+
+  return `/console/api/requests/${id}`
+}
+
+/**
+ * @summary 删除单条请求及其响应留档
+ */
+export const deleteRequest = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteRequestResponse> => {
+
+  return customFetch<deleteRequestResponse>(getDeleteRequestUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
 export type listResponsesResponse200 = {
   data: ResponsesListResponse
   status: 200

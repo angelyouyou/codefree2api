@@ -272,7 +272,7 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, body io.Read
 
 	// 上游若只给了 usage 而没给 finish_reason（正常情况两者都有），补一个收尾片。
 	s.finishChatStream(w, flusher, id, model, created, usage, finish)
-	s.persistChatStream(id, model, created, content.String(), reasoning.String(), finish, usage, toolCalls)
+	trace.linkResponse(id, s.persistChatStream(id, model, created, content.String(), reasoning.String(), finish, usage, toolCalls))
 }
 
 // mergeChatToolCalls 把一片 tool_calls 增量并入累加器；非法 JSON 直接忽略。
@@ -312,7 +312,7 @@ func mergeChatToolCalls(dst map[int]*chatArchivedToolCall, raw json.RawMessage) 
 }
 
 // persistChatStream 留档流式 chat 的最终消息；正文由增量拼接，工具调用按 index 合并。
-func (s *Server) persistChatStream(id, model string, created int64, content, reasoning, finish string, usage json.RawMessage, calls map[int]*chatArchivedToolCall) {
+func (s *Server) persistChatStream(id, model string, created int64, content, reasoning, finish string, usage json.RawMessage, calls map[int]*chatArchivedToolCall) bool {
 	message := map[string]any{fieldRole: "assistant", "content": content}
 	if reasoning != "" {
 		message["reasoning_content"] = reasoning
@@ -345,18 +345,18 @@ func (s *Server) persistChatStream(id, model string, created int64, content, rea
 	if len(usage) > 0 {
 		archived["usage"] = usage
 	}
-	s.persistChatResponse(id, model, archived)
+	return s.persistChatResponse(id, model, archived)
 }
 
 // persistChatResponse 把 Chat 最终响应写入本地留档，供「响应历史」查看。
 //
 // 只存响应正文，不存请求体：Chat 请求可能内联大体积 base64 图片，存请求体会
 // 让 7 天留档库迅速膨胀；请求摘要仍在 requests 表里，二者职责分开。
-func (s *Server) persistChatResponse(id, model string, response map[string]any) {
+func (s *Server) persistChatResponse(id, model string, response map[string]any) bool {
 	if id == "" || response == nil {
-		return
+		return false
 	}
-	s.persistResponse(id, model, "", map[string]any{}, response)
+	return s.persistResponse(id, model, "", map[string]any{}, response)
 }
 
 // writeChatOnce 处理非流式：把上游 JSON 归一化成标准 completion 形状。
@@ -394,7 +394,7 @@ func (s *Server) writeChatOnce(w http.ResponseWriter, body io.Reader, model stri
 		out["usage"] = up.Usage
 	}
 	writeJSON(w, http.StatusOK, out)
-	s.persistChatResponse(out[fieldID].(string), model, out)
+	trace.linkResponse(out[fieldID].(string), s.persistChatResponse(out[fieldID].(string), model, out))
 }
 
 // chatCompletionMessage 把上游首个候选压成 OpenAI completion 的 message 与 finish_reason。

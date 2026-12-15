@@ -84,6 +84,32 @@ func TestRecordChatSuccess(t *testing.T) {
 	}
 }
 
+// TestRecordChatLinksResponseID 验证 Chat 留档成功时，请求摘要带上响应主键，
+// 控制台才能在同一条详情里同时展示请求摘要与响应正文。
+func TestRecordChatLinksResponseID(t *testing.T) {
+	fr := &fakeRecorder{}
+	fs := &fakeResponseStore{}
+	fc := &fakeChat{body: `{"id":"chatcmpl-link","choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`}
+	srv := newTestServer(t, func(o *Options) {
+		o.Chat = fc
+		o.Catalog = model.NewCatalog(nil, nil)
+		o.Record = fr
+		o.ResponseStore = fs
+	})
+	rec := postChat(t, srv, `{"model":"`+modelsFirstID(t)+`","messages":[{"role":"user","content":"hi"}]}`,
+		map[string]string{"X-Trace-Id": "abc12345deadbeef"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应为 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	got := fr.only(t)
+	if got.ResponseID == "" {
+		t.Fatalf("请求摘要应关联响应留档，实际 %q", got.ResponseID)
+	}
+	if _, ok, err := fs.Get(got.ResponseID); err != nil || !ok {
+		t.Fatalf("关联的响应留档应存在：ok=%v err=%v", ok, err)
+	}
+}
+
 // TestRecordUpstreamFailure 验证上游失败按实际状态码记录，并带错误摘要。
 func TestRecordUpstreamFailure(t *testing.T) {
 	fr := &fakeRecorder{}

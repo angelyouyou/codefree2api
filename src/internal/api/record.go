@@ -39,6 +39,15 @@ type requestTrace struct {
 	prompt, completion int
 	// errText 是失败摘要（成功时为空）。
 	errText string
+	// responseID 是本次请求关联的响应留档主键；空串表示没有可查看的响应正文。
+	responseID string
+}
+
+// linkResponse 在留档成功时记下响应主键；失败时保持空串，详情弹窗如实提示没有正文。
+func (t *requestTrace) linkResponse(id string, stored bool) {
+	if stored {
+		t.responseID = id
+	}
 }
 
 // beginTrace 开始一次请求统计，默认状态码 200（大多数请求会走成功路径）。
@@ -100,6 +109,7 @@ func (s *Server) finishTrace(r *http.Request, t *requestTrace, api, model string
 		PromptTokens:     t.prompt,
 		CompletionTokens: t.completion,
 		Error:            errText,
+		ResponseID:       t.responseID,
 	}
 	if err := s.opts.Record.RecordRequest(rec); err != nil && s.opts.Logger != nil {
 		// 统计是旁路：失败只告警，绝不改变已经发给客户端的响应。

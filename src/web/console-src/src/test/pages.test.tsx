@@ -24,29 +24,29 @@ describe('Console business pages', () => {
     vi.unstubAllGlobals();
   });
 
-  it('HistoryPage lists responses and filters by search', async () => {
+  it('HistoryPage lists all-protocol requests', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: [{ id: 'resp_1', model: 'GLM-5.3', status: 'completed', total_tokens: 120 }] }), { status: 200 }),
+      new Response(JSON.stringify({ data: [{ id: 'trace_1', api: 'responses', model: 'GLM-5.3', status: 200, total_tokens: 120, response_id: 'resp_1' }] }), { status: 200 }),
     );
     vi.stubGlobal('fetch', fetchMock);
     wrap(<HistoryPage />);
-    await waitFor(() => expect(screen.getByText('resp_1')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('trace_1')).toBeInTheDocument());
   });
 
-  it('HistoryPage defaults to all-protocol requests and keeps the Responses history', async () => {
+  it('HistoryPage shows request and response in one detail modal', async () => {
     const fetchMock = vi.fn().mockImplementation(async (u: RequestInfo | URL) => {
       if (String(u).includes('/console/api/requests')) {
         return new Response(
           JSON.stringify({
             data: [
-              { id: 'trace_chat', api: 'chat', model: 'GLM-5.3', status: 200, total_tokens: 12 },
+              { id: 'trace_chat', api: 'chat', model: 'GLM-5.3', status: 200, total_tokens: 12, response_id: 'resp_chat' },
               { id: 'trace_resp', api: 'responses', model: 'Qwen-3', status: 502, total_tokens: 1 },
             ],
           }),
           { status: 200 },
         );
       }
-      return new Response(JSON.stringify({ data: [{ id: 'resp_1', model: 'GLM-5.3', status: 'completed', total_tokens: 120 }] }), { status: 200 });
+      return new Response(JSON.stringify({ id: 'resp_chat', status: 'completed' }), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
     wrap(<HistoryPage />);
@@ -57,8 +57,11 @@ describe('Console business pages', () => {
     await waitFor(() => expect(screen.queryByText('trace_resp')).not.toBeInTheDocument());
     expect(screen.getByText('trace_chat')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: '响应历史' }));
-    await waitFor(() => expect(screen.getByText('resp_1')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '详情' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    expect(screen.getByText('请求摘要')).toBeInTheDocument();
+    expect(screen.getByText('响应正文')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/"id": "resp_chat"/)).toBeInTheDocument());
   });
 
   it('HistoryPage marks interrupted 2xx requests and hides unknown usage', async () => {

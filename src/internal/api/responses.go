@@ -193,7 +193,7 @@ func (s *Server) writeResponsesOnce(w http.ResponseWriter, body io.Reader, req *
 	writeJSON(w, http.StatusOK, out)
 
 	if req.Store {
-		s.persistResponse(respID, model, req.PreviousResponseID, payload, out)
+		trace.linkResponse(respID, s.persistResponse(respID, model, req.PreviousResponseID, payload, out))
 	}
 }
 
@@ -388,17 +388,18 @@ type deleteResponse struct {
 }
 
 // persistResponse 留档一次响应；失败只记日志，不影响已经返回给客户端的结果。
-func (s *Server) persistResponse(id, model, prev string, payload map[string]any, response any) {
+// 返回 true 表示留档成功，调用方据此把请求摘要关联到这条留档。
+func (s *Server) persistResponse(id, model, prev string, payload map[string]any, response any) bool {
 	if s.opts.ResponseStore == nil {
-		return
+		return false
 	}
 	reqJSON, err := json.Marshal(payload)
 	if err != nil {
-		return
+		return false
 	}
 	respJSON, err := json.Marshal(response)
 	if err != nil {
-		return
+		return false
 	}
 	rec := store.StoredResponse{
 		ID:                 id,
@@ -412,7 +413,9 @@ func (s *Server) persistResponse(id, model, prev string, payload map[string]any,
 		if s.opts.Logger != nil {
 			s.opts.Logger.Warn("响应留档失败", "id", id, "err", err)
 		}
+		return false
 	}
+	return true
 }
 
 // decodeStoredMessages 从留档的上游请求体里取出 messages。

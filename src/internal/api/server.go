@@ -158,6 +158,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/console/api/aliases", s.handleConsoleAliases)
 	s.mux.HandleFunc("GET /console/api/responses", s.handleConsoleResponses)
 	s.mux.HandleFunc("GET /console/api/requests", s.handleConsoleRequests)
+	s.mux.HandleFunc("DELETE /console/api/requests/{id}", s.handleConsoleDeleteRequest)
 	// 概览页的上游额度：只读、带短缓存，读不到不报 5xx。
 	s.mux.HandleFunc("GET /console/api/quota", s.handleConsoleQuota)
 	s.mux.HandleFunc("GET /console/api/model-usage", s.handleConsoleModelUsage)

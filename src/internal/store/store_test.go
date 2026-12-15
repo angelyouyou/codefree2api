@@ -904,14 +904,45 @@ func TestStoreRecordRequestAndUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if err := s.RecordRequest(RequestRecord{ID: "req_1", Model: "DeepSeek-V4.1", Status: 200, LatencyMS: 42}); err != nil {
+	if err := s.Put(StoredResponse{ID: "resp_1", CreatedAt: time.Now(), Model: "DeepSeek-V4.1"}); err != nil {
+		t.Fatalf("Put 失败: %v", err)
+	}
+	if err := s.RecordRequest(RequestRecord{ID: "req_1", Model: "DeepSeek-V4.1", Status: 200, LatencyMS: 42, ResponseID: "resp_1"}); err != nil {
 		t.Fatalf("RecordRequest 失败: %v", err)
 	}
-	if recs, err := s.RequestHistory(10); err != nil || len(recs) != 1 {
+	recs, err := s.RequestHistory(10)
+	if err != nil || len(recs) != 1 {
 		t.Fatalf("RequestHistory 应返回 1 条: len=%d err=%v", len(recs), err)
+	}
+	if recs[0].ResponseID != "resp_1" {
+		t.Fatalf("请求摘要应带响应主键，实际 %q", recs[0].ResponseID)
 	}
 	if usage, err := s.ModelUsage(); err != nil || len(usage) != 1 || usage[0].Requests != 1 {
 		t.Fatalf("ModelUsage 应统计 1 次: usage=%+v err=%v", usage, err)
+	}
+}
+
+// TestStoreDeleteRequestCascades 验证删请求摘要时同一事务清掉关联响应。
+func TestStoreDeleteRequestCascades(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "delete-request.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.Put(StoredResponse{ID: "resp_1", CreatedAt: time.Now(), Model: "m"}); err != nil {
+		t.Fatalf("Put 失败: %v", err)
+	}
+	if err := s.RecordRequest(RequestRecord{ID: "req_1", Model: "m", ResponseID: "resp_1"}); err != nil {
+		t.Fatalf("RecordRequest 失败: %v", err)
+	}
+	if ok, err := s.DeleteRequest("req_1"); err != nil || !ok {
+		t.Fatalf("DeleteRequest 应成功: ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := s.Get("resp_1"); err != nil || ok {
+		t.Fatalf("删除请求应一并删除关联响应: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.DeleteRequest("missing"); err != nil || ok {
+		t.Fatalf("删除不存在的请求应返回 false: ok=%v err=%v", ok, err)
 	}
 }
 

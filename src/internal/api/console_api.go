@@ -56,6 +56,8 @@ type ConsoleData interface {
 	SearchResponses(limit int, query string) ([]store.StoredResponse, error)
 	// RequestHistory 返回最近的请求摘要（时间倒序）。
 	RequestHistory(limit int) ([]store.RequestRecord, error)
+	// DeleteRequest 删除一条请求摘要及其关联的响应留档；返回是否存在。
+	DeleteRequest(id string) (bool, error)
 	// ModelUsage 按模型聚合请求与 token 用量。
 	ModelUsage() ([]store.ModelUsage, error)
 }
@@ -183,6 +185,8 @@ type consoleRequestItem struct {
 	TotalTokens int `json:"total_tokens"`
 	// Error 是失败摘要；成功时为空串（保留键，前端无需判空分支）。
 	Error string `json:"error"`
+	// ResponseID 是关联的响应留档主键；空串表示没有可查看的响应正文。
+	ResponseID string `json:"response_id"`
 }
 
 // consoleRequestsResponse 是 `GET /console/api/requests` 的响应体。
@@ -450,9 +454,32 @@ func (s *Server) handleConsoleRequests(w http.ResponseWriter, r *http.Request) {
 			CompletionTokens: row.CompletionTokens,
 			TotalTokens:      row.PromptTokens + row.CompletionTokens,
 			Error:            row.Error,
+			ResponseID:       row.ResponseID,
 		})
 	}
 	writeJSON(w, http.StatusOK, consoleRequestsResponse{Data: out})
+}
+
+// handleConsoleDeleteRequest 处理 `DELETE /console/api/requests/{id}`。
+//
+// 一条历史记录在控制台是一个整体：删除时同时清掉响应正文，避免刷新后
+// 摘要还挂着一条已经打不开的详情。
+func (s *Server) handleConsoleDeleteRequest(w http.ResponseWriter, r *http.Request) {
+	if s.opts.ConsoleData == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "history_unavailable", "留档库未启用，无法删除请求")
+		return
+	}
+	id := r.PathValue("id")
+	ok, err := s.opts.ConsoleData.DeleteRequest(id)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "delete_failed", "删除请求失败")
+		return
+	}
+	if !ok {
+		s.writeError(w, http.StatusNotFound, "request_not_found", "请求记录不存在："+id)
+		return
+	}
+	writeJSON(w, http.StatusOK, deleteResponse{ID: id, Object: "response.deleted", Deleted: true})
 }
 
 // responseUsage 是留档响应里可用于列表展示的 token 统计。

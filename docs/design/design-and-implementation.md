@@ -3049,16 +3049,17 @@ tests/setup/  run.sh                setup.sh 功能测试：隔离 HOME + 假 co
 | `/console/api/quota` | GET | 概览"上游额度"卡片（5 小时 / 7 天双窗口） | available/reason/message + quota{level,status,reason,five_hour,seven_day,work_start,work_end,work_time_zone,can_upgrade,next_level,next_upgrade_at,fetched_at}；读不到时 200 + available:false（reason: not_configured/unauthorized/upstream_error），前端按原因给一句人话；`?force=1` 跳过 20s 缓存 |
 | `/console/api/model-usage` | GET | 概览"模型用量·近 24h"水平条形图 | data[]{model,count,prompt_tokens,completion_tokens} |
 | `/console/api/request-history` | GET | 概览"近 1 小时请求分布"柱状图（5min 桶） | data[]{bucket,count}，标注峰值 |
-| `/console/api/requests?limit=` | GET | 概览"最近请求"与历史页「请求历史」页签 | data[]{id,api,model,status,created_at,latency_ms,prompt_tokens,completion_tokens,total_tokens,error}；覆盖 chat/responses/anthropic，读 `requests` 摘要表 |
-| `/console/api/responses?limit=&cursor=&q=` | GET | 历史页「响应历史」页签（cursor 分页，limit=50，q 按 ID/模型子串搜索） | data[]{id,model,status,created_at,expires_at,parent_response_id,total/input/output_tokens}、next_cursor；含 Responses 与 Chat 的最终响应正文 |
+| `/console/api/requests?limit=` | GET | 概览"最近请求"与历史页唯一请求表 | data[]{id,api,model,status,created_at,latency_ms,prompt_tokens,completion_tokens,total_tokens,error,response_id}；覆盖 chat/responses/anthropic，读 `requests` 摘要表；`response_id` 为空表示没有可查看的响应正文 |
+| `/console/api/requests/{id}` | DELETE | 历史表行尾删除 | 同一事务删除请求摘要及其关联响应留档；记录不存在回 404 |
+| `/console/api/responses?limit=&cursor=&q=` | GET | 保留的响应留档列表接口（控制台历史不再单独展示） | data[]{id,model,status,created_at,expires_at,parent_response_id,total/input/output_tokens}、next_cursor；供兼容与排障，详情由 `response_id` 按需读取 |
 | `/v1/responses/{id}` | GET/DEL | 历史详情弹窗（pretty JSON）/ 级联删除 | DELETE 前置 confirm："删除该响应及其全部后代响应？" |
 
 **为什么「最近请求」不再读 `/console/api/responses`**：Chat Completions 与 Anthropic 请求只写 `requests`
 摘要表，不写 `responses` 归档；旧实现用响应归档渲染"最近请求"，于是新对话永远不可见，页面看起来像"不刷新"。
-现在概览与历史页「请求历史」统一读 `/console/api/requests`，按 `api` 字段区分协议；「响应历史」展示
-Responses 与 Chat 的最终响应正文。产品取舍调整为：**Chat 只落最终响应、不落请求体**（避免内联 base64
-图片把 7 天留档库撑大），Anthropic 仍只保留请求摘要；请求摘要表继续保存全部协议的 ID、模型、状态、
-token、耗时，二者职责分离。
+现在概览与历史页统一读 `/console/api/requests`，按 `api` 字段区分协议。历史页只有一张表：行尾
+「查看」在同一弹窗里展示请求摘要与按 `response_id` 加载的响应正文，「删除」在同一事务里删除摘要与
+关联留档。产品取舍调整为：**Chat 只落最终响应、不落请求体**（避免内联 base64 图片把 7 天留档库撑大），
+Anthropic 仍只保留请求摘要；请求摘要表保存全部协议的 ID、模型、状态、token、耗时与 `response_id`。
 
 ### 16.3 授权交互（关键设计，必须复刻）
 
@@ -3934,6 +3935,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.14 | 2026-12-15 | 修复动态页读旧数据：新增 `/console/api/requests`（全部协议摘要），概览「最近请求」与历史页默认「请求历史」页签改读该端点；`/console/api/responses` 补 `q` 搜索；历史页拆「请求历史 / 响应归档」双页签并 30s 轮询。额度卡补非工作时段说明：上游对 `OUTSIDE_WORK_TIME` 请求不拦也不计入，已用数字冻结不是刷新失效 |
 | v2.15 | 2026-12-15 | 控制台时间与请求状态修正：最近请求/请求分布悬浮提示统一显示完整 `YYYY-MM-DD HH:mm:ss`；历史与最近请求表重新分配列宽，模型名不再被截断；额度双窗口卡片加高；「响应归档」页签更名为「响应历史」并明确只含 Responses API 完整正文；HTTP 2xx 但 trace 带 `error` 的请求显示「已中断」、缺失 usage 显示 `—`，避免把客户端断流误报为成功且 0 token |
 | v2.16 | 2026-12-15 | 「响应历史」补 Chat 最终响应留档：非流式直接存归一化 completion，流式按增量拼正文/思维链、按 index 合并 tool_calls，只存响应不存请求体；概览上下两行统一 12/12 栅格，使卡片竖直分界与顶部四张 KPI 卡的中缝对齐；最近请求表把协议收进请求 ID 行圆点，额度重置时间缩短为 `MM-DD HH:mm`（完整时间在 tooltip），额度/流量两张大卡最小高度 300px，双窗口面板标题与状态放在左上角，80px 环图配已用/上限、剩余额度与重置时间；概览与模型页去掉数据库、端点、解析等实现措辞，可见 Token 单位统一大写 |
+| v2.17 | 2026-12-15 | 历史页合并为单表：去掉「请求历史 / 响应历史」双页签，响应历史行尾的「查看/删除」并入请求表；`requests` 表新增 `response_id`（迁移 v2）把摘要与响应留档关联，「查看」在一个弹窗里同时展示请求摘要和响应正文，没有留档时明确说明；新增 `DELETE /console/api/requests/{id}`，同一事务删除摘要与关联响应，避免留下打不开详情的半条记录 |
 
 ## 附录 B：术语表
 

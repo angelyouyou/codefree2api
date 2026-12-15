@@ -13,7 +13,7 @@ package store
 //
 // 用 var 而非 const，是为了让测试能临时注入一条"下一个版本"的迁移来演练前向升级路径
 // （见 store_test.go 的 TestMigrateForwardAppliesNewVersion）。生产代码只读不写。
-var currentSchemaVersion = 1
+var currentSchemaVersion = 2
 
 // migrations 按版本号升序排列；下标 0 对应版本 1。
 //
@@ -62,5 +62,13 @@ CREATE TABLE IF NOT EXISTS requests (
     error             TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts DESC);
+`,
+
+	// ── v2：请求摘要关联响应留档 ──
+	// 历史上 requests 与 responses 只有时间和模型上的巧合对应，控制台无法把
+	// “一次请求”与“它的完整响应”放在同一条详情里。response_id 记录留档主键，
+	// 空串表示该请求没有可查看的响应正文（Anthropic、失败请求或 store=false）。
+	`
+ALTER TABLE requests ADD COLUMN response_id TEXT NOT NULL DEFAULT '';
 `,
 }

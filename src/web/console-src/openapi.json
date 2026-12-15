@@ -518,6 +518,9 @@
           "prompt_tokens": {
             "type": "integer"
           },
+          "response_id": {
+            "type": "string"
+          },
           "status": {
             "type": "integer"
           },
@@ -535,7 +538,8 @@
           "prompt_tokens",
           "completion_tokens",
           "total_tokens",
-          "error"
+          "error",
+          "response_id"
         ],
         "type": "object"
       },
@@ -1015,6 +1019,37 @@
           }
         },
         "summary": "查询最近请求摘要（全部协议）",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/console/api/requests/{id}": {
+      "delete": {
+        "operationId": "deleteRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "删除单条请求及其响应留档",
         "tags": [
           "history"
         ]
