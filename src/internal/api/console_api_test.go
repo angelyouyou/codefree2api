@@ -11,24 +11,24 @@ import (
 	"testing"
 	"time"
 
+	"codefree2api/internal/contract"
 	"codefree2api/internal/model"
-	"codefree2api/internal/store"
 )
 
 // fakeConsoleData 是 ConsoleData 的内存实现，便于精确控制分页与时间分布。
 type fakeConsoleData struct {
 	// responses 是按时间倒序的留档。
-	responses []store.StoredResponse
+	responses []contract.StoredResponse
 	// records 是请求摘要。
-	records []store.RequestRecord
+	records []contract.RequestRecord
 	// usage 是按模型的聚合结果。
-	usage []store.ModelUsage
+	usage []contract.ModelUsage
 	// listErr / historyErr / usageErr 用于注入失败。
 	listErr, historyErr, usageErr error
 }
 
 // ListResponses 按游标位置返回一页（游标就是上一页返回的 next）。
-func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]store.StoredResponse, string, error) {
+func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]contract.StoredResponse, string, error) {
 	if f.listErr != nil {
 		return nil, "", f.listErr
 	}
@@ -36,7 +36,7 @@ func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]store.Store
 	if cursor != "" {
 		// 游标格式固定为 "idx:<n>"，只在本测试内使用。
 		if _, err := fmt.Sscanf(cursor, "idx:%d", &start); err != nil {
-			return nil, "", fmt.Errorf("%w：%v", store.ErrInvalidCursor, err)
+			return nil, "", fmt.Errorf("%w：%v", contract.ErrInvalidCursor, err)
 		}
 	}
 	if start >= len(f.responses) {
@@ -54,12 +54,12 @@ func (f *fakeConsoleData) ListResponses(limit int, cursor string) ([]store.Store
 }
 
 // SearchResponses 在内存里做大小写不敏感的子串过滤，模拟 SQL LIKE 的常用语义。
-func (f *fakeConsoleData) SearchResponses(limit int, query string) ([]store.StoredResponse, error) {
+func (f *fakeConsoleData) SearchResponses(limit int, query string) ([]contract.StoredResponse, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
 	needle := strings.ToLower(query)
-	out := make([]store.StoredResponse, 0, limit)
+	out := make([]contract.StoredResponse, 0, limit)
 	for _, row := range f.responses {
 		if strings.Contains(strings.ToLower(row.ID), needle) ||
 			strings.Contains(strings.ToLower(row.Model), needle) {
@@ -73,7 +73,7 @@ func (f *fakeConsoleData) SearchResponses(limit int, query string) ([]store.Stor
 }
 
 // RequestHistory 返回全部记录（时间窗由 handler 过滤）。
-func (f *fakeConsoleData) RequestHistory(limit int) ([]store.RequestRecord, error) {
+func (f *fakeConsoleData) RequestHistory(limit int) ([]contract.RequestRecord, error) {
 	if f.historyErr != nil {
 		return nil, f.historyErr
 	}
@@ -96,7 +96,7 @@ func (f *fakeConsoleData) DeleteRequest(id string) (bool, error) {
 }
 
 // ModelUsage 返回预置聚合结果。
-func (f *fakeConsoleData) ModelUsage() ([]store.ModelUsage, error) {
+func (f *fakeConsoleData) ModelUsage() ([]contract.ModelUsage, error) {
 	if f.usageErr != nil {
 		return nil, f.usageErr
 	}
@@ -338,9 +338,9 @@ func TestConsoleAliasesMethodAndNoCatalog(t *testing.T) {
 // TestConsoleResponsesPagination 验证分页游标、expires_at 推算与 limit 校验。
 func TestConsoleResponsesPagination(t *testing.T) {
 	base := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	rows := make([]store.StoredResponse, 0, 3)
+	rows := make([]contract.StoredResponse, 0, 3)
 	for i := 0; i < 3; i++ {
-		rows = append(rows, store.StoredResponse{
+		rows = append(rows, contract.StoredResponse{
 			ID:                 fmt.Sprintf("resp_%d", i),
 			CreatedAt:          base.Add(-time.Duration(i) * time.Minute),
 			Model:              "GLM-5.3-TokenPlan",
@@ -375,7 +375,7 @@ func TestConsoleDataUnavailable(t *testing.T) {
 
 // TestConsoleModelUsage 验证聚合字段映射（data[].count 来自 Requests）。
 func TestConsoleModelUsage(t *testing.T) {
-	srv, _ := newConsoleServer(t, &fakeConsoleData{usage: []store.ModelUsage{
+	srv, _ := newConsoleServer(t, &fakeConsoleData{usage: []contract.ModelUsage{
 		{Model: "GLM-5.3-TokenPlan", Requests: 7, PromptTokens: 120, CompletionTokens: 34},
 	}})
 	code, out := doJSON(t, srv, http.MethodGet, "/console/api/model-usage", "")
@@ -395,7 +395,7 @@ func TestConsoleModelUsage(t *testing.T) {
 func TestConsoleRequestHistoryBuckets(t *testing.T) {
 	// 固定时钟为 10:07，桶边界 = 10:05，窗口 = 09:10..10:05（12 个桶）。
 	now := time.Date(2026, 12, 9, 10, 7, 30, 0, time.UTC)
-	records := []store.RequestRecord{
+	records := []contract.RequestRecord{
 		{ID: "a", TS: now.Add(-30 * time.Second)}, // 10:05 桶
 		{ID: "b", TS: now.Add(-6 * time.Minute)},  // 10:00 桶
 		{ID: "c", TS: now.Add(-11 * time.Minute)}, // 09:55 桶
@@ -437,7 +437,7 @@ func TestConsoleRequestHistoryBuckets(t *testing.T) {
 // TestConsoleRequests 验证"最近请求"返回全部协议摘要，并换算总 token。
 func TestConsoleRequests(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 38, 0, 0, time.UTC)
-	srv, _ := newConsoleServer(t, &fakeConsoleData{records: []store.RequestRecord{
+	srv, _ := newConsoleServer(t, &fakeConsoleData{records: []contract.RequestRecord{
 		{ID: "trace_chat", API: "chat", Model: "m-chat", Status: 200, TS: now, PromptTokens: 10, CompletionTokens: 4, LatencyMS: 42, ResponseID: "resp_chat"},
 		{ID: "trace_resp", API: "responses", Model: "m-resp", Status: 502, TS: now.Add(-time.Minute), Error: "upstream"},
 	}})
@@ -468,7 +468,7 @@ func TestConsoleRequests(t *testing.T) {
 
 // TestConsoleDeleteRequest 验证删除请求摘要后同一条记录不再出现在列表里。
 func TestConsoleDeleteRequest(t *testing.T) {
-	data := &fakeConsoleData{records: []store.RequestRecord{{ID: "trace_chat", API: "chat"}}}
+	data := &fakeConsoleData{records: []contract.RequestRecord{{ID: "trace_chat", API: "chat"}}}
 	srv, _ := newConsoleServer(t, data)
 	code, out := doJSON(t, srv, http.MethodDelete, "/console/api/requests/trace_chat", "")
 	if code != http.StatusOK || out["deleted"] != true {
@@ -533,7 +533,7 @@ func TestAliasValidationAndReplacementEdgeCases(t *testing.T) {
 // TestConsoleResponsesIncludesTotalTokens 验证历史列表从留档 ResponseJSON.usage 提取总/输入/输出 token。
 func TestConsoleResponsesIncludesTotalTokens(t *testing.T) {
 	data := &fakeConsoleData{
-		responses: []store.StoredResponse{
+		responses: []contract.StoredResponse{
 			{ID: "r1", Model: "m1", ResponseJSON: `{"usage":{"total_tokens":321,"input_tokens":120,"output_tokens":201}}`},
 			{ID: "r2", Model: "m2", ResponseJSON: `{"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30}}`},
 			{ID: "r3", Model: "m3", ResponseJSON: `{}`},

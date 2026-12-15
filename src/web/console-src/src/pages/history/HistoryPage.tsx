@@ -9,7 +9,7 @@ import { DeleteOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { App, Button, Card, Input, Popconfirm, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { ModelBadge } from '@/components/ModelVendorIcon';
@@ -24,6 +24,7 @@ import {
   TABLE_SCROLL_X_REQUESTS,
 } from '@/constants';
 import type { RequestItem } from '@/api/generated/models';
+import { usePolling } from '@/hooks/usePolling';
 import { formatInt, formatLocalTime } from '@/utils/format';
 import { requestUsageUnavailable } from '@/utils/request';
 import { ResponseDetailModal } from './ResponseDetailModal';
@@ -112,11 +113,7 @@ function useRequestData() {
     }
   }, [message]);
 
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), HISTORY_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [load]);
+  usePolling(load, HISTORY_POLL_MS);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();

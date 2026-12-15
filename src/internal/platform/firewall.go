@@ -10,7 +10,7 @@
 // 所以这里只做一件**能被机器验证**的事：给出恰好一条可直接粘进终端的命令。
 // 告警文案、安装脚本、文档三处都引用同一份文本（`-print-firewall-command` 的输出），
 // 不各写一份然后漂移——与 §5.5.5 的私有权限、§9.7 的自启是同一种做法。
-package desktop
+package platform
 
 import (
 	"fmt"

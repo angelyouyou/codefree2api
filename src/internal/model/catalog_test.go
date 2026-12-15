@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"codefree2api/internal/contract"
 	"codefree2api/internal/store"
 )
 
@@ -337,7 +338,7 @@ func TestLoadRestoresLastSyncedAt(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 	syncedAt := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
-	if err := st.SetSupportedModels([]store.ModelSpec{
+	if err := st.SetSupportedModels([]contract.ModelSpec{
 		{ID: "m1", JSON: `{"id":"m1"}`, UpdatedAt: syncedAt},
 	}); err != nil {
 		t.Fatal(err)
@@ -358,7 +359,7 @@ func TestLoadSkipsCorruptRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	if err := st.SetSupportedModels([]store.ModelSpec{
+	if err := st.SetSupportedModels([]contract.ModelSpec{
 		{ID: "good", JSON: `{"id":"good"}`},
 		{ID: "bad", JSON: `{not json`},
 	}); err != nil {

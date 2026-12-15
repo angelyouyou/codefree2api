@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"codefree2api/internal/store"
+	"codefree2api/internal/contract"
 )
 
 // ErrUnknownModel 表示请求了目录中不存在的模型（API 层按协议族映射 400/404）。
@@ -93,16 +93,15 @@ type Catalog struct {
 
 // Persistence 是目录需要的持久化能力，由 *store.Store 实现。
 //
-// 直接复用 store 的记录类型而不是另立一套：设计 §7 的签名本来就是
-// `NewCatalog(log, store *store.Store)`，多一层同形结构只会带来无谓的转换。
-// 接口的存在是为了测试可以注入假实现（以及将来换后端），不是为了解耦类型。
+// 记录类型来自 internal/contract，因此 model 不再依赖 SQLite 实现；
+// 接口的存在是为了让测试注入假实现，以及将来替换持久化后端。
 type Persistence interface {
 	// SupportedModels 读取已保存的目录条目（JSON 原样）。
-	SupportedModels() ([]store.ModelSpec, error)
+	SupportedModels() ([]contract.ModelSpec, error)
 	// SetSupportedModels 全量替换目录。
-	SetSupportedModels(specs []store.ModelSpec) error
+	SetSupportedModels(specs []contract.ModelSpec) error
 	// Aliases 读取全部别名。
-	Aliases() ([]store.Alias, error)
+	Aliases() ([]contract.Alias, error)
 	// SetAlias 写入一条别名。
 	SetAlias(alias, target string) error
 	// DeleteAlias 删除一条别名，返回是否存在。
@@ -159,7 +158,7 @@ func (c *Catalog) loadStoredModels() {
 //
 // 记录里的 ID 是兜底：老数据 JSON 可能缺 id，但数据库列里有；缺了就让条目
 // 无法被 Resolve，等于白存。单条解析失败只跳过，不拖垮整个目录。
-func (c *Catalog) loadModelRecord(rec store.ModelSpec) {
+func (c *Catalog) loadModelRecord(rec contract.ModelSpec) {
 	m, err := ParseModel([]byte(rec.JSON))
 	if err != nil {
 		c.warn("跳过无法解析的目录条目", "id", rec.ID, "err", err)
@@ -337,9 +336,9 @@ func (c *Catalog) LastSyncedAt() time.Time {
 //
 // 记录里的 Raw 优先用上游原始 JSON；调用方只给结构化字段时才按上游字段名重新
 // 序列化。两条路径都必须让 ParseModel 能原样读回，否则重开库就丢上下文窗口。
-func buildCatalog(models []Model) (map[string]Model, []store.ModelSpec) {
+func buildCatalog(models []Model) (map[string]Model, []contract.ModelSpec) {
 	next := make(map[string]Model, len(models))
-	records := make([]store.ModelSpec, 0, len(models))
+	records := make([]contract.ModelSpec, 0, len(models))
 	for _, m := range models {
 		m = normalizeModel(m)
 		if m.ID == "" {
@@ -353,7 +352,7 @@ func buildCatalog(models []Model) (map[string]Model, []store.ModelSpec) {
 			// ParseModel 读不回来，重开库就丢上下文窗口（本用例抓到过一次）。
 			raw = marshalModel(m)
 		}
-		records = append(records, store.ModelSpec{ID: m.ID, JSON: string(raw)})
+		records = append(records, contract.ModelSpec{ID: m.ID, JSON: string(raw)})
 	}
 	return next, records
 }
@@ -389,7 +388,7 @@ func (c *Catalog) countAdded(next map[string]Model) int {
 //
 // 写库失败不该让正在服务的请求失败：本次会话用新目录，重启后回到旧目录，
 // 最多丢一次同步结果（§7）。
-func (c *Catalog) persistCatalog(records []store.ModelSpec) {
+func (c *Catalog) persistCatalog(records []contract.ModelSpec) {
 	if c.store == nil {
 		return
 	}

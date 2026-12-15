@@ -127,58 +127,6 @@ type Logger interface {
 	Error(msg string, kv ...any)
 }
 
-// StoredResponse 是一条 Responses API 留档。
-type StoredResponse struct {
-	// ID 是上游/网关生成的 response id，也是链式追问的引用键。
-	ID string
-	// CreatedAt 是创建时间（库内以 Unix 毫秒存储）。
-	CreatedAt time.Time
-	// Model 是规范化后的模型名。
-	Model string
-	// RequestJSON 是原始请求体（已脱敏后的副本）。
-	RequestJSON string
-	// ResponseJSON 是完整响应体。
-	ResponseJSON string
-	// PreviousResponseID 指向父 response；空串表示链首。
-	PreviousResponseID string
-}
-
-// RequestRecord 是一条上游请求摘要（不含提示词与响应正文）。
-type RequestRecord struct {
-	// ID 是请求 ID（与日志的 request_id 一致，便于对账）。
-	ID string
-	// TS 是请求发生时间。
-	TS time.Time
-	// API 是协议族：chat / responses / anthropic。
-	API string
-	// Model 是客户端请求的模型名。
-	Model string
-	// Status 是返回给客户端的状态码。
-	Status int
-	// LatencyMS 是端到端耗时（毫秒）。
-	LatencyMS int64
-	// PromptTokens 是上游报告的输入 token 数。
-	PromptTokens int
-	// CompletionTokens 是上游报告的输出 token 数。
-	CompletionTokens int
-	// Error 是失败摘要（成功时为空）。
-	Error string
-	// ResponseID 是关联的响应留档主键；空串表示没有可查看的响应正文。
-	ResponseID string
-}
-
-// ModelUsage 是按模型聚合的用量。
-type ModelUsage struct {
-	// Model 是模型名。
-	Model string
-	// Requests 是请求次数。
-	Requests int
-	// PromptTokens 是累计输入 token。
-	PromptTokens int
-	// CompletionTokens 是累计输出 token。
-	CompletionTokens int
-}
-
 // Store 是留档库句柄，并发安全（底层 *sql.DB 即是）。
 type Store struct {
 	db   *sql.DB

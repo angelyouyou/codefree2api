@@ -203,8 +203,9 @@ SSE 解析按行切帧，专门处理跨 chunk 的半帧与 CRLF；流内 `{"err
 
 #### 1.3.6 平台层
 
-平台层负责**差异收敛**。平台差异被压到两处：`internal/platform`（数据目录、单实例锁、自启、通知、开浏览器、文件权限）与
-`cmd/server` 的桌面端（Windows 托盘 / macOS 菜单栏 / 无桌面回退）。核心包不允许 import 平台 API，
+平台层负责**差异收敛**。平台差异被压到两处：`internal/platform`（数据目录、单实例锁、通知、开浏览器、文件权限、防火墙命令）与
+`internal/desktopapp` 的桌面壳（Windows 托盘 / macOS 菜单栏 / 无桌面回退）；两平台自启配置在
+`internal/autostart`。核心包不允许 import 平台 API，
 需要时注入函数（例如 `auth.Hardener`），`check-package-boundary.py` 用依赖图守这条线。
 
 数据目录的解析顺序是：`--data-dir` → `CODEFREE2API_DATA_DIR` → 平台默认（macOS `Application Support`、

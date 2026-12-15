@@ -4,7 +4,7 @@
 import { ApiOutlined, ClockCircleOutlined, SafetyCertificateOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Card, Col, Row, Space, Tag, Typography } from 'antd';
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import {
@@ -18,6 +18,7 @@ import {
 } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, RequestItem } from '@/api/generated/models';
+import { usePolling } from '@/hooks/usePolling';
 import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 import { ModelUsageCard } from './ModelUsageCard';
 import { QuotaCard } from './QuotaCard';
@@ -129,11 +130,7 @@ function useOverviewData() {
     setQuotaLoading(false);
   }, []);
 
-  useEffect(() => {
-    void loadAll(false);
-    const timer = window.setInterval(() => void loadAll(false), OVERVIEW_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [loadAll]);
+  usePolling(() => void loadAll(false), OVERVIEW_POLL_MS);
 
   return { quota, quotaLoading, traffic, recent, usage, refreshQuota: () => void loadAll(true) };
 }

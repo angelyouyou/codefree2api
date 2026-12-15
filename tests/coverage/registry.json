@@ -549,7 +549,7 @@
     {
       "id": "TC-MAC-05",
       "kind": "partial",
-      "check": "go test ./internal/autostart -run '^Test(Install|Remove|Enabled)'",
+      "check": "go test ./internal/autostart -run '^Test(Install|Remove|Enabled|LaunchdPlist)'",
       "runnable": true,
       "note": "自启逻辑（写 plist + launchctl unload/load -w + 状态双重判定）已在 internal/autostart 单测 8 例；真机 launchctl 与登录触发需 macOS，未验"
     },
@@ -645,7 +645,7 @@
     {
       "id": "TC-OPS-08",
       "kind": "partial",
-      "check": "go test ./internal/desktop -run ^TestAutostartSpecValidation_TC_OPS_08$",
+      "check": "go test ./internal/autostart -run ^TestAutostartSpecValidation_TC_OPS_08$",
       "runnable": true,
       "note": "自启规格校验已单测；Windows 实测为“计划任务被拒→启动文件夹脚本”，macOS 侧未运行（R-12）"
     },
@@ -814,7 +814,7 @@
     {
       "id": "TC-WIN-03",
       "kind": "partial",
-      "check": "go test ./internal/desktop -run ^TestScheduledTaskArgs_TC_WIN_03$",
+      "check": "go test ./internal/autostart -run ^TestScheduledTaskArgs_TC_WIN_03$",
       "runnable": true,
       "note": "schtasks 参数生成已单测；创建/删除真实计划任务的链路本机实测结论为“普通用户被拒绝→退到启动文件夹脚本”，见 R-12"
     },

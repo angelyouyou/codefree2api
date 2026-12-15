@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 
+	"codefree2api/internal/autostart"
 	"codefree2api/internal/cliargs"
 	"codefree2api/internal/desktop"
 	"codefree2api/internal/platform"
@@ -271,7 +272,7 @@ func printAutostartConfig(opts autostartOptions, stdout, stderr io.Writer) int {
 	if !ok {
 		return exitConfig
 	}
-	spec := desktop.AutostartSpec{
+	spec := autostart.AutostartSpec{
 		ProgramPath: exePath,
 		DataDir:     dataDir,
 		ExtraArgs:   []string{autostartLaunchArg},
@@ -313,8 +314,8 @@ func resolveAutostartTargets(dataDir, exePath string, stderr io.Writer) (string,
 }
 
 // printLaunchdPlist 输出 macOS LaunchAgent 的 plist 文本。
-func printLaunchdPlist(spec desktop.AutostartSpec, stdout, stderr io.Writer) int {
-	text, err := desktop.LaunchdPlist(spec)
+func printLaunchdPlist(spec autostart.AutostartSpec, stdout, stderr io.Writer) int {
+	text, err := autostart.LaunchdPlist(spec)
 	if err != nil {
 		fmt.Fprintf(stderr, "生成 launchd 配置失败：%v\n", err)
 		return exitConfig
@@ -333,14 +334,14 @@ func printAutostartStatus(dataDir string, stdout io.Writer) {
 }
 
 // printScheduledTask 输出 Windows 计划任务的创建与删除命令。
-func printScheduledTask(spec desktop.AutostartSpec, stdout, stderr io.Writer) int {
-	items, err := desktop.ScheduledTaskArgs(spec)
+func printScheduledTask(spec autostart.AutostartSpec, stdout, stderr io.Writer) int {
+	items, err := autostart.ScheduledTaskArgs(spec)
 	if err != nil {
 		fmt.Fprintf(stderr, "生成计划任务参数失败：%v\n", err)
 		return exitConfig
 	}
 	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(items, " "))
-	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(desktop.ScheduledTaskDeleteArgs(), " "))
+	fmt.Fprintf(stdout, "schtasks.exe %s\n", strings.Join(autostart.ScheduledTaskDeleteArgs(), " "))
 	return exitOK
 }
 
@@ -348,13 +349,13 @@ func printScheduledTask(spec desktop.AutostartSpec, stdout, stderr io.Writer) in
 //
 // 为什么单列一个格式：安装器（Inno Setup）与运维脚本可以不经程序直接核对
 // "注册表里到底会写什么"，也方便排障时手工复现；值与程序内 setAutostart 同源。
-func printRegistryRun(spec desktop.AutostartSpec, stdout io.Writer) {
-	data := desktop.RegistryRunValue(spec.ProgramPath, spec.ExtraArgs...)
+func printRegistryRun(spec autostart.AutostartSpec, stdout io.Writer) {
+	data := autostart.RegistryRunValue(spec.ProgramPath, spec.ExtraArgs...)
 	escaped := strings.ReplaceAll(data, `"`, `\"`)
 	fmt.Fprintf(stdout, "reg add \"HKCU\\%s\" /v %s /t REG_SZ /d \"%s\" /f\n",
-		desktop.RegistryRunKey, desktop.RegistryRunValueName, escaped)
+		autostart.RegistryRunKey, autostart.RegistryRunValueName, escaped)
 	fmt.Fprintf(stdout, "reg delete \"HKCU\\%s\" /v %s /f\n",
-		desktop.RegistryRunKey, desktop.RegistryRunValueName)
+		autostart.RegistryRunKey, autostart.RegistryRunValueName)
 }
 
 // applyAutostart 供命令行与菜单共用：把"开启/关闭自启"落到平台实现上。

@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"codefree2api/internal/contract"
 	"codefree2api/internal/model"
-	"codefree2api/internal/store"
 )
 
 // fakeResponseStore 是内存版 ResponseStore。
 type fakeResponseStore struct {
 	// data 是 id → 留档。
-	data map[string]store.StoredResponse
+	data map[string]contract.StoredResponse
 	// puts 记录写入次数，用于断言 store:false 不落库。
 	puts int
 	// err 注入存储错误以验证 500 映射。
@@ -27,9 +27,9 @@ type fakeResponseStore struct {
 }
 
 // Put 实现 ResponseStore。
-func (f *fakeResponseStore) Put(resp store.StoredResponse) error {
+func (f *fakeResponseStore) Put(resp contract.StoredResponse) error {
 	if f.data == nil {
-		f.data = map[string]store.StoredResponse{}
+		f.data = map[string]contract.StoredResponse{}
 	}
 	f.data[resp.ID] = resp
 	f.puts++
@@ -37,20 +37,20 @@ func (f *fakeResponseStore) Put(resp store.StoredResponse) error {
 }
 
 // Get 实现 ResponseStore。
-func (f *fakeResponseStore) Get(id string) (store.StoredResponse, bool, error) {
+func (f *fakeResponseStore) Get(id string) (contract.StoredResponse, bool, error) {
 	if f.err != nil {
-		return store.StoredResponse{}, false, f.err
+		return contract.StoredResponse{}, false, f.err
 	}
 	r, ok := f.data[id]
 	return r, ok, nil
 }
 
 // Chain 实现 ResponseStore：沿 previous_response_id 回溯后反转为链首→链尾。
-func (f *fakeResponseStore) Chain(id string) ([]store.StoredResponse, error) {
+func (f *fakeResponseStore) Chain(id string) ([]contract.StoredResponse, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	var rev []store.StoredResponse
+	var rev []contract.StoredResponse
 	cur := id
 	for cur != "" {
 		r, ok := f.data[cur]
@@ -60,7 +60,7 @@ func (f *fakeResponseStore) Chain(id string) ([]store.StoredResponse, error) {
 		rev = append(rev, r)
 		cur = r.PreviousResponseID
 	}
-	out := make([]store.StoredResponse, 0, len(rev))
+	out := make([]contract.StoredResponse, 0, len(rev))
 	for i := len(rev) - 1; i >= 0; i-- {
 		out = append(out, rev[i])
 	}
@@ -549,15 +549,15 @@ var errFakeStore = errors.New("磁盘已满")
 type failingStore struct{}
 
 // Put 总是失败。
-func (failingStore) Put(store.StoredResponse) error { return errFakeStore }
+func (failingStore) Put(contract.StoredResponse) error { return errFakeStore }
 
 // Get 总是找不到。
-func (failingStore) Get(string) (store.StoredResponse, bool, error) {
-	return store.StoredResponse{}, false, nil
+func (failingStore) Get(string) (contract.StoredResponse, bool, error) {
+	return contract.StoredResponse{}, false, nil
 }
 
 // Chain 返回空。
-func (failingStore) Chain(string) ([]store.StoredResponse, error) { return nil, nil }
+func (failingStore) Chain(string) ([]contract.StoredResponse, error) { return nil, nil }
 
 // Delete 无操作。
 func (failingStore) Delete(string) error { return nil }
@@ -675,7 +675,7 @@ func TestResponsesContentBlocksAndCorruptStore(t *testing.T) {
 	}
 
 	// 留档内容损坏 → 500 store_corrupt（而不是把坏 JSON 吐给客户端）。
-	fs.data = map[string]store.StoredResponse{"resp_bad": {ID: "resp_bad", ResponseJSON: "{"}}
+	fs.data = map[string]contract.StoredResponse{"resp_bad": {ID: "resp_bad", ResponseJSON: "{"}}
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/responses/resp_bad", nil))
 	if rec.Code != http.StatusInternalServerError {

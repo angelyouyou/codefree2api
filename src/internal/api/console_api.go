@@ -14,7 +14,7 @@
 package api
 
 import (
-	"codefree2api/internal/store"
+	"codefree2api/internal/contract"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,18 +48,18 @@ const historyWindow = time.Hour
 // historyBucket 是请求分布的桶宽。
 const historyBucket = 5 * time.Minute
 
-// ConsoleData 是控制台只读端点依赖的留档库能力（由 store.Store 实现）。
+// ConsoleData 是控制台只读端点依赖的留档库能力（由 *store.Store 实现）。
 type ConsoleData interface {
 	// ListResponses 按时间倒序分页返回留档。
-	ListResponses(limit int, cursor string) ([]store.StoredResponse, string, error)
+	ListResponses(limit int, cursor string) ([]contract.StoredResponse, string, error)
 	// SearchResponses 按 ID/模型子串过滤留档（时间倒序）。
-	SearchResponses(limit int, query string) ([]store.StoredResponse, error)
+	SearchResponses(limit int, query string) ([]contract.StoredResponse, error)
 	// RequestHistory 返回最近的请求摘要（时间倒序）。
-	RequestHistory(limit int) ([]store.RequestRecord, error)
+	RequestHistory(limit int) ([]contract.RequestRecord, error)
 	// DeleteRequest 删除一条请求摘要及其关联的响应留档；返回是否存在。
 	DeleteRequest(id string) (bool, error)
 	// ModelUsage 按模型聚合请求与 token 用量。
-	ModelUsage() ([]store.ModelUsage, error)
+	ModelUsage() ([]contract.ModelUsage, error)
 }
 
 // AliasStore 是可写的别名表能力（由 model.Catalog 实现）。
@@ -382,7 +382,7 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	var (
-		rows []store.StoredResponse
+		rows []contract.StoredResponse
 		next string
 	)
 	if query != "" {
@@ -394,7 +394,7 @@ func (s *Server) handleConsoleResponses(w http.ResponseWriter, r *http.Request) 
 		// 游标坏是客户端参数错（400）；读库失败才是 500。两者混在一起会让
 		// 调用方要么重试无望的坏游标，要么把服务端故障当成自己的请求问题。
 		// 500 的错误文案不透 err.Error()——里面可能带表名、SQL 片段或文件路径。
-		if errors.Is(err, store.ErrInvalidCursor) {
+		if errors.Is(err, contract.ErrInvalidCursor) {
 			s.writeError(w, http.StatusBadRequest, "invalid_cursor", "分页游标无效")
 		} else {
 			s.writeError(w, http.StatusInternalServerError, "list_failed", "读取留档失败")

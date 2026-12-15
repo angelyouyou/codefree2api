@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"codefree2api/internal/config"
-	"codefree2api/internal/desktop"
+	"codefree2api/internal/platform"
 )
 
 // preflight 处理 -h/--help 与 -version/--version；返回 handled 表示已处理完毕。
@@ -105,7 +105,7 @@ func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	// `-print-firewall-command` 是同一份（同一个函数生成），安装脚本、文档、告警
 	// 三处不会各说一套。
 	if host, port, exposed := cfg.ExposedToNetwork(); exposed {
-		if advice, err := desktop.FirewallAdvice(port); err == nil {
+		if advice, err := platform.FirewallAdvice(port); err == nil {
 			fmt.Fprintf(w, "⚠  已监听非回环地址 %s：控制台与 /v1 对网络可达。建议先限制来源：\n", host)
 			fmt.Fprintf(w, "     %s\n", indentLines(advice.Command, "     "))
 			fmt.Fprintf(w, "     （%s）\n", advice.Note)

@@ -2576,18 +2576,20 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 
 | 层 | 包 | 职责 | 允许依赖 | 禁止 |
 |---|---|---|---|---|
-| 接入层 | `cmd/server` | 进程生命周期、信号、托盘、注入依赖 | config, api, store, upstream, model | 业务逻辑 |
+| 接入层 | `cmd/server` + `internal/bootstrap` | 进程入口、装配、生命周期、信号、注入依赖 | 全部 internal 包（仅组合根） | 业务规则 |
 | 配置层 | `internal/config` | 四级合并、校验、默认值 | 标准库 | 任何 internal 包 |
-| 服务层 | `internal/api` | 路由、协议转换、流式编排、错误格式化 | model, store, upstream | 直接访问网络（绕过 upstream） |
-| 支撑层 | `internal/model` | 模型目录、别名、canonical 解析 | store（缓存自身可全内存） | upstream, api |
-| 支撑层 | `internal/store` | SQLite DAO、留档、清理、聚合 | 标准库+驱动 | 全部上层 |
+| 服务层 | `internal/api` | 路由、协议转换、流式编排、错误格式化 | contract, model, upstream | 直接访问网络（绕过 upstream）、直接 import store/desktop |
+| 支撑层 | `internal/model` | 模型目录、别名、canonical 解析 | contract（缓存自身可全内存） | upstream, api, store |
+| 支撑层 | `internal/store` | SQLite DAO、留档、清理、聚合 | contract、标准库+驱动 | 全部上层 |
+| 契约层 | `internal/contract` | 跨层持久化记录与分页错误哨兵 | 标准库 | 任何 internal 包 |
 | 上游层 | `internal/upstream` | 出站 HTTP、认证、签名、刷新、限流 | config（只读）、platform（仅取数据目录） | api, store（凭据文件读写除外） |
-| 平台层 | `internal/platform` | 数据目录探测、私有权限、单实例锁、开机自启、通知、开浏览器 | 标准库 + 各平台 syscall | 任何业务判断 |
-| 桌面层 | `internal/desktop` | 菜单项模型（平台无关），供 `cmd/server` 渲染 | 标准库 | 直接调用平台 GUI API |
+| 平台层 | `internal/platform` | 数据目录探测、私有权限、单实例锁、防火墙命令生成、通知、开浏览器 | 标准库 + 各平台 syscall | 任何业务判断 |
+| 自启层 | `internal/autostart` | Windows Run 值/计划任务参数、macOS LaunchAgent plist 与安装 | 标准库 | GUI API |
+| 桌面层 | `internal/desktop` | 菜单项模型与图标资产（平台无关） | 标准库 | 直接调用平台 GUI API |
 
-**平台无关硬约束**：`internal/{api,model,store,upstream,config}` **不得** import `internal/platform`；需要平台能力时由 `cmd/server` 构造实现并注入接口。CI 的 `platform-isolation` 作业用 `go list -deps` 强制该约束。
+**平台无关硬约束**：`internal/{api,model,store,contract,upstream,config}` **不得** import `internal/platform`；需要平台能力时由 `internal/bootstrap` 构造实现并注入接口。CI 的 `platform-isolation` 作业用 `go list -deps` 强制该约束，并额外禁止 `api/model` 直接 import `store`、`api` 直接 import `desktop`。
 
-**依赖注入方向**：`main.go` 构造 `Store → Catalog → Authenticator → upstream.Client → api.App`，自上而下单向注入，无循环依赖；所有结构体持接口（`Authenticator`、`Catalog` 的获取函数），单测时以 fake 替换。平台能力（`DataDir`、`Singleton`、`Autostart`、`Notifier`）同样以接口形式注入，`cmd/server` 按构建标签选择实现。
+**依赖注入方向**：`internal/bootstrap` 构造 `Store → Catalog → Authenticator → upstream.Client → api.Server`，自上而下单向注入，无循环依赖；所有结构体持接口（`Authenticator`、`Catalog` 的获取函数），单测时以 fake 替换。平台能力（`DataDir`、`Singleton`、`Autostart`、`Notifier`）同样以接口形式注入，`desktopapp` 按构建标签选择实现。
 
 ### 14.3 核心接口定义（Go 签名）
 
@@ -3725,12 +3727,12 @@ v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一�
 
 | 引用点 | 取法 | 谁验 |
 |---|---|---|
-| 启动横幅 | `printBanner` 内 `cfg.ExposedToNetwork()` + `desktop.FirewallAdvice(port)` | `go test ./cmd/server -run Banner`（非回环出现、回环不出现） |
-| 安装脚本/文档 | `codefree2api-server -print-firewall-command -listen-addr 0.0.0.0:7864` | `go test ./cmd/server -run Firewall`（端口优先级、非法输入非零退出） |
+| 启动横幅 | `printBanner` 内 `cfg.ExposedToNetwork()` + `platform.FirewallAdvice(port)` | `go test ./internal/bootstrap -run Banner`（非回环出现、回环不出现） |
+| 安装脚本/文档 | `codefree2api-server -print-firewall-command -listen-addr 0.0.0.0:7864` | `go test ./internal/bootstrap -run Firewall`（端口优先级、非法输入非零退出） |
 | CI 门禁 | `python scripts/gates/check-firewall.py --bin <本机制品>` | 真建规则 → 回读 7 项 → 删净 |
 
-命令生成放在 `src/internal/desktop/firewall.go`（纯文本生成，不 import `internal/platform`，
-不违反 §14.2），两个交付平台各一条，**都带来源限制**：
+命令生成放在 `src/internal/platform/firewall.go`：只生成文本、不执行，由 `bootstrap`
+统一打印；两个交付平台各一条，**都带来源限制**：
 
 - Windows：`New-NetFirewallRule ... -RemoteAddress LocalSubnet -Profile Private`（只放行专用网络里
   的本子网；公网与"公用网络"不在放行范围）

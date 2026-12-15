@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"codefree2api/internal/contract"
 	"codefree2api/internal/model"
-	"codefree2api/internal/store"
 )
 
 // fakeChat 是可控的 ChatBackend。
@@ -363,7 +363,7 @@ func TestChatArchivesFinalResponse(t *testing.T) {
 	if fs.puts != 1 {
 		t.Fatalf("非流式应留档 1 条，实际 %d", fs.puts)
 	}
-	var stored store.StoredResponse
+	var stored contract.StoredResponse
 	for _, v := range fs.data {
 		stored = v
 	}

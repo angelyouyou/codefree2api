@@ -99,11 +99,13 @@ function WindowPanel({ title, win, isEn }: { title: string; win?: Partial<QuotaW
   );
 }
 
+/** 窗口状态标签：根据是否生效、是否耗尽与使用比例选择文案与颜色。 */
 function WindowStatusTag({ active, exhausted, pct, t }: { active: boolean; exhausted: boolean; pct: number; t: TFunction }) {
   const text = exhausted ? t('overview.exhausted') : active ? t('overview.counting') : t('overview.notStarted');
   return <Tag color={resolveWindowTagColor(active, pct)}>{text}</Tag>;
 }
 
+/** 剩余额度文案；上游未返回剩余量时不渲染，避免显示成 0。 */
 function RemainingQuota({ remaining, isEn, t }: { remaining?: number; isEn: boolean; t: TFunction }) {
   if (remaining === undefined) return null;
   return (

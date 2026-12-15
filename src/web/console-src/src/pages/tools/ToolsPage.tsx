@@ -71,9 +71,9 @@ export function ToolsPage() {
     consoleApi.getModels().then((res) => {
       const list = res.data ?? [];
       setModels(list);
-      if (list.length > 0 && !model) setModel(list[0].id);
+      setModel((current) => current || list[0]?.id || '');
     }).catch(() => {});
-  }, [model]);
+  }, []);
 
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:7864';
   const snippet = buildClientSnippet(client, baseUrl, model);

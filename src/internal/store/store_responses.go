@@ -114,9 +114,6 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
-// ErrInvalidCursor 是"请求参数错"：调用方要映射 400；ListResponses 的其余错误映射 500。
-var ErrInvalidCursor = errors.New("分页游标无效")
-
 // ListResponses 按时间倒序分页；cursor 为空表示第一页。
 func (s *Store) ListResponses(limit int, cursor string) ([]StoredResponse, string, error) {
 	limit = clampPageLimit(limit)

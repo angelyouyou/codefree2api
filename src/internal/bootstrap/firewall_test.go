@@ -89,7 +89,7 @@ func TestFirewallPortDefaults(t *testing.T) {
 		t.Fatalf("IPv6 回环解析失败：%d %v", port, err)
 	}
 	if _, err := firewallPort("0.0.0.0:0", ""); err == nil {
-		// 端口 0 会被 desktop.FirewallAdviceFor 拒绝，但解析层应放行（0 是合法的"随机端口"写法），
+		// 端口 0 会被 platform.FirewallAdviceFor 拒绝，但解析层应放行（0 是合法的"随机端口"写法），
 		// 由下游给出更准确的错误信息——这里只记录解析层不 panic。
 		t.Log("解析层对端口 0 放行，交给下游校验，符合预期")
 	}

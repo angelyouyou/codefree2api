@@ -3,7 +3,7 @@
 // 为什么要逐平台断言：这些字符串会被用户**原样粘贴**到终端里。写错一个参数
 // （例如漏掉 -RemoteAddress 变成对全世界放行）不会让任何测试变红，只会让用户的
 // 局域网端口暴露——所以每条都得有断言，包括"绝不能出现的东西"。
-package desktop
+package platform
 
 import (
 	"strings"

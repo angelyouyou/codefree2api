@@ -32,19 +32,6 @@ const (
 	sqlDeleteModelAlias   = `DELETE FROM ` + tableModelAliases + ` WHERE alias = ?`
 )
 
-// ModelSpec 是目录条目在库中的形态：ID 作键，JSON 为上游原始条目。
-type ModelSpec struct {
-	// ID 是模型 ID（`__all__` 是目录汇总行，不参与业务解析）。
-	ID string
-	// JSON 是上游返回的原始条目 JSON。
-	JSON string
-	// UpdatedAt 是该条目的写入时间（零值表示由库侧填当前时间）。
-	UpdatedAt time.Time
-}
-
-// SummaryModelID 是目录汇总行的保留 ID（对齐原版语义，便于与原库共存）。
-const SummaryModelID = "__all__"
-
 // SetSupportedModels 全量替换目录（单事务：要么全成功，要么旧目录保持不变）。
 //
 // 全量替换而非增量合并：目录是上游的"当前真相"，残留旧模型会让 /v1/models
@@ -162,14 +149,6 @@ func (s *Store) SupportedModels() ([]ModelSpec, error) {
 		return nil, fmt.Errorf("遍历模型目录失败：%w", err)
 	}
 	return out, nil
-}
-
-// Alias 是一条别名映射。
-type Alias struct {
-	// Alias 是用户输入的名字（大小写不敏感，落库统一小写）。
-	Alias string
-	// Target 是 canonical 模型 ID。
-	Target string
 }
 
 // SetAlias 写入/覆盖一条别名；alias 与 target 都会做 trim，空值拒绝。

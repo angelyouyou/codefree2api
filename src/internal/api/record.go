@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"time"
 
-	"codefree2api/internal/store"
+	"codefree2api/internal/contract"
 )
 
 // maxRecordedErrorLen 是落库错误摘要的最大字符数。
@@ -20,10 +20,10 @@ import (
 // 上游错误文案可能带很长的 HTML/JSON 片段，截断后既够定位又不会把库撑大。
 const maxRecordedErrorLen = 200
 
-// RequestRecorder 记录一次上游请求摘要（由 store.Store 实现）。
+// RequestRecorder 记录一次上游请求摘要（由 *store.Store 实现）。
 type RequestRecorder interface {
 	// RecordRequest 写入一条摘要；实现应自己保证并发安全。
-	RecordRequest(store.RequestRecord) error
+	RecordRequest(contract.RequestRecord) error
 }
 
 // requestTrace 是一次协议请求的统计状态，在 handler 结束时由 finishTrace 落库。
@@ -99,7 +99,7 @@ func (s *Server) finishTrace(r *http.Request, t *requestTrace, api, model string
 	if len(errText) > maxRecordedErrorLen {
 		errText = errText[:maxRecordedErrorLen] + "…"
 	}
-	rec := store.RequestRecord{
+	rec := contract.RequestRecord{
 		ID:               traceID(r),
 		TS:               t.started,
 		API:              api,

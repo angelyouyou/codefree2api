@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"codefree2api/internal/desktop"
+	"codefree2api/internal/platform"
 )
 
 // defaultFirewallPort 与默认 listen_addr 的端口保持一致（§4.4），避免"没传参数时
@@ -57,7 +57,7 @@ func printFirewallCommandIfRequested(args []string, stdout, stderr io.Writer) (b
 		fmt.Fprintf(stderr, "%v\n", err)
 		return true, exitConfig
 	}
-	advice, err := desktop.FirewallAdvice(port)
+	advice, err := platform.FirewallAdvice(port)
 	if err != nil {
 		fmt.Fprintf(stderr, "无法生成防火墙命令：%v\n", err)
 		return true, exitConfig

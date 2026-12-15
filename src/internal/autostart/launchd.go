@@ -14,12 +14,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"codefree2api/internal/desktop"
 )
 
-// Label 是 LaunchAgent 的标识，必须与 internal/desktop 生成的 plist 里的一致。
-const Label = "com." + desktop.TaskName + ".agent"
+// Label 是 LaunchAgent 的标识，必须与 plist 生成器使用的 TaskName 一致。
+const Label = "com." + TaskName + ".agent"
 
 // PListName 是 plist 文件在 LaunchAgents 目录下的文件名。
 const PListName = Label + ".plist"
@@ -52,7 +50,7 @@ func Install(home, program, dataDir string, run Runner) (string, error) {
 	if run == nil {
 		return "", errors.New("缺少 launchctl 执行器（run 不能为空）")
 	}
-	plist, err := desktop.LaunchdPlist(desktop.AutostartSpec{
+	plist, err := LaunchdPlist(AutostartSpec{
 		ProgramPath: program,
 		DataDir:     dataDir,
 	})

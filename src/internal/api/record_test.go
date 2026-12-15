@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"codefree2api/internal/contract"
 	"codefree2api/internal/model"
-	"codefree2api/internal/store"
 )
 
 // fakeRecorder 收集落库的摘要。
@@ -20,7 +20,7 @@ type fakeRecorder struct {
 	// mu 护 records（handler 可能并发写）。
 	mu sync.Mutex
 	// records 是已写入的摘要。
-	records []store.RequestRecord
+	records []contract.RequestRecord
 	// err 非空时 RecordRequest 返回该错误。
 	err error
 	// calls 是调用次数。
@@ -28,7 +28,7 @@ type fakeRecorder struct {
 }
 
 // RecordRequest 实现 RequestRecorder。
-func (f *fakeRecorder) RecordRequest(rec store.RequestRecord) error {
+func (f *fakeRecorder) RecordRequest(rec contract.RequestRecord) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -40,7 +40,7 @@ func (f *fakeRecorder) RecordRequest(rec store.RequestRecord) error {
 }
 
 // only 返回唯一一条记录（没有或多于一条都判失败）。
-func (f *fakeRecorder) only(t *testing.T) store.RequestRecord {
+func (f *fakeRecorder) only(t *testing.T) contract.RequestRecord {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()

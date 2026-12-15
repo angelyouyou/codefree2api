@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { consoleApi } from './api/client';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { HEALTHZ_POLL_MS } from './constants';
+import { usePolling } from './hooks/usePolling';
 import { LANG_EN_US } from './constants';
 import { ConsoleLayout, type LiveStatus } from './layouts/ConsoleLayout';
 import { AboutPage } from './pages/about/AboutPage';
@@ -69,12 +70,11 @@ function AppShell() {
       .catch(() => setOffline(true));
   }, []);
 
+  usePolling(refreshHealthz, HEALTHZ_POLL_MS);
+
   useEffect(() => {
-    refreshHealthz();
     consoleApi.getSettings().then((s) => setAppVersion(s.version)).catch(() => {});
-    const timer = window.setInterval(refreshHealthz, HEALTHZ_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [refreshHealthz]);
+  }, []);
 
   useEffect(() => {
     const meta = ROUTES.find((r) => r.key === route);

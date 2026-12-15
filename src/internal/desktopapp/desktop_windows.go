@@ -30,6 +30,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
+	"codefree2api/internal/autostart"
 	"codefree2api/internal/desktop"
 )
 
@@ -491,7 +492,7 @@ func autostartEnabled(_ string) bool {
 	if on, _ := registryAutostartOn(); on {
 		return true
 	}
-	if exec.Command("schtasks.exe", desktop.ScheduledTaskQueryArgs()...).Run() == nil {
+	if exec.Command("schtasks.exe", autostart.ScheduledTaskQueryArgs()...).Run() == nil {
 		return true
 	}
 	path, err := startupScriptPath()
@@ -536,12 +537,12 @@ func setAutostart(cfg desktopConfig, on bool) error {
 
 // registryAutostartOn 读 HKCU Run 键，判断本程序的值是否存在。
 func registryAutostartOn() (bool, error) {
-	key, err := registry.OpenKey(registry.CURRENT_USER, desktop.RegistryRunKey, registry.QUERY_VALUE)
+	key, err := registry.OpenKey(registry.CURRENT_USER, autostart.RegistryRunKey, registry.QUERY_VALUE)
 	if err != nil {
 		return false, err
 	}
 	defer key.Close()
-	data, _, err := key.GetStringValue(desktop.RegistryRunValueName)
+	data, _, err := key.GetStringValue(autostart.RegistryRunValueName)
 	if err != nil {
 		return false, err
 	}
@@ -550,18 +551,18 @@ func registryAutostartOn() (bool, error) {
 
 // setRegistryAutostart 写入 Run 值；路径含空格时靠 RegistryRunValue 的引号保命。
 func setRegistryAutostart(exe string) error {
-	key, _, err := registry.CreateKey(registry.CURRENT_USER, desktop.RegistryRunKey, registry.SET_VALUE)
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, autostart.RegistryRunKey, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer key.Close()
-	return key.SetStringValue(desktop.RegistryRunValueName,
-		desktop.RegistryRunValue(exe, autostartLaunchArg))
+	return key.SetStringValue(autostart.RegistryRunValueName,
+		autostart.RegistryRunValue(exe, autostartLaunchArg))
 }
 
 // clearRegistryAutostart 删除 Run 值；值本不存在不算错误。
 func clearRegistryAutostart() error {
-	key, err := registry.OpenKey(registry.CURRENT_USER, desktop.RegistryRunKey, registry.SET_VALUE)
+	key, err := registry.OpenKey(registry.CURRENT_USER, autostart.RegistryRunKey, registry.SET_VALUE)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -569,7 +570,7 @@ func clearRegistryAutostart() error {
 		return err
 	}
 	defer key.Close()
-	if err := key.DeleteValue(desktop.RegistryRunValueName); err != nil && !os.IsNotExist(err) {
+	if err := key.DeleteValue(autostart.RegistryRunValueName); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
@@ -577,7 +578,7 @@ func clearRegistryAutostart() error {
 
 // createTask 创建登录自启计划任务。
 func createTask(exe, dataDir string) error {
-	args, err := desktop.ScheduledTaskArgs(desktop.AutostartSpec{
+	args, err := autostart.ScheduledTaskArgs(autostart.AutostartSpec{
 		ProgramPath: exe,
 		DataDir:     dataDir,
 		ExtraArgs:   []string{"-desktop"},
@@ -594,7 +595,7 @@ func createTask(exe, dataDir string) error {
 
 // deleteTask 删除计划任务；任务本不存在不算错误。
 func deleteTask() error {
-	out, err := exec.Command("schtasks.exe", desktop.ScheduledTaskDeleteArgs()...).CombinedOutput()
+	out, err := exec.Command("schtasks.exe", autostart.ScheduledTaskDeleteArgs()...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("schtasks /Delete 失败：%v（输出：%s）", err, trimOutput(out))
 	}

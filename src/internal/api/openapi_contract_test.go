@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"codefree2api/internal/contract"
 	"codefree2api/internal/model"
-	"codefree2api/internal/store"
 )
 
 // openAPIDoc 是测试里加载的完整规范。
@@ -224,46 +224,46 @@ var openAPIHandlerCases = []openAPIHandlerCase{
 	}, http.StatusOK},
 	{"request-history", "/console/api/request-history", http.MethodGet, func(t *testing.T) *Server {
 		srv, _ := newConsoleServer(t, &fakeConsoleData{
-			records: []store.RequestRecord{{TS: time.Now().UTC(), Model: "m"}},
+			records: []contract.RequestRecord{{TS: time.Now().UTC(), Model: "m"}},
 		})
 		return srv
 	}, http.StatusOK},
 	{"requests", "/console/api/requests", http.MethodGet, func(t *testing.T) *Server {
 		srv, _ := newConsoleServer(t, &fakeConsoleData{
-			records: []store.RequestRecord{{ID: "trace_1", API: "chat", TS: time.Now().UTC(), Model: "m", Status: 200}},
+			records: []contract.RequestRecord{{ID: "trace_1", API: "chat", TS: time.Now().UTC(), Model: "m", Status: 200}},
 		})
 		return srv
 	}, http.StatusOK},
 	{"model-usage", "/console/api/model-usage", http.MethodGet, func(t *testing.T) *Server {
 		srv, _ := newConsoleServer(t, &fakeConsoleData{
-			usage: []store.ModelUsage{{Model: "m", Requests: 1, PromptTokens: 2, CompletionTokens: 3}},
+			usage: []contract.ModelUsage{{Model: "m", Requests: 1, PromptTokens: 2, CompletionTokens: 3}},
 		})
 		return srv
 	}, http.StatusOK},
 	{"responses-list", "/console/api/responses", http.MethodGet, func(t *testing.T) *Server {
-		srv, _ := newConsoleServer(t, &fakeConsoleData{responses: []store.StoredResponse{{
+		srv, _ := newConsoleServer(t, &fakeConsoleData{responses: []contract.StoredResponse{{
 			ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m",
 			ResponseJSON: `{"usage":{"total_tokens":3,"input_tokens":1,"output_tokens":2}}`,
 		}}})
 		return srv
 	}, http.StatusOK},
 	{"response-detail", "/console/api/responses/resp_1", http.MethodGet, func(t *testing.T) *Server {
-		resp := store.StoredResponse{
+		resp := contract.StoredResponse{
 			ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m",
 			ResponseJSON: `{"id":"resp_1","object":"response","output":[]}`,
 		}
 		return newTestServer(t, func(o *Options) {
 			o.Catalog = model.NewCatalog(nil, nil)
-			o.ConsoleData = &fakeConsoleData{responses: []store.StoredResponse{resp}}
-			o.ResponseStore = &fakeResponseStore{data: map[string]store.StoredResponse{resp.ID: resp}}
+			o.ConsoleData = &fakeConsoleData{responses: []contract.StoredResponse{resp}}
+			o.ResponseStore = &fakeResponseStore{data: map[string]contract.StoredResponse{resp.ID: resp}}
 		})
 	}, http.StatusOK},
 	{"response-delete", "/console/api/responses/resp_1", http.MethodDelete, func(t *testing.T) *Server {
-		resp := store.StoredResponse{ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m", ResponseJSON: `{}`}
+		resp := contract.StoredResponse{ID: "resp_1", CreatedAt: time.Now().UTC(), Model: "m", ResponseJSON: `{}`}
 		return newTestServer(t, func(o *Options) {
 			o.Catalog = model.NewCatalog(nil, nil)
-			o.ConsoleData = &fakeConsoleData{responses: []store.StoredResponse{resp}}
-			o.ResponseStore = &fakeResponseStore{data: map[string]store.StoredResponse{resp.ID: resp}}
+			o.ConsoleData = &fakeConsoleData{responses: []contract.StoredResponse{resp}}
+			o.ResponseStore = &fakeResponseStore{data: map[string]contract.StoredResponse{resp.ID: resp}}
 		})
 	}, http.StatusOK},
 }

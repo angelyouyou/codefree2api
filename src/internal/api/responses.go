@@ -23,17 +23,17 @@ import (
 	"net/http"
 	"strings"
 
-	"codefree2api/internal/store"
+	"codefree2api/internal/contract"
 )
 
-// ResponseStore 是 Responses 留档所需的最小存储能力（由 store.Store 实现）。
+// ResponseStore 是 Responses 留档所需的最小存储能力（由 *store.Store 实现）。
 type ResponseStore interface {
 	// Put 写入一条留档（同 ID 覆盖）。
-	Put(resp store.StoredResponse) error
+	Put(resp contract.StoredResponse) error
 	// Get 读取一条留档。
-	Get(id string) (store.StoredResponse, bool, error)
+	Get(id string) (contract.StoredResponse, bool, error)
 	// Chain 返回从链首到指定 id 的条目序列。
-	Chain(id string) ([]store.StoredResponse, error)
+	Chain(id string) ([]contract.StoredResponse, error)
 	// Delete 删除一条留档。
 	Delete(id string) error
 }
@@ -401,7 +401,7 @@ func (s *Server) persistResponse(id, model, prev string, payload map[string]any,
 	if err != nil {
 		return false
 	}
-	rec := store.StoredResponse{
+	rec := contract.StoredResponse{
 		ID:                 id,
 		CreatedAt:          s.now(),
 		Model:              model,

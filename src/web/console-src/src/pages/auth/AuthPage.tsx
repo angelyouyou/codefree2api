@@ -3,11 +3,12 @@
  */
 import { CheckCircleFilled, LoginOutlined, LogoutOutlined, SendOutlined } from '@ant-design/icons';
 import { App, Button, Card, Descriptions, Input, Space, Steps, Tag, Typography, type DescriptionsProps } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { AUTH_POLL_MS, SPACING_XL } from '@/constants';
 import type { HealthzResponse } from '@/api/generated/models';
+import { usePolling } from '@/hooks/usePolling';
 import { formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 
 interface AuthPageProps {
@@ -80,23 +81,22 @@ function useAuthPolling(onRefreshHealthz: () => void) {
   const [starting, setStarting] = useState(false);
   const [polling, setPolling] = useState(false);
   const [activeState, setActiveState] = useState('');
-  const timerRef = useRef<number | null>(null);
 
-  const stopPolling = () => {
-    if (timerRef.current !== null) window.clearInterval(timerRef.current);
-    timerRef.current = null;
-    setPolling(false);
-  };
-  useEffect(() => () => stopPolling(), []);
+  const stopPolling = useCallback(() => setPolling(false), []);
 
-  const pollOnce = async (state: string) => {
+  const pollOnce = useCallback(async (state: string) => {
     const st = await consoleApi.getAuthStatus(state);
     if (st.completed) {
       stopPolling();
       message.success(t('auth.loginSuccess'));
       onRefreshHealthz();
     }
-  };
+  }, [message, onRefreshHealthz, stopPolling, t]);
+
+  usePolling(() => {
+    if (!activeState) return;
+    void pollOnce(activeState).catch(stopPolling);
+  }, AUTH_POLL_MS, { enabled: polling, immediate: false });
 
   const handleStart = async () => {
     setStarting(true);
@@ -105,7 +105,6 @@ function useAuthPolling(onRefreshHealthz: () => void) {
       setActiveState(res.state);
       if (res.authorization_url) window.open(res.authorization_url, '_blank', 'noopener,noreferrer');
       setPolling(true);
-      timerRef.current = window.setInterval(() => void pollOnce(res.state).catch(stopPolling), AUTH_POLL_MS);
     } catch (err) {
       message.error((err as Error).message);
     } finally {

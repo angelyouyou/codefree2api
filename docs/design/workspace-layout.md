@@ -20,7 +20,7 @@
 | P1 | **单一代码库、双平台制品** | 一个 Go module，`GOOS/GOARCH` 决定制品；不建 `-mac`/`-win` 分叉 |
 | P2 | **源码集中一个目录** | 全部 Go 源码与前端源码在 `src/`；根目录只留文档、构建、部署、脚本、测试、制品 |
 | P3 | **平台差异只允许三处** | ① `src/internal/desktopapp/*_windows.go`、`*_darwin.go`（构建标签）；② `src/internal/platform/`；③ `packaging/`、`deploy/`、Makefile |
-| P4 | **核心逻辑零平台依赖** | `src/internal/{api,model,store,upstream,config}` 禁止 import Windows/Cocoa 相关包 |
+| P4 | **核心逻辑零平台依赖** | `src/internal/{api,model,store,contract,upstream,config}` 禁止 import Windows/Cocoa 相关包；`api/model` 也不得绕过端口直接 import `store` |
 | P5 | **文档与代码同仓** | `docs/` 按"分析→需求→设计→ADR→指南"分层；生成报告单独一层 |
 | P6 | **前端独立工程 + 内嵌构建产物** | `src/web/console-src/`（React + Vite + Ant Design 6）构建输出到 `src/web/console/dist/` 由 `go:embed all:dist` 内嵌 |
 | P7 | **测试是黑盒脚本，不是第二个 module** | `tests/` 只有 Python/Node 黑盒脚本与夹具，没有 `go.mod`；`go.work` 只 `use ./src`（ADR-0006，废止 ADR-0004） |
@@ -57,8 +57,10 @@ codefree2api/
 │   ├── cmd/openapi/                # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/             # 函数规模门禁（圈复杂度 / NBNC；见 code-quality.md）
 │   ├── internal/                   # 核心（平台无关）+ platform/（唯一平台差异层）
-│   │   ├── bootstrap/              # 启动装配、服务循环、生命周期、防火墙（被 main 调用）
-│   │   └── desktopapp/             # 桌面外壳（托盘/菜单栏/自检/自启）
+│   │   ├── bootstrap/              # 启动装配、服务循环、生命周期（被 main 调用）
+│   │   ├── contract/               # 跨层持久化记录与端口 DTO（api/model/store 共享）
+│   │   ├── autostart/              # 两平台自启配置生成与 macOS 安装
+│   │   └── desktopapp/             # 桌面外壳（托盘/菜单栏/自检/平台自启落地）
 │   ├── web/console-src/            # 控制台前端源码（React + TS + Vite + Ant Design 6 + Orval + i18n；分层见 dependency-cruiser）
 │   ├── web/console/                # Go embed 包装（all:dist）与嵌入/主题单测
 │   └── testdata/                   # 就近夹具（Go test 约定）
