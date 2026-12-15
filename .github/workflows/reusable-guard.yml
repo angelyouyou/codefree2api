@@ -24,6 +24,7 @@ jobs:
 
   platform-isolation:
     name: 平台无关包边界检查
+    needs: console
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,7 +32,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
-          download-console: "false"
+          download-console: "true"
       - name: internal 核心包不得依赖平台实现
         run: python scripts/gates/check-package-boundary.py --go go
 
