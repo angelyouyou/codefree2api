@@ -14,7 +14,7 @@ jobs:
   # 全流水线仅申请 1 台 macOS runner：在同一台 runner 上顺序执行所有 macOS 验证与打包，避免二次排队超时。
   macos:
     name: macOS 构建
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
