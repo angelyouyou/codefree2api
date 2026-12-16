@@ -31,6 +31,11 @@ def main():
         if token not in installer:
             problems.append(f"installer.wxs 缺少 {token}")
 
+    product_wxi = read("packaging/windows/product.wxi")
+    for token in ("<Include>", "</Include>"):
+        if token not in product_wxi:
+            problems.append(f"product.wxi 缺少 {token}（WiX v6 WIX0104）")
+
     wix = read("scripts/ci/install-wix.ps1")
     if '"6.0.2"' not in wix:
         problems.append("install-wix.ps1 未固定 WiX 6.0.2")
