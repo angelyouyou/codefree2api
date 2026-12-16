@@ -216,31 +216,35 @@ func TestAuthCredentialsNilManager(t *testing.T) {
 	}
 }
 
-// 构造客户端：环境变量为空时回落到内置默认密钥（R-19：原版把密钥编进二进制，
-// 我们同样默认可用，否则开箱即 406）。此时**不告警**，但要能真正签名。
-func TestNewUpstreamClientFallsBackToBuiltinSecret(t *testing.T) {
+// 构造客户端：没有密钥时不阻止启动，但必须告警且签名器不就绪。
+func TestNewUpstreamClientWithoutSecretWarns(t *testing.T) {
 	t.Setenv(EnvSigningSecret, "")
 	lg := &testLogger{}
 	cfg := &config.Config{BaseURL: upstream.DefaultBaseURL, ClientVersion: "1.2.3"}
 	client, err := newUpstreamClient(cfg, newTestAuthManager(t), lg)
 	if err != nil {
-		t.Fatalf("缺环境变量不该导致构造失败: %v", err)
+		t.Fatalf("缺密钥不该导致构造失败: %v", err)
 	}
 	if client == nil {
 		t.Fatal("应返回可用客户端")
 	}
-	if !client.SignerReady() {
-		t.Fatal("内置默认密钥应让签名器就绪")
+	if client.SignerReady() {
+		t.Fatal("没有密钥时签名器不应就绪")
 	}
+	found := false
 	for _, w := range lg.warns {
 		if strings.Contains(w, "签名密钥") {
-			t.Fatalf("有内置默认密钥时不该告警缺密钥，实际 %v", lg.warns)
+			found = true
+			break
 		}
+	}
+	if !found {
+		t.Fatalf("缺密钥必须告警，实际 %v", lg.warns)
 	}
 }
 
-// 环境变量优先于内置默认值：一旦设置了不同的密钥，签名结果必须跟着变。
-func TestNewUpstreamClientEnvOverridesBuiltin(t *testing.T) {
+// 环境变量提供密钥后，签名器必须就绪。
+func TestNewUpstreamClientWithEnvSecret(t *testing.T) {
 	t.Setenv(EnvSigningSecret, EnvOverrideSecretForTest)
 	cfg := &config.Config{BaseURL: upstream.DefaultBaseURL, ClientVersion: "1.2.3"}
 	client, err := newUpstreamClient(cfg, newTestAuthManager(t), &testLogger{})
@@ -248,11 +252,11 @@ func TestNewUpstreamClientEnvOverridesBuiltin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !client.SignerReady() {
-		t.Fatal("覆盖密钥应让签名器就绪")
+		t.Fatal("环境变量密钥应让签名器就绪")
 	}
 }
 
-// EnvOverrideSecretForTest 是一个合法 base64 的测试密钥（32 字节 0x2a）。
+// EnvOverrideSecretForTest 是一个合法 base64 的测试密钥（32 字节 0x2a），不是真实密钥。
 const EnvOverrideSecretForTest = "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio="
 
 // 非法 base 地址：构造期失败（早失败优于运行时费解错误）。

@@ -34,9 +34,35 @@ jobs:
     with:
       go-version: "1.26"
 
+  live-signature:
+    name: 真实抓包签名向量（可选）
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      LIVE_SIGNATURE_ENABLED: ${{ secrets.CODEFREE_SIGNING_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          go-version: "1.26"
+          download-console: "false"
+      - name: PR 或未配置 Secret 时跳过
+        if: github.event_name == 'pull_request' || env.LIVE_SIGNATURE_ENABLED != 'true'
+        shell: bash
+        run: echo "::notice::PR 或未配置 CODEFREE_SIGNING_SECRET，跳过真实签名向量校验"
+      - name: 用真实密钥复算 6 组抓包向量
+        if: github.event_name != 'pull_request' && env.LIVE_SIGNATURE_ENABLED == 'true'
+        shell: bash
+        env:
+          CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
+        run: |
+          cd src
+          go test ./internal/upstream -run '^TestRealCaptureSignaturesMatchEnvSecret$' -count=1 -v
+
   verify-and-release:
     name: 对拍、迁移与发布
-    needs: [preflight, windows, macos]
+    needs: [preflight, windows, macos, live-signature]
     permissions:
       contents: write
     uses: ./.github/workflows/reusable-release.yml

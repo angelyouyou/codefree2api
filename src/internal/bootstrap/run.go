@@ -209,6 +209,7 @@ func bootstrap(args []string, stdout, stderr io.Writer) (*application, int) {
 	}()
 
 	// 2) 加载配置：注入平台能力，核心包不反向依赖 internal/platform。
+	//    .env 的加载也在这里（先补环境，再读配置；数据目录确定后再补载一次）。
 	cfg, done, code := loadStartupConfig(args, stderr)
 	if done {
 		return nil, code
@@ -274,7 +275,7 @@ func bootstrap(args []string, stdout, stderr io.Writer) (*application, int) {
 	}
 	app.aud = aud
 
-	// 5.4) 上游客户端：签名密钥只从环境变量取（§5.4），缺失时仅告警——网关仍可提供
+	// 5.4) 上游客户端：签名密钥只从 .env/环境变量取（§5.4），缺失时仅告警——网关仍可提供
 	//      控制台与 /healthz，只有真正调用上游时才报一条可读的错。
 	up, done, code := buildUpstreamClient(cfg, aud.manager, lg, stderr)
 	if done {

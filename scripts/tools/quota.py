@@ -10,7 +10,7 @@
     python3 scripts/tools/quota.py --json     # 原始 JSON（管道给 jq）
     python3 scripts/tools/quota.py --auth /path/to/codefree-auth.json
 
-只发一个 GET，不改状态、不消耗额度。签名密钥与网关同一个，必须通过环境变量
+只发一个 GET，不改状态、不消耗额度。签名密钥与网关同一个，通过 .env 或环境变量
 CODEFREE_SIGNING_SECRET 提供，禁止在脚本或配置里写默认密钥。
 """
 import argparse
@@ -33,6 +33,52 @@ import layout  # noqa: E402  scripts/layout.py 是版本与路径的唯一来源
 DEFAULT_BASE = "https://www.srdcloud.cn"
 QUOTA_PATH = "/api/aebackend/quota/v1/me"
 CLIENT_VERSION = layout.client_version()
+
+
+def _apply_env_file(path):
+    """解析 .env 并补进 os.environ；真实环境变量优先。"""
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not key or key[0].isdigit() or not all(c.isalnum() or c == "_" for c in key):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif "#" in value:
+            value = value.split("#", 1)[0].strip()
+        os.environ.setdefault(key, value)
+
+
+def _running_in_ci():
+    """CI 只用环境变量，不读取工作区 .env。"""
+    for key in ("CI", "GITHUB_ACTIONS"):
+        value = os.environ.get(key, "").strip().lower()
+        if value and value not in ("0", "false", "no"):
+            return True
+    return False
+
+
+def load_dotenv(extra_dirs=()):
+    """加载第一个存在的 .env（本地开发；CI 下跳过）。"""
+    if _running_in_ci():
+        return
+    candidates = []
+    explicit = os.environ.get("CODEFREE_ENV_FILE")
+    if explicit:
+        candidates.append(Path(explicit))
+    candidates.append(Path.cwd() / ".env")
+    candidates.append(Path(__file__).resolve().parents[2] / ".env")
+    candidates.extend(Path(d) / ".env" for d in extra_dirs)
+    for path in candidates:
+        if path.is_file():
+            _apply_env_file(path)
+            return
 
 
 def default_auth_path():
@@ -159,9 +205,10 @@ def main():
     ap.add_argument("--timeout", type=float, default=20.0)
     args = ap.parse_args()
 
+    load_dotenv([Path(args.auth).parent])
     secret = os.environ.get("CODEFREE_SIGNING_SECRET")
     if not secret:
-        raise SystemExit("缺少 CODEFREE_SIGNING_SECRET 环境变量（须与网关签名密钥一致）")
+        raise SystemExit("缺少 CODEFREE_SIGNING_SECRET：请写入 .env 或设置环境变量（须与网关一致）")
     if not Path(args.auth).is_file():
         raise SystemExit(f"找不到凭据文件：{args.auth}\n（先启动网关并登录一次，或用 --auth 指定）")
     quota = fetch_quota(args.auth, args.base.rstrip("/"), secret, args.timeout)

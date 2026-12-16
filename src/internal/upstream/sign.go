@@ -44,18 +44,8 @@ const DefaultBaseURL = "https://www.srdcloud.cn"
 // DefaultUserAgent 是默认 UA；上游未因 UA 拒绝过请求（§5.2 H-16）。
 const DefaultUserAgent = "codefree-o/1.0.0"
 
-// DefaultSigningSecret 是内置的签名密钥（base64 形式）。
-//
-// 来源：原版 `codefree2api-server.exe`（1.9.0）在 `internal/upstream` 里把
-// 「clientID + clientSecret」拼成 40 字节常量返回，其中 base64 密钥为
-// `HJhzHSFDctmDwSiXLdiidecX8p1uBmG2HHbTf5rD9n4=`（解码后 32 字节）。
-// 依据是**实测反推**：用 2026-12-10 抓到的 5 条真实外发请求（含一条 SSE chat），
-// 以该密钥复算 `HMAC-SHA256(base64decode(secret), "METHOD\nappId\nts\nnonce")`
-// 与上游返回的 `X-Cf-Signature` 逐条一致（5/5），并用它直连真实云端拿到 200。
-//
-// 保留为默认值是为了"开箱可用"——与原版行为一致；仍然可以用环境变量
-// `CODEFREE_SIGNING_SECRET` 覆盖（自己的应用凭据请走覆盖，不要改这个常量）。
-const DefaultSigningSecret = "HJhzHSFDctmDwSiXLdiidecX8p1uBmG2HHbTf5rD9n4="
+// 签名密钥不再内置：由启动层从 .env 或环境变量 `CODEFREE_SIGNING_SECRET` 注入。
+// 这样仓库里不保存任何可用的签名密钥，同时保留"缺失密钥仍可启动、调用上游时才报错"的行为。
 
 // ErrSignatureMissing 表示未配置签名密钥（此时任何业务请求都必然 401/406）。
 var ErrSignatureMissing = errors.New("缺少签名密钥（signing secret），无法调用上游")

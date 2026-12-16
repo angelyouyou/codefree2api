@@ -313,7 +313,9 @@ schtasks /Delete /TN codefree2api /F        # 取消
   1. 设密钥：`-api-key <值>` 或 `CODEFREE2API_API_KEY`；
   2. 明确监听地址：`-listen-addr 0.0.0.0:7864`。
   只改监听不设密钥 = 把上游账号借给整个网段。
-- 上游签名密钥（`CODEFREE_SIGNING_SECRET`）只从环境变量读，绝不写盘。
+- 上游签名密钥（`CODEFREE_SIGNING_SECRET`）从 `.env` 或环境变量读取；代码中无内置默认值。
+  推荐把 `.env` 放在数据目录或可执行文件同目录，程序启动时自动加载；CI 下跳过 `.env`，
+  只认环境变量/CI Secret。
 - **`-api-key` 保护的是 `/v1/*`**；`/healthz`、`/console/` 与控制台 API `/console/api/*`、授权入口 `/auth/codefree/*` 仍免鉴权（与原版一致，见《设计文档》§6.1）。所以不要把 `/console` 直接暴露到公网；要远程用就走 SSH 隧道或反向代理加一层自己的认证。
 - 端口被占用会启动失败，并打印**占用者的 PID**；换端口用 `-listen-addr`。
 

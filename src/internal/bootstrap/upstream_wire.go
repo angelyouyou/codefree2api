@@ -90,18 +90,11 @@ func (c authCredentials) Identity() (string, string) {
 
 // newUpstreamClient 按配置构造签名客户端。
 //
-// 签名密钥优先级：环境变量 `CODEFREE_SIGNING_SECRET` > 内置默认值。
-// 内置默认值来自原版二进制（见 upstream.DefaultSigningSecret 的说明），
-// 目的是"开箱可用"；拿到自己的应用凭据时用环境变量覆盖即可。
-// 两种来源都不可用时**不阻止启动**：网关仍可提供控制台与 /healthz，
+// 签名密钥只从 `CODEFREE_SIGNING_SECRET` 读取（启动早期会加载 .env）。
+// 不内置默认值：缺失时**不阻止启动**，网关仍可提供控制台与 /healthz，
 // 只有真正调用上游时才报错，表现为一条清晰的上游错误而不是启动即崩。
 func newUpstreamClient(cfg *config.Config, mgr *auth.Manager, lg appLogger) (*upstream.Client, error) {
 	secret := strings.TrimSpace(os.Getenv(EnvSigningSecret))
-	source := "env"
-	if secret == "" {
-		secret = upstream.DefaultSigningSecret
-		source = "builtin"
-	}
 	client, err := upstream.New(upstream.Options{
 		BaseURL: cfg.BaseURL,
 		// AppID 与 OAuth client_id 是同一个值（§5.2 H-03）。
@@ -115,9 +108,9 @@ func newUpstreamClient(cfg *config.Config, mgr *auth.Manager, lg appLogger) (*up
 		return nil, err
 	}
 	if !client.SignerReady() {
-		lg.Warn("未设置签名密钥，上游调用会失败", "env", EnvSigningSecret)
+		lg.Warn("未设置签名密钥，上游调用会失败", "env", EnvSigningSecret, "hint", "写入 .env 或设置环境变量")
 	} else {
-		lg.Debug("签名密钥已就绪", "source", source)
+		lg.Debug("签名密钥已就绪", "source", "env")
 	}
 	return client, nil
 }

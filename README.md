@@ -178,7 +178,7 @@ SSE 输出线：响应头、分帧、错误文案统一在 `wire.go` 定义，�
 
 #### 1.3.3 上游层
 
-上游层负责**签名与流式解析**。对上游的每次调用都要带两类东西：**签名**（HMAC + 内置盐，可由 `CODEFREE_SIGNING_SECRET` 覆盖）与
+上游层负责**签名与流式解析**。对上游的每次调用都要带两类东西：**签名**（HMAC，密钥由 `.env` 或 `CODEFREE_SIGNING_SECRET` 提供）与
 **必发头**（`projectId`、`Clientversion`——缺后者上游会返回 HTTP 200 + `retCode:9`，表现为"回答是空的"）。
 SSE 解析按行切帧，专门处理跨 chunk 的半帧与 CRLF；流内 `{"error":…}` 帧不会被当成正常结束。
 
@@ -675,9 +675,15 @@ src/
 | --- | --- |
 | `CODEFREE2API_DATA_DIR` | 覆盖数据目录 |
 | `CODEFREE_CLIENT_SECRET` | 覆盖内置的上游应用侧 client secret（等价 OAuth public client id） |
-| `CODEFREE_SIGNING_SECRET` | 覆盖内置的上游请求签名盐 |
+| `CODEFREE_SIGNING_SECRET` | 上游请求签名密钥；可写入 `.env`，**代码中无内置默认值** |
+| `CODEFREE_ENV_FILE` | 显式指定 `.env` 路径；默认查找当前目录、仓库根、可执行文件目录、数据目录 |
 
-内置的两个常量是从公开可下载的原版客户端逆向得到的**应用侧标识**，不是任何人的账号凭据，见 §8。
+签名密钥推荐放在仓库根或数据目录的 `.env`（参考 `.env.example`），程序启动时自动加载，
+真实环境变量优先；不再需要每次 `export`。**CI 下不读取 `.env`**（检测 `CI`/`GITHUB_ACTIONS`），
+必须通过 CI Secret 或环境变量注入。GitHub Actions 可选配置仓库 Secret `CODEFREE_SIGNING_SECRET`，
+`live-signature` job 会用它复算 6 组真实抓包向量；未配置时自动跳过，PR 中也会跳过以避免把 Secret
+暴露给 PR 代码。`DefaultClientSecret` 是从公开客户端逆向得到的
+应用侧标识，不是账号凭据，见 §8。
 
 ### 7.4 日志与自检
 
@@ -699,12 +705,12 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 自查权限（Windows） | `icacls "$env:APPDATA\codefree2api\codefree-auth.json"` —— 正常是**三行且都不带 `(I)`**；带 `(I)` 说明仍是父目录的继承权限，重启一次程序会自动修正并记日志 |
 | 日志与 `/healthz` | 日志脱敏（`user_id` 形如 `3***4`），`/healthz` 只报状态与到期时间，**不吐令牌** |
 | 监听地址 | 默认只绑回环 `127.0.0.1:7864`；改绑非回环且未设 `--api-key` 时启动告警 |
-| 不入库的东西 | `codefree.json`、`codefree-auth.json`、`data/`、`*.db`、`*.log`、`dist/` 均在 `.gitignore` 里——**仓库不含任何用户令牌或登录态** |
+| 不入库的东西 | `codefree.json`、`codefree-auth.json`、`data/`、`*.db`、`*.log`、`dist/`、`.env` 均在 `.gitignore` 里——**仓库不含任何用户令牌、签名密钥或登录态** |
 
-**仓库里那两个上游常量是什么**：`internal/auth/cf.go` 的 `DefaultClientSecret` 与
-`internal/upstream/sign.go` 的 `DefaultSigningSecret` 是从**公开可下载的原版客户端**里逆向得到的
-应用侧标识（等于 OAuth 的 public client id / 请求签名盐），**不是任何人的账号凭据**，也不是我们的私钥。
-它们是程序开箱即用的前提，因此随仓库公开；若要换用自己的应用凭据，用 §7.3 的环境变量覆盖。
+**签名密钥不再内置**：`internal/upstream/sign.go` 不保存 `DefaultSigningSecret`，
+启动时从 `.env` 或 `CODEFREE_SIGNING_SECRET` 加载；缺失时程序仍可启动，但调用上游会明确报错。
+`internal/auth/cf.go` 的 `DefaultClientSecret` 是从公开客户端逆向得到的 OAuth 应用侧标识，
+不是账号凭据，也不是签名密钥。
 
 > 安全目标写的是"**同机普通账号之间隔离**"，不是"防管理员"：`Administrators`/root 永远能读。
 > 数据目录放在 FAT32/exFAT 上时无法收紧 DACL，程序会**明确报错**而不是假装成功。

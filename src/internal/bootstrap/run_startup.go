@@ -27,7 +27,11 @@ import (
 )
 
 // loadStartupConfig 读取并校验配置；失败时打印与旧实现逐字相同的提示。
+//
+// .env 也在这里接入：先补环境再读配置，配置确定数据目录后再补载一次，
+// 这样本地开发和打包后的程序都不需要每次 export 签名密钥。
 func loadStartupConfig(args []string, stderr io.Writer) (cfg *config.Config, done bool, code int) {
+	loadDotEnv(stderr)
 	cfg, err := config.LoadWith(config.Options{
 		Args:          args,
 		Getenv:        os.Getenv,
@@ -39,6 +43,7 @@ func loadStartupConfig(args []string, stderr io.Writer) (cfg *config.Config, don
 		fmt.Fprintf(stderr, "启动失败：%v\n", err)
 		return nil, true, exitConfig
 	}
+	loadDataDirEnvFile(cfg.DataDir, stderr)
 	return cfg, false, exitOK
 }
 

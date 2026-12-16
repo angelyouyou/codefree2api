@@ -247,8 +247,12 @@ $($archNote)0. 安装（可选，推荐）
    SRDCLOUD_BASE_URL        上游基址（默认 https://www.srdcloud.cn）
    CODEFREE2API_API_KEY     网关访问密钥（留空=不鉴权）
    MAX_CONCURRENT           上游并发上限
-   CODEFREE_SIGNING_SECRET  上游签名密钥（只从环境变量读，绝不写盘）
+   CODEFREE_SIGNING_SECRET  上游签名密钥（可写入 .env，程序启动时自动加载）
    CODEFREE_CONFIG_FILE     配置文件路径（先于配置文件加载生效）
+
+   推荐在安装目录或数据目录放 .env：
+     CODEFREE_SIGNING_SECRET=你的签名密钥
+   启动时自动加载；真实环境变量优先，无需每次 set/export。
 
 7. 接入 Codex / Claude Code / 其他 OpenAI 兼容客户端
    打开控制台"接入管理"页，按提示复制一键命令即可。要点：

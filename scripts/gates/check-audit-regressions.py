@@ -8,7 +8,7 @@
 2. SSE 的协议头只能由 `internal/api/sse.go` 统一写，三套协议不得各写一份；
 3. 前端定时器只能来自 `hooks/usePolling.ts`，页面不得重新散落 `setInterval`；
 4. 防火墙/自启的实现归属固定在 `platform`/`autostart`，旧文件不得复活；
-5. 额度工具不得重新内置默认签名密钥，必须从 `CODEFREE_SIGNING_SECRET` 读取。
+5. 签名密钥不得重新内置到代码，必须由 `.env` / `CODEFREE_SIGNING_SECRET` 提供。
 
 这五类问题编译能过、单测也可能过，所以用本脚本把它们钉成 CI 断言。
 运行时行为（OpenAPI 漂移、历史搜索不发请求）仍由 Go/前端测试覆盖；
@@ -170,12 +170,29 @@ QUOTA_TOOL = "scripts/tools/quota.py"
 
 
 def check_quota_secret_text(text):
-    """额度工具只能从环境变量取签名密钥，禁止再引入默认常量。"""
+    """额度工具只能从环境变量/.env 取签名密钥，禁止再引入默认常量。"""
     problems = []
     if "DEFAULT_SECRET" in text:
         problems.append("quota.py 不得内置默认签名密钥")
     if 'os.environ.get("CODEFREE_SIGNING_SECRET")' not in text:
         problems.append("quota.py 必须从 CODEFREE_SIGNING_SECRET 读取签名密钥")
+    return problems
+
+
+def check_signing_secret_sources():
+    """Go 侧不得内置签名密钥，且启动时必须加载 .env。"""
+    problems = []
+    sign = read("src/internal/upstream/sign.go")
+    if "DefaultSigningSecret" in sign:
+        problems.append("sign.go 不得内置 DefaultSigningSecret")
+    wire = read("src/internal/bootstrap/upstream_wire.go")
+    if "DefaultSigningSecret" in wire or 'source := "builtin"' in wire:
+        problems.append("upstream_wire.go 不得回退内置签名密钥")
+    envfile = read("src/internal/bootstrap/envfile.go")
+    if "CODEFREE_ENV_FILE" not in envfile or "applyEnvFile" not in envfile:
+        problems.append("bootstrap 缺少 .env 加载入口")
+    if "runningInCI" not in envfile:
+        problems.append("bootstrap 未在 CI 下跳过 .env")
     return problems
 
 
@@ -234,6 +251,7 @@ def main():
     problems.extend(scan_polling(frontend_files()))
     problems.extend(scan_placement())
     problems.extend(check_quota_secret_text(read(QUOTA_TOOL)))
+    problems.extend(check_signing_secret_sources())
 
     if problems:
         print("✗ 审计回归守卫：%d 处结构回退" % len(problems))
