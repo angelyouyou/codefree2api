@@ -3,6 +3,7 @@
 set -euo pipefail
 
 bash scripts/gates/check-encoding.sh
+bash scripts/ci/release-version.sh --self-test
 python scripts/gates/check-traceability.py
 python -m compileall -q scripts packaging
 python scripts/gates/check-layout.py --self-test

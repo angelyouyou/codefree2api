@@ -126,10 +126,41 @@ def check_product_ssot(errors):
     return meta
 
 
+def check_ci_release_version(errors):
+    """CI 桌面作业与发布脚本必须共用同一版本号，且发布附件要包含两端桌面制品。"""
+    win = read_text(".github/workflows/reusable-windows.yml")
+    mac = read_text(".github/workflows/reusable-macos.yml")
+    release_sh = read_text("scripts/ci/release.sh")
+    release_wf = read_text(".github/workflows/reusable-release.yml")
+
+    for rel, text in (
+        (".github/workflows/reusable-windows.yml", win),
+        (".github/workflows/reusable-macos.yml", mac),
+        ("scripts/ci/release.sh", release_sh),
+    ):
+        if "release-version.sh" not in text:
+            errors.append(f"{rel} 未使用 scripts/ci/release-version.sh 生成统一版本号")
+        if "run_number" in text:
+            errors.append(f"{rel} 仍在使用 github.run_number，会与发布版本号不一致")
+
+    copy_pos = release_sh.find('cp "$src" dist/release/')
+    make_pos = release_sh.find("python scripts/release/make-release.py")
+    if copy_pos < 0 or make_pos < 0 or copy_pos > make_pos:
+        errors.append("scripts/ci/release.sh 必须在 make-release.py 之前并入桌面制品，"
+                      "否则 checksums/manifest 覆盖不到它们")
+    if "sha256sum *_desktop_setup.exe" in release_sh:
+        errors.append("scripts/ci/release.sh 仍在手工追加 setup.exe 摘要；应让 make-release.py 统一登记")
+
+    for artifact in ("desktop-windows-latest", "desktop-macos-latest"):
+        if f"name: {artifact}" not in release_wf:
+            errors.append(f"发布工作流没有下载 {artifact}，发布附件会缺少对应桌面制品")
+
+
 def main():
     errors = []
     version = check_version_ssot(errors)
     meta = check_product_ssot(errors)
+    check_ci_release_version(errors)
 
     if errors:
         print("SSOT 门禁失败：", file=sys.stderr)

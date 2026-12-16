@@ -79,7 +79,9 @@ jobs:
         run: bash scripts/ci/desktop-verify.sh windows
       - name: 打包 Windows zip、Inno 安装包并端到端校验
         shell: pwsh
-        run: ./scripts/ci/package-windows.ps1 -Version "ci-${{ github.run_number }}"
+        run: |
+          $ver = (bash scripts/ci/release-version.sh).Trim()
+          ./scripts/ci/package-windows.ps1 -Version $ver
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows-latest

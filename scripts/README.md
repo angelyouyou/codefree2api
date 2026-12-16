@@ -93,9 +93,10 @@ GitHub Actions 的 job 直接调用这些 shell 脚本，保证远端与本机�
 | `build-and-probe.sh` | 四平台交叉编译、产物存在检查、迁移导出与黑盒探测 |
 | `desktop-verify.sh` | 桌面端单测、macOS AppKit/CGO 构建与菜单栏自检 |
 | `package-macos.sh` | 打包 `.app` + DMG，并回读 DMG 布局 |
+| `release-version.sh` | 生成桌面作业与发布脚本共用的统一版本号（标签名 / `ci-<sha>`） |
 | `run-migration-import.sh` | 导入跨平台迁移夹具并用本机二进制启动，随后做篡改清单负向对照 |
 | `run-soft-gate.sh` | 统一执行"退出码 3 = 环境不具备、记跳过"的门禁命令 |
-| `release.sh` | 四平台发布归档、合并 Windows 安装包并生成校验和 |
+| `release.sh` | 四平台发布归档、合并 Windows 桌面包/安装包与 macOS DMG，并生成校验和 |
 
 ## tools/ —— 一次性诊断
 

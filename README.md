@@ -304,6 +304,10 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 | `codefree2api_<version>_macos_<arch>.tar.gz` | macOS arm64/amd64 | 命令行版（二进制 + README + 快速开始 + 自启脚本） | 任意平台（交叉编译；真机复核运行） |
 | `checksums.txt` / `manifest.json` | 通用 | 全部发布物的 SHA-256 与清单 | 打包脚本自校验 |
 
+> CI 版本规则：`v*` 标签原样使用标签名（含 `v`），其他分支/PR 使用 `ci-<commit 前 7 位>`。
+> 同一次运行的 CLI、Windows 桌面包/安装包和 macOS DMG 共用同一个版本号；标签发布的附件包含
+> 四平台 CLI、Windows `desktop.zip` + `desktop_setup.exe`、macOS DMG，以及 `checksums.txt` 和 `manifest.json`。
+
 > Windows 托盘**不需要 CGO**（`syscall.NewLazyDLL` 直接调 `user32`/`shell32`）；macOS 菜单栏需要 CGO
 > （AppKit `NSStatusItem`），`CGO_ENABLED=0` 的 darwin 构建会显式回落为无图标形态。
 

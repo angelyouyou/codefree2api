@@ -46,7 +46,7 @@ jobs:
         run: bash scripts/ci/desktop-verify.sh macos
       - name: 打包（macOS .app + DMG）与布局校验
         shell: bash
-        run: bash scripts/ci/package-macos.sh "ci-${{ github.run_number }}"
+        run: bash scripts/ci/package-macos.sh "$(bash scripts/ci/release-version.sh)"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-macos-latest

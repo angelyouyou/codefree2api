@@ -2207,6 +2207,11 @@ gcc/clang）都仍属未验证项（TC-OPS-03、TC-BLD-02 的跨平台运行时�
 外加 `checksums.txt`（`<sha256>  <文件名>`，`sha256sum -c` / `shasum -a 256 -c` 通用）与 `manifest.json`
 （版本、Go 版本、每个归档与其中二进制的摘要、字节数、目标三元组）。
 
+CI 标签发布还会把 Windows 桌面 `desktop.zip` / `desktop_setup.exe` 与 macOS DMG 先并入
+`dist/release/`，再由同一个 `make-release.py` 写入 `checksums.txt` 和 `manifest.json` 的 `extras`；
+同一次运行的 CLI 与桌面制品统一使用 `scripts/ci/release-version.sh` 生成的版本号（标签名或
+`ci-<commit 前 7 位>`），不会再出现 CLI 用标签名、安装包却用 `ci-<run_number>` 的混用。
+
 **验证是双向的**：打包后脚本会把每个归档**重新打开、解出二进制、重算 sha256** 与构建制品比对；再独立
 解析 `checksums.txt` 逐条复核；还会做一次**篡改自检**——拷一份归档追加一个字节，校验必须报错。
 只有这三步都过，脚本才以 0 退出。

@@ -1,13 +1,35 @@
 #!/usr/bin/env bash
-# 四平台发布打包、合并 Windows setup.exe 并追加 SHA-256 校验和。
+# 四平台发布打包：先并入两端桌面制品，再由 make-release.py 统一出 checksums/manifest。
+# 桌面制品必须与 CLI 使用同一版本号，且要在 make-release.py 之前放进 dist/release，
+# 否则 checksums.txt 覆盖不到 setup.exe / 桌面包 zip / DMG，manifest.json 也会漏项。
 set -euo pipefail
 
-ver="ci-${GITHUB_SHA::7}"
-if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
-    ver="${GITHUB_REF_NAME}"
+ver="$(bash scripts/ci/release-version.sh)"
+mkdir -p dist/release
+
+# GitHub artifact 解包后保留上传时的相对路径，桌面制品位于 .../release/ 下。
+shopt -s nullglob
+desktop_win_zip=(dist/staging/desktop-win/release/*_desktop.zip)
+desktop_win_setup=(dist/staging/desktop-win/release/*_desktop_setup.exe)
+desktop_mac_dmg=(dist/staging/desktop-mac/release/*.dmg)
+
+if (( ${#desktop_win_zip[@]} == 0 || ${#desktop_win_setup[@]} == 0 || ${#desktop_mac_dmg[@]} == 0 )); then
+    echo "错误：发布缺少桌面制品（需要 Windows 桌面包 zip、setup.exe 和 macOS DMG）" >&2
+    echo "  desktop-win zip: ${#desktop_win_zip[@]}，setup: ${#desktop_win_setup[@]}，mac dmg: ${#desktop_mac_dmg[@]}" >&2
+    exit 1
 fi
 
+for src in "${desktop_win_zip[@]}" "${desktop_win_setup[@]}" "${desktop_mac_dmg[@]}"; do
+    name="$(basename "$src")"
+    case "$name" in
+        *"_${ver}_"*) ;;
+        *)
+            echo "错误：桌面制品版本与发布版本不一致：${name}（期望版本 ${ver}）" >&2
+            exit 1
+            ;;
+    esac
+    cp "$src" dist/release/
+done
+
 python scripts/release/make-release.py --version "$ver"
-find dist/staging/desktop-win -name "*_desktop_setup.exe" -exec cp {} dist/release/ \;
-(cd dist/release && sha256sum *_desktop_setup.exe >> checksums.txt)
 ls -lh dist/release/codefree2api_*

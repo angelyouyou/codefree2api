@@ -77,7 +77,11 @@ jobs:
         with:
           name: desktop-windows-latest
           path: dist/staging/desktop-win
-      - name: 执行跨平台发布打包、合并 setup.exe 与 checksums
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-macos-latest
+          path: dist/staging/desktop-mac
+      - name: 执行跨平台发布打包、合并桌面包/DMG 与 checksums
         shell: bash
         run: bash scripts/ci/release.sh
       - uses: actions/upload-artifact@v4
