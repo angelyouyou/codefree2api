@@ -75,6 +75,7 @@ PS1_RULES = [
     ("INNO-21", "版本由参数传入", "/DAppVersion=$Version", "没有把版本传给 ISCC"),
     ("INNO-22", "源目录由参数传入", "/DSourceDir=$SourceDir", "没有把源目录传给 ISCC"),
     ("INNO-23", "回读制品 PE 头", "0x4D", "没有回读 setup.exe 的 MZ 头"),
+    ("INNO-24", "产品名比较前去掉尾部空格", '"$($info.ProductName)".Trim()', "没有对 setup.exe 的 ProductName 去空格"),
 ]
 
 

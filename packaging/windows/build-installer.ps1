@@ -137,8 +137,9 @@ if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
     throw "安装包不是有效的 PE 文件（缺 MZ 头）：$SetupPath"
 }
 $info = (Get-Item $SetupPath).VersionInfo
-if ($info.ProductName -ne $ProductMeta.display_name) {
-    throw "安装包版本信息里没有产品名（ProductName='$($info.ProductName)'）：$SetupPath"
+$productName = "$($info.ProductName)".Trim()
+if ($productName -ne $ProductMeta.display_name) {
+    throw "安装包版本信息里没有产品名（ProductName='$productName'）：$SetupPath"
 }
 $sha = (Get-FileHash -Path $SetupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $size = (Get-Item $SetupPath).Length
