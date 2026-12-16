@@ -14,8 +14,8 @@
 #   4) 回读 setup.exe：存在、MZ 头、文件版本信息里有产品名、算 sha256 写 .sha256。
 #
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 0.0.1.1
-#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 0.0.1.1 `
+#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 0.0.1.10
+#   powershell -ExecutionPolicy Bypass -File packaging/windows/build-installer.ps1 -Version 0.0.1.10 `
 #       -InnoSetupDir "C:\Program Files\Inno Setup 7"
 #
 # 编译产物：dist/release/codefree2api-<ver>-windows-<arch>-desktop-setup.exe

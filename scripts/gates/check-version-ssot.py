@@ -10,6 +10,7 @@ import layout  # noqa: E402
 
 ROOT = layout.ROOT
 SEMVER_QUAD_RE = re.compile(r"^\d+\.\d+\.\d+(?:\.\d+)?$")
+SEMVER3_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def read_text(rel_path):
@@ -69,6 +70,39 @@ def check_version_ssot(errors):
         errors.append("src/web/console-src/package.json 缺少 prebuild: sync-version.mjs")
 
     return version
+
+
+def check_client_version_ssot(errors):
+    """client_version 只能有一个源：src/internal/config/client_version.txt。"""
+    if not os.path.exists(layout.CLIENT_VERSION_FILE):
+        errors.append(f"缺少客户端版本源文件 {layout.CLIENT_VERSION_FILE}")
+        return
+
+    ver = layout.client_version()
+    if not SEMVER3_RE.match(ver):
+        errors.append(f"client_version 格式无效：{ver!r}（期望 x.y.z）")
+
+    config_go = read_text("src/internal/config/config.go")
+    if "//go:embed client_version.txt" not in config_go:
+        errors.append("config.go 未通过 go:embed 读取 client_version.txt")
+    if "DefaultClientVersion = strings.TrimSpace(clientVersionFile)" not in config_go:
+        errors.append("DefaultClientVersion 未从嵌入的 client_version.txt 派生")
+    if re.search(r'DefaultClientVersion\s*=\s*"', config_go):
+        errors.append("config.go 仍保留 DefaultClientVersion 字面量")
+
+    quota = read_text("scripts/tools/quota.py")
+    if "layout.client_version()" not in quota:
+        errors.append("scripts/tools/quota.py 未使用 layout.client_version()")
+    if re.search(r'^CLIENT_VERSION\s*=\s*"', quota, re.MULTILINE):
+        errors.append("scripts/tools/quota.py 仍保留 CLIENT_VERSION 字面量")
+
+    for line in read_text("deploy/windows/config.yaml.example").splitlines():
+        if line.strip().startswith("client_version:"):
+            errors.append("config.yaml.example 不应硬编码 client_version；默认值来自 client_version.txt")
+            break
+
+    if '"client_version 默认值", cfg.ClientVersion, "' in read_text("src/internal/config/config_test.go"):
+        errors.append("config_test.go 仍硬编码 client_version 期望值")
 
 
 def check_product_ssot(errors):
@@ -155,11 +189,25 @@ def check_ci_release_version(errors):
         if f"name: {artifact}" not in release_wf:
             errors.append(f"发布工作流没有下载 {artifact}，发布附件会缺少对应桌面制品")
 
+    bap = read_text("scripts/ci/build-and-probe.sh")
+    if "release-version.sh" not in bap:
+        errors.append("scripts/ci/build-and-probe.sh 未将默认版本统一到 release-version.sh")
+    for rel, text in (
+        (".github/workflows/reusable-windows.yml", win),
+        (".github/workflows/reusable-macos.yml", mac),
+    ):
+        for line in text.splitlines():
+            if "build-and-probe.sh" in line and "release-version.sh" not in line:
+                errors.append(f"{rel} 的 build-and-probe 调用未使用 release-version.sh")
+        if "ci-${{ github.sha }}" in text:
+            errors.append(f"{rel} 仍直接使用完整 github.sha 生成版本号")
+
 
 def main():
     errors = []
     version = check_version_ssot(errors)
     meta = check_product_ssot(errors)
+    check_client_version_ssot(errors)
     check_ci_release_version(errors)
 
     if errors:

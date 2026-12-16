@@ -81,6 +81,7 @@ def migration_dir():
 
 
 VERSION_FILE = os.path.join(ROOT, "VERSION")
+CLIENT_VERSION_FILE = os.path.join(ROOT, "src", "internal", "config", "client_version.txt")
 PRODUCT_FILE = os.path.join(ROOT, "packaging", "product.json")
 
 
@@ -96,6 +97,15 @@ def default_version():
         ver = f.read().strip()
     if not ver:
         raise ValueError(f"VERSION 文件为空: {VERSION_FILE}")
+    return ver
+
+
+def client_version():
+    """上报给上游的客户端版本（与 Go embed 共用 src/internal/config/client_version.txt）。"""
+    with open(CLIENT_VERSION_FILE, encoding="utf-8") as f:
+        ver = f.read().strip()
+    if not ver:
+        raise ValueError(f"client_version 文件为空: {CLIENT_VERSION_FILE}")
     return ver
 
 

@@ -10,8 +10,8 @@
     python3 scripts/tools/quota.py --json     # 原始 JSON（管道给 jq）
     python3 scripts/tools/quota.py --auth /path/to/codefree-auth.json
 
-只发一个 GET，不改状态、不消耗额度。签名密钥与网关同一个（可用环境变量
-CODEFREE_SIGNING_SECRET 覆盖）。
+只发一个 GET，不改状态、不消耗额度。签名密钥与网关同一个，必须通过环境变量
+CODEFREE_SIGNING_SECRET 提供，禁止在脚本或配置里写默认密钥。
 """
 import argparse
 import base64
@@ -27,10 +27,12 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import layout  # noqa: E402  scripts/layout.py 是版本与路径的唯一来源
+
 DEFAULT_BASE = "https://www.srdcloud.cn"
-DEFAULT_SECRET = "HJhzHSFDctmDwSiXLdiidecX8p1uBmG2HHbTf5rD9n4="
 QUOTA_PATH = "/api/aebackend/quota/v1/me"
-CLIENT_VERSION = "1.9.0"
+CLIENT_VERSION = layout.client_version()
 
 
 def default_auth_path():
@@ -157,7 +159,9 @@ def main():
     ap.add_argument("--timeout", type=float, default=20.0)
     args = ap.parse_args()
 
-    secret = os.environ.get("CODEFREE_SIGNING_SECRET") or DEFAULT_SECRET
+    secret = os.environ.get("CODEFREE_SIGNING_SECRET")
+    if not secret:
+        raise SystemExit("缺少 CODEFREE_SIGNING_SECRET 环境变量（须与网关签名密钥一致）")
     if not Path(args.auth).is_file():
         raise SystemExit(f"找不到凭据文件：{args.auth}\n（先启动网关并登录一次，或用 --auth 指定）")
     quota = fetch_quota(args.auth, args.base.rstrip("/"), secret, args.timeout)

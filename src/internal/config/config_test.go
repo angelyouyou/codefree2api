@@ -95,7 +95,7 @@ func testLoadDefaultsValues(t *testing.T) {
 		{"auth_mode 默认值", cfg.AuthMode, AuthModeAuto},
 		{"import_local_auth 默认值", cfg.ImportLocalAuth, false},
 		{"base_url 默认值", cfg.BaseURL, "https://www.srdcloud.cn"},
-		{"client_version 默认值", cfg.ClientVersion, "1.9.0"},
+		{"client_version 默认值", cfg.ClientVersion, DefaultClientVersion},
 		{"max_concurrent 默认值", cfg.MaxConcurrent, 8},
 		{"response_retention 默认值", cfg.ResponseRetention, 168 * time.Hour},
 	}
@@ -119,6 +119,25 @@ func testLoadDefaultsValues(t *testing.T) {
 		assertEqual(t, c.name, c.got, c.want)
 	}
 	assertEqual(t, "listen_addr 来源", cfg.Source(FieldListenAddr), SourceDefault)
+}
+
+// TestDefaultClientVersionEmbeddedFromSourceFile 守住 client_version 的单源：
+// 默认值必须来自包内 go:embed 的 client_version.txt，而不是另一处代码字面量。
+func TestDefaultClientVersionEmbeddedFromSourceFile(t *testing.T) {
+	raw, err := os.ReadFile("client_version.txt")
+	if err != nil {
+		t.Fatalf("读不到 client_version.txt：%v", err)
+	}
+	want := strings.TrimSpace(string(raw))
+	if want == "" {
+		t.Fatal("client_version.txt 为空")
+	}
+	if got := strings.TrimSpace(clientVersionFile); got != want {
+		t.Fatalf("嵌入的客户端版本 = %q，源文件 = %q", got, want)
+	}
+	if DefaultClientVersion != want {
+		t.Fatalf("DefaultClientVersion = %q，源文件 = %q", DefaultClientVersion, want)
+	}
 }
 
 // testLoadDefaultsSideEffects 验证数据目录已被创建（§4.3），且回环监听不产生暴露告警。

@@ -122,7 +122,7 @@ func TestBuildResourceSectionLayout(t *testing.T) {
 	}
 }
 
-// assertVersionResource 验证 RT_VERSION（VS_VERSIONINFO）包含合法签名与 0.0.1.1 版本号。
+// assertVersionResource 验证 RT_VERSION（VS_VERSIONINFO）包含合法签名与 defaultWinVersion 版本号。
 func assertVersionResource(t *testing.T, section []byte, dataEntryOffs []int, imageCount int) {
 	t.Helper()
 	le := binary.LittleEndian
@@ -133,8 +133,11 @@ func assertVersionResource(t *testing.T, section []byte, dataEntryOffs []int, im
 	if size < 92 || le.Uint32(got[40:]) != vsSignature {
 		t.Fatalf("RT_VERSION 缺少 VS_FIXEDFILEINFO 签名（size=%d）", size)
 	}
-	if le.Uint32(got[48:]) != 0 || le.Uint32(got[52:]) != (1<<16|1) {
-		t.Fatalf("RT_VERSION 默认版本号应为 0.0.1.1，实际 MS=%#x LS=%#x", le.Uint32(got[48:]), le.Uint32(got[52:]))
+	q := parseVersionQuad(defaultWinVersion)
+	wantMS := uint32(q[0])<<16 | uint32(q[1])
+	wantLS := uint32(q[2])<<16 | uint32(q[3])
+	if le.Uint32(got[48:]) != wantMS || le.Uint32(got[52:]) != wantLS {
+		t.Fatalf("RT_VERSION 默认版本号应为 %s，实际 MS=%#x LS=%#x", defaultWinVersion, le.Uint32(got[48:]), le.Uint32(got[52:]))
 	}
 }
 
@@ -502,7 +505,7 @@ func TestLoadProductMetaAndManifest(t *testing.T) {
 	if gotMeta.DisplayName != "Custom App" || gotMeta.BinaryName != "custom-bin" || gotMeta.CopyrightYear != "2027" {
 		t.Fatalf("product.json 解析异常: %+v", gotMeta)
 	}
-	if len(buildVersionInfoWithMeta(" ", gotMeta)) == 0 || len(buildStringFileInfo("0.0.1.1")) == 0 {
+	if len(buildVersionInfoWithMeta(" ", gotMeta)) == 0 || len(buildStringFileInfo(defaultWinVersion)) == 0 {
 		t.Fatal("buildVersionInfoWithMeta/buildStringFileInfo 不应返回空切片")
 	}
 	if !bytes.Contains(buildManifestXML("v2.3.4"), []byte(`version="2.3.4.0"`)) {

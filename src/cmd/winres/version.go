@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultWinVersion = "0.0.1.1"
+	defaultWinVersion = "0.0.1.10"
 
 	vsFixedFileInfoSize = 52
 	vsSignature         = 0xFEEF04BD
@@ -40,7 +40,7 @@ func resolveDefaultVersion(moduleRootDir string) string {
 func buildManifestXML(ver string) []byte {
 	q := parseVersionQuad(strings.TrimSpace(strings.TrimPrefix(ver, "v")))
 	target := fmt.Sprintf(`version="%d.%d.%d.%d"`, q[0], q[1], q[2], q[3])
-	return bytes.Replace(appManifestXML, []byte(`version="0.0.1.1"`), []byte(target), 1)
+	return bytes.Replace(appManifestXML, []byte(`version="0.0.1.10"`), []byte(target), 1)
 }
 
 // productMeta 保存来自 packaging/product.json 的产品元数据，避免在源码中重复硬编码。

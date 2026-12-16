@@ -304,7 +304,8 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 | `codefree2api_<version>_macos_<arch>.tar.gz` | macOS arm64/amd64 | 命令行版（二进制 + README + 快速开始 + 自启脚本） | 任意平台（交叉编译；真机复核运行） |
 | `checksums.txt` / `manifest.json` | 通用 | 全部发布物的 SHA-256 与清单 | 打包脚本自校验 |
 
-> CI 版本规则：`v*` 标签原样使用标签名（含 `v`），其他分支/PR 使用 `ci-<commit 前 7 位>`。
+> CI 版本规则：`v*` 标签必须与根目录 `VERSION` 一致（如 `VERSION=1.2.3` 时只接受 `v1.2.3`），
+> 其他分支/PR 使用 `ci-<commit 前 7 位>`；`build-and-probe`、桌面打包与发布作业共用这一版本号。
 > 同一次运行的 CLI、Windows 桌面包/安装包和 macOS DMG 共用同一个版本号；标签发布的附件包含
 > 四平台 CLI、Windows `desktop.zip` + `desktop_setup.exe`、macOS DMG，以及 `checksums.txt` 和 `manifest.json`。
 
@@ -512,6 +513,10 @@ make win-package VERSION=<version> # Windows 桌面版 zip（托盘，GUI 子系
 make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 ```
 
+CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`（如 `VERSION=0.0.1.10` → `v0.0.1.10`），
+`.github/workflows/ci.yml` 会在全部门禁、双平台打包与对拍通过后自动创建 GitHub Release。
+`workflow_dispatch` 只用于手动跑 CI/制品，不会创建 Release；本地发布仍用上面的 `make release`。
+
 命名与包内清单见 §3.2 与《安装指南》§1；打包脚本会把归档重新打开、解出二进制重算 sha256，
 任何不一致都以非零退出。
 
@@ -524,7 +529,7 @@ make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 | `make coverage` | 128 条 TC 逐条归属与真跑，写 `docs/reports/coverage.md` |
 | `make trace-check` | 需求追踪矩阵守卫（TC 双向闭合、编号格式、章节号连续） |
 | `python3 scripts/gates/check-layout.py` | 目录布局守卫（必备/禁用路径、dist 四个制品目录） |
-| `python3 scripts/gates/check-version-ssot.py` | 版本号与产品元数据 SSOT 守卫（`VERSION`、`packaging/product.json` 与构建/打包/前端/`winres` 一致） |
+| `python3 scripts/gates/check-version-ssot.py` | 版本号与产品元数据 SSOT 守卫（`VERSION`、`packaging/product.json`、`client_version.txt` 与构建/打包/前端/`winres` 一致） |
 | `make diff-test REF=/path/to/original` | 与原版逐字段比对（需要原版可执行文件） |
 | `npm --prefix src/web/console-src run ...` | 前端专项门禁：`check:i18n`（双语对齐）、`typecheck`、`lint`、`lint:deps`（禁止 `..` 与循环依赖）、`check:comments`、`check:dup`、`test:coverage`（单文件语句/分支 ≥ 90%）、`audit` |
 

@@ -1,3 +1,4 @@
+# 入口工作流；reusable-*.yml 仅供 workflow_call 调用，沿用 GitHub 官方“reusable workflow”术语。
 name: CI
 
 on:

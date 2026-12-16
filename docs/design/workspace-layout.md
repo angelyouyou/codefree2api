@@ -123,8 +123,9 @@ codefree2api/
 例：`codefree2api_1.34.0_windows_amd64.zip`（CLI）、`codefree2api_1.34.0_windows_amd64_desktop.zip`、
 `codefree2api_1.34.0_windows_amd64_desktop_setup.exe`、`codefree2api_1.34.0_macos_arm64.dmg`。
 `checksums.txt` 覆盖 `release/` 下的**全部**发布物（含 DMG 与桌面包 zip），不再只有四平台归档。
-CI 的 `<version>` 由 `scripts/ci/release-version.sh` 统一生成：`v*` 标签原样使用标签名，其他运行使用
-`ci-<commit 前 7 位>`；Windows/macOS 桌面作业与发布作业共用它，禁止再按 `run_number` 单独生成。
+CI 的 `<version>` 由 `scripts/ci/release-version.sh` 统一生成：`v*` 标签必须与根目录 `VERSION` 一致，
+其他运行使用 `ci-<commit 前 7 位>`；`build-and-probe`、Windows/macOS 桌面作业与发布作业共用它，
+禁止再按 `run_number` 或完整 `github.sha` 单独生成。
 
 **禁用的旧名字**（`scripts/gates/check-layout.py` 会拦）：
 

@@ -89,6 +89,22 @@ func TestConfigExampleParsesStrictly(t *testing.T) {
 	}
 }
 
+// TestConfigExampleDoesNotPinClientVersion 守住示例不复制 client_version 字面量：
+// 默认值来自 src/internal/config/client_version.txt，示例只提示键名即可。
+func TestConfigExampleDoesNotPinClientVersion(t *testing.T) {
+	raw, err := os.ReadFile(testutil.RepoPath(t, exampleRel))
+	if err != nil {
+		t.Fatalf("读不到发布包示例 %s：%v", testutil.RepoPath(t, exampleRel), err)
+	}
+	var fc fileConfig
+	if err := yaml.Unmarshal(raw, &fc); err != nil {
+		t.Fatalf("解析示例失败：%v", err)
+	}
+	if fc.ClientVersion != nil {
+		t.Fatalf("示例里出现生效的 client_version=%q；默认值只应来自 client_version.txt", *fc.ClientVersion)
+	}
+}
+
 // TestConfigExampleImportLocalAuthOff 断言示例里 import_local_auth 显式写成 false，
 // 与默认值、与原版 -help 的 flag 默认值三者一致。
 // 示例若写成 true，用户复制后行为就和"默认"不同了——这种不一致最难查。

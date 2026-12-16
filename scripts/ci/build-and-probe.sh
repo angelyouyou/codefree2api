@@ -3,7 +3,8 @@
 set -euo pipefail
 
 os_tag="${1:?用法: build-and-probe.sh <windows-latest|macos-latest> [version]}"
-ver="${2:-ci-${GITHUB_SHA:-dev}}"
+# 与发布作业共用 scripts/ci/release-version.sh；本机没有 GitHub 上下文时回退根目录 VERSION。
+ver="${2:-$(bash scripts/ci/release-version.sh 2>/dev/null || tr -d ' \t\r\n' < VERSION)}"
 
 python scripts/build/build-matrix.py --version "$ver"
 bin=$(python scripts/build/hostbin.py)

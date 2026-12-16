@@ -140,6 +140,9 @@ codefree2api/
 | 日志路径 | `--log-file` | `LOG_FILE` | `<data_dir>/gateway.log` |
 | 日志级别 | `--log-level` | `LOG_LEVEL` | `info`（debug/warn/error 可选） |
 
+> `client_version` 默认值的唯一源文件是 `src/internal/config/client_version.txt`：Go 侧用 `go:embed` 嵌入，
+> Python 工具通过 `scripts/layout.py` 读取，示例配置不再复制版本字面量。
+
 **兼容策略**：两平台均"用户级数据目录优先，exe 同目录 `data/` 作回退"，与原版（exe 相对）保持兼容。
 
 ### 4.3 数据目录（`internal/platform/datadir_*.go`）
@@ -2210,7 +2213,8 @@ gcc/clang）都仍属未验证项（TC-OPS-03、TC-BLD-02 的跨平台运行时�
 CI 标签发布还会把 Windows 桌面 `desktop.zip` / `desktop_setup.exe` 与 macOS DMG 先并入
 `dist/release/`，再由同一个 `make-release.py` 写入 `checksums.txt` 和 `manifest.json` 的 `extras`；
 同一次运行的 CLI 与桌面制品统一使用 `scripts/ci/release-version.sh` 生成的版本号（标签名或
-`ci-<commit 前 7 位>`），不会再出现 CLI 用标签名、安装包却用 `ci-<run_number>` 的混用。
+`ci-<commit 前 7 位>`）；标签名必须与根目录 `VERSION` 一致，`build-and-probe` 也复用同一脚本，
+不会再出现 CLI 用标签名、安装包却用 `ci-<run_number>` 的混用。
 
 **验证是双向的**：打包后脚本会把每个归档**重新打开、解出二进制、重算 sha256** 与构建制品比对；再独立
 解析 `checksums.txt` 逐条复核；还会做一次**篡改自检**——拷一份归档追加一个字节，校验必须报错。

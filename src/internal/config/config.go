@@ -7,6 +7,7 @@
 package config
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -37,8 +38,6 @@ const (
 	DefaultListenAddr = "127.0.0.1:" + defaultListenPort
 	// DefaultBaseURL 是上游默认基址（末尾不带斜杠，拼路径不会出现 //）。
 	DefaultBaseURL = "https://www.srdcloud.cn"
-	// DefaultClientVersion 是上报给上游的默认客户端版本，决定能力下发。
-	DefaultClientVersion = "1.9.0"
 	// DefaultMaxConcurrent 是默认上游并发上限。
 	DefaultMaxConcurrent = 8
 	// defaultRetentionHours 是响应留档默认保留小时数；写成具名常量是为了让
@@ -53,6 +52,15 @@ const (
 	// 这样"装好就能用"，不需要用户先手工登录。
 	DefaultImportLocalAuth = false
 )
+
+// clientVersionFile 是 client_version 的唯一源文件；go:embed 保证二进制运行时不依赖外部文件。
+// Python 侧通过 scripts/layout.py 读取同一文件，禁止再写字面量。
+//
+//go:embed client_version.txt
+var clientVersionFile string
+
+// DefaultClientVersion 是上报给上游的默认客户端版本，决定能力下发。
+var DefaultClientVersion = strings.TrimSpace(clientVersionFile)
 
 // 默认文件名与目录名，被配置文件定位、派生路径与兜底数据目录共用。
 //
@@ -128,7 +136,7 @@ type Config struct {
 	ProjectID string
 	// BaseURL 上游基址，默认 https://www.srdcloud.cn；已去掉末尾斜杠避免拼出 //。
 	BaseURL string
-	// ClientVersion 上报给上游的客户端版本号，决定能力下发（默认 1.9.0）。
+	// ClientVersion 上报给上游的客户端版本号，决定能力下发（默认值见 client_version.txt）。
 	ClientVersion string
 	// SQLitePath 留档数据库路径，默认 <data_dir>/codefree2api.db。
 	SQLitePath string

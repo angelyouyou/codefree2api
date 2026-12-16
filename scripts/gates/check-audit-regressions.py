@@ -7,9 +7,10 @@
 1. `cmd/server` 只做进程入口，业务编排必须留在 bootstrap；
 2. SSE 的协议头只能由 `internal/api/sse.go` 统一写，三套协议不得各写一份；
 3. 前端定时器只能来自 `hooks/usePolling.ts`，页面不得重新散落 `setInterval`；
-4. 防火墙/自启的实现归属固定在 `platform`/`autostart`，旧文件不得复活。
+4. 防火墙/自启的实现归属固定在 `platform`/`autostart`，旧文件不得复活；
+5. 额度工具不得重新内置默认签名密钥，必须从 `CODEFREE_SIGNING_SECRET` 读取。
 
-这四类问题编译能过、单测也可能过，所以用本脚本把它们钉成 CI 断言。
+这五类问题编译能过、单测也可能过，所以用本脚本把它们钉成 CI 断言。
 运行时行为（OpenAPI 漂移、历史搜索不发请求）仍由 Go/前端测试覆盖；
 本脚本只补"结构回退"这一类。
 
@@ -165,6 +166,19 @@ def scan_placement():
     return problems
 
 
+QUOTA_TOOL = "scripts/tools/quota.py"
+
+
+def check_quota_secret_text(text):
+    """额度工具只能从环境变量取签名密钥，禁止再引入默认常量。"""
+    problems = []
+    if "DEFAULT_SECRET" in text:
+        problems.append("quota.py 不得内置默认签名密钥")
+    if 'os.environ.get("CODEFREE_SIGNING_SECRET")' not in text:
+        problems.append("quota.py 必须从 CODEFREE_SIGNING_SECRET 读取签名密钥")
+    return problems
+
+
 def frontend_files():
     """返回前端 src 下的非测试 TS/TSX 文件（相对 src 的路径 -> 文本）。"""
     found = {}
@@ -192,6 +206,8 @@ def self_test():
         ("sse-header", scan_sse({"sse.go": "func beginSSEStream() {}\n", "chat.go": "w.Header().Set(\"X-Accel-Buffering\", \"no\")\n"}), 1),
         ("poll-ok", scan_polling(poll_ok), 0),
         ("poll-bad", scan_polling(poll_bad), 1),
+        ("quota-secret-ok", check_quota_secret_text('secret = os.environ.get("CODEFREE_SIGNING_SECRET")\n'), 0),
+        ("quota-secret-bad", check_quota_secret_text('DEFAULT_SECRET = "placeholder"\n'), 1),
     ]
     failures = 0
     for name, problems, expected in cases:
@@ -217,6 +233,7 @@ def main():
     problems.extend(scan_sse(go_files(API_DIR)))
     problems.extend(scan_polling(frontend_files()))
     problems.extend(scan_placement())
+    problems.extend(check_quota_secret_text(read(QUOTA_TOOL)))
 
     if problems:
         print("✗ 审计回归守卫：%d 处结构回退" % len(problems))

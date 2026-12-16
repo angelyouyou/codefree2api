@@ -28,7 +28,7 @@ jobs:
         run: bash scripts/ci/go-verify.sh
       - name: 四平台交叉编译、迁移导出、黑盒探测与长跑
         shell: bash
-        run: bash scripts/ci/build-and-probe.sh macos-latest "ci-${{ github.sha }}"
+        run: bash scripts/ci/build-and-probe.sh macos-latest "$(bash scripts/ci/release-version.sh)"
       - uses: actions/upload-artifact@v4
         with:
           name: migration-macos-latest

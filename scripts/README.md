@@ -102,7 +102,7 @@ GitHub Actions 的 job 直接调用这些 shell 脚本，保证远端与本机�
 
 | 脚本 | 用途 |
 |---|---|
-| `quota.py` | 只读查询上游 5H/7D 额度，用于核对控制台展示（见 `docs/analysis/upstream-quota-billing.md`） |
+| `quota.py` | 只读查询上游 5H/7D 额度，用于核对控制台展示；运行前必须设置 `CODEFREE_SIGNING_SECRET`（见 `docs/analysis/upstream-quota-billing.md`） |
 
 ## 新增脚本的约定
 

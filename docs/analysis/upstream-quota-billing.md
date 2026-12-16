@@ -196,9 +196,11 @@ POST /api/aebackend/quota/v1/me/upgrade
 ## 附：复现
 
 ```bash
+export CODEFREE_SIGNING_SECRET='<与网关一致的签名密钥>'
 python3 scripts/tools/quota.py            # 人类可读
 python3 scripts/tools/quota.py --json     # 原始 JSON
 ```
 
 脚本读 `~/Library/Application Support/codefree2api/codefree-auth.json`（可用 `--auth` 指定），
-用与网关相同的签名密钥现算签名，只发一个 GET，不改任何状态。
+用环境变量里的签名密钥现算签名，只发一个 GET，不改任何状态。脚本不内置默认密钥；
+未设置 `CODEFREE_SIGNING_SECRET` 时会直接报错退出。

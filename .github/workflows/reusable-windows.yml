@@ -22,7 +22,7 @@ jobs:
         run: bash scripts/ci/go-verify.sh
       - name: 四平台交叉编译、迁移导出与黑盒探测
         shell: bash
-        run: bash scripts/ci/build-and-probe.sh windows-latest "ci-${{ github.sha }}"
+        run: bash scripts/ci/build-and-probe.sh windows-latest "$(bash scripts/ci/release-version.sh)"
       - uses: actions/upload-artifact@v4
         with:
           name: migration-windows-latest

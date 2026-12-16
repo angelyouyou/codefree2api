@@ -35,8 +35,9 @@ import_local_auth: false
 # 上游服务地址。
 base_url: "https://www.srdcloud.cn"
 
-# 上报给上游的客户端版本号。
-client_version: "1.9.0"
+# 上报给上游的客户端版本号。默认取内置值（src/internal/config/client_version.txt），
+# 一般无需修改；确需覆盖时取消注释并填写上游要求的版本号。
+# client_version: "<version>"
 
 # 留档数据库路径。默认 <数据目录>\codefree2api.db。
 # sqlite_path: "./data/codefree2api.db"
