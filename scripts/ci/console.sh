@@ -16,6 +16,7 @@ npm run build
 npm run gen:api
 git diff --exit-code openapi.json src/api/generated
 npm run check:i18n
+npm run check:fonts
 npm run typecheck
 npm run lint
 npm run lint:deps

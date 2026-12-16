@@ -38,7 +38,8 @@ describe('utils/format', () => {
     expect(formatLocalTime('')).toBe('—');
     expect(formatLocalTime('not-a-date')).toBe('not-a-date');
     expect(formatLocalTime('2026-12-14T01:02:03Z')).toMatch(/^2026-12-14/);
-    expect(formatLocalShortTime('2026-12-14T01:02:03Z')).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(formatLocalShortTime('2026-12-14T01:02:03Z')).toMatch(/^\d{1,2}月\d{1,2}日 \d{2}:\d{2}$/);
+    expect(formatLocalShortTime('2026-12-14T01:02:03Z', true)).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}$/);
     expect(formatLocalShortTime('not-a-date')).toBe('not-a-date');
     expect(resolveAuthModeLabelKey('auto')).toBe('auth.modeAuto');
     expect(resolveAuthModeLabelKey('oauth')).toBe('auth.modeOauth');

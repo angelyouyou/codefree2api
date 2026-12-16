@@ -14,6 +14,7 @@
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "lint:deps": "depcruise src --config .dependency-cruiser.cjs",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "check:fonts": "node scripts/check-fonts.mjs",
     "check:comments": "node scripts/check-comments.mjs",
     "check:dup": "jscpd --ignore \"**/api/generated/**\" src",
     "audit": "npm audit --audit-level=high --omit=dev",

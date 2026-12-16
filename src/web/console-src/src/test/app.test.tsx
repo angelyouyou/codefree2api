@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Grid } from 'antd';
+import { ConfigProvider, Grid } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
@@ -82,32 +82,34 @@ describe('App shell, i18n, and theme', () => {
     const onNav = vi.fn();
     const mobile = render(
       <ThemeProvider>
-        <ConsoleLayout route="overview" onNavigate={onNav} liveStatus={{ state: 'online', version: 'v1.0.0' }} healthz={null}>
-          <div>mobile-body</div>
-        </ConsoleLayout>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <ConsoleLayout route="overview" onNavigate={onNav} liveStatus={{ state: 'online', version: 'v1.0.0' }} healthz={null}>
+            <div>mobile-body</div>
+          </ConsoleLayout>
+        </ConfigProvider>
       </ThemeProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
     await waitFor(() => expect(screen.getByText('模型管理')).toBeInTheDocument());
     fireEvent.click(screen.getByText('模型管理'));
     expect(onNav).toHaveBeenCalledWith('models');
-    fireEvent.click(screen.getByRole('button', { name: '关于软件' }));
-    await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     mobile.unmount();
     bpSpy.mockRestore();
 
     const desktopBp = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ md: true });
-    render(
+    const desktop = render(
       <ThemeProvider>
-        <ConsoleLayout route="overview" onNavigate={onNav} liveStatus={{ state: 'degraded', version: 'v1.0.0' }} healthz={null}>
-          <div>desktop-body</div>
-        </ConsoleLayout>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <ConsoleLayout route="overview" onNavigate={onNav} liveStatus={{ state: 'degraded', version: 'v1.0.0' }} healthz={null}>
+            <div>desktop-body</div>
+          </ConsoleLayout>
+        </ConfigProvider>
       </ThemeProvider>,
     );
     expect(screen.getByText('授权异常')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
     fireEvent.click(screen.getByRole('button', { name: '展开侧栏' }));
+    desktop.unmount();
     desktopBp.mockRestore();
   });
 

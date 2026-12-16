@@ -15,6 +15,7 @@ import {
 } from '@/constants';
 
 const DECIMAL_TWO = 2;
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const AUTH_STATUS_META: Record<string, { labelKey: string; color: string }> = {
   authorized: { labelKey: 'overview.authorized', color: 'success' },
@@ -109,11 +110,12 @@ export function formatLocalTime(iso?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/** 将 ISO 时间格式化为本地短时间（MM-DD HH:mm），用于空间受限的额度重置提示。 */
-export function formatLocalShortTime(iso?: string | null): string {
+/** 将 ISO 时间格式化为本地短时间（中文为“M月D日 HH:mm”，英文为“Mon D, HH:mm”）。 */
+export function formatLocalShortTime(iso?: string | null, isEn = false): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(TIME_PAD_WIDTH, '0');
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return isEn ? `${MONTHS_EN[d.getMonth()]} ${d.getDate()}, ${time}` : `${d.getMonth() + 1}月${d.getDate()}日 ${time}`;
 }

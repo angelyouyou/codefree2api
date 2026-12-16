@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -199,16 +199,19 @@ describe('Console business pages', () => {
         return new Response(JSON.stringify({ error: { message: 'action failed' } }), { status: 500 });
       }),
     );
-    wrap(<AuthPage healthz={{ auth_status: 'authorized' }} onRefreshHealthz={onRefresh} />);
+    const authPage = wrap(<AuthPage healthz={{ auth_status: 'authorized' }} onRefreshHealthz={onRefresh} />);
     fireEvent.click(screen.getByText('重新授权登录'));
-    await vi.advanceTimersByTimeAsync(2200);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2200); });
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
     fireEvent.click(screen.getByText('重新授权登录'));
-    await vi.advanceTimersByTimeAsync(2200);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2200); });
     // 第二轮轮询返回未完成：不应再触发一次健康检查刷新。
     expect(onRefresh).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText('清除本地授权'));
     await waitFor(() => expect(screen.getByText('action failed')).toBeInTheDocument());
+    authPage.unmount();
+    cleanup();
+    vi.clearAllTimers();
     vi.useRealTimers();
 
     const errFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: 'models err' } }), { status: 500 }));
@@ -217,6 +220,8 @@ describe('Console business pages', () => {
     await waitFor(() => expect(errFetch).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByText('同步模型列表'));
     await waitFor(() => expect(errFetch).toHaveBeenCalledTimes(3));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    cleanup();
 
     const emptySyncFetch = vi.fn().mockImplementation(async (u: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') return new Response(JSON.stringify({}), { status: 200 });
@@ -226,7 +231,9 @@ describe('Console business pages', () => {
     vi.stubGlobal('fetch', emptySyncFetch);
     wrap(<ModelsPage />);
     await waitFor(() => expect(screen.getByText('EmptyCap')).toBeInTheDocument());
-    fireEvent.click(screen.getAllByText('同步模型列表')[1]);
+    fireEvent.click(screen.getByText('同步模型列表'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    cleanup();
 
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'r_99', model: 'GLM-5.3' }), { status: 200 })));
@@ -234,6 +241,8 @@ describe('Console business pages', () => {
     await waitFor(() => expect(screen.getByText('复制 ID')).toBeInTheDocument());
     fireEvent.click(screen.getByText('复制 ID'));
     fireEvent.click(screen.getByText('复制 JSON'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    cleanup();
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: 'detail fail' } }), { status: 500 })));
     wrap(<ResponseDetailModal responseId="r_bad" onClose={vi.fn()} />);

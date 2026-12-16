@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>额度卡片 · 双圆环预览</title>
+<style>
+  :root {
+    --ui-font-sans: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', monospace;
+    --ui-primary: #3b82f6;
+    --ui-primary-soft: rgba(59, 130, 246, 0.14);
+    --ui-bg-page: #090d12;
+    --ui-bg-card: #111720;
+    --ui-bg-panel: #141b25;
+    --ui-bg-subtle: #1b2430;
+    --ui-text-primary: #f3f6fa;
+    --ui-text-secondary: #c6d0dc;
+    --ui-text-muted: #8b98aa;
+    --ui-border: rgba(255, 255, 255, 0.09);
+    --ui-border-strong: rgba(255, 255, 255, 0.14);
+    --ui-track: #273240;
+    --ui-warning: #fbbf24;
+    --ui-warning-bg: rgba(251, 191, 36, 0.11);
+    --ui-warning-border: rgba(251, 191, 36, 0.27);
+    --ui-error: #f87171;
+    --ui-error-bg: rgba(248, 113, 113, 0.11);
+    --ui-error-border: rgba(248, 113, 113, 0.27);
+    --ui-radius-sm: 7px;
+    --ui-radius-md: 10px;
+    --ui-radius-lg: 16px;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(ellipse 56% 42% at 42% 0%, rgba(59, 130, 246, 0.12), transparent 64%),
+      radial-gradient(ellipse 44% 36% at 92% 14%, rgba(99, 102, 241, 0.08), transparent 66%),
+      var(--ui-bg-page);
+    color: var(--ui-text-primary);
+    font-family: var(--ui-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 38px 24px;
+  }
+  .preview-shell { width: min(1120px, 100%); }
+  .preview-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .preview-label { color: var(--ui-text-muted); font-size: 12px; letter-spacing: 0.02em; }
+  .preview-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .preview-btn {
+    border: 1px solid var(--ui-border);
+    background: rgba(17, 23, 32, 0.7);
+    color: var(--ui-text-secondary);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: 150ms ease;
+  }
+  .preview-btn:hover { border-color: rgba(59, 130, 246, 0.46); color: #a9c8ff; }
+  .preview-btn.is-active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+
+  .quota-card {
+    position: relative;
+    background: linear-gradient(180deg, rgba(22, 29, 40, 0.96), rgba(15, 21, 29, 0.97));
+    border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-lg);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 24px 64px rgba(0, 0, 0, 0.44);
+    overflow: visible;
+  }
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 22px 26px 18px;
+  }
+  .card-title { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 680; letter-spacing: 0.01em; }
+  .card-sub { margin: 5px 0 0; color: var(--ui-text-muted); font-size: 13px; }
+  .head-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; justify-content: flex-end; padding-top: 2px; }
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--ui-border);
+    background: rgba(27, 36, 48, 0.55);
+    color: var(--ui-text-secondary);
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--ui-warning-border);
+    background: var(--ui-warning-bg);
+    color: var(--ui-warning);
+    font-size: 12.5px;
+    white-space: nowrap;
+    transition: 180ms ease;
+  }
+  .status-pill.is-active { border-color: rgba(59, 130, 246, 0.32); background: var(--ui-primary-soft); color: #8db9ff; }
+  .status-pill.is-error { border-color: var(--ui-error-border); background: var(--ui-error-bg); color: var(--ui-error); }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
+  .refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--ui-border);
+    background: transparent;
+    color: var(--ui-text-secondary);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: 150ms ease;
+  }
+  .refresh-btn:hover { color: #a9c8ff; border-color: rgba(59, 130, 246, 0.38); background: rgba(59, 130, 246, 0.06); }
+  .refresh-icon { width: 14px; height: 14px; display: block; }
+
+  .card-body { padding: 0 26px; }
+  .window-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .window-card {
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--ui-border);
+    background: linear-gradient(180deg, rgba(28, 37, 50, 0.72), rgba(20, 27, 37, 0.72));
+    border-radius: 12px;
+    padding: 20px;
+    transition: border-color 180ms ease, background 180ms ease;
+  }
+  .window-card.is-error { border-color: var(--ui-error-border); background: linear-gradient(180deg, rgba(52, 31, 35, 0.44), rgba(27, 24, 30, 0.5)); }
+  .window-head { display: flex; align-items: center; gap: 7px; min-height: 24px; }
+  .window-title { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 650; letter-spacing: 0.01em; }
+  .window-main {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin-top: 18px;
+    min-height: 128px;
+  }
+  .ring-wrap { position: relative; flex: none; width: 128px; height: 128px; }
+  .ring { display: block; width: 128px; height: 128px; transform: rotate(-90deg); }
+  .ring-track, .ring-value { fill: none; stroke-width: 12; }
+  .ring-track { stroke: var(--ui-track); }
+  .ring-value { stroke: var(--ui-primary); stroke-linecap: round; transition: stroke-dasharray 360ms ease, stroke 180ms ease, opacity 180ms ease; }
+  .window-card.is-error .ring-value { stroke: var(--ui-error); }
+  .ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    pointer-events: none;
+  }
+  .ring-label { color: var(--ui-text-secondary); font-size: 13px; }
+  .ring-percent { color: var(--ui-text-primary); font-size: 29px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
+  .window-card.is-error .ring-percent { color: var(--ui-error); }
+  .window-stats { min-width: 0; flex: 1; }
+  .stat-big {
+    color: var(--ui-text-primary);
+    font-size: clamp(24px, 2.4vw, 31px);
+    line-height: 1.2;
+    font-weight: 680;
+    letter-spacing: -0.025em;
+    white-space: nowrap;
+  }
+  .stat-big .sep { color: var(--ui-text-muted); font-weight: 400; padding: 0 4px; }
+  .stat-remain { margin-top: 5px; color: var(--ui-text-secondary); font-size: 14px; }
+  .stat-note { margin-top: 5px; color: var(--ui-text-muted); font-size: 13px; line-height: 1.45; }
+  .window-card.is-error .stat-note { color: var(--ui-error); }
+  .window-card.is-error .stat-big { color: var(--ui-error); }
+  .window-card.is-error .stat-remain { color: var(--ui-text-muted); }
+
+  .card-foot {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    margin-top: 22px;
+    padding: 14px 26px 16px;
+    border-top: 1px solid var(--ui-border);
+    color: var(--ui-text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .foot-rule { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+  .foot-icon { flex: none; margin-top: 2px; color: var(--ui-text-muted); }
+  .foot-updated { flex: none; white-space: nowrap; }
+
+  .info {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 50%;
+    color: var(--ui-text-muted);
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 11px;
+    line-height: 1;
+    cursor: help;
+    user-select: none;
+    outline: none;
+  }
+  .info:hover, .info:focus-visible { color: #a9c8ff; border-color: rgba(59, 130, 246, 0.55); }
+  .info::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 9px);
+    z-index: 30;
+    width: max-content;
+    max-width: 280px;
+    padding: 7px 9px;
+    border: 1px solid #354154;
+    border-radius: 7px;
+    background: #1b2431;
+    color: #dbe4ef;
+    font-family: var(--ui-font-sans);
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: normal;
+    text-align: left;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, 3px);
+    transition: opacity 130ms ease, transform 130ms ease;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  }
+  .info:hover::after, .info:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
+
+  .is-hidden { display: none !important; }
+
+  @media (max-width: 900px) {
+    body { padding: 24px 16px; }
+    .card-head { flex-direction: column; gap: 12px; padding: 20px 20px 16px; }
+    .head-actions { justify-content: flex-start; }
+    .card-body { padding: 0 20px; }
+    .window-grid { grid-template-columns: 1fr; }
+    .card-foot { flex-direction: column; gap: 8px; padding: 14px 20px 16px; }
+  }
+  @media (max-width: 460px) {
+    .window-main { gap: 16px; }
+    .ring-wrap, .ring { width: 108px; height: 108px; }
+    .ring-percent { font-size: 25px; }
+    .stat-big { font-size: 23px; }
+  }
+</style>
+</head>
+<body>
+  <main class="preview-shell">
+    <div class="preview-toolbar">
+      <span class="preview-label">额度卡片 · 双圆环预览</span>
+      <div class="preview-actions" role="group" aria-label="切换预览状态">
+        <button class="preview-btn is-active" type="button" data-state="nonwork" aria-pressed="true">非工作时间</button>
+        <button class="preview-btn" type="button" data-state="work" aria-pressed="false">工作时段</button>
+        <button class="preview-btn" type="button" data-state="exhausted" aria-pressed="false">额度用尽</button>
+        <button class="preview-btn" type="button" data-state="error" aria-pressed="false">状态异常</button>
+      </div>
+    </div>
+
+    <section class="quota-card" aria-labelledby="quotaTitle">
+      <header class="card-head">
+        <div>
+          <h2 class="card-title" id="quotaTitle">额度用量</h2>
+          <p class="card-sub">研发云额度 · 5 小时 + 周额度</p>
+        </div>
+        <div class="head-actions">
+          <span class="meta-pill">等级 L4</span>
+          <span class="status-pill" id="statusPill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="statusText">非工作时间 · 不限量</span>
+          </span>
+          <button class="refresh-btn" type="button" aria-label="刷新额度">
+            <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/>
+            </svg>
+            刷新
+          </button>
+        </div>
+      </header>
+
+      <div class="card-body">
+        <div class="window-grid">
+          <article class="window-card" id="fiveCard">
+            <div class="window-head">
+              <h3 class="window-title">5 小时额度</h3>
+              <span class="info" tabindex="0" role="img" aria-label="5 小时额度说明" data-tip="从发送第一条消息开始连续计算 5 小时；5 小时内的用量计入此额度，结束后额度恢复。">i</span>
+            </div>
+            <div class="window-main">
+              <div class="ring-wrap">
+                <svg class="ring" viewBox="0 0 128 128" aria-hidden="true">
+                  <circle class="ring-track" cx="64" cy="64" r="52" pathLength="100"></circle>
+                  <circle class="ring-value" id="fiveRing" cx="64" cy="64" r="52" pathLength="100" stroke-dasharray="0 100"></circle>
+                </svg>
+                <div class="ring-center">
+                  <span class="ring-label">已使用</span>
+                  <strong class="ring-percent" id="fivePct">0%</strong>
+                </div>
+              </div>
+              <div class="window-stats">
+                <div class="stat-big" id="fiveBig">0 <span class="sep">/</span> 1.65 亿</div>
+                <div class="stat-remain" id="fiveRemain">剩余 1.65 亿</div>
+                <div class="stat-note" id="fiveNote">尚未使用 · 发送第一条消息后开始 5 小时计时</div>
+              </div>
+            </div>
+          </article>
+
+          <article class="window-card" id="weekCard">
+            <div class="window-head">
+              <h3 class="window-title">周额度</h3>
+              <span class="info" tabindex="0" role="img" aria-label="周额度说明" data-tip="按最近 7 天滚动累计；如遇法定节假日，额度恢复时间相应顺延。">i</span>
+            </div>
+            <div class="window-main">
+              <div class="ring-wrap">
+                <svg class="ring" viewBox="0 0 128 128" aria-hidden="true">
+                  <circle class="ring-track" cx="64" cy="64" r="52" pathLength="100"></circle>
+                  <circle class="ring-value" id="weekRing" cx="64" cy="64" r="52" pathLength="100" stroke-dasharray="56 100"></circle>
+                </svg>
+                <div class="ring-center">
+                  <span class="ring-label">已使用</span>
+                  <strong class="ring-percent" id="weekPct">56%</strong>
+                </div>
+              </div>
+              <div class="window-stats">
+                <div class="stat-big" id="weekBig">3.37 亿 <span class="sep">/</span> 6.00 亿</div>
+                <div class="stat-remain" id="weekRemain">剩余 2.63 亿</div>
+                <div class="stat-note" id="weekNote">额度恢复 12月22日 15:40</div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <footer class="card-foot">
+        <div class="foot-rule">
+          <svg class="foot-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 11v5M12 8h.01"></path>
+          </svg>
+          <span id="footRule">额度仅在工作日 08:30–17:30 累计用量；其他时间不限量使用，且不累计用量。</span>
+        </div>
+        <span class="foot-updated">数据更新于 12月17日 00:11</span>
+      </footer>
+    </section>
+  </main>
+
+<script>
+  const states = {
+    nonwork: {
+      status: '非工作时间 · 不限量',
+      statusClass: 'warning',
+      foot: '额度仅在工作日 08:30–17:30 累计用量；其他时间不限量使用，且不累计用量。',
+      five: { pct: 0, big: '0 <span class="sep">/</span> 1.65 亿', remain: '剩余 1.65 亿', note: '尚未使用 · 发送第一条消息后开始 5 小时计时', tone: 'normal', unavailable: false },
+      week: { pct: 56, big: '3.37 亿 <span class="sep">/</span> 6.00 亿', remain: '剩余 2.63 亿', note: '额度恢复 12月22日 15:40', tone: 'normal', unavailable: false }
+    },
+    work: {
+      status: '用量累计中',
+      statusClass: 'active',
+      foot: '额度仅在工作日 08:30–17:30 累计用量；其他时间不限量使用，且不累计用量。',
+      five: { pct: 12, big: '0.20 亿 <span class="sep">/</span> 1.65 亿', remain: '剩余 1.45 亿', note: '额度恢复 12月22日 15:40', tone: 'normal', unavailable: false },
+      week: { pct: 56, big: '3.37 亿 <span class="sep">/</span> 6.00 亿', remain: '剩余 2.63 亿', note: '额度恢复 12月22日 15:40', tone: 'normal', unavailable: false }
+    },
+    exhausted: {
+      status: '额度已用尽',
+      statusClass: 'error',
+      foot: '额度仅在工作日 08:30–17:30 累计用量；其他时间不限量使用，且不累计用量。',
+      five: { pct: 100, big: '1.65 亿 <span class="sep">/</span> 1.65 亿', remain: '剩余 0', note: '额度已用尽 · 额度恢复 12月22日 15:40', tone: 'error', unavailable: false },
+      week: { pct: 100, big: '6.00 亿 <span class="sep">/</span> 6.00 亿', remain: '剩余 0', note: '额度已用尽 · 额度恢复 12月22日 15:40', tone: 'error', unavailable: false }
+    },
+    error: {
+      status: '额度状态异常',
+      statusClass: 'error',
+      foot: '暂时无法获取额度数据，请稍后刷新；已产生的用量仍会正常统计。',
+      five: { pct: 0, big: '-- <span class="sep">/</span> --', remain: '剩余 --', note: '暂时无法获取额度，请稍后刷新', tone: 'error', unavailable: true },
+      week: { pct: 0, big: '-- <span class="sep">/</span> --', remain: '剩余 --', note: '暂时无法获取额度，请稍后刷新', tone: 'error', unavailable: true }
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function setRing(ringId, pctId, pct, unavailable) {
+    const ring = $(ringId);
+    const label = $(pctId);
+    ring.style.strokeDasharray = `${pct} 100`;
+    ring.style.opacity = unavailable || pct === 0 ? '0' : '1';
+    label.textContent = unavailable ? '--' : `${pct}%`;
+  }
+
+  function setWindow(cardId, ringId, pctId, bigId, remainId, noteId, data) {
+    const card = $(cardId);
+    card.classList.toggle('is-error', data.tone === 'error');
+    setRing(ringId, pctId, data.pct, data.unavailable);
+    $(bigId).innerHTML = data.big;
+    $(remainId).textContent = data.remain;
+    $(noteId).textContent = data.note;
+  }
+
+  function render(stateKey) {
+    const state = states[stateKey];
+    const pill = $('statusPill');
+    pill.className = 'status-pill' + (state.statusClass === 'warning' ? '' : ` is-${state.statusClass}`);
+    $('statusText').textContent = state.status;
+    $('footRule').textContent = state.foot;
+    setWindow('fiveCard', 'fiveRing', 'fivePct', 'fiveBig', 'fiveRemain', 'fiveNote', state.five);
+    setWindow('weekCard', 'weekRing', 'weekPct', 'weekBig', 'weekRemain', 'weekNote', state.week);
+
+    document.querySelectorAll('.preview-btn').forEach((button) => {
+      const active = button.dataset.state === stateKey;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  document.querySelectorAll('.preview-btn').forEach((button) => {
+    button.addEventListener('click', () => render(button.dataset.state));
+  });
+
+  const initial = new URLSearchParams(location.search).get('state');
+  render(states[initial] ? initial : 'nonwork');
+</script>
+</body>
+</html>

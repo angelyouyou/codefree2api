@@ -16,7 +16,7 @@ const MENU_ICON_SIZE = 15;
 const BRAND_PRIMARY = '#2563eb';
 const BRAND_PRIMARY_DARK = '#3b82f6';
 const UI_FONT_FAMILY =
-  "'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  "'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 /** 构造对齐 ZhiYu-Backend 的 Ant Design 6 组件级紧凑令牌。 */
 function buildComponentTokens(isDark: boolean): ThemeConfig['components'] {

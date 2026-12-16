@@ -1,6 +1,6 @@
 /**
  * 上游额度卡片组件：对齐 /console/api/quota（available + quota.five_hour / seven_day）真实结构，
- * 展示 5 小时与 7 天双窗口额度进度条与工作时段状态标签。
+ * 展示 5 小时与周额度双圆环与工作时段状态。
  */
 import { InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Progress, Row, Space, Tag, Tooltip, Typography } from 'antd';
@@ -24,11 +24,13 @@ interface QuotaCardProps {
   onRefresh: () => void;
 }
 
+type WindowKind = 'five_hour' | 'seven_day';
+
 const GUTTER_MD: [number, number] = [SPACING_LG, SPACING_LG];
 const COL_HALF = { xs: 24, md: 12 };
-const RING_SIZE = 80;
-const RING_STROKE = 8;
-const WINDOW_PANEL_MIN_HEIGHT = 132;
+const RING_SIZE = 112;
+const RING_STROKE = 9;
+const WINDOW_PANEL_MIN_HEIGHT = 152;
 const QUOTA_CARD_MIN_HEIGHT = 300;
 
 /** 按使用百分比阈值返回进度环语义色。 */
@@ -38,38 +40,56 @@ function getStrokeColor(pct: number): string | undefined {
   return undefined;
 }
 
-/** 解析当前额度工作时段与 VIP 状态标签。 */
-function resolveStatusTag(q: QuotaCardSnapshot, t: TFunction) {
-  if (q.vip) return { color: 'gold', text: t('overview.quotaVipTag') };
-  if (q.status === 'BYPASSED') return { color: 'default', text: t('overview.quotaBypassedTag') };
-  return { color: 'blue', text: t('overview.quotaActiveTag') };
+/** 判断单个额度窗口是否已耗尽。 */
+function isWindowExhausted(win?: Partial<QuotaWindow>): boolean {
+  if (!win) return false;
+  return win.status === 'EXHAUSTED' || (typeof win.usage_percent === 'number' && win.usage_percent >= PERCENT_FULL);
 }
 
-const HIGH_USAGE_PCT = 90;
+/** 判断任一额度窗口是否已耗尽。 */
+function isQuotaExhausted(q: QuotaCardSnapshot): boolean {
+  return isWindowExhausted(q.five_hour) || isWindowExhausted(q.seven_day);
+}
 
-/** 根据额度窗口状态与占用率计算状态标签颜色。 */
-function resolveWindowTagColor(active: boolean, pct: number): string {
-  if (!active) return 'default';
-  return pct >= HIGH_USAGE_PCT ? 'error' : 'success';
+/** 解析额度整体状态标签。 */
+function resolveStatusTag(q: QuotaCardSnapshot, t: TFunction) {
+  if (q.reason === 'OUTSIDE_WORK_TIME') return { color: 'orange', text: t('overview.quotaStatusOffHours') };
+  if (q.status === 'BYPASSED') return { color: 'orange', text: t('overview.quotaStatusUnlimited') };
+  if (q.status === 'DEGRADED') return { color: 'red', text: t('overview.quotaStatusDegraded') };
+  if (isQuotaExhausted(q)) return { color: 'red', text: t('overview.quotaStatusExhausted') };
+  return { color: 'blue', text: t('overview.quotaStatusActive') };
+}
+
+/** 解析窗口底部的额度状态提示。 */
+function resolveWindowHint(w: Partial<QuotaWindow>, kind: WindowKind, isEn: boolean, t: TFunction): string {
+  const shortReset = formatLocalShortTime(w.reset_at, isEn);
+  if (isWindowExhausted(w)) {
+    return w.reset_at ? t('overview.quotaExhaustedHint', { reset: shortReset }) : t('overview.quotaExhaustedNoResetHint');
+  }
+  if (w.status !== 'ACTIVE' && w.status !== 'EXHAUSTED') {
+    return kind === 'five_hour' ? t('overview.quotaFiveHourIdleHint') : t('overview.quotaWeeklyIdleHint');
+  }
+  return w.reset_at ? t('overview.quotaResetHint', { reset: shortReset }) : t('overview.quotaActiveHint');
 }
 
 /** 渲染单个额度窗口面板。 */
-function WindowPanel({ title, win, isEn }: { title: string; win?: Partial<QuotaWindow>; isEn: boolean }) {
+function WindowPanel({ title, win, kind, isEn }: { title: string; win?: Partial<QuotaWindow>; kind: WindowKind; isEn: boolean }) {
   const { t } = useTranslation();
   const w = win ?? {};
-  const active = w.status === 'ACTIVE' || w.status === 'EXHAUSTED';
   const pct = Math.min(PERCENT_FULL, Math.max(0, Math.round(w.usage_percent ?? 0)));
-  const exhausted = w.status === 'EXHAUSTED' || (active && pct >= PERCENT_FULL);
   const resetAt = formatLocalTime(w.reset_at);
-  const hint = active ? t('overview.resetHint', { reset: formatLocalShortTime(w.reset_at) }) : t('overview.notStartedHint');
   const remaining = typeof w.used === 'number' && typeof w.limit === 'number' ? Math.max(0, w.limit - w.used) : undefined;
+  const info = kind === 'five_hour' ? t('overview.quotaFiveHourInfo') : t('overview.quotaWeeklyInfo');
+  const hint = resolveWindowHint(w, kind, isEn, t);
 
   return (
-    <div style={{ padding: '16px 16px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', flexDirection: 'column', gap: SPACING_SM, height: '100%', minHeight: WINDOW_PANEL_MIN_HEIGHT }}>
-      <Space size={SPACING_SM} wrap>
-        <Typography.Text strong>{title}</Typography.Text>
-        <WindowStatusTag active={active} exhausted={exhausted} pct={pct} t={t} />
-      </Space>
+    <div style={{ padding: '16px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', flexDirection: 'column', gap: SPACING_MD, height: '100%', minHeight: WINDOW_PANEL_MIN_HEIGHT }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: SPACING_SM }}>
+        <Typography.Text strong style={{ fontSize: 15 }}>{title}</Typography.Text>
+        <Tooltip title={info}>
+          <InfoCircleOutlined tabIndex={0} aria-label={info} style={{ color: 'var(--ui-text-muted)', fontSize: 13, cursor: 'help' }} />
+        </Tooltip>
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: SPACING_MD, flex: 1, minWidth: 0 }}>
         <Progress
           type="circle"
@@ -79,30 +99,24 @@ function WindowPanel({ title, win, isEn }: { title: string; win?: Partial<QuotaW
           strokeWidth={RING_STROKE}
           strokeColor={getStrokeColor(pct)}
           format={() => (
-            <div style={{ lineHeight: 1.15 }}>
+            <div style={{ lineHeight: 1.1 }}>
               <div style={{ fontSize: 10, color: 'var(--ui-text-secondary)' }}>{t('overview.usedLabel')}</div>
-              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ui-text-primary)' }}>{`${pct}%`}</div>
+              <div style={{ fontSize: 19, fontWeight: 600, color: 'var(--ui-text-primary)' }}>{`${pct}%`}</div>
             </div>
           )}
         />
         <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
-          <div className="mono" style={{ fontWeight: 600, fontSize: '14px', color: 'var(--ui-text-primary)' }}>
+          <div className="mono" style={{ fontWeight: 600, fontSize: 'clamp(18px, 1.8vw, 22px)', color: 'var(--ui-text-primary)' }}>
             {formatQuotaTokens(w.used, isEn)} / {formatQuotaTokens(w.limit, isEn)}
           </div>
           <RemainingQuota remaining={remaining} isEn={isEn} t={t} />
-          <Tooltip title={active ? resetAt : undefined}>
+          <Tooltip title={w.reset_at ? resetAt : undefined}>
             <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{hint}</Typography.Text>
           </Tooltip>
         </div>
       </div>
     </div>
   );
-}
-
-/** 窗口状态标签：根据是否生效、是否耗尽与使用比例选择文案与颜色。 */
-function WindowStatusTag({ active, exhausted, pct, t }: { active: boolean; exhausted: boolean; pct: number; t: TFunction }) {
-  const text = exhausted ? t('overview.exhausted') : active ? t('overview.counting') : t('overview.notStarted');
-  return <Tag color={resolveWindowTagColor(active, pct)}>{text}</Tag>;
 }
 
 /** 剩余额度文案；上游未返回剩余量时不渲染，避免显示成 0。 */
@@ -115,7 +129,7 @@ function RemainingQuota({ remaining, isEn, t }: { remaining?: number; isEn: bool
   );
 }
 
-/** 状态标签：非工作时段附 info 图标，说明放在 hover 提示里，不占卡片空间。 */
+/** 状态标签：非工作时间附 info 图标，说明放在 hover 提示里，不占卡片空间。 */
 function QuotaStatusTag({ q, tag, t }: { q: QuotaCardSnapshot; tag: { color: string; text: string }; t: TFunction }) {
   if (q.reason !== 'OUTSIDE_WORK_TIME') return <Tag color={tag.color}>{tag.text}</Tag>;
   const hint = t('overview.quotaOutsideWorkHint');
@@ -148,7 +162,7 @@ function QuotaUnavailableAlert({ quota, t }: { quota: QuotaCardData; t: TFunctio
   );
 }
 
-/** 卡片右上角：额度不可用时只保留刷新按钮，不展示会误导人的等级/限额标签。 */
+/** 卡片右上角：额度不可用时只保留刷新按钮，不展示会误导人的等级/额度标签。 */
 function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, t }: {
   quota: QuotaCardData | null;
   q: QuotaCardSnapshot;
@@ -175,6 +189,7 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
   const isEn = lang === LANG_EN_US;
   const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
   const statusTag = resolveStatusTag(q, t);
+  const ruleInfo = t('overview.quotaRuleInfo');
 
   return (
     <Card
@@ -191,12 +206,17 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
       ) : (
         <>
           <Row gutter={GUTTER_MD} style={{ flex: 1 }}>
-            <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} isEn={isEn} /></Col>
-            <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} isEn={isEn} /></Col>
+            <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} kind="five_hour" isEn={isEn} /></Col>
+            <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} kind="seven_day" isEn={isEn} /></Col>
           </Row>
-          <Typography.Text type="secondary" style={{ display: 'block', marginTop: SPACING_MD, fontSize: FONT_SIZE_SM }}>
-            {t('overview.quotaNote', { schedule, time: formatLocalTime(q.fetched_at) })}
-          </Typography.Text>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: SPACING_SM, marginTop: SPACING_MD }}>
+            <Tooltip title={ruleInfo}>
+              <InfoCircleOutlined tabIndex={0} aria-label={ruleInfo} style={{ color: 'var(--ui-text-muted)', fontSize: 12, marginTop: 3, cursor: 'help' }} />
+            </Tooltip>
+            <Typography.Text type="secondary" style={{ display: 'block', fontSize: FONT_SIZE_SM }}>
+              {t('overview.quotaNote', { schedule, time: formatLocalShortTime(q.fetched_at, isEn) })}
+            </Typography.Text>
+          </div>
         </>
       )}
     </Card>

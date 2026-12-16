@@ -4,6 +4,14 @@
  * - 浅色（:root）与深色（html.dark）双主题同步定义
  */
 :root {
+  /* 字体栈：中文必须显式声明，避免等宽字体缺字时回退成衬线字体 */
+  --ui-font-sans:
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --ui-font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans Mono CJK SC', 'Noto Sans SC', monospace;
+
   /* 品牌主色：#2563EB */
   --ui-primary-rgb: 37, 99, 235;
   --ui-primary: rgb(var(--ui-primary-rgb));

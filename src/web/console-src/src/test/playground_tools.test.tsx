@@ -273,17 +273,15 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
     const unavailableQuota = wrap(<QuotaCard quota={{ available: false, reason: 'unauthorized', message: '额度查询未授权：上游返回 HTTP 401' }} loading={false} onRefresh={() => { }} />);
     await waitFor(() => expect(screen.getByText('额度信息暂不可用')).toBeInTheDocument());
     expect(screen.getByText('授权已失效或额度权限不足，请重新登录后再试。')).toBeInTheDocument();
-    expect(within(unavailableQuota.container).queryByText('限额生效中')).not.toBeInTheDocument();
+    expect(within(unavailableQuota.container).queryByText('用量累计中')).not.toBeInTheDocument();
     expect(screen.queryByText(/HTTP 401/)).not.toBeInTheDocument();
     window.location.hash = '';
     fireEvent.click(screen.getByText('去授权管理'));
     expect(window.location.hash).toBe('#auth');
     wrap(<QuotaCard quota={{ available: true, quota: { status: 'BYPASSED', reason: 'OUTSIDE_WORK_TIME', work_start: '08:30', work_end: '17:30' } }} loading={false} onRefresh={() => { }} />);
-    expect(screen.getByText(/非工作时段/)).toBeInTheDocument();
-    fireEvent.mouseEnter(screen.getByText(/非工作时段/));
-    await waitFor(() => expect(screen.getByText(/Token 仅在工作日 08:30–17:30 累计/)).toBeInTheDocument());
-    wrap(<QuotaCard quota={{ available: true, quota: { vip: true } }} loading={false} onRefresh={() => { }} />);
-    expect(screen.getByText(/VIP/)).toBeInTheDocument();
+    expect(screen.getByText('非工作时间 · 不限量')).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByText('非工作时间 · 不限量'));
+    await waitFor(() => expect(screen.getByText(/Token 仅在工作日 08:30–17:30 累计用量；非工作时间不累计用量。/)).toBeInTheDocument());
     wrap(
       <QuotaCard
         quota={{
@@ -294,7 +292,7 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
         onRefresh={() => { }}
       />,
     );
-    expect(screen.getByText('已用尽')).toBeInTheDocument();
+    expect(screen.getByText('额度已用尽')).toBeInTheDocument();
     expect(screen.getByText('100%')).toBeInTheDocument();
   });
 

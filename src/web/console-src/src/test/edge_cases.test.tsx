@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -86,12 +86,30 @@ describe('Edge cases, failure paths, and boundary conditions', () => {
         return new Response(JSON.stringify({ configurable: true, port_mode: 'fixed', port: 7864, listen_addr: '127.0.0.1:7864' }), { status: 200 });
       }),
     );
+    const settings = wrap(<SettingsPage />);
+    await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('保存'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+    await waitFor(() => expect(screen.getAllByText(/新端口连接超时/).length).toBeGreaterThan(0));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    settings.unmount();
+    cleanup();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it('SettingsPage falls back to defaults and reports no port switch', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_u: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') return new Response(JSON.stringify({ switched: false }), { status: 200 });
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
     wrap(<SettingsPage />);
     await waitFor(() => expect(screen.getByText('127.0.0.1:7864')).toBeInTheDocument());
     fireEvent.click(screen.getByText('保存'));
-    await vi.advanceTimersByTimeAsync(7000);
-    await waitFor(() => expect(screen.getByText(/新端口连接超时/)).toBeInTheDocument());
-    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByText(/设置已保存/)).toBeInTheDocument());
   });
 
   it('OutputPanel copy and clear callbacks + HistoryPage row click and delete error', async () => {

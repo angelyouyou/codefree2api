@@ -538,7 +538,7 @@ CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`�
 | `python3 scripts/gates/check-layout.py` | 目录布局守卫（必备/禁用路径、dist 四个制品目录） |
 | `python3 scripts/gates/check-version-ssot.py` | 版本号与产品元数据 SSOT 守卫（`VERSION`、`packaging/product.json`、`client_version.txt` 与构建/打包/前端/`winres` 一致） |
 | `make diff-test REF=/path/to/original` | 与原版逐字段比对（需要原版可执行文件） |
-| `npm --prefix src/web/console-src run ...` | 前端专项门禁：`check:i18n`（双语对齐）、`typecheck`、`lint`、`lint:deps`（禁止 `..` 与循环依赖）、`check:comments`、`check:dup`、`test:coverage`（单文件语句/分支 ≥ 90%）、`audit` |
+| `npm --prefix src/web/console-src run ...` | 前端专项门禁：`check:i18n`（双语对齐）、`check:fonts`（中文字体回退）、`typecheck`、`lint`、`lint:deps`（禁止 `..` 与循环依赖）、`check:comments`、`check:dup`、`test:coverage`（单文件语句/分支 ≥ 90%）、`audit` |
 
 报告生成物在 `docs/reports/`：`ci-report.md`、`build-matrix.md`、`coverage.md`、`platform-parity.md`。
 
