@@ -130,6 +130,11 @@ def main():
     # 优先用已安装的 dupl（CI/开发机的 PATH 或 GOPATH/bin），离线时也能跑；
     # 没有二进制才回退到 `go run`，保持工具版本可复现。
     dupl = shutil.which("dupl")
+    if not dupl:
+        go_path = os.environ.get("GOPATH", os.path.expanduser("~/go")).split(os.pathsep)[0]
+        candidate = os.path.join(go_path, "bin", "dupl")
+        if os.access(candidate, os.X_OK):
+            dupl = candidate
     if dupl:
         cmd = [dupl, "-threshold", str(args.threshold), "."]
     else:

@@ -293,11 +293,12 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 ### 3.2 制品矩阵
 
 命名规则：`codefree2api_<version>_<os>_<arch>[_<form>].<ext>`，`<os>` 只用 `windows` / `macos`，
-`<form>` 缺省为 CLI、桌面版 `desktop`、安装包 `desktop_setup`。
+`<form>` 缺省为 CLI、桌面版 `desktop`、Inno 安装包 `desktop_setup`、MSI 安装包 `desktop`（`.msi`）。
 
 | 制品 | 平台 | 形态 | 构建机 |
 | --- | --- | --- | --- |
 | `codefree2api_<version>_windows_<arch>_desktop_setup.exe` | Windows amd64/arm64 | Inno Setup 7.1 安装包（按用户装、开始菜单、卸载项、界面英文、未签名） | Windows + ISCC 7.1 |
+| `codefree2api_<version>_windows_<arch>_desktop.msi` | Windows amd64/arm64 | MSI 安装包（按用户装、开始菜单、卸载项、未签名） | Windows + WiX 6 |
 | `codefree2api_<version>_windows_<arch>_desktop.zip` | Windows amd64/arm64 | 绿色版桌面（托盘 exe + 自启脚本 + config 样例） | 任意平台（需 PowerShell） |
 | `codefree2api_<version>_windows_<arch>.zip` | Windows amd64/arm64 | 命令行版（exe + README + 快速开始） | 任意平台（交叉编译） |
 | `codefree2api_<version>_macos_<arch>.dmg` | macOS arm64 | 桌面版（含 `.app`，菜单栏，拖拽安装） | 仅 macOS（`hdiutil`/`codesign`） |
@@ -307,7 +308,8 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 > CI 版本规则：`v*` 标签必须与根目录 `VERSION` 一致（如 `VERSION=1.2.3` 时只接受 `v1.2.3`），
 > 其他分支/PR 使用 `ci-<commit 前 7 位>`；`build-and-probe`、桌面打包与发布作业共用这一版本号。
 > 同一次运行的 CLI、Windows 桌面包/安装包和 macOS DMG 共用同一个版本号；标签发布的附件包含
-> 四平台 CLI、Windows `desktop.zip` + `desktop_setup.exe`、macOS DMG，以及 `checksums.txt` 和 `manifest.json`。
+> 四平台 CLI、Windows `desktop.zip` + `desktop_setup.exe` + `desktop.msi`、macOS DMG，
+> 以及 `checksums.txt` 和 `manifest.json`。
 
 > Windows 托盘**不需要 CGO**（`syscall.NewLazyDLL` 直接调 `user32`/`shell32`）；macOS 菜单栏需要 CGO
 > （AppKit `NSStatusItem`），`CGO_ENABLED=0` 的 darwin 构建会显式回落为无图标形态。
@@ -333,7 +335,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 | 你的场景 | 选这个 |
 | --- | --- |
-| Windows 个人用户，想双击即用、托盘图标、开机自启 | `..._windows_<arch>_desktop_setup.exe`（安装包）或 `..._desktop.zip`（免安装） |
+| Windows 个人用户，想双击即用、托盘图标、开机自启 | `..._windows_<arch>_desktop_setup.exe`（Inno）、`..._desktop.msi`（MSI）或 `..._desktop.zip`（免安装） |
 | Windows 服务器 / 脚本 / 无桌面环境 | `..._windows_<arch>.zip`（命令行版） |
 | macOS 想要菜单栏与 `.app` | `..._macos_arm64.dmg` |
 | macOS 服务器 / 终端用户 | `..._macos_<arch>.tar.gz`（命令行版） |
@@ -343,7 +345,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 
 #### 4.2.1 安装包
 
-1. 双击 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`；
+1. 双击 `codefree2api_<version>_windows_<arch>_desktop_setup.exe` 或 `..._desktop.msi`；
 2. 安装器**按当前用户装**（不要求管理员），沿用旧安装目录，升级不会搬家；
 3. 装完从开始菜单启动「CodeFree 2API」，通知区域出现托盘图标；
 4. 首次启动可能需要允许网络访问（Windows 防火墙）；若被拦截，托盘菜单「打开日志」能看到失败原因。
@@ -462,6 +464,7 @@ Run 键，才依次退到后两层，每次降级都会在 stderr 写一行说�
 | Node.js | 22+ | 控制台前端（React + Vite + Orval）构建、契约生成、单元测试与黑盒测试 |
 | PowerShell | Windows 10+ 自带 5.1 | Windows 打包与安装器测试 |
 | Inno Setup | 7.1.x（仅 Windows 出安装包） | `..._desktop_setup.exe` |
+| WiX Toolset | 6.0.x（仅 Windows 出 MSI） | `..._desktop.msi` |
 | Xcode 命令行工具 + `hdiutil` | 仅 macOS | `.app` / DMG（菜单栏需 CGO） |
 
 ### 5.2 一键构建
@@ -504,6 +507,7 @@ flowchart LR
 | `make win-package VERSION=<version>` | Windows 桌面版 zip | 需 PowerShell；回读 PE 子系统 |
 | `make matrix VERSION=<version>` | 四平台制品元数据校验 + 报告 | 写 `docs/reports/build-matrix.md` |
 | `make icons` | `.ico` / `.icns` / 预览图 + Windows 资源段 | 改图标后重跑 |
+| `make sync-version` | 派生版本文件 + Windows 资源段 | 改 `VERSION` 后重跑 |
 
 ### 5.4 打包发布
 
@@ -513,7 +517,10 @@ make win-package VERSION=<version> # Windows 桌面版 zip（托盘，GUI 子系
 make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 ```
 
-CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`（如 `VERSION=0.0.1.10` → `v0.0.1.10`），
+修改 `VERSION` 后先执行 `make sync-version`，把版本播种到 `winres`、manifest、Inno 与前端文件并重建 `.syso`；
+本地与 CI 的 `make lint` / `guard.sh` 会校验派生文件与 `VERSION` 一致。
+
+CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`（如 `VERSION=1.2.3` → `v1.2.3`），
 `.github/workflows/ci.yml` 会在全部代码检查、双平台打包与一致性校验通过后自动创建 GitHub Release。
 `workflow_dispatch` 只用于手动跑 CI/制品，不会创建 Release；本地发布仍用上面的 `make release`。
 
@@ -619,7 +626,7 @@ src/
 | `scripts/build/` | 构建矩阵、图标生成 |
 | `scripts/release/` | 发布归档与校验 |
 | `scripts/ops/` | `coverage.py`（TC 覆盖报告）等运维脚本 |
-| `packaging/windows/` | `package.ps1`（桌面 zip）、`installer.iss` + `build-installer.ps1`（安装包） |
+| `packaging/windows/` | `package.ps1`（桌面 zip）、`installer.iss` + `build-installer.ps1`（Inno 安装包）、`installer.wxs` + `build-msi.ps1`（MSI） |
 | `packaging/macos/` | `bundle.sh`（.app 装配 + 签名 + DMG）、DMG 背景图 |
 | `packaging/icons/` | 图标真源与生成物 |
 | `packaging/quickstart/` | 随包《快速开始》文本（版本用 `{version}` 占位） |
@@ -638,7 +645,7 @@ src/
 | `dist/bin/<goos>-<goarch>/` | 交叉编译制品 | 否 |
 | `dist/staging/` | 打包中间态（.app 组装、测试解压） | 否 |
 | `dist/reports/` | 机器可读报告（ci-report.json、parity 快照） | 否 |
-| `dist/release/` | 最终发布物（归档、DMG、setup.exe、checksums.txt） | 否 |
+| `dist/release/` | 最终发布物（归档、DMG、setup.exe、MSI、checksums.txt） | 否 |
 
 ## 7. 运行与配置
 

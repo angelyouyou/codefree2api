@@ -11,15 +11,16 @@ mkdir -p dist/release
 shopt -s nullglob
 desktop_win_zip=(dist/staging/desktop-win/release/*_desktop.zip)
 desktop_win_setup=(dist/staging/desktop-win/release/*_desktop_setup.exe)
+desktop_win_msi=(dist/staging/desktop-win/release/*_desktop.msi)
 desktop_mac_dmg=(dist/staging/desktop-mac/release/*.dmg)
 
-if (( ${#desktop_win_zip[@]} == 0 || ${#desktop_win_setup[@]} == 0 || ${#desktop_mac_dmg[@]} == 0 )); then
-    echo "错误：发布缺少桌面制品（需要 Windows 桌面包 zip、setup.exe 和 macOS DMG）" >&2
-    echo "  desktop-win zip: ${#desktop_win_zip[@]}，setup: ${#desktop_win_setup[@]}，mac dmg: ${#desktop_mac_dmg[@]}" >&2
+if (( ${#desktop_win_zip[@]} < 2 || ${#desktop_win_setup[@]} < 2 || ${#desktop_win_msi[@]} < 2 || ${#desktop_mac_dmg[@]} == 0 )); then
+    echo "错误：发布缺少桌面制品（需要 amd64/arm64 两套 zip、setup.exe、MSI 和 macOS DMG）" >&2
+    echo "  desktop-win zip: ${#desktop_win_zip[@]}，setup: ${#desktop_win_setup[@]}，msi: ${#desktop_win_msi[@]}，mac dmg: ${#desktop_mac_dmg[@]}" >&2
     exit 1
 fi
 
-for src in "${desktop_win_zip[@]}" "${desktop_win_setup[@]}" "${desktop_mac_dmg[@]}"; do
+for src in "${desktop_win_zip[@]}" "${desktop_win_setup[@]}" "${desktop_win_msi[@]}" "${desktop_mac_dmg[@]}"; do
     name="$(basename "$src")"
     case "$name" in
         *"_${ver}_"*) ;;

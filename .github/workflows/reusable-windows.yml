@@ -89,3 +89,28 @@ jobs:
             dist/release/*
             dist/staging/desktop/**
           if-no-files-found: error
+
+  msi-install:
+    name: MSI 安装验证 ${{ matrix.arch }}
+    needs: desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: amd64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows-latest
+          path: dist/staging/desktop-win
+      - name: 安装并卸载 MSI
+        shell: pwsh
+        run: |
+          $ver = (& bash scripts/ci/release-version.sh).Trim()
+          ./scripts/ci/test-msi.ps1 -Arch ${{ matrix.arch }} -Dir dist/staging/desktop-win/release -Version $ver

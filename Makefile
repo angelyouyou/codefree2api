@@ -4,7 +4,7 @@
 
 SHELL := /bin/bash
 ARCH ?= amd64
-VERSION ?= $(shell git describe --tags --match 'v*' --dirty 2>/dev/null || tr -d ' \t\r\n' < VERSION)
+VERSION ?= $(shell tr -d ' \t\r\n' < VERSION)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 BIN_NAME := $(shell sed -n 's/.*"binary_name":[[:space:]]*"\([^"]*\)".*/\1/p' packaging/product.json)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME)
@@ -24,7 +24,7 @@ STAGE     := $(DIST)/staging
 REPORT    := $(DIST)/reports
 OUT       := $(DIST)/release
 
-.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
+.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons sync-version release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
 
 all: build
 
@@ -140,6 +140,12 @@ setup-parity:
 coverage:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/ops/coverage.py --run --write docs/reports/coverage.md
 
+## 版本：把根目录 VERSION 播种到 winres / manifest / Inno / 前端，并重建 .syso
+sync-version:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/sync-version.py
+	cd src && go run ./cmd/winres
+	@echo "提示：改了 VERSION 记得一起提交派生文件与 src/cmd/server/rsrc_windows_*.syso"
+
 ## 图标：重画 .ico/.icns/预览图，并重新生成 Windows 资源段（.syso）
 icons:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/gen-icons.py
@@ -168,7 +174,9 @@ lint:
 	@python3 scripts/gates/check-package-boundary.py
 	@python3 scripts/gates/check-audit-regressions.py --self-test
 	@python3 scripts/gates/check-audit-regressions.py
+	@python3 scripts/gates/check-msi-pipeline.py
 	@python3 scripts/gates/check-version-ssot.py
+	@python3 scripts/gates/check-winres.py --go go
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
 	@python3 scripts/gates/check-complexity.py --top 10

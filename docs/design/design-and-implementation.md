@@ -243,7 +243,7 @@ codefree2api/
 | `POST /healthz` | 405 |
 | `GET /console/app.js` 响应头 | `Content-Type: text/javascript; charset=utf-8`、`Cache-Control: no-store`、`nosniff`、`Cross-Origin-Resource-Policy: same-origin` |
 
-**验证环境说明（如实记录）**：本机为 Windows，**未安装 `make`**，因此 `make build` / `make lint` 无法直接执行；已按 Makefile 中同名 recipe 的**逐条命令行**用 Git Bash 实测：`CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(git describe ...)" -o ../dist/bin/windows-amd64/codefree2api-server.exe ./cmd/server` 成功产出 **6,958,080 B** 的 stripped 二进制并 `-version` 输出正常；`lint` 三步（编码守卫 / `go vet` / 注释守卫）逐条通过。`go test -race` 本机不可用（`-race requires cgo`，本机无 gcc），CI 上由 ubuntu/macos runner 覆盖。
+**验证环境说明（如实记录）**：本机为 Windows，**未安装 `make`**，因此 `make build` / `make lint` 无法直接执行；已按 Makefile 中同名 recipe 的**逐条命令行**用 Git Bash 实测：`CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(cat VERSION)" -o ../dist/bin/windows-amd64/codefree2api-server.exe ./cmd/server` 成功产出 **6,958,080 B** 的 stripped 二进制并 `-version` 输出正常；`lint` 三步（编码守卫 / `go vet` / 注释守卫）逐条通过。`go test -race` 本机不可用（`-race requires cgo`，本机无 gcc），CI 上由 ubuntu/macos runner 覆盖。
 
 **日志实测（2026-12-09，`-log-level debug` + `-api-key`）**：`gateway.log` 生成 6 行、**逐行合法 JSON**，`sk-gateway-SECRET-test` 未出现；`/healthz` 记 `debug`（503，bytes 219），`/console/` 200、`/` 302 记 `info`，`/nope` 404 记 `warn`；每行都带 16 位 `request_id` 与 `duration_ms`。写入 `%TEMP%` 的日志文件权限在 Windows 上无法体现 0600（继承 `%APPDATA%` 的按用户 ACL），Unix 上由 `os.OpenFile(..., 0600)` 保证，用例按平台断言。
 

@@ -201,8 +201,9 @@ CodeFree 2API 网关（Windows $Arch，版本 $Version）
 ================================================
 
 $($archNote)0. 安装（可选，推荐）
-   运行发布包里的 codefree2api_${Version}_windows_${Arch}_desktop_setup.exe（Inno Setup 安装包）：
-   按当前用户装到 %LOCALAPPDATA%\Programs\codefree2api，开始菜单出现"CodeFree 2API 网关"，
+   运行发布包里的 codefree2api_${Version}_windows_${Arch}_desktop_setup.exe（Inno Setup）
+   或 codefree2api_${Version}_windows_${Arch}_desktop.msi（MSI）：
+   按当前用户装到 %LOCALAPPDATA%\Programs\codefree2api，开始菜单出现"CodeFree 2API"，
    "设置 → 应用"里能卸载（卸载不删数据）。不需要管理员。
    不想安装也可以直接双击 exe（绿色版，行为完全一样）。
 

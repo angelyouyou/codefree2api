@@ -40,11 +40,12 @@ scripts/
 | `check-exe-icon.py` | Windows exe 图标资源（PE 节）核对 |
 | `check-firewall.py` | Windows 防火墙规则真建/回读/删净（需提权，CI 专用） |
 | `check-inno-installer.py` | Inno Setup 脚本语义与编译器版本 |
+| `check-msi-pipeline.py` | MSI 构建、安装验证与发布链路完整性 |
 | `check-macos-bundle.py` | `.app` 结构 7 项断言 + 负向对照 |
 | `check-package-smoke.py` | 打包制品启动冒烟 |
 | `check-pe-imports.py` | Windows exe 只依赖系统 DLL |
 | `check-platform-parity.py` | Windows/macOS 两侧 TC 快照逐条对拍 |
-| `check-version-ssot.py` | `VERSION` 与 `packaging/product.json` 为版本/产品元数据唯一源，构建/打包/前端/winres 保持一致 |
+| `check-version-ssot.py` | `VERSION` 与 `packaging/product.json` 为版本/产品元数据唯一源，构建/打包/前端/winres 保持一致；提示用 `make sync-version` 修复 |
 | `check-soak.py` | 长跑/泄漏探针 |
 | `check-winres.py` | `.syso` 版本资源与图标 |
 | `check-layout.py --self-test` | 负向对照：坏样本必须被报出来 |
@@ -56,6 +57,7 @@ scripts/
 | 脚本 | 用途 |
 |---|---|
 | `build-matrix.py` | 四平台交叉编译 + 元数据校验 + 本机冒烟 + `docs/reports/build-matrix.md` |
+| `sync-version.py` | 从根目录 `VERSION` 播种 `winres`、manifest、Inno 与前端版本文件 |
 | `hostbin.py` | 当前平台制品路径（供冒烟步骤定位） |
 | `gen-icons.py` | 从 SVG 生成 `.ico` / `.icns` / `.syso` 所需图标 |
 | `package-windows.py` | Windows 桌面 zip / 安装包（Inno Setup）打包，含 PE 与包内条目的硬校验 |
@@ -94,9 +96,11 @@ GitHub Actions 的 job 直接调用这些 shell 脚本，保证远端与本机�
 | `desktop-verify.sh` | 桌面端单测、macOS AppKit/CGO 构建与菜单栏自检 |
 | `package-macos.sh` | 打包 `.app` + DMG，并回读 DMG 布局 |
 | `release-version.sh` | 生成桌面作业与发布脚本共用的统一版本号（标签名 / `ci-<sha>`） |
+| `install-wix.ps1` | 安装 WiX 6.0.2 并注册 MSI 扩展 |
+| `test-msi.ps1` | 在原生架构 runner 上真装真卸 MSI |
 | `run-migration-import.sh` | 导入跨平台迁移夹具并用本机二进制启动，随后做篡改清单负向对照 |
 | `run-soft-gate.sh` | 统一执行"退出码 3 = 环境不具备、记跳过"的门禁命令 |
-| `release.sh` | 四平台发布归档、合并 Windows 桌面包/安装包与 macOS DMG，并生成校验和 |
+| `release.sh` | 四平台发布归档、合并 Windows zip/setup/MSI 与 macOS DMG，并生成校验和 |
 
 ## tools/ —— 一次性诊断
 

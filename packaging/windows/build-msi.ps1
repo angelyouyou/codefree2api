@@ -43,7 +43,7 @@ function Find-WixExe([string]$Hint) {
             Select-Object -First 1
         if ($found) { return $found.FullName }
     }
-    throw "找不到 wix.exe（WiX Toolset v7）。请先安装 WiX Toolset CLI。"
+    throw "找不到 wix.exe（WiX Toolset v6）。请先安装 WiX Toolset CLI。"
 }
 
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)

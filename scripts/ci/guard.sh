@@ -2,16 +2,20 @@
 # 仓库前置静态守卫（编码 / 需求追踪 / 布局 / SSOT / 注释 / 复杂度 / 魔鬼数字 / 重复代码）。
 set -euo pipefail
 
+PYTHON="${PYTHON:-python3}"
+
 bash scripts/gates/check-encoding.sh
 bash scripts/ci/release-version.sh --self-test
-python scripts/gates/check-traceability.py
-python -m compileall -q scripts packaging
-python scripts/gates/check-layout.py --self-test
-python scripts/gates/check-layout.py
-python scripts/gates/check-audit-regressions.py --self-test
-python scripts/gates/check-audit-regressions.py
-python scripts/gates/check-version-ssot.py
+"$PYTHON" scripts/gates/check-traceability.py
+"$PYTHON" -m compileall -q scripts packaging
+"$PYTHON" scripts/gates/check-layout.py --self-test
+"$PYTHON" scripts/gates/check-layout.py
+"$PYTHON" scripts/gates/check-audit-regressions.py --self-test
+"$PYTHON" scripts/gates/check-audit-regressions.py
+"$PYTHON" scripts/gates/check-msi-pipeline.py
+"$PYTHON" scripts/gates/check-version-ssot.py
+"$PYTHON" scripts/gates/check-winres.py --go go
 (cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1)
-python scripts/gates/check-complexity.py --go go
-python scripts/gates/check-go-magic.py
-python scripts/gates/check-duplication.py
+"$PYTHON" scripts/gates/check-complexity.py --go go
+"$PYTHON" scripts/gates/check-go-magic.py
+"$PYTHON" scripts/gates/check-duplication.py

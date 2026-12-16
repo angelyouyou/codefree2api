@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultWinVersion = "0.0.1.10"
+	defaultWinVersion = "0.0.1.11"
 
 	vsFixedFileInfoSize = 52
 	vsSignature         = 0xFEEF04BD
@@ -39,8 +39,22 @@ func resolveDefaultVersion(moduleRootDir string) string {
 // buildManifestXML 把清单里的 assemblyIdentity 版本号同步为指定版本（4 段数字）。
 func buildManifestXML(ver string) []byte {
 	q := parseVersionQuad(strings.TrimSpace(strings.TrimPrefix(ver, "v")))
-	target := fmt.Sprintf(`version="%d.%d.%d.%d"`, q[0], q[1], q[2], q[3])
-	return bytes.Replace(appManifestXML, []byte(`version="0.0.1.10"`), []byte(target), 1)
+	target := fmt.Sprintf("%d.%d.%d.%d", q[0], q[1], q[2], q[3])
+	const prefix = `<assemblyIdentity version="`
+	start := bytes.Index(appManifestXML, []byte(prefix))
+	if start < 0 {
+		return appManifestXML
+	}
+	start += len(prefix)
+	end := bytes.IndexByte(appManifestXML[start:], '"')
+	if end < 0 {
+		return appManifestXML
+	}
+	out := make([]byte, 0, len(appManifestXML)+len(target))
+	out = append(out, appManifestXML[:start]...)
+	out = append(out, target...)
+	out = append(out, appManifestXML[start+end:]...)
+	return out
 }
 
 // productMeta 保存来自 packaging/product.json 的产品元数据，避免在源码中重复硬编码。

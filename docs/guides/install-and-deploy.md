@@ -5,7 +5,7 @@
 面向"拿到一个压缩包，想把它跑起来并接到自己的 AI 客户端"的人。开发、构建、测试流程见
 [设计与实现文档](../design/design-and-implementation.md)，需求与验收状态见 [RTM](../requirements/rtm-ir-sr-ar.md)。
 
-- 适用版本：`<version>`（版本号 SSOT 是仓库根 `VERSION`；`make` 优先取 `git describe --tags --match 'v*'`，无匹配 tag 时回退 `VERSION`，打包脚本直接读 `VERSION`；以产物内 `VERSION.txt` 或 `-version` 输出为准）
+- 适用版本：`<version>`（版本号 SSOT 是仓库根 `VERSION`；`make` 与打包脚本直接读 `VERSION`，修改后执行 `make sync-version` 播种派生文件并重建 `.syso`；以产物内 `VERSION.txt` 或 `-version` 输出为准）
 - 网关默认监听：`http://127.0.0.1:7864`（仅本机回环，不对外）
 - 控制台：`http://127.0.0.1:7864/console/`
 
@@ -21,7 +21,9 @@
 | `codefree2api_<version>_windows_amd64_desktop.zip` | 桌面版（托盘，双击即后台） | Windows amd64 | — | 打包脚本回读全部条目（硬校验必备 4 项并打印条目数）+ PE 头断言 GUI 子系统；托盘自检需 Windows 真机 |
 | `codefree2api_<version>_windows_arm64_desktop.zip` | 桌面版（托盘，双击即后台） | Windows arm64 | — | 仅构建 + PE 元数据（本机跑不了；未在 ARM64 真机装/跑） |
 | `codefree2api_<version>_windows_amd64_desktop_setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows amd64 | 待 CI 产出 | 由 Windows CI 真编译 + 静默装/卸端到端（本机 macOS 没有 ISCC） |
-| `codefree2api_<version>_windows_arm64_desktop_setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows arm64 | 待 CI 产出 | 仅编译 + 静态校验：只允许原生 ARM64 安装，x64 机器装不上 |
+| `codefree2api_<version>_windows_arm64_desktop_setup.exe` | 桌面版安装包（Inno Setup 7.1，双击安装） | Windows arm64 | 待 CI 产出 | 由 Windows ARM64 CI 真编译 + 静默装/卸端到端 |
+| `codefree2api_<version>_windows_amd64_desktop.msi` | 桌面版 MSI 安装包（WiX 6） | Windows amd64 | 待 CI 产出 | 由 Windows CI 真编译 + 静默装/卸端到端 |
+| `codefree2api_<version>_windows_arm64_desktop.msi` | 桌面版 MSI 安装包（WiX 6） | Windows arm64 | 待 CI 产出 | 由 Windows ARM64 CI 真编译 + 静默装/卸端到端 |
 | `codefree2api_<version>_windows_amd64.zip` | 命令行版 | Windows amd64 | — | 仅构建 + 元数据（CLI 归档随包 README/快速开始） |
 | `codefree2api_<version>_windows_arm64.zip` | 命令行版 | Windows arm64 | — | 仅构建 + 元数据 |
 | `codefree2api_<version>_macos_amd64.tar.gz` | 命令行版 | macOS Intel | — | 仅构建 + 元数据（需真机复核） |
@@ -31,7 +33,8 @@
 
 > **命名规则**：`codefree2api_<version>_<os>_<arch>[_<form>].<ext>`——下划线分隔，
 > `<os>` 只用 `windows` / `macos`（不再出现 `darwin`），`<form>` 缺省 CLI、桌面写 `desktop`、
-> 安装包写 `desktop_setup`。`checksums.txt` 覆盖 `dist/release/` 下全部发布物（含 DMG 与桌面包）。
+> Inno 安装包写 `desktop_setup`，MSI 写 `desktop`。`checksums.txt` 覆盖 `dist/release/` 下全部发布物
+> （含 DMG、桌面包、setup.exe 与 MSI）。
 
 > **Windows 桌面版有两个架构**：`amd64` 与 `arm64`（后者给骁龙 X 这类 ARM 机器）。两者都是
 > `-tags desktop -H windowsgui` 制品，打包脚本会回读 PE 头断言「机器类型对、子系统是 GUI」；
@@ -46,7 +49,7 @@
 
 | 归档 | 包内文件 |
 |---|---|
-| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…_desktop_setup.exe`，见 §2.1.0） |
+| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…_desktop_setup.exe` 或 `…_desktop.msi`，见 §2.1.0） |
 | Windows 命令行版 zip | `codefree2api-server.exe`、`README.md`、`快速开始.txt` |
 | macOS 命令行版 tar.gz | `codefree2api-server`、`README.md`、`快速开始.txt`、`install-autostart.sh`、`uninstall-autostart.sh` |
 
@@ -56,11 +59,13 @@
 
 ### 2.1 Windows 桌面版（推荐个人用户）
 
-有两条路，装出来的东西一样，选一条即可：
+有三条路，装出来的东西一样，选一条即可：
 
-- **安装包（推荐"下载完就想用"的人）**：双击 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`
+- **Inno 安装包（推荐"下载完就想用"的人）**：双击 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`
   （Intel/AMD 机器选 `amd64`，骁龙 X 这类 ARM 机器选 `arm64`），一路下一步。装到当前用户目录，
   开始菜单有入口，「设置 → 应用」里能卸载，**不需要管理员**。细节见 §2.1.0。
+- **MSI 安装包**：双击或 `msiexec /i` 安装 `codefree2api_<version>_windows_<arch>_desktop.msi`，
+  同样按当前用户安装、开始菜单入口、可在「设置 → 应用」卸载。适合组策略或批量部署。
 - **绿色版**：解压 zip，直接双击 exe（下面 1–4 步）。
 
 绿色版步骤：
@@ -78,9 +83,9 @@
 打完包自检：`codefree2api-server.exe -desktop-selftest`（退出码 0=通过，1=有失败，
 3=当前会话没有通知区域，例如远程无桌面，不算失败）。
 
-### 2.1.0 安装包（Inno Setup 7.1）
+### 2.1.0 安装包（Inno Setup 7.1 / MSI）
 
-安装包是 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`，由 Windows CI 用
+Inno 安装包是 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`，由 Windows CI 用
 **Inno Setup 7.1.1** 编译（本机 macOS 没有 `ISCC.exe`，只能编 zip）。它替代了已废弃的
 `install.ps1`（v1.31.4 起 zip 不再带安装脚本），不需要用户先解压、再开 PowerShell：
 
@@ -108,12 +113,26 @@
 - 静默安装（批量部署用）：
   `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。
 
-自己编译安装包：装好 Inno Setup 7.1.x 后
+MSI 安装包是 `codefree2api_<version>_windows_<arch>_desktop.msi`，由 Windows CI 用 **WiX Toolset
+6.0.2** 编译。安装目录、开始菜单快捷方式和卸载项与 Inno 版一致；区别是它走 Windows Installer，
+适合组策略、SCCM 或 `msiexec` 批量部署：
 
 ```powershell
-./packaging/windows/package.ps1 -Version <version> -OutDir dist/release
-./packaging/windows/build-installer.ps1 -Version <version> -OutDir dist/release
+msiexec /i codefree2api_<version>_windows_amd64_desktop.msi /qn /norestart
+msiexec /x codefree2api_<version>_windows_amd64_desktop.msi /qn /norestart
+```
+
+MSI 同样**未签名**；Windows Installer 的 ProductVersion 只支持三段，`0.0.1.11` 这类版本在
+「设置 → 应用」里会显示为 `0.0.1`，但文件名和 `VERSION.txt` 仍是完整版本。
+
+自己编译安装包：装好 Inno Setup 7.1.x 与 WiX 6.0.x 后
+
+```powershell
+./packaging/windows/package.ps1 -Version <version> -Arch amd64 -OutDir dist/release
+./packaging/windows/build-installer.ps1 -Version <version> -Arch amd64 -OutDir dist/release
+./packaging/windows/build-msi.ps1 -Version <version> -Arch amd64 -OutDir dist/release
 python scripts/gates/check-inno-installer.py --exe dist/release/codefree2api_<version>_windows_amd64_desktop_setup.exe
+./scripts/ci/test-msi.ps1 -Arch amd64 -Dir dist/release -Version <version>
 ```
 
 没有 PowerShell 的机器（macOS/Linux）也能出**绿色版 zip**：托盘代码是纯 syscall、`-H windowsgui`
@@ -124,7 +143,7 @@ python scripts/gates/check-inno-installer.py --exe dist/release/codefree2api_<ve
 make win-package-py VERSION=<version>     # 两个架构都打，产物与 pwsh 版同名
 ```
 
-Inno 安装包（`setup.exe`）仍必须在 Windows 上编译——那一步要 ISCC。
+Inno 安装包（`setup.exe`）必须用 ISCC，MSI 必须用 WiX，两者都只能在 Windows 上完成真编译与安装验证。
 
 `build-installer.ps1` 调 ISCC 编译（`installer.iss` 用 `#if Ver` 在编译期断言 ≥7.1；`ISCC.exe` 的
 FileVersion 资源官方没填，读出来是 0.0.0.0，不能当判据）、回读 setup.exe 的 PE 头并写 `.sha256`；
@@ -394,7 +413,7 @@ tail -f ~/Library/Application\ Support/codefree2api/gateway.log
 | 命令行形态（构建/单测/`/healthz`） | 已实跑 | 已实跑：本机 :7864 `/healthz`、`go test ./...`、`-race`、TC 覆盖 104 通过 / 0 失败 / 3 跳过（2026-12-15） |
 | 桌面形态（托盘/菜单栏） | Windows：已实跑 + 自检 9 项 | macOS：真机 `-desktop-selftest` 8/0；**双击 .app 生产路径也已出菜单栏图标**（2026-12-13 修：入口 `runtime.LockOSThread()` 把 main goroutine 钉在主线程，否则 AppKit 在非主线程会静默降级、而双击 .app 时 stderr 被 LaunchServices 丢弃）；`CGO_ENABLED=1 -tags desktop`，没开 CGO 时回落 `desktop_stub.go` |
 | 开机自启 | 注册表 Run 优先，逐层降级到计划任务/启动文件夹；三层逻辑已实现（注册表层真机未验） | 写 plist + `launchctl load -w` 已实现并有单测；真机 `-apply-autostart on/off` 开/关/查/清理全通过（2026-12-13：plist 落盘、`launchctl list` 出现标签、off 后移除）；仅「注销重登是否真拉起」待人工 |
-| 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1，按用户安装、无需管理员）；安装包由 Windows CI 真编译并静默装/卸验证，**安装向导正文英文、未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<version>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`diskutil`（旧系统用 `hdiutil`） |
+| 安装包 | `_desktop.zip`（绿色版）+ `_desktop_setup.exe`（Inno Setup 7.1）+ `_desktop.msi`（WiX 6），均按用户安装、无需管理员；安装包由 Windows/ARM64 CI 真编译并静默装/卸验证，**未代码签名** | `make app` 产出 `.app`（在 `dist/staging/macos/`）+ `codefree2api_<version>_macos_<arch>.dmg`（在 `dist/release/`，ad-hoc 签名、未公证）；**DMG 内含 `Applications` 快捷方式、背景图（中间箭头 + 「拖到右侧应用程序文件夹」中英文提示）与 Finder 布局（`.DS_Store`：app `{150,200}` / Applications `{450,200}`，关于窗口中点 x=300 左右对称、垂直居中）**；需 macOS 的 `codesign`/`diskutil`（旧系统用 `hdiutil`） |
 | 图标/外观 | 托盘图标已嵌（`go:embed`）；exe 文件图标已进 PE `.rsrc`（纯 Go 拼 `.syso`，58 项断言）；`.app` 图标已接线（`Icon.icns` → `Contents/Resources/AppIcon.icns` + `CFBundleIconFile`，7 项结构断言） | Finder 里 `.icns` 的实际观感、DMG 窗口外观（需 macOS 真机） |
 | 代码签名 | 未签名（SmartScreen 会提示） | ad-hoc `codesign --sign -`（第 20 步真跑）；**正式签名/公证未做**，需 Apple Developer 账号，Gatekeeper 首次可能拦 |
 
@@ -436,3 +455,4 @@ python3 scripts/ci.py --with-release          # 一条命令跑完全套并重�
 | 2026-12-13 | 校准事实：版本与归档命名统一为 `<version>`（默认 `dev`）与下划线格式，删除过时字节数；Windows 桌面 zip 的打包校验写明「硬校验必备 4 项 + 打印实际条目数」；自启首选注册表 Run、再降级计划任务/启动文件夹；补 `-api-key` 对 `/healthz`、`/console/*`、`/console/api/*`、`/auth/codefree/*` 免鉴权的完整口径 |
 | 2026-12-15 | 把 TC 覆盖证据的日期从 2026-12-13 更新为最近一次 2026-12-15 报告（104 通过 / 0 失败 / 3 环境跳过），数字本身未变 |
 | 2026-12-15 | 修正版本来源：版本号 SSOT 是根 `VERSION`，`make` 优先 `git describe`、无 tag 回退 `VERSION`，打包脚本直接读 `VERSION`；删除“打包脚本缺省 `dev`”的过期说法 |
+| 2026-12-16 | `make` 改为直接读 `VERSION`；新增 `make sync-version` 播种 winres/manifest/Inno/前端并重建 `.syso`，本地与 CI 门禁同时校验派生文件 |

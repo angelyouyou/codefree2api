@@ -61,7 +61,7 @@ def check_syso(go):
     sys.stdout.write(proc.stdout)
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
-        raise SystemExit("✗ .syso 与 packaging/icons/app.ico 不同步：请重新运行 go run ./cmd/winres")
+        raise SystemExit("✗ .syso 与 packaging/icons/app.ico 不同步：请运行 make sync-version（或 go run ./cmd/winres）")
     return 2  # 两个架构各一条
 
 

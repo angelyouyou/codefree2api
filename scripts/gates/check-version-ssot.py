@@ -69,6 +69,18 @@ def check_version_ssot(errors):
     if "sync-version.mjs" not in pkg.get("scripts", {}).get("prebuild", ""):
         errors.append("src/web/console-src/package.json 缺少 prebuild: sync-version.mjs")
 
+    lock = json.loads(read_text("src/web/console-src/package-lock.json"))
+    if lock.get("version") != semver3:
+        errors.append(f"src/web/console-src/package-lock.json version={lock.get('version')!r}，应为 {semver3!r}")
+    root_pkg = lock.get("packages", {}).get("", {})
+    if root_pkg.get("version") != semver3:
+        errors.append(
+            f"src/web/console-src/package-lock.json packages[''] version={root_pkg.get('version')!r}，应为 {semver3!r}"
+        )
+
+    if not os.path.exists(os.path.join(ROOT, "scripts", "build", "sync-version.py")):
+        errors.append("缺少版本播种脚本 scripts/build/sync-version.py")
+
     return version
 
 
@@ -214,6 +226,7 @@ def main():
         print("SSOT 门禁失败：", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
+        print("提示：修改 VERSION 后运行 make sync-version 自动同步派生文件。", file=sys.stderr)
         return 1
 
     print(
