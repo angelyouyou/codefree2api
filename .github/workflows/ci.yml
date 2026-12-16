@@ -15,27 +15,27 @@ concurrency:
 
 jobs:
   preflight:
-    name: 门禁与前端构建
+    name: 代码检查
     uses: ./.github/workflows/reusable-guard.yml
     with:
       go-version: "1.26"
 
   windows:
-    name: Windows 验证与打包
+    name: Windows 构建
     needs: [preflight]
     uses: ./.github/workflows/reusable-windows.yml
     with:
       go-version: "1.26"
 
   macos:
-    name: macOS 验证与打包
+    name: macOS 构建
     needs: [preflight, windows]
     uses: ./.github/workflows/reusable-macos.yml
     with:
       go-version: "1.26"
 
   live-signature:
-    name: 真实抓包签名向量（可选）
+    name: 签名校验
     needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -47,11 +47,11 @@ jobs:
         with:
           go-version: "1.26"
           download-console: "false"
-      - name: PR 或未配置 Secret 时跳过
+      - name: 未启用时跳过
         if: github.event_name == 'pull_request' || env.LIVE_SIGNATURE_ENABLED != 'true'
         shell: bash
         run: echo "::notice::PR 或未配置 CODEFREE_SIGNING_SECRET，跳过真实签名向量校验"
-      - name: 用真实密钥复算 6 组抓包向量
+      - name: 真实向量校验
         if: github.event_name != 'pull_request' && env.LIVE_SIGNATURE_ENABLED == 'true'
         shell: bash
         env:
@@ -61,7 +61,7 @@ jobs:
           go test ./internal/upstream -run '^TestRealCaptureSignaturesMatchEnvSecret$' -count=1 -v
 
   verify-and-release:
-    name: 对拍、迁移与发布
+    name: 校验与发布
     needs: [preflight, windows, macos, live-signature]
     permissions:
       contents: write

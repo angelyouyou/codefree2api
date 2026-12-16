@@ -514,7 +514,7 @@ make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 ```
 
 CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`（如 `VERSION=0.0.1.10` → `v0.0.1.10`），
-`.github/workflows/ci.yml` 会在全部门禁、双平台打包与对拍通过后自动创建 GitHub Release。
+`.github/workflows/ci.yml` 会在全部代码检查、双平台打包与一致性校验通过后自动创建 GitHub Release。
 `workflow_dispatch` 只用于手动跑 CI/制品，不会创建 Release；本地发布仍用上面的 `make release`。
 
 命名与包内清单见 §3.2 与《安装指南》§1；打包脚本会把归档重新打开、解出二进制重算 sha256，

@@ -1,4 +1,4 @@
-name: Reusable macOS Verification & Packaging
+name: macOS 构建
 
 on:
   workflow_call:
@@ -10,7 +10,7 @@ on:
 jobs:
   # 全流水线仅申请 1 台 macOS runner：在同一台 runner 上顺序执行所有 macOS 验证与打包，避免二次排队超时。
   macos:
-    name: macOS 全量验证与桌面打包（单 runner）
+    name: macOS 构建
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -23,10 +23,10 @@ jobs:
         with:
           name: migration-windows-latest
           path: dist/staging/migration
-      - name: Go 单测、覆盖率与静态检查
+      - name: Go 测试与检查
         shell: bash
         run: bash scripts/ci/go-verify.sh
-      - name: 四平台交叉编译、迁移导出、黑盒探测与长跑
+      - name: 交叉编译与稳定性验证
         shell: bash
         run: bash scripts/ci/build-and-probe.sh macos-latest "$(bash scripts/ci/release-version.sh)"
       - uses: actions/upload-artifact@v4
@@ -38,13 +38,13 @@ jobs:
           name: probe-macos-latest
           path: dist/reports/parity/probe-*.json
           if-no-files-found: error
-      - name: 控制台真实浏览器回归
+      - name: 浏览器检查
         shell: bash
         run: bash scripts/ci/run-soft-gate.sh "这台 runner 上没有 Edge/Chrome/Chromium（退出码 3）" python scripts/gates/check-console-browser.py --go go
-      - name: 桌面端回退、AppKit 构建与自检
+      - name: 桌面构建与自检
         shell: bash
         run: bash scripts/ci/desktop-verify.sh macos
-      - name: 打包（macOS .app + DMG）与布局校验
+      - name: 打包桌面应用
         shell: bash
         run: bash scripts/ci/package-macos.sh "$(bash scripts/ci/release-version.sh)"
       - uses: actions/upload-artifact@v4
@@ -54,7 +54,7 @@ jobs:
             dist/release/*
             dist/staging/desktop/**
           if-no-files-found: error
-      - name: 全量覆盖校验并真跑（macOS 侧，供双平台对拍）
+      - name: 覆盖率校验
         shell: bash
         run: |
           (cd src/web/console-src && npm ci --no-audit --no-fund)
@@ -64,6 +64,6 @@ jobs:
           name: coverage-macos
           path: dist/reports/parity/coverage-macos.json
           if-no-files-found: error
-      - name: 跨平台迁移（Windows 数据 → macOS 启动与负向对照）
+      - name: 迁移验证
         shell: bash
         run: bash scripts/ci/run-migration-import.sh "dist/staging/migration/fixture-windows-latest.tar.gz"

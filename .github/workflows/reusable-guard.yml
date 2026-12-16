@@ -1,4 +1,4 @@
-name: Reusable Guard & Frontend Preflight
+name: 代码检查
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   guard:
-    name: 仓库守卫（编码·编号·注释·SSOT·审计回归）
+    name: 规范检查
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -18,12 +18,12 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           download-console: "false"
-      - name: 运行仓库静态与复杂度门禁（含审计回归）
+      - name: 规范与复杂度检查
         shell: bash
         run: bash scripts/ci/guard.sh
 
   platform-isolation:
-    name: 平台无关包边界检查
+    name: 边界检查
     needs: console
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -33,11 +33,11 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           download-console: "true"
-      - name: internal 核心包不得依赖平台实现
+      - name: 核心包边界检查
         run: python scripts/gates/check-package-boundary.py --go go
 
   console:
-    name: 控制台前端门禁与构建
+    name: 前端检查
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -47,7 +47,7 @@ jobs:
           go-version: ${{ inputs.go-version }}
           with-node: "true"
           download-console: "false"
-      - name: 运行前端门禁与 Vite 构建
+      - name: 前端检查与构建
         shell: bash
         run: bash scripts/ci/console.sh
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-name: Reusable Windows Verification & Packaging
+name: Windows 构建
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: 单元测试与构建（windows-latest）
+    name: 单元测试
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -17,10 +17,10 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
-      - name: Go 单测、覆盖率与静态检查
+      - name: Go 测试与检查
         shell: bash
         run: bash scripts/ci/go-verify.sh
-      - name: 四平台交叉编译、迁移导出与黑盒探测
+      - name: 交叉编译与迁移导出
         shell: bash
         run: bash scripts/ci/build-and-probe.sh windows-latest "$(bash scripts/ci/release-version.sh)"
       - uses: actions/upload-artifact@v4
@@ -32,14 +32,14 @@ jobs:
           name: probe-windows-latest
           path: dist/reports/parity/probe-*.json
           if-no-files-found: error
-      - name: PE 导入表与控制台真实浏览器回归
+      - name: PE 与浏览器检查
         shell: bash
         run: |
           bash scripts/ci/run-soft-gate.sh "没有待查产物（退出码 3）" python scripts/gates/check-pe-imports.py
           bash scripts/ci/run-soft-gate.sh "这台 runner 上没有 Edge/Chrome/Chromium（退出码 3）" python scripts/gates/check-console-browser.py --go go
 
   coverage:
-    name: 测试用例覆盖报告（TC，128 条逐条归属 + 真跑）
+    name: 覆盖率报告
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -48,7 +48,7 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           with-node: "true"
-      - name: 安装前端依赖并运行 128 条 TC 覆盖
+      - name: 前端测试覆盖
         shell: bash
         run: |
           (cd src/web/console-src && npm ci --no-audit --no-fund)
@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    name: 形态 B 桌面集成（windows-latest）
+    name: 桌面集成
     needs: build
     runs-on: windows-latest
     timeout-minutes: 25
@@ -74,10 +74,10 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
-      - name: 桌面端无标签回退与 desktop 单测
+      - name: 桌面回退与测试
         shell: bash
         run: bash scripts/ci/desktop-verify.sh windows
-      - name: 打包 Windows zip、Inno 安装包并端到端校验
+      - name: 打包 Windows 安装包
         shell: pwsh
         run: |
           $ver = (bash scripts/ci/release-version.sh).Trim()

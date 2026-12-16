@@ -1,4 +1,4 @@
-name: Reusable Cross-Platform Parity & Release
+name: 校验与发布
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   migration-mac-to-win:
-    name: 跨平台迁移（macOS 数据 → Windows 启动）
+    name: 迁移验证
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -21,7 +21,7 @@ jobs:
         with:
           name: migration-macos-latest
           path: dist/staging/migration
-      - name: 解包 macOS 数据目录并在 Windows 上启动（含负向对照）
+      - name: 迁移启动验证
         shell: bash
         run: |
           bin=$(python scripts/build/hostbin.py)
@@ -29,7 +29,7 @@ jobs:
           bash scripts/ci/run-migration-import.sh "dist/staging/migration/fixture-macos-latest.tar.gz" "$bin"
 
   parity:
-    name: 双平台一致性对拍（IR-019）
+    name: 一致性校验
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,7 +52,7 @@ jobs:
           path: dist/reports/parity
           pattern: coverage-macos
           merge-multiple: true
-      - name: 逐条对拍并出报告
+      - name: 生成对比报告
         shell: bash
         run: python scripts/gates/check-platform-parity.py --dir dist/reports/parity --write docs/reports/platform-parity.md
       - uses: actions/upload-artifact@v4
@@ -62,7 +62,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: 发布打包与 checksums
+    name: 发布打包
     needs: [parity]
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -81,7 +81,7 @@ jobs:
         with:
           name: desktop-macos-latest
           path: dist/staging/desktop-mac
-      - name: 执行跨平台发布打包、合并桌面包/DMG 与 checksums
+      - name: 打包并生成校验和
         shell: bash
         run: bash scripts/ci/release.sh
       - uses: actions/upload-artifact@v4
@@ -92,7 +92,7 @@ jobs:
             dist/release/checksums.txt
             dist/release/manifest.json
           if-no-files-found: error
-      - name: 发布到 GitHub Releases（仅 v* 标签触发）
+      - name: 发布 GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
