@@ -8,7 +8,8 @@
 2. SSE 的协议头只能由 `internal/api/sse.go` 统一写，三套协议不得各写一份；
 3. 前端定时器只能来自 `hooks/usePolling.ts`，页面不得重新散落 `setInterval`；
 4. 自启的实现归属固定在 `autostart`，旧文件不得复活；
-5. 签名密钥不得重新内置到代码，必须由 `.env` / `CODEFREE_SIGNING_SECRET` 提供。
+5. 签名密钥不得在源码里写死明文：本地由 `.env` / `CODEFREE_SIGNING_SECRET` 提供，
+   发布构建只允许通过 `-ldflags -X` 注入 `CompiledSigningSecret`。
 
 这五类问题编译能过、单测也可能过，所以用本脚本把它们钉成 CI 断言。
 运行时行为（OpenAPI 漂移、历史搜索不发请求）仍由 Go/前端测试覆盖；
@@ -175,14 +176,20 @@ def check_quota_secret_text(text):
 
 
 def check_signing_secret_sources():
-    """Go 侧不得内置签名密钥，且启动时必须加载 .env。"""
+    """Go 侧不得写死签名密钥；发布构建只允许 -ldflags 注入。"""
     problems = []
     sign = read("src/internal/upstream/sign.go")
     if "DefaultSigningSecret" in sign:
         problems.append("sign.go 不得内置 DefaultSigningSecret")
+    if re.search(r'CompiledSigningSecret\s*[:=]\s*["`]', sign):
+        problems.append("CompiledSigningSecret 不得在源码中写死明文")
+    if "var CompiledSigningSecret string" not in sign:
+        problems.append("sign.go 缺少编译期注入入口 CompiledSigningSecret")
     wire = read("src/internal/bootstrap/upstream_wire.go")
     if "DefaultSigningSecret" in wire or 'source := "builtin"' in wire:
         problems.append("upstream_wire.go 不得回退内置签名密钥")
+    if "upstream.CompiledSigningSecret" not in wire:
+        problems.append("upstream_wire.go 必须回退编译期注入的签名密钥")
     envfile = read("src/internal/bootstrap/envfile.go")
     if "CODEFREE_ENV_FILE" not in envfile or "applyEnvFile" not in envfile:
         problems.append("bootstrap 缺少 .env 加载入口")

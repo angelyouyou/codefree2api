@@ -44,8 +44,16 @@ const DefaultBaseURL = "https://www.srdcloud.cn"
 // DefaultUserAgent 是默认 UA；上游未因 UA 拒绝过请求（§5.2 H-16）。
 const DefaultUserAgent = "codefree-o/1.0.0"
 
-// 签名密钥不再内置：由启动层从 .env 或环境变量 `CODEFREE_SIGNING_SECRET` 注入。
-// 这样仓库里不保存任何可用的签名密钥，同时保留"缺失密钥仍可启动、调用上游时才报错"的行为。
+// 签名密钥是客户端级全局密钥：源码不保存明文，发布构建通过 `-ldflags -X` 注入；
+// 运行时仍优先使用 .env 或环境变量 `CODEFREE_SIGNING_SECRET`，便于本地开发与轮换。
+// 这样仓库里不保存可用的签名密钥，同时保留"缺失密钥仍可启动、调用上游时才报错"的行为。
+
+// CompiledSigningSecret 是发布构建注入的全局签名密钥。
+//
+// 源码中必须保持空值；发布流水线用
+// `-ldflags "-X codefree2api/internal/upstream.CompiledSigningSecret=<secret>"` 写入。
+// 它属于客户端级共享密钥，不是账号 token；运行时环境变量优先于这里的值。
+var CompiledSigningSecret string
 
 // ErrSignatureMissing 表示未配置签名密钥（此时任何业务请求都必然 401/406）。
 var ErrSignatureMissing = errors.New("缺少签名密钥（signing secret），无法调用上游")

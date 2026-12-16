@@ -256,6 +256,46 @@ func TestNewUpstreamClientWithEnvSecret(t *testing.T) {
 	}
 }
 
+// resolveSigningSecret：环境变量优先，其次才用发布构建注入的值。
+func TestResolveSigningSecretPrecedence(t *testing.T) {
+	old := upstream.CompiledSigningSecret
+	t.Cleanup(func() { upstream.CompiledSigningSecret = old })
+
+	t.Setenv(EnvSigningSecret, "")
+	upstream.CompiledSigningSecret = EnvOverrideSecretForTest
+	if got, source := resolveSigningSecret(); got != EnvOverrideSecretForTest || source != "compiled" {
+		t.Fatalf("没有环境变量时应回退编译期密钥，got=%q source=%q", got, source)
+	}
+
+	t.Setenv(EnvSigningSecret, "c2VjcmV0")
+	if got, source := resolveSigningSecret(); got != "c2VjcmV0" || source != "env" {
+		t.Fatalf("环境变量应覆盖编译期密钥，got=%q source=%q", got, source)
+	}
+
+	upstream.CompiledSigningSecret = ""
+	t.Setenv(EnvSigningSecret, "")
+	if got, source := resolveSigningSecret(); got != "" || source != "" {
+		t.Fatalf("两者都为空时应返回空，got=%q source=%q", got, source)
+	}
+}
+
+// 发布包没有 .env 时，编译期注入的密钥也必须让签名器就绪。
+func TestNewUpstreamClientUsesCompiledSecret(t *testing.T) {
+	old := upstream.CompiledSigningSecret
+	t.Cleanup(func() { upstream.CompiledSigningSecret = old })
+	t.Setenv(EnvSigningSecret, "")
+	upstream.CompiledSigningSecret = EnvOverrideSecretForTest
+
+	cfg := &config.Config{BaseURL: upstream.DefaultBaseURL, ClientVersion: "1.2.3"}
+	client, err := newUpstreamClient(cfg, newTestAuthManager(t), &testLogger{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !client.SignerReady() {
+		t.Fatal("编译期注入的密钥应让签名器就绪")
+	}
+}
+
 // EnvOverrideSecretForTest 是一个合法 base64 的测试密钥（32 字节 0x2a），不是真实密钥。
 const EnvOverrideSecretForTest = "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio="
 

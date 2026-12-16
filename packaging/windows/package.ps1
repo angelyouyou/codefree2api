@@ -113,6 +113,10 @@ if (-not $SkipBuild) {
     # -H windowsgui 必须写在 -ldflags 里面（go build 本身没有 -H 参数），
     # 它把 PE 子系统标记成 GUI，双击时才不会弹出一个空控制台窗口。
     $ldflags = "-s -w -X main.version=$Version -H windowsgui"
+    if (-not [string]::IsNullOrWhiteSpace($env:CODEFREE_SIGNING_SECRET)) {
+        $signingSecret = $env:CODEFREE_SIGNING_SECRET.Trim()
+        $ldflags += " -X codefree2api/internal/upstream.CompiledSigningSecret=$signingSecret"
+    }
     Push-Location $SrcDir
     try {
         # 显式钉住目标：不设的话"在哪台机器上打包"会决定产物架构，

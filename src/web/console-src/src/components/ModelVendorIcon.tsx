@@ -1,6 +1,7 @@
 /**
  * 模型厂商官方图标组件：使用 @lobehub/icons-static-svg 官方彩色品牌 SVG
- * （DeepSeek、Zhipu/GLM、Qwen、Claude、Gemini、OpenAI），并适配 TeleXing/Xing。
+ * （DeepSeek、Qwen、Claude、Gemini、OpenAI），GLM 使用智谱 BigModel 官方图标，
+ * TeleXing/Xing 使用 TeleAI 官方标识。
  */
 import { RobotOutlined } from '@ant-design/icons';
 import claudeIcon from '@lobehub/icons-static-svg/icons/claude-color.svg';
@@ -8,8 +9,10 @@ import deepseekIcon from '@lobehub/icons-static-svg/icons/deepseek-color.svg';
 import geminiIcon from '@lobehub/icons-static-svg/icons/gemini-color.svg';
 import openaiIcon from '@lobehub/icons-static-svg/icons/openai.svg';
 import qwenIcon from '@lobehub/icons-static-svg/icons/qwen-color.svg';
-import sparkIcon from '@lobehub/icons-static-svg/icons/spark-color.svg';
-import zhipuIcon from '@lobehub/icons-static-svg/icons/zhipu-color.svg';
+// 智谱 BigModel 官方 favicon：https://bigmodel.cn/static/images/favicon.png
+import bigmodelIcon from '@/assets/bigmodel.png';
+// 中国电信 TeleAI 官方标识：https://www.teleai.com.cn
+import teleaiIcon from '@/assets/teleai.png';
 
 const ICON_SIZE = 16;
 
@@ -21,9 +24,9 @@ interface VendorRule {
 
 const VENDOR_RULES: readonly VendorRule[] = [
   { pattern: /deepseek/i, label: 'DeepSeek', src: deepseekIcon },
-  { pattern: /glm|zhipu|chatglm/i, label: 'Zhipu GLM', src: zhipuIcon },
+  { pattern: /glm|zhipu|chatglm/i, label: 'Zhipu BigModel', src: bigmodelIcon },
   { pattern: /qwen/i, label: 'Qwen', src: qwenIcon },
-  { pattern: /xing|tele/i, label: 'TeleXing', src: sparkIcon },
+  { pattern: /xing|tele/i, label: 'TeleAI Xing', src: teleaiIcon },
   { pattern: /claude|anthropic/i, label: 'Claude', src: claudeIcon },
   { pattern: /gemini/i, label: 'Gemini', src: geminiIcon },
   { pattern: /gpt|openai|o1|o3|o4/i, label: 'OpenAI', src: openaiIcon },

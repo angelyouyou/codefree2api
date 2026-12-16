@@ -318,8 +318,13 @@ if [ -z "$BINARY" ]; then
         echo "==> 构建（CGO_ENABLED=0，非 macOS 主机：产出的是无菜单栏的结构样本）"
     fi
     BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    SIGNING_LDFLAG=""
+    if [ -n "${CODEFREE_SIGNING_SECRET:-}" ]; then
+        SIGNING_SECRET="$(printf '%s' "$CODEFREE_SIGNING_SECRET" | tr -d '\r\n')"
+        SIGNING_LDFLAG=" -X codefree2api/internal/upstream.CompiledSigningSecret=$SIGNING_SECRET"
+    fi
     ( cd "$ROOT/src" && CGO_ENABLED="$CGO_VALUE" GOOS=darwin go build -tags desktop -trimpath \
-        -ldflags "-s -w -X main.version=$VERSION -X main.buildTime=$BUILD_TIME" \
+        -ldflags "-s -w -X main.version=$VERSION -X main.buildTime=$BUILD_TIME$SIGNING_LDFLAG" \
         -o "$APP_DIR/Contents/MacOS/$EXE_NAME" ./cmd/server )
 else
     echo "==> 复用二进制：$BINARY"

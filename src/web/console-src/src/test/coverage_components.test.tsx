@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ModelBadge } from '@/components/ModelVendorIcon';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ModelUsageCard } from '@/pages/overview/ModelUsageCard';
 import { QuotaCard } from '@/pages/overview/QuotaCard';
@@ -76,6 +77,18 @@ describe('Overview cards and Tools install commands', () => {
     );
     expect(screen.getByLabelText('anthropic')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
+  it('uses the official BigModel icon for GLM models', () => {
+    wrap(<ModelBadge modelId="GLM-5.3" />);
+    const icon = screen.getByAltText('Zhipu BigModel');
+    expect(icon).toHaveAttribute('src', expect.stringContaining('bigmodel'));
+  });
+
+  it('uses the official TeleAI icon for Xing models', () => {
+    wrap(<ModelBadge modelId="Xing4.1-Preview" />);
+    const icon = screen.getByAltText('TeleAI Xing');
+    expect(icon).toHaveAttribute('src', expect.stringContaining('teleai'));
   });
 
   it('QuotaCard gives actionable guidance for upstream failures', () => {

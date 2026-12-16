@@ -88,13 +88,27 @@ func (c authCredentials) Identity() (string, string) {
 	return cred.UserID, cred.ProjectID
 }
 
+// resolveSigningSecret 解析签名密钥及其来源。
+//
+// 优先级：真实环境变量 / .env > 发布构建注入的 CompiledSigningSecret。
+// 发布包因此无需用户再配置 .env；本地仍可用环境变量覆盖，便于换密钥和联调。
+func resolveSigningSecret() (string, string) {
+	if secret := strings.TrimSpace(os.Getenv(EnvSigningSecret)); secret != "" {
+		return secret, "env"
+	}
+	if secret := strings.TrimSpace(upstream.CompiledSigningSecret); secret != "" {
+		return secret, "compiled"
+	}
+	return "", ""
+}
+
 // newUpstreamClient 按配置构造签名客户端。
 //
-// 签名密钥只从 `CODEFREE_SIGNING_SECRET` 读取（启动早期会加载 .env）。
-// 不内置默认值：缺失时**不阻止启动**，网关仍可提供控制台与 /healthz，
-// 只有真正调用上游时才报错，表现为一条清晰的上游错误而不是启动即崩。
+// 签名密钥优先从 `CODEFREE_SIGNING_SECRET` 读取（启动早期会加载 .env），
+// 没有时回退到发布构建注入的全局密钥。两者都没有时**不阻止启动**，网关仍可提供
+// 控制台与 /healthz，只有真正调用上游时才报错，表现为一条清晰的上游错误而不是启动即崩。
 func newUpstreamClient(cfg *config.Config, mgr *auth.Manager, lg appLogger) (*upstream.Client, error) {
-	secret := strings.TrimSpace(os.Getenv(EnvSigningSecret))
+	secret, source := resolveSigningSecret()
 	client, err := upstream.New(upstream.Options{
 		BaseURL: cfg.BaseURL,
 		// AppID 与 OAuth client_id 是同一个值（§5.2 H-03）。
@@ -108,9 +122,9 @@ func newUpstreamClient(cfg *config.Config, mgr *auth.Manager, lg appLogger) (*up
 		return nil, err
 	}
 	if !client.SignerReady() {
-		lg.Warn("未设置签名密钥，上游调用会失败", "env", EnvSigningSecret, "hint", "写入 .env 或设置环境变量")
+		lg.Warn("未设置签名密钥，上游调用会失败", "env", EnvSigningSecret, "hint", "写入 .env、设置环境变量，或使用带内置密钥的发布包")
 	} else {
-		lg.Debug("签名密钥已就绪", "source", "env")
+		lg.Debug("签名密钥已就绪", "source", source)
 	}
 	return client, nil
 }

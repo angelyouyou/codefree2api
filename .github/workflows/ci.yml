@@ -26,6 +26,8 @@ jobs:
     uses: ./.github/workflows/reusable-windows.yml
     with:
       go-version: "1.26"
+    secrets:
+      CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
 
   macos:
     name: macOS 构建
@@ -33,6 +35,8 @@ jobs:
     uses: ./.github/workflows/reusable-macos.yml
     with:
       go-version: "1.26"
+    secrets:
+      CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
 
   live-signature:
     name: 签名校验
@@ -68,3 +72,5 @@ jobs:
     uses: ./.github/workflows/reusable-release.yml
     with:
       go-version: "1.26"
+    secrets:
+      CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}

@@ -682,15 +682,16 @@ src/
 | --- | --- |
 | `CODEFREE2API_DATA_DIR` | 覆盖数据目录 |
 | `CODEFREE_CLIENT_SECRET` | 覆盖内置的上游应用侧 client secret（等价 OAuth public client id） |
-| `CODEFREE_SIGNING_SECRET` | 上游请求签名密钥；可写入 `.env`，**代码中无内置默认值** |
+| `CODEFREE_SIGNING_SECRET` | 上游请求签名密钥；本地可写入 `.env`；**发布构建由 CI Secret 通过 `-ldflags -X` 注入**，源码不保存明文 |
 | `CODEFREE_ENV_FILE` | 显式指定 `.env` 路径；默认查找当前目录、仓库根、可执行文件目录、数据目录 |
 
 签名密钥推荐放在仓库根或数据目录的 `.env`（参考 `.env.example`），程序启动时自动加载，
 真实环境变量优先；不再需要每次 `export`。**CI 下不读取 `.env`**（检测 `CI`/`GITHUB_ACTIONS`），
-必须通过 CI Secret 或环境变量注入。GitHub Actions 可选配置仓库 Secret `CODEFREE_SIGNING_SECRET`，
-`live-signature` job 会用它复算 6 组真实抓包向量；未配置时自动跳过，PR 中也会跳过以避免把 Secret
-暴露给 PR 代码。`DefaultClientSecret` 是从公开客户端逆向得到的
-应用侧标识，不是账号凭据，见 §8。
+必须通过 CI Secret 或环境变量注入。发布构建会从 `CODEFREE_SIGNING_SECRET` 读取全局签名密钥并
+通过 `-ldflags -X codefree2api/internal/upstream.CompiledSigningSecret=...` 注入二进制，
+因此安装包开箱可用；源码与仓库仍不保存明文。发布流水线在非 PR 构建中缺少该 Secret 会直接失败，
+避免产出无法调用上游的安装包。`live-signature` job 还会用它复算 6 组真实抓包向量。
+`DefaultClientSecret` 是从公开客户端逆向得到的应用侧标识，不是账号凭据，见 §8。
 
 ### 7.4 日志与自检
 
@@ -714,10 +715,12 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 监听地址 | 只绑回环 `127.0.0.1:7864`；`0.0.0.0` / `::` / 局域网 IP / 普通域名在 `Validate` 阶段直接拒绝 |
 | 不入库的东西 | `codefree.json`、`codefree-auth.json`、`data/`、`*.db`、`*.log`、`dist/`、`.env` 均在 `.gitignore` 里——**仓库不含任何用户令牌、签名密钥或登录态** |
 
-**签名密钥不再内置**：`internal/upstream/sign.go` 不保存 `DefaultSigningSecret`，
-启动时从 `.env` 或 `CODEFREE_SIGNING_SECRET` 加载；缺失时程序仍可启动，但调用上游会明确报错。
-`internal/auth/cf.go` 的 `DefaultClientSecret` 是从公开客户端逆向得到的 OAuth 应用侧标识，
-不是账号凭据，也不是签名密钥。
+**签名密钥是客户端级全局密钥**：`internal/upstream/sign.go` 不保存明文默认值；
+本地从 `.env` 或 `CODEFREE_SIGNING_SECRET` 加载，发布构建由 CI Secret 注入
+`CompiledSigningSecret`。缺失时程序仍可启动，但调用上游会明确报错。它证明“请求来自 CodeFree
+客户端”，不区分账号；账号身份与额度由 `codefree-auth.json` 里的 token 决定。发布包中的全局密钥
+可被逆向提取，因此只能作为客户端门槛，不能当作账号安全边界；上游一旦轮换密钥，发布包需重新构建。
+`internal/auth/cf.go` 的 `DefaultClientSecret` 同样来自公开客户端，不是账号凭据。
 
 > 安全目标写的是"**同机普通账号之间隔离**"，不是"防管理员"：`Administrators`/root 永远能读。
 > 数据目录放在 FAT32/exFAT 上时无法收紧 DACL，程序会**明确报错**而不是假装成功。

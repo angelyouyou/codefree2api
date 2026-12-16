@@ -6,6 +6,9 @@ on:
       go-version:
         type: string
         default: "1.26"
+    secrets:
+      CODEFREE_SIGNING_SECRET:
+        required: false
 
 jobs:
   migration-mac-to-win:
@@ -68,6 +71,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+    env:
+      CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
@@ -81,6 +86,14 @@ jobs:
         with:
           name: desktop-macos-latest
           path: dist/staging/desktop-mac
+      - name: 校验发布签名密钥
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          if [ -z "${CODEFREE_SIGNING_SECRET//[[:space:]]/}" ]; then
+            echo "::error::缺少 CODEFREE_SIGNING_SECRET，拒绝生成无法调用上游的发布包"
+            exit 1
+          fi
       - name: 打包并生成校验和
         shell: bash
         run: bash scripts/ci/release.sh

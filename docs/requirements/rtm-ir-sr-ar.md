@@ -3,8 +3,8 @@
 > **体系定位**：L1 需求层 · 下位 [设计文档](../design/design-and-implementation.md)（§15 TC 定义）· 证据 [生成报告](../reports/) · 读者：评审、开发 · 索引：[docs/README.md](../README.md)
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
-> 文档版本：**v1.54**（2026-12-16）
-> 逐轮变更记录（v1.0 → v1.54）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
+> 文档版本：**v1.55**（2026-12-16）
+> 逐轮变更记录（v1.0 → v1.55）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
 > 用途：开发落地时的需求-实现-测试-任务四向追踪，防止功能遗漏与实现偏差。
 
 ---
@@ -366,6 +366,7 @@
 
 ## 附录 B：修订记录
 
+- **v1.55：发布构建注入全局签名密钥（2026-12-16）**：确认 `CODEFREE_SIGNING_SECRET` 是客户端级全局密钥，不是账号/会话级凭据；账号身份与额度仍由 `codefree-auth.json` 的 token 决定。为让 CI 发布包开箱可用，新增 `upstream.CompiledSigningSecret`（源码默认空串），启动层按“环境变量/.env > 编译期注入”解析；macOS `bundle.sh`、Windows `package.ps1`、`build-matrix.py` 在检测到 `CODEFREE_SIGNING_SECRET` 时通过 `-ldflags -X` 注入。GitHub Actions 将 Secret 传入 Windows/macOS/发布可复用工作流，非 PR 发布缺少 Secret 时在打包前失败，避免产出必然 406 的安装包。源码、仓库、CI 日志仍不含明文；安装包内全局密钥可被逆向提取，只能作为客户端门槛，轮换后需重新构建。审计守卫改为“禁止源码硬编码、允许编译期注入”。**验证**：Go 单测覆盖“编译期回退/环境变量优先”；审计自检与发布构建待 CI 复核。
 倒序追加：最新在上。每条记录当时做了什么、证据在哪、以及**诚实边界**（哪些没验）。
 文档结构层面的版本（v2.x）记在《设计文档》附录 A。
 

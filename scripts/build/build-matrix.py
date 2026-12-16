@@ -9,7 +9,8 @@
 脚本做四件事：
 
 1. **构建**：windows/amd64、windows/arm64、darwin/amd64、darwin/arm64，统一
-   `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X main.version=<ver>"`。
+   `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X main.version=<ver>"`；
+   若设置了 `CODEFREE_SIGNING_SECRET`，同时把全局签名密钥注入发布二进制。
 2. **元数据校验**：用 `go version -m` 读出每个制品内嵌的 build settings，断言
    `GOOS`/`GOARCH` 与目标一致、`CGO_ENABLED=0`；再按文件头魔数确认格式
    （Windows 是 `MZ`，macOS 是 Mach-O）。
@@ -57,6 +58,17 @@ MAGIC = {
     "darwin": b"\xcf\xfa\xed\xfe",  # Mach-O 64 位小端（arm64/amd64 均可能，兜底见下）
 }
 
+# 发布构建注入的全局签名密钥变量；源码里保持空值，CI Secret 只进构建参数。
+SIGNING_SECRET_LDFLAG = "codefree2api/internal/upstream.CompiledSigningSecret"
+
+
+def signing_secret_ldflag():
+    """把 CI 注入的签名密钥转成 -X 参数；本地无 Secret 时返回空串。"""
+    secret = os.environ.get("CODEFREE_SIGNING_SECRET", "").strip()
+    if not secret:
+        return ""
+    return f" -X {SIGNING_SECRET_LDFLAG}={secret}"
+
 
 def go_binary(explicit):
     """定位 go 可执行文件：优先命令行，其次 PATH。"""
@@ -83,7 +95,7 @@ def build_target(go, target_os, arch, name, version):
     out = os.path.join(out_dir, name)
     env = dict(os.environ)
     env.update({"CGO_ENABLED": "0", "GOOS": target_os, "GOARCH": arch})
-    ldflags = f"-s -w -X main.version={version}"
+    ldflags = f"-s -w -X main.version={version}{signing_secret_ldflag()}"
     proc = run([go, "build", "-trimpath", "-ldflags", ldflags, "-o", out, "./cmd/server"],
                cwd=SRC, env=env)
     if proc.returncode != 0:

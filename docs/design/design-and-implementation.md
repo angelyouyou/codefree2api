@@ -5,7 +5,7 @@
 > 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建制品与桌面集成层**。
-> 文档版本：v2.22（2026-12-16，只允许回环监听：移除 `-print-firewall-command`、防火墙告警与 Windows/macOS 防火墙检查）
+> 文档版本：v2.23（2026-12-16，发布构建注入全局签名密钥：源码不落明文，安装包由 CI Secret 通过 `-ldflags -X` 注入）
 > 历史版本见[附录 A](#附录-a修订记录)；逐轮项目变更（v1.x）的权威记录在
 > [需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
 
@@ -579,7 +579,7 @@ signature := base64.StdEncoding.EncodeToString(
 
 **常量**（原版 .rdata 三常量并排，v1.3 定位）：`2542334461226y3rzqmr`（= codeFreeClientID，与 auth 文件 client_id 一致）+ 相邻 `2538b593b435…`、`2538b1906b368…`（当时被当成 client_secret / signingSecret 候选）。
 
-**v1.21 更正（R-19）：签名密钥不在那三组里，且候选假设让 760 万次暴力枚举全部落空。** 真实密钥是 `.rdata` `0x7a75e2` 处一段 **44 字节的 base64 文本**（密钥值已从文档移除，解码 32 字节），由签名函数直接 `LEA` 后交给 `hmac.New`；三组 `40 字节 clientID+secret` 是 **OAuth 刷新用的应用凭据**（client_secret 值已从文档移除），与 `X-Cf-Signature` 无关。定位方法（可复现）：在 pclntab 找回 `hmac.New` 调用点（`0x3b69f5`），回溯第二个参数来源到 `0x3b69e9` 的 `LEA rdx,[rip+…]`，按 `len=0x2c` 精确读取——**此前按"猜测长度"读会多读一个字节，得到 45 字符的错密钥**。当前实现不再内置密钥，必须通过 `.env` 或 `CODEFREE_SIGNING_SECRET` 提供。
+**v1.21 更正（R-19）：签名密钥不在那三组里，且候选假设让 760 万次暴力枚举全部落空。** 真实密钥是 `.rdata` `0x7a75e2` 处一段 **44 字节的 base64 文本**（密钥值已从文档移除，解码 32 字节），由签名函数直接 `LEA` 后交给 `hmac.New`；三组 `40 字节 clientID+secret` 是 **OAuth 刷新用的应用凭据**（client_secret 值已从文档移除），与 `X-Cf-Signature` 无关。定位方法（可复现）：在 pclntab 找回 `hmac.New` 调用点（`0x3b69f5`），回溯第二个参数来源到 `0x3b69e9` 的 `LEA rdx,[rip+…]`，按 `len=0x2c` 精确读取——**此前按"猜测长度"读会多读一个字节，得到 45 字符的错密钥**。当前源码不保存明文密钥：本地通过 `.env` 或 `CODEFREE_SIGNING_SECRET` 提供，发布构建通过 `-ldflags -X codefree2api/internal/upstream.CompiledSigningSecret=...` 注入（见 §18.13）。
 
 **验证证据（2026-12-10，11 组真实向量）**：用该密钥对代理抓到的 11 次真实请求（3×GET providers、1×GET versions、+ 复抓的 6 组、2×POST completions）逐条重算 `X-Cf-Signature`，**11/11 完全一致**；随后本实现（内置默认密钥、不设任何环境变量、直连 `https://www.srdcloud.cn`）拿到 `/v1/models` 5 个模型、非流式 200 `content:"收到"` + usage、流式 200 15 分片并以 `data: [DONE]` 结束。回归测试 `TestRealCaptureSignaturesMatchEnvSecret` 固化 6 组向量（设置 `CODEFREE_SIGNING_SECRET` 时运行），密钥一旦被改错立刻红。
 
@@ -3827,6 +3827,32 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 
 ---
 
+### 18.13 发布包注入全局签名密钥（2026-12-16）
+
+**结论**：`CODEFREE_SIGNING_SECRET` 是客户端级全局密钥，不是账号级或会话级凭据。账号身份由
+`codefree-auth.json` 里的 token 决定；签名只证明“请求来自 CodeFree 客户端”。因此发布包可以内置，
+但必须明确它可被逆向提取，不能作为账号安全边界。
+
+实现分三层：
+
+1. `src/internal/upstream/sign.go` 增加 `var CompiledSigningSecret string`，源码默认空串；
+   启动层按“环境变量/.env > 编译期注入”解析，缺两者仍可启动，只有调用上游时报错。
+2. 发布构建从 GitHub Secret `CODEFREE_SIGNING_SECRET` 读取，经 `-ldflags -X` 注入：
+   - `scripts/build/build-matrix.py`：四平台 CLI 与 `make-release.py` 共用；
+   - `packaging/macos/bundle.sh`：macOS `.app`/DMG；
+   - `packaging/windows/package.ps1`：Windows 桌面 exe/安装包。
+3. GitHub Actions 把 Secret 传入 `reusable-windows.yml`、`reusable-macos.yml` 与
+   `reusable-release.yml`；非 PR 发布缺少 Secret 时在打包前失败，避免发布“必然 406/额度不可用”的包。
+   `live-signature` 仍用同一 Secret 复算真实抓包向量。
+
+**安全边界**：安装包内的全局密钥可被 `strings`/逆向提取；轮换后必须重新构建发布包。源码、Git 仓库、
+CI 日志仍不出现明文。当前本地 `.env` 仅用于开发与轮换覆盖，优先级高于编译期注入。
+
+**验证**：Go 单测覆盖“编译期回退”和“环境变量优先”；构建后用发布二进制在无 `.env` 的数据目录启动，
+额度接口应返回 `available:true`；审计守卫新增“源码不得写死 `CompiledSigningSecret`”。
+
+---
+
 ## 19. 数据迁移与覆盖升级实测（T-M4-03 / TC-MIG-01、TC-MIG-02、TC-MIG-03）
 
 > 入口：`python3 scripts/gates/check-migration.py --bin <网关二进制>`（Windows 无 `make` 时直接用这条命令；
@@ -3938,6 +3964,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.20 | 2026-12-15 | 三轮清理：§15 的 `TC-DIFF-06` 与 §12 的 `T-M4-05` 仍写“联调”，但 RTM 已按 run `49071100389` 关闭；两条状态改为 ✅ 并写明双平台一致 104 / 不一致 0、黑盒 64 项一致，本机只出“未对拍”分支 |
 | v2.21 | 2026-12-16 | 产品元数据 SSOT：`packaging/product.json` 生成 Go/前端/Inno/WiX/macOS 常量；Inno 安装器的产品名、二进制、安装目录与开始菜单不再手写 |
 | v2.22 | 2026-12-16 | 只允许回环监听：移除 `-print-firewall-command`、`platform/firewall.go`、启动横幅防火墙提示、`check-firewall.py` 与 macOS pf anchor；`Validate` 直接拒绝 `0.0.0.0`/`::`/空主机/局域网 IP/域名；TC-CFG-02、TC-SEC-04 改为拒绝语义；门禁 44 → 43 步；顺带修复 4 处 `$var` 紧跟中文的 bash 3.2 变量名解析错误 |
+| v2.23 | 2026-12-16 | 发布包内置全局签名密钥：新增 `upstream.CompiledSigningSecret` 与启动回退；CI 从 GitHub Secret 经 macOS/Windows/矩阵构建的 `-ldflags -X` 注入；非 PR 发布缺少 Secret 直接失败；源码、仓库和日志仍不含明文；审计守卫改为禁止源码硬编码、允许编译期注入 |
 
 ## 附录 B：术语表
 
