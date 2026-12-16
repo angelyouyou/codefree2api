@@ -137,8 +137,12 @@ if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
     throw "安装包不是有效的 PE 文件（缺 MZ 头）：$SetupPath"
 }
 $info = (Get-Item $SetupPath).VersionInfo
-if ($info.ProductName -ne $ProductMeta.display_name) {
-    throw "安装包版本信息里没有产品名（ProductName='$($info.ProductName)'）：$SetupPath"
+# Inno Setup 把 VersionInfo 字符串写入定长缓冲区并以空格补齐，FileVersionInfo 读出的
+# ProductName 尾部会带几十个空格；比较前两侧都必须 Trim，否则严格相等永远不成立。
+$actualProductName = "$($info.ProductName)".Trim()
+$expectedProductName = "$($ProductMeta.display_name)".Trim()
+if ($actualProductName -ne $expectedProductName) {
+    throw "安装包版本信息里的产品名与 product.json 不一致（期望 '$expectedProductName'，实际 '$actualProductName'）：$SetupPath"
 }
 $sha = (Get-FileHash -Path $SetupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $size = (Get-Item $SetupPath).Length
