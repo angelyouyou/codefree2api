@@ -613,3 +613,42 @@ func TestNopLoggerAndSetCredentialBranches(t *testing.T) {
 		t.Fatalf("写入凭据后状态不应为空或 missing，实际 %q", st)
 	}
 }
+
+// 标准刷新响应不带 cf 字段时，不能把原有的 cf 过期时间清成零值。
+// 零值表示"未知"，会让 cf 链从此不再自动续期（直到用户手工重登）。
+func TestAdoptRefreshCfFieldsKeepsExpiryWhenResponseOmitsCF(t *testing.T) {
+	now := time.Now()
+	cred := Credential{
+		CfToken:            "cf-old",
+		CfTokenExpiresAt:   now.Add(30 * time.Minute),
+		CfRefreshToken:     "cf-refresh-old",
+		CfRefreshExpiresAt: now.Add(7 * 24 * time.Hour),
+	}
+	ref := Credential{AccessToken: "new-access", AccessTokenExpiresAt: now.Add(24 * time.Hour)}
+
+	got := adoptRefreshCfFields(cred, cred, ref, false)
+	if got.CfToken != cred.CfToken || got.CfRefreshToken != cred.CfRefreshToken {
+		t.Fatalf("cf 令牌不应被清空: %+v", got)
+	}
+	if !got.CfTokenExpiresAt.Equal(cred.CfTokenExpiresAt) {
+		t.Fatalf("cf 过期时间被改写: want %s got %s", cred.CfTokenExpiresAt, got.CfTokenExpiresAt)
+	}
+	if !got.CfRefreshExpiresAt.Equal(cred.CfRefreshExpiresAt) {
+		t.Fatalf("cf 刷新过期时间被改写: want %s got %s", cred.CfRefreshExpiresAt, got.CfRefreshExpiresAt)
+	}
+}
+
+// 过期判断必须按墙钟走。macOS 睡眠期间单调时钟不前进，若用 time.Time.Before
+// 比较带单调时钟的过期时间，睡醒后会把早已过期的 30 分钟 cf 令牌当成仍然有效。
+func TestExpiresWithinUsesWallClock(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	if expiresWithin(now, now.Add(61*time.Second), time.Minute) {
+		t.Fatal("还有 61 秒才过期，不该提前刷新")
+	}
+	if !expiresWithin(now, now.Add(59*time.Second), time.Minute) {
+		t.Fatal("只剩 59 秒，应该刷新")
+	}
+	if expiresWithin(now, time.Time{}, time.Minute) {
+		t.Fatal("过期时间未知时不该主动刷新")
+	}
+}

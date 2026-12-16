@@ -418,7 +418,7 @@ func (m *Manager) renewAccessToken(ctx context.Context, plan refreshPlan, next C
 	if cred.RefreshToken == "" {
 		return next, fmt.Errorf("%w：没有刷新令牌", ErrRefreshFailed)
 	}
-	if !cred.RefreshTokenExpiresAt.IsZero() && !plan.now.Before(cred.RefreshTokenExpiresAt) {
+	if !cred.RefreshTokenExpiresAt.IsZero() && plan.now.Unix() >= cred.RefreshTokenExpiresAt.Unix() {
 		return next, fmt.Errorf("%w：刷新令牌已于 %s 过期", ErrRefreshTokenExpired,
 			cred.RefreshTokenExpiresAt.Format(time.RFC3339))
 	}
@@ -464,9 +464,15 @@ func adoptRefreshCfFields(next, cred, ref Credential, cfRenewed bool) Credential
 		return next
 	}
 	next.CfToken = firstNonEmpty(ref.CfToken, next.CfToken)
-	next.CfTokenExpiresAt = ref.CfTokenExpiresAt
+	// 标准刷新响应通常**不带** cf 字段。此时必须保留原来的 cf 过期时间，
+	// 否则会被写成零值（= 未知），cf 链从此不再自动续期，直到用户手工重登。
+	if !ref.CfTokenExpiresAt.IsZero() {
+		next.CfTokenExpiresAt = ref.CfTokenExpiresAt
+	}
 	next.CfRefreshToken = firstNonEmpty(ref.CfRefreshToken, next.CfRefreshToken)
-	next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
+	if !ref.CfRefreshExpiresAt.IsZero() {
+		next.CfRefreshExpiresAt = ref.CfRefreshExpiresAt
+	}
 	return next
 }
 
@@ -518,7 +524,7 @@ func (m *Manager) renewCfToken(ctx context.Context, cred Credential) (cfTokenSet
 		return cfTokenSet{}, fmt.Errorf("%w：本地没有 cf 刷新令牌", ErrCfTokenUnavailable)
 	}
 	now := m.opts.Now()
-	if !cred.CfRefreshExpiresAt.IsZero() && !now.Before(cred.CfRefreshExpiresAt) {
+	if !cred.CfRefreshExpiresAt.IsZero() && now.Unix() >= cred.CfRefreshExpiresAt.Unix() {
 		return cfTokenSet{}, fmt.Errorf("%w：cf 刷新令牌已于 %s 过期",
 			ErrCfTokenUnavailable, cred.CfRefreshExpiresAt.Format(time.RFC3339))
 	}
@@ -595,7 +601,7 @@ func (m *Manager) accessNeedsRefreshLocked(cred Credential, now time.Time) bool 
 	if cred.AccessTokenExpiresAt.IsZero() {
 		return false
 	}
-	return !now.Add(m.opts.RefreshMargin).Before(cred.AccessTokenExpiresAt)
+	return expiresWithin(now, cred.AccessTokenExpiresAt, m.opts.RefreshMargin)
 }
 
 // cfNeedsRefreshLocked 判断 CodeFree 会话链是否需要刷新。
@@ -612,7 +618,7 @@ func (m *Manager) cfNeedsRefreshLocked(cred Credential, now time.Time) bool {
 	if cred.CfTokenExpiresAt.IsZero() {
 		return false
 	}
-	return !now.Add(m.opts.RefreshMargin).Before(cred.CfTokenExpiresAt)
+	return expiresWithin(now, cred.CfTokenExpiresAt, m.opts.RefreshMargin)
 }
 
 // statusForLocked 依据凭据推导状态字。
@@ -626,10 +632,24 @@ func (m *Manager) statusForLocked(now time.Time) Status {
 	if m.cred.AccessTokenExpiresAt.IsZero() {
 		return StatusAuthorized
 	}
-	if now.Before(m.cred.AccessTokenExpiresAt) {
+	if now.Unix() < m.cred.AccessTokenExpiresAt.Unix() {
 		return StatusAuthorized
 	}
 	return StatusExpired
+}
+
+// expiresWithin 判断 at 是否已到或将在 margin 内到期。
+//
+// 为什么不直接用 time.Time.Before：凭据里的过期时间常常来自 time.Now().Add(...)，
+// 自带单调时钟；而 macOS 的单调时钟在系统睡眠期间**不前进**。睡一小时后醒来，
+// 30 分钟的 x_cf_token 在墙上时钟里早过期了，单调时钟却可能只走了几分钟，
+// 于是自动续期被跳过，下一个上游请求直接 401。
+// 统一按 Unix 墙钟比较，宁可早刷新一次，也不能拿着过期令牌去撞上游。
+func expiresWithin(now, at time.Time, margin time.Duration) bool {
+	if at.IsZero() {
+		return false
+	}
+	return now.Unix() >= at.Unix()-int64(margin/time.Second)
 }
 
 // snapshotLocked 组装快照（调用方持锁）。
