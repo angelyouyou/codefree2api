@@ -3,7 +3,11 @@
 // desktop_win_ffi_windows.go 集中声明 Windows 托盘所需的 Win32 DLL、过程句柄、常量与结构体。
 package desktopapp
 
-import "syscall"
+import (
+	"syscall"
+
+	"codefree2api/internal/product"
+)
 
 // Win32 消息、托盘、菜单与高 DPI / 暗色模式常量。
 const (
@@ -12,7 +16,7 @@ const (
 	wmCommand = 0x0111
 
 	// trayWindowClass 是托盘宿主窗口的窗口类名（自检与冒烟共用）。
-	trayWindowClass = "CodeFree2APITray"
+	trayWindowClass = product.ProductID + "Tray"
 	wmRButtonUp     = 0x0205
 	wmLButtonDbl    = 0x0203
 	wmApp           = 0x8000

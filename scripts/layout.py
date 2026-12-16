@@ -91,6 +91,44 @@ def product_meta():
         return json.load(f)
 
 
+def product_field(key):
+    """读取 product.json 的单个字段；缺字段直接报错，避免生成空文件名。"""
+    value = str(product_meta().get(key, "")).strip()
+    if not value:
+        raise ValueError(f"packaging/product.json 缺少字段：{key}")
+    return value
+
+
+def artifact_prefix():
+    """发布制品前缀：codefree2api。"""
+    return product_field("artifact_prefix")
+
+
+def desktop_zip_name(version, arch):
+    """Windows 桌面 zip 文件名。"""
+    return f"{artifact_prefix()}_{version}_windows_{arch}_desktop.zip"
+
+
+def desktop_setup_name(version, arch):
+    """Inno setup.exe 文件名。"""
+    return f"{artifact_prefix()}_{version}_windows_{arch}_desktop_setup.exe"
+
+
+def desktop_msi_name(version, arch):
+    """MSI 文件名。"""
+    return f"{artifact_prefix()}_{version}_windows_{arch}_desktop.msi"
+
+
+def macos_dmg_name(version, arch):
+    """macOS DMG 文件名。"""
+    return f"{artifact_prefix()}_{version}_macos_{arch}.dmg"
+
+
+def macos_app_name():
+    """macOS .app 目录名（带 .app 后缀）。"""
+    return product_field("display_name") + ".app"
+
+
 def default_version():
     """从仓库根目录 VERSION 文件读取默认版本号（SSOT）。"""
     with open(VERSION_FILE, encoding="utf-8") as f:

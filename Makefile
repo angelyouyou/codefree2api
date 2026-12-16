@@ -7,6 +7,9 @@ ARCH ?= amd64
 VERSION ?= $(shell tr -d ' \t\r\n' < VERSION)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 BIN_NAME := $(shell sed -n 's/.*"binary_name":[[:space:]]*"\([^"]*\)".*/\1/p' packaging/product.json)
+DISPLAY_NAME := $(shell sed -n 's/.*"display_name":[[:space:]]*"\([^"]*\)".*/\1/p' packaging/product.json)
+ARTIFACT_PREFIX := $(shell sed -n 's/.*"artifact_prefix":[[:space:]]*"\([^"]*\)".*/\1/p' packaging/product.json)
+APP_NAME := $(DISPLAY_NAME).app
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME)
 GOFLAGS := -trimpath
 
@@ -16,6 +19,7 @@ else
 	EXE :=
 endif
 
+STATICCHECK := $(shell command -v staticcheck 2>/dev/null || printf '%s/bin/staticcheck' "$$(go env GOPATH)")
 HOST_OS   := $(shell cd src && go env GOOS)
 HOST_ARCH := $(shell cd src && go env GOARCH)
 DIST      := dist
@@ -24,7 +28,7 @@ STAGE     := $(DIST)/staging
 REPORT    := $(DIST)/reports
 OUT       := $(DIST)/release
 
-.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons sync-version release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
+.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons sync-version sync-product release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
 
 all: build
 
@@ -72,7 +76,7 @@ app: src/web/console/dist/index.html
 ## 校验项见 scripts/gates/check-macos-bundle.py 表头（7 项断言 + 3 个负向对照）
 app-assemble:
 	bash packaging/macos/bundle.sh --version "$(VERSION)" --out "$(OUT)" --stage "$(STAGE)/macos" --no-sign
-	python3 scripts/gates/check-macos-bundle.py --app "$(STAGE)/macos/CodeFree 2API.app" --version "$(VERSION)"
+	python3 scripts/gates/check-macos-bundle.py --app "$(STAGE)/macos/$(APP_NAME)" --version "$(VERSION)"
 
 ## Windows zip（带托盘 + -H windowsgui，打包后回读校验 PE 子系统）
 win-package: src/web/console/dist/index.html
@@ -86,9 +90,9 @@ win-package-py: src/web/console/dist/index.html
 ## 桌面外壳编译检查（不需要 Windows 运行时；CI 用）
 desktop-check: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop $(GOFLAGS) \
-	  -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/codefree2api-desktop.exe ./cmd/server
+	  -ldflags "$(LDFLAGS)" -o ../$(BIN)/windows-amd64/$(ARTIFACT_PREFIX)-desktop.exe ./cmd/server
 	cd src && GOOS=darwin GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(BIN)/darwin-arm64/codefree2api-server ./cmd/server
+	  -o ../$(BIN)/darwin-arm64/$(BIN_NAME) ./cmd/server
 
 ## 四平台构建矩阵：构建 + 元数据/格式校验 + 本机冒烟 + 留证
 matrix:
@@ -102,7 +106,7 @@ release:
 ## 数据迁移与覆盖升级检查：搬目录 + 换二进制，扫绝对路径泄漏
 migrate-test: src/web/console/dist/index.html
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/gates/check-migration.py \
-	  --bin "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)"
+	  --bin "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/$(BIN_NAME)$(EXE)"
 
 ## 测试
 test: src/web/console/dist/index.html
@@ -111,18 +115,18 @@ test: src/web/console/dist/index.html
 ## 与原版逐字段对拍（需要原版可执行文件；REF 指向它）
 diff-test: src/web/console/dist/index.html
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/$(BIN_NAME)$(EXE) ./cmd/server
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py \
-	  --ref "$${REF:?用法：make diff-test REF=/路径/codefree2api-server.exe}" \
-	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
+	  --ref "$${REF:?用法：make diff-test REF=/路径/$(BIN_NAME).exe}" \
+	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/$(BIN_NAME)$(EXE)" --python "$$PYTHON"
 
 ## 同上，但保留临时目录与两边原始结果（排查差异时用）
 diff-test-keep:
 	cd src && CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" \
-	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE) ./cmd/server
+	  -o ../$(BIN)/$(HOST_OS)-$(HOST_ARCH)/$(BIN_NAME)$(EXE) ./cmd/server
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" tests/diff/run.py --keep \
-	  --ref "$${REF:?用法：make diff-test-keep REF=/路径/codefree2api-server.exe}" \
-	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/codefree2api-server$(EXE)" --python "$$PYTHON"
+	  --ref "$${REF:?用法：make diff-test-keep REF=/路径/$(BIN_NAME).exe}" \
+	  --ours "$(BIN)/$(HOST_OS)-$(HOST_ARCH)/$(BIN_NAME)$(EXE)" --python "$$PYTHON"
 
 ## 安装器功能测试（隔离 HOME + mock 网关；PYTHON 指向本机 python3）
 setup-test: src/web/console/dist/index.html
@@ -145,6 +149,12 @@ sync-version:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/sync-version.py
 	cd src && go run ./cmd/winres
 	@echo "提示：改了 VERSION 记得一起提交派生文件与 src/cmd/server/rsrc_windows_*.syso"
+
+## 产品元数据：把 packaging/product.json 播种到 Go/TS/Inno/WiX，并重建 .syso
+sync-product:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/sync-product.py
+	cd src && go run ./cmd/winres
+	@echo "提示：改了产品名/二进制名/安装目录记得一起提交派生文件与 src/cmd/server/rsrc_windows_*.syso"
 
 ## 图标：重画 .ico/.icns/预览图，并重新生成 Windows 资源段（.syso）
 icons:
@@ -176,13 +186,14 @@ lint:
 	@python3 scripts/gates/check-audit-regressions.py
 	@python3 scripts/gates/check-msi-pipeline.py
 	@python3 scripts/gates/check-version-ssot.py
+	@python3 scripts/build/sync-product.py --check
 	@python3 scripts/gates/check-winres.py --go go
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1
 	@python3 scripts/gates/check-complexity.py --top 10
 	@python3 scripts/gates/check-duplication.py
-	@if command -v staticcheck >/dev/null 2>&1; then \
-	  cd src && staticcheck ./...; \
+	@if [ -x "$(STATICCHECK)" ]; then \
+	  cd src && "$(STATICCHECK)" ./...; \
 	else \
 	  echo "staticcheck 未安装，跳过（go install honnef.co/go/tools/cmd/staticcheck@latest）"; \
 	fi

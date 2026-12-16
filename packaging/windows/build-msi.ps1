@@ -56,13 +56,15 @@ if (-not $SourceDir) {
 }
 $WxsPath = Join-Path $Root "packaging\windows\installer.wxs"
 $IconPath = Join-Path $Root "packaging\icons\app.ico"
-$MsiName = "codefree2api_${Version}_windows_${Arch}_desktop.msi"
+$ProductMeta = Get-Content (Join-Path $Root "packaging\product.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$BinaryName = "$($ProductMeta.binary_name).exe"
+$MsiName = "$($ProductMeta.artifact_prefix)_${Version}_windows_${Arch}_desktop.msi"
 $MsiPath = Join-Path $OutPath $MsiName
 
 if (-not (Test-Path $SourceDir)) {
     throw "源码目录不存在：$SourceDir（先运行 packaging/windows/package.ps1 -Version $Version -Arch $Arch）"
 }
-$required = @("codefree2api-server.exe", "快速开始.txt", "config.yaml.example", "VERSION.txt")
+$required = @($BinaryName, "快速开始.txt", "config.yaml.example", "VERSION.txt")
 $missing = @($required | Where-Object { -not (Test-Path (Join-Path $SourceDir $_)) })
 if ($missing.Count -gt 0) {
     throw "源码目录缺少：$($missing -join ', ')（$SourceDir）"

@@ -5,7 +5,7 @@
 面向"拿到一个压缩包，想把它跑起来并接到自己的 AI 客户端"的人。开发、构建、测试流程见
 [设计与实现文档](../design/design-and-implementation.md)，需求与验收状态见 [RTM](../requirements/rtm-ir-sr-ar.md)。
 
-- 适用版本：`<version>`（版本号 SSOT 是仓库根 `VERSION`；`make` 与打包脚本直接读 `VERSION`，修改后执行 `make sync-version` 播种派生文件并重建 `.syso`；以产物内 `VERSION.txt` 或 `-version` 输出为准）
+- 适用版本：`<version>`（版本号 SSOT 是仓库根 `VERSION`；`make` 与打包脚本直接读 `VERSION`，修改后执行 `make sync-version` 播种派生文件并重建 `.syso`；产品名/二进制名/安装目录/端口以 `packaging/product.json` 为准，修改后执行 `make sync-product`；以产物内 `VERSION.txt` 或 `-version` 输出为准）
 - 网关默认监听：`http://127.0.0.1:7864`（仅本机回环，不对外）
 - 控制台：`http://127.0.0.1:7864/console/`
 
@@ -92,7 +92,7 @@ Inno 安装包是 `codefree2api_<version>_windows_<arch>_desktop_setup.exe`，�
 | 你看到的 | 实际落到哪儿 | 卸载时 |
 | --- | --- | --- |
 | 安装目录 | `%LOCALAPPDATA%\Programs\codefree2api` | 整个目录删除 |
-| 开始菜单「CodeFree 2API 网关」 | `…\Start Menu\Programs\CodeFree 2API 网关.lnk` | 删除 |
+| 开始菜单「CodeFree 2API」 | `…\Start Menu\Programs\CodeFree 2API.lnk` | 删除 |
 | 「设置 → 应用」里的卸载项 | `HKCU\…\Uninstall\{4F0D7C9A-6B21-4A8E-9C33-5E1B7D2A8F64}_is1` | 删除 |
 | 可选「桌面快捷方式」/「开机自动启动」 | 前者建 `.lnk`；后者由 Inno 写注册表 Run 键，并调程序 `-apply-autostart`（同值，幂等） | 卸载时删 Run 值并关自启 |
 
@@ -125,7 +125,7 @@ msiexec /x codefree2api_<version>_windows_amd64_desktop.msi /qn /norestart
 MSI 同样**未签名**；Windows Installer 的 ProductVersion 只支持三段，`0.0.1.11` 这类版本在
 「设置 → 应用」里会显示为 `0.0.1`，但文件名和 `VERSION.txt` 仍是完整版本。
 
-自己编译安装包：装好 Inno Setup 7.1.x 与 WiX 6.0.x 后
+自己编译安装包：装好 Inno Setup 7.1.x 与 WiX 6.0.x 后，产品名、二进制名、安装目录与开始菜单来自 `packaging/product.json` 生成的 `product.iss` / `product.wxi`；改了元数据先执行 `make sync-product`。
 
 ```powershell
 ./packaging/windows/package.ps1 -Version <version> -Arch amd64 -OutDir dist/release
@@ -351,7 +351,7 @@ schtasks /Delete /TN codefree2api /F        # 取消
 `gateway.log` 里能看到「授权文件权限已收紧」。**但令牌本身不跨用户有效**：上游把刷新令牌
 与设备/会话绑定，换人使用仍应重新登录一次。
 
-**卸载**（用安装包装的）：设置 → 应用 → 已安装的应用 → 「CodeFree 2API 网关」→ 卸载。
+**卸载**（用安装包装的）：设置 → 应用 → 已安装的应用 → 「CodeFree 2API」→ 卸载。
 卸载器会先关自启、停进程，再删安装目录、开始菜单快捷方式与卸载项；**默认不删数据**
 （授权、留档、日志仍在 `%APPDATA%\codefree2api`），要连数据一起清就卸载后手动删它。
 
@@ -456,3 +456,4 @@ python3 scripts/ci.py --with-release          # 一条命令跑完全套并重�
 | 2026-12-15 | 把 TC 覆盖证据的日期从 2026-12-13 更新为最近一次 2026-12-15 报告（104 通过 / 0 失败 / 3 环境跳过），数字本身未变 |
 | 2026-12-15 | 修正版本来源：版本号 SSOT 是根 `VERSION`，`make` 优先 `git describe`、无 tag 回退 `VERSION`，打包脚本直接读 `VERSION`；删除“打包脚本缺省 `dev`”的过期说法 |
 | 2026-12-16 | `make` 改为直接读 `VERSION`；新增 `make sync-version` 播种 winres/manifest/Inno/前端并重建 `.syso`，本地与 CI 门禁同时校验派生文件 |
+| 2026-12-16 | 补充产品元数据 SSOT：`packaging/product.json` + `make sync-product` 驱动 Go/前端/Inno/WiX/macOS 名称与端口；安装包名字段来源与开始菜单名同步校准 |

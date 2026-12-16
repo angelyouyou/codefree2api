@@ -28,6 +28,7 @@ import (
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
 	"codefree2api/internal/platform"
+	"codefree2api/internal/product"
 	"codefree2api/internal/store"
 	"codefree2api/internal/upstream"
 )
@@ -58,7 +59,7 @@ const (
 	desktopAuthPollInterval = 5 * time.Second
 
 	// instanceLockName 是单实例锁的名字（按登录会话命名，见 newSingleton 的说明）。
-	instanceLockName = "codefree2api"
+	instanceLockName = product.ArtifactPrefix
 
 	// shutdownNotice 是收到退出信号后打印的收尾提示；"10s" 与 shutdownGrace 一致。
 	shutdownNotice = "正在关闭（等待在途请求，最多 10s）…"

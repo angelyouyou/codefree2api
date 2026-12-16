@@ -45,7 +45,7 @@ scripts/
 | `check-package-smoke.py` | 打包制品启动冒烟 |
 | `check-pe-imports.py` | Windows exe 只依赖系统 DLL |
 | `check-platform-parity.py` | Windows/macOS 两侧 TC 快照逐条对拍 |
-| `check-version-ssot.py` | `VERSION` 与 `packaging/product.json` 为版本/产品元数据唯一源，构建/打包/前端/winres 保持一致；提示用 `make sync-version` 修复 |
+| `check-version-ssot.py` | `VERSION` 与 `packaging/product.json` 为版本/产品元数据唯一源，构建/打包/前端/winres 保持一致；提示用 `make sync-version` / `make sync-product` 修复 |
 | `check-soak.py` | 长跑/泄漏探针 |
 | `check-winres.py` | `.syso` 版本资源与图标 |
 | `check-layout.py --self-test` | 负向对照：坏样本必须被报出来 |
@@ -58,6 +58,7 @@ scripts/
 |---|---|
 | `build-matrix.py` | 四平台交叉编译 + 元数据校验 + 本机冒烟 + `docs/reports/build-matrix.md` |
 | `sync-version.py` | 从根目录 `VERSION` 播种 `winres`、manifest、Inno 与前端版本文件 |
+| `sync-product.py` | 从 `packaging/product.json` 播种 Go 常量、前端常量、Inno/WiX 变量、macOS 产品名头与内嵌脚本默认端口 |
 | `hostbin.py` | 当前平台制品路径（供冒烟步骤定位） |
 | `gen-icons.py` | 从 SVG 生成 `.ico` / `.icns` / `.syso` 所需图标 |
 | `package-windows.py` | Windows 桌面 zip / 安装包（Inno Setup）打包，含 PE 与包内条目的硬校验 |

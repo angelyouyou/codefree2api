@@ -57,6 +57,7 @@ codefree2api/
 │   ├── cmd/openapi/                # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/             # 函数规模门禁（圈复杂度 / NBNC；见 code-quality.md）
 │   ├── internal/                   # 核心（平台无关）+ platform/（唯一平台差异层）
+│   │   ├── product/                # product.json 生成的产品常量（Go/前端/Inno/WiX 同源）
 │   │   ├── bootstrap/              # 启动装配、服务循环、生命周期（被 main 调用）
 │   │   ├── contract/               # 跨层持久化记录与端口 DTO（api/model/store 共享）
 │   │   ├── autostart/              # 两平台自启配置生成与 macOS 安装
@@ -76,6 +77,7 @@ codefree2api/
 │   ├── macos/                      # bundle.sh（.app 装配 + 签名 + DMG）、dmg-background.png
 │   ├── windows/                    # package.ps1（-tags desktop + -H windowsgui + zip 回读校验）
 │   │                               # installer.iss / build-installer.ps1（Inno Setup 7.1 安装包）
+│   │                               # product.iss / product.wxi（由 sync-product.py 生成，勿手改）
 │   └── quickstart/                 # 随包"快速开始"文本（cli-windows / cli-macos）
 │
 ├── deploy/                         # ── 目标机部署（在用户机器上执行）──────────
@@ -90,7 +92,7 @@ codefree2api/
 │   ├── layout.py                   # dist 分桶的唯一定义（被所有脚本 import）
 │   ├── README.md                   # 目录职责、脚本索引与新增脚本约定
 │   ├── gates/                      # 只读断言：check-*.{py,sh,ps1}（编码/追踪/布局/…）
-│   ├── build/                      # build-matrix.py  hostbin.py  gen-icons.py
+│   ├── build/                      # build-matrix.py  hostbin.py  gen-icons.py  sync-product.py
 │   ├── ci/                         # GitHub Actions 复用的组合步骤（guard / go-verify / 打包 / 发布）
 │   ├── release/                    # make-release.py  tamper-manifest.py
 │   ├── ops/                        # probe-platform.py  coverage.py
@@ -213,6 +215,7 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | `make win-package` | `dist/release/codefree2api_<ver>_windows_<arch>_desktop.zip` | Windows |
 | `make matrix` | `dist/reports/build-matrix.json` + `docs/reports/build-matrix.md` | 任意机 + Python 3 |
 | `make release` | `dist/release/` 四平台归档 + `checksums.txt` | 任意机 |
+| `make sync-product` | Go/TS/Inno/WiX 产品常量 + Windows 资源段 | 任意机 + Go/Python 3 |
 | `make test` | — | 任意机（`cd src && go test ./... -race`） |
 | `make lint` | — | 任意机（编码 / 追踪 / 布局 / vet / 注释 / gofmt / 函数规模） |
 | `make ci` | — | 任意机（Windows/macOS；Linux 直接拒绝，ADR-0005） |
@@ -287,3 +290,4 @@ ADR-0004 的前提（`tests/` 下有 Go module）在 `src/` 集中化之后就�
 | v1.3 | 2026-12-13 | 四桶正名 `staging`/`reports`/`release`；`build/` 改名 `packaging/`；守卫新增"脚本不得自拼 ROOT"（`scripts/layout.py` 是唯一来源）、旧字样补反斜杠写法 |
 | v1.4 | 2026-12-15 | `tests/console` 标记为已废弃（静态资产已移除，脚本不可运行）；测试表改用 `src/web/console-src` 的 Vitest 入口 |
 | v1.5 | 2026-12-15 | 目录树补齐 `scripts/ci`（GitHub Actions 组合步骤）与 `scripts/tools`（一次性诊断），避免脚本索引与真实目录不一致 |
+| v1.6 | 2026-12-16 | 补充 `packaging/product.json` 派生的 Go/前端/Inno/WiX 文件与 `make sync-product` 入口，目录树与构建表同步 |

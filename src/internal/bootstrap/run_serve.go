@@ -20,6 +20,7 @@ import (
 	"codefree2api/internal/desktopapp"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
+	"codefree2api/internal/product"
 	"codefree2api/internal/settings"
 	"codefree2api/internal/store"
 	"codefree2api/internal/upstream"
@@ -99,7 +100,7 @@ func listenForService(cfg *config.Config, lg *logging.Logger, stderr io.Writer, 
 				if pid, pidErr := listenerPID(cfg.ListenAddr); pidErr == nil {
 					msg += fmt.Sprintf("\n\n当前占用进程 PID：%d", pid)
 				}
-				desktopapp.ShowStartupError("CodeFree 2API 启动失败", msg)
+				desktopapp.ShowStartupError(product.DisplayName+" 启动失败", msg)
 			}
 		}
 		return nil, true, exitConfig

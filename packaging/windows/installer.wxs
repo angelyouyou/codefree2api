@@ -2,9 +2,10 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <?include product.wxi ?>
   <Package
-    Name="CodeFree 2API"
-    Manufacturer="CodeFree2API"
+    Name="$(var.ProductName)"
+    Manufacturer="$(var.ProductPublisher)"
     Version="$(var.MsiVersion)"
     UpgradeCode="7B3E2F41-9A1D-4C8B-8E55-2D4A6C9F10B3"
     Scope="perUser"
@@ -12,25 +13,25 @@
     Compressed="yes">
 
     <SummaryInformation
-      Description="CodeFree 2API Windows 桌面版安装程序"
-      Manufacturer="CodeFree2API" />
+      Description="$(var.ProductName) Windows 桌面版安装程序"
+      Manufacturer="$(var.ProductPublisher)" />
 
     <MajorUpgrade
       AllowSameVersionUpgrades="yes"
-      DowngradeErrorMessage="已安装更高版本的 CodeFree 2API。" />
+      DowngradeErrorMessage="已安装更高版本的 $(var.ProductName)。" />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/angelyouyou/codefree2api" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/angelyouyou/codefree2api/issues" />
+    <Property Id="ARPURLINFOABOUT" Value="$(var.ProductHomepage)" />
+    <Property Id="ARPHELPLINK" Value="$(var.ProductHomepage)/issues" />
     <Property Id="ARPNOREPAIR" Value="yes" />
 
     <!-- 完成页勾选：安装完成后立即启动程序 -->
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <Property Id="INSTALLDESKTOPSHORTCUT" Value="1" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="立即启动 CodeFree 2API（通知区域运行）" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="立即启动 $(var.ProductName)（通知区域运行）" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
 
     <CustomAction Id="LaunchApp" FileRef="CodeFree2ApiServerExe" ExeCommand="" Return="asyncNoWait" />
@@ -38,7 +39,7 @@
     <!-- 升级/卸载前温和关闭运行中的实例，避免文件被占用 -->
     <util:CloseApplication
       Id="CloseRunningServer"
-      Target="codefree2api-server.exe"
+      Target="$(var.BinaryName).exe"
       CloseMessage="yes"
       RebootPrompt="no"
       TerminateProcess="1"
@@ -51,7 +52,7 @@
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="选择安装位置" />
-        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="选择 CodeFree 2API 的安装目录与快捷方式选项。" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="选择 $(var.ProductName) 的安装目录与快捷方式选项。" />
 
         <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="290" Height="20" NoPrefix="yes" Text="安装目录：" />
         <Control Id="Folder" Type="PathEdit" X="20" Y="82" Width="245" Height="18" Property="WIXUI_INSTALLDIR" Indirect="yes" />
@@ -79,7 +80,7 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolder" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="codefree2api" />
+        <Directory Id="INSTALLFOLDER" Name="$(var.InstallDirName)" />
       </Directory>
     </StandardDirectory>
 
@@ -88,7 +89,7 @@
 
     <Feature
       Id="MainFeature"
-      Title="CodeFree 2API"
+      Title="$(var.ProductName)"
       Level="1">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="StartMenuShortcutComponent" />
@@ -99,7 +100,7 @@
   <Fragment>
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Component Id="ServerExe" Guid="91D7B2E4-4F10-4A3E-9C81-1F2E3D4C5B6A">
-        <File Id="CodeFree2ApiServerExe" Source="$(var.SourceDir)\codefree2api-server.exe" KeyPath="yes" />
+        <File Id="CodeFree2ApiServerExe" Source="$(var.SourceDir)\$(var.BinaryName).exe" KeyPath="yes" />
       </Component>
       <Component Id="QuickStartTxt" Guid="A2E8C3F5-5021-4B4F-8D92-2A3F4E5D6C7B">
         <File Id="QuickStartFile" Source="$(var.SourceDir)\快速开始.txt" KeyPath="yes" />
@@ -115,14 +116,14 @@
     <Component Id="StartMenuShortcutComponent" Directory="ProgramMenuFolder" Guid="D51BF628-8354-4E72-B0C5-5D6271809FAE">
       <Shortcut
         Id="StartMenuShortcut"
-        Name="CodeFree 2API"
+        Name="$(var.ProductName)"
         Description="本地 OpenAI 兼容网关（托盘运行）"
-        Target="[INSTALLFOLDER]codefree2api-server.exe"
+        Target="[INSTALLFOLDER]$(var.BinaryName).exe"
         WorkingDirectory="INSTALLFOLDER"
         Icon="AppIcon" />
       <RegistryValue
         Root="HKCU"
-        Key="Software\CodeFree2API\Install"
+        Key="$(var.WindowsInstallRegistryKey)"
         Name="installed"
         Type="integer"
         Value="1"
@@ -132,14 +133,14 @@
     <Component Id="DesktopShortcutComponent" Directory="DesktopFolder" Guid="E62C0739-9465-4F83-C1D6-6E7382910ABF" Condition="INSTALLDESKTOPSHORTCUT = 1">
       <Shortcut
         Id="DesktopShortcut"
-        Name="CodeFree 2API"
+        Name="$(var.ProductName)"
         Description="本地 OpenAI 兼容网关（托盘运行）"
-        Target="[INSTALLFOLDER]codefree2api-server.exe"
+        Target="[INSTALLFOLDER]$(var.BinaryName).exe"
         WorkingDirectory="INSTALLFOLDER"
         Icon="AppIcon" />
       <RegistryValue
         Root="HKCU"
-        Key="Software\CodeFree2API\Install"
+        Key="$(var.WindowsInstallRegistryKey)"
         Name="desktopShortcut"
         Type="integer"
         Value="1"

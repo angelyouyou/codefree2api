@@ -3,6 +3,8 @@
  * 避免业务代码中散落魔鬼数字与裸字符串。
  */
 
+export { DEFAULT_PORT, PRODUCT_DISPLAY_NAME } from './product';
+
 export const LANG_ZH_CN = 'zh-CN';
 export const LANG_EN_US = 'en-US';
 export const DEFAULT_LANG = LANG_ZH_CN;
@@ -11,7 +13,6 @@ export const HEADER_CONTENT_TYPE = 'Content-Type';
 export const CONTENT_TYPE_JSON = 'application/json';
 export const CONTENT_TYPE_SSE = 'text/event-stream';
 
-export const DEFAULT_PORT = 7864;
 export const MIN_PORT = 1024;
 export const MAX_PORT = 65535;
 export const PORT_PROBE_MAX_ATTEMPTS = 15;

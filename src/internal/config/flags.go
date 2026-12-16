@@ -13,6 +13,8 @@ import (
 	"io"
 	"strconv"
 	"time"
+
+	"codefree2api/internal/product"
 )
 
 // 命令行参数名常量。
@@ -70,7 +72,7 @@ func (f *flagValues) isSet(name string) bool { return f.set[name] }
 // 抽成独立函数是为了让 -h（WriteUsage）与真正解析共用同一份定义：
 // 手写帮助文本必然与参数漂移（本项目已发生过一次：帮助里漏了 -log-file/-api-key）。
 func newFlagSet(fv *flagValues, out io.Writer) *flag.FlagSet {
-	fs := flag.NewFlagSet("codefree2api", flag.ContinueOnError)
+	fs := flag.NewFlagSet(product.ArtifactPrefix, flag.ContinueOnError)
 	fs.SetOutput(out)
 	// Usage 置空：错误呈现由调用方决定，避免 flag 包在解析失败时混入一段风格不一致的说明。
 	fs.Usage = func() {}

@@ -55,12 +55,14 @@ for _stream in (sys.stdout, sys.stderr):
 # 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import layout
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
 
 ROOT = layout.ROOT
+PRODUCT = layout.product_meta()
+AGENT_ID = PRODUCT["macos_agent_id"]
+BUNDLE_ID = PRODUCT["macos_bundle_id"]
+AUTOSTART_VALUE = PRODUCT["windows_autostart_value"]
+TASK_NAME = PRODUCT["artifact_prefix"]
 BASH_CANDIDATES = [
     r"C:\Program Files\Git\bin\bash.exe",
     "/bin/bash",
@@ -101,7 +103,7 @@ class Report:
 
 
 def pick_zip():
-    pattern = os.path.join(layout.OUT, "*_windows_amd64_desktop.zip")
+    pattern = os.path.join(layout.OUT, "%s_*_windows_amd64_desktop.zip" % layout.artifact_prefix())
     found = sorted(glob.glob(pattern), key=os.path.getmtime, reverse=True)
     return found[0] if found else None
 
@@ -125,8 +127,9 @@ def section(text, title, stops):
 def find_pids(exe):
     """按可执行文件路径找进程：临时目录里的 exe 路径是唯一的，不会误杀别的实例。"""
     script = (
-        "Get-CimInstance Win32_Process -Filter \"Name='codefree2api-server.exe'\" | "
-        "Where-Object { $_.ExecutablePath -eq '%s' } | ForEach-Object { $_.ProcessId }" % exe
+        "Get-CimInstance Win32_Process -Filter \"Name='%s'\" | "
+        "Where-Object { $_.ExecutablePath -eq '%s' } | ForEach-Object { $_.ProcessId }"
+        % (layout.server_name("windows"), exe)
     )
     p = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -197,7 +200,8 @@ def stop_process(proc, port=None):
     return port is None or not port_in_use(port)
 
 
-EXE_NAME = "codefree2api-server.exe"
+EXE_NAME = layout.server_name("windows")
+DEFAULT_PORT = int(layout.product_meta()["default_port"])
 
 
 def list_smoke_instances():
@@ -293,7 +297,7 @@ def check_logon_script(rep, script_path, exe, data_dir):
     script_exe_exists = bool(script_exe) and os.path.exists(script_exe)
     rep.check("自启脚本里的 exe 真的存在（否则 start 会弹模态框卡死）", script_exe_exists, str(script_exe))
 
-    if not port_in_use(7864) and script_exe_exists:
+    if not port_in_use(DEFAULT_PORT) and script_exe_exists:
         # 进程用 Popen 起、**不等它退出**：`.cmd` 里是 `start "" exe -desktop`，托盘进程
         # 不退出；我们只关心"跑完脚本之后服务有没有起来"，所以既不能 capture_output
         # （管道被托盘进程继承，communicate() 会一直等到超时），也不该同步等 cmd 退出。
@@ -316,10 +320,10 @@ def check_logon_script(rep, script_path, exe, data_dir):
             if pid is None:
                 return
             for _ in range(80):
-                if port_in_use(7864):
+                if port_in_use(DEFAULT_PORT):
                     break
                 time.sleep(0.25)
-            rep.check("执行自启脚本后默认端口 7864 可连（服务在跑）", port_in_use(7864), "")
+            rep.check("执行自启脚本后默认端口 7864 可连（服务在跑）", port_in_use(DEFAULT_PORT), "")
         finally:
             if pid is not None:
                 kill_pid(pid)
@@ -330,7 +334,7 @@ def check_logon_script(rep, script_path, exe, data_dir):
                 except OSError:
                     pass
         return
-    if not script_exe_exists and not port_in_use(7864):
+    if not script_exe_exists and not port_in_use(DEFAULT_PORT):
         print("  --   自启脚本里的 exe 不存在（多半是上一个冒烟目录留下的旧脚本），跳过\"原样执行\"这一项")
         return
 
@@ -535,7 +539,7 @@ def scheduled_task_exists():
     """
     try:
         proc = subprocess.run(
-            ["schtasks", "/Query", "/TN", "codefree2api"],
+            ["schtasks", "/Query", "/TN", TASK_NAME],
             capture_output=True,
             timeout=60,
         )
@@ -557,7 +561,7 @@ def registry_run_value():
     key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_QUERY_VALUE) as key:
-            value, _ = winreg.QueryValueEx(key, "CodeFree2API")
+            value, _ = winreg.QueryValueEx(key, AUTOSTART_VALUE)
     except OSError:
         return None
     return value or None
@@ -615,7 +619,7 @@ def main():
         exe = None
         for dirpath, _, files in os.walk(tmp):
             for f in files:
-                if f.lower() == "codefree2api-server.exe":
+                if f.lower() == EXE_NAME.lower():
                     exe = os.path.join(dirpath, f)
         if not rep.check("解压后找到 exe", exe is not None, exe or ""):
             return rep.finish()
@@ -663,7 +667,7 @@ def main():
             rep.check("plist 可被 plistlib 解析", False, repr(exc))
         else:
             rep.check("plist 可被 plistlib 解析", True)
-            rep.check("Label = com.codefree2api.agent", node.get("Label") == "com.codefree2api.agent", str(node.get("Label")))
+            rep.check("Label = %s" % AGENT_ID, node.get("Label") == AGENT_ID, str(node.get("Label")))
             argv = node.get("ProgramArguments") or []
             rep.check("ProgramArguments[0] 是 exe 路径", bool(argv) and argv[0] == exe, str(argv[:2]))
             rep.check("RunAtLoad = true", node.get("RunAtLoad") is True)
@@ -678,7 +682,7 @@ def main():
         # 2b) run：Windows 自启的首选落地方式（HKCU Run 值），安装器与排障同源
         code, out, err = run("-print-autostart", "run", "-data-dir", data_dir, "-exe", exe)
         rep.check("run 格式退出码 0", code == 0, err.strip()[:120])
-        rep.check("run 输出含 reg add 与值名", "reg add" in out and "/v CodeFree2API" in out,
+        rep.check("run 输出含 reg add 与值名", "reg add" in out and ("/v " + AUTOSTART_VALUE) in out,
                   (out.splitlines() or [""])[0][:120])
         rep.check("run 输出含 -desktop（自启即托盘形态）", "-desktop" in out)
         rep.check("run 输出含 reg delete", "reg delete" in out)
@@ -690,7 +694,7 @@ def main():
             startup = os.path.join(
                 os.environ.get("APPDATA", ""),
                 r"Microsoft\Windows\Start Menu\Programs\Startup",
-                "codefree2api.cmd",
+                TASK_NAME + ".cmd",
             )
             existed = os.path.exists(startup)
             code, out, err = run("-apply-autostart", "on", "-data-dir", data_dir)
@@ -723,7 +727,7 @@ def main():
                 # 计划任务形状是 `schtasks /Create … /SC ONLOGON`，上面已按参数逐项断言；
                 # 这里不真的 /Run 它（那会以当前用户身份起一个常驻实例，可能与冒烟自己抢端口）。
                 print("  --   本轮自启落在计划任务上，未原样执行登录脚本（参数形状已在上面校验）")
-                rep.check("自启落在计划任务上且任务存在（替代原样执行）", task_ok, "TN=codefree2api")
+                rep.check("自启落在计划任务上且任务存在（替代原样执行）", task_ok, "TN=" + TASK_NAME)
             code, out, err = run("-print-autostart", "status", "-data-dir", data_dir)
             rep.check("status 报「已开启」", "已开启" in out, out.strip())
             code, out, err = run("-apply-autostart", "off", "-data-dir", data_dir)
@@ -829,7 +833,7 @@ def main():
                     rep.check("Info.plist 可被 plistlib 解析", False, repr(exc))
                 else:
                     rep.check("Info.plist 可被 plistlib 解析", True)
-                    rep.check("CFBundleIdentifier = com.codefree2api.app", info.get("CFBundleIdentifier") == "com.codefree2api.app")
+                    rep.check("CFBundleIdentifier = %s" % BUNDLE_ID, info.get("CFBundleIdentifier") == BUNDLE_ID)
                     rep.check("LSUIElement = true（无 Dock 图标）", info.get("LSUIElement") is True)
                     rep.check(
                         "CFBundleExecutable 指向 launcher.sh",
@@ -844,7 +848,7 @@ def main():
                 # 端口可配之后，launcher 不能再写死 7864，也不能只看 /healthz（它不知道真实端口）：
                 # 服务启动后会打印 console_url=…，launcher 解析这一行拿地址，解析不到才退回默认端口。
                 rep.check("launcher.sh 从 console_url 行取真实端口", "console_url=" in launcher)
-                rep.check("launcher.sh 有用默认端口兜底", "127.0.0.1:7864" in launcher)
+                rep.check("launcher.sh 有用默认端口兜底", f"127.0.0.1:{DEFAULT_PORT}" in launcher)
                 rep.check("launcher.sh 带控制台路径", "/console/" in launcher)
         return rep.finish()
     finally:

@@ -5,14 +5,16 @@
 set -euo pipefail
 
 ver="$(bash scripts/ci/release-version.sh)"
-mkdir -p dist/release
+stage="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import layout; print(layout.STAGE)')"
+release="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import layout; print(layout.OUT)')"
+mkdir -p "$release"
 
 # GitHub artifact 解包后保留上传时的相对路径，桌面制品位于 .../release/ 下。
 shopt -s nullglob
-desktop_win_zip=(dist/staging/desktop-win/release/*_desktop.zip)
-desktop_win_setup=(dist/staging/desktop-win/release/*_desktop_setup.exe)
-desktop_win_msi=(dist/staging/desktop-win/release/*_desktop.msi)
-desktop_mac_dmg=(dist/staging/desktop-mac/release/*.dmg)
+desktop_win_zip=("$stage"/desktop-win/release/*_desktop.zip)
+desktop_win_setup=("$stage"/desktop-win/release/*_desktop_setup.exe)
+desktop_win_msi=("$stage"/desktop-win/release/*_desktop.msi)
+desktop_mac_dmg=("$stage"/desktop-mac/release/*.dmg)
 
 if (( ${#desktop_win_zip[@]} < 2 || ${#desktop_win_setup[@]} < 2 || ${#desktop_win_msi[@]} < 2 || ${#desktop_mac_dmg[@]} == 0 )); then
     echo "错误：发布缺少桌面制品（需要 amd64/arm64 两套 zip、setup.exe、MSI 和 macOS DMG）" >&2
@@ -29,8 +31,9 @@ for src in "${desktop_win_zip[@]}" "${desktop_win_setup[@]}" "${desktop_win_msi[
             exit 1
             ;;
     esac
-    cp "$src" dist/release/
+    cp "$src" "$release"/
 done
 
 python scripts/release/make-release.py --version "$ver"
-ls -lh dist/release/codefree2api_*
+prefix="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import layout; print(layout.artifact_prefix())')"
+ls -lh "$release"/"${prefix}"_*

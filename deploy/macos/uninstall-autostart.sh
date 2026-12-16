@@ -10,19 +10,27 @@
 #   bash uninstall-autostart.sh /Applications/CodeFree\ 2API.app
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PRODUCT_JSON="$ROOT/packaging/product.json"
+product_field() {
+    sed -n "s/.*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$PRODUCT_JSON"
+}
+BINARY_NAME="$(product_field binary_name)"
+DISPLAY_NAME="$(product_field display_name)"
+
 resolve_exe() {
     local arg="${1:-}"
     if [ -z "$arg" ]; then
         local here
         here="$(cd "$(dirname "$0")" && pwd)"
-        if [ -x "$here/codefree2api-server" ]; then
-            printf '%s\n' "$here/codefree2api-server"
+        if [ -x "$here/$BINARY_NAME" ]; then
+            printf '%s\n' "$here/$BINARY_NAME"
             return 0
         fi
-        arg="/Applications/CodeFree 2API.app"
+        arg="/Applications/$DISPLAY_NAME.app"
     fi
     case "$arg" in
-        *.app) printf '%s\n' "$arg/Contents/MacOS/codefree2api-server" ;;
+        *.app) printf '%s\n' "$arg/Contents/MacOS/$BINARY_NAME" ;;
         *) printf '%s\n' "$arg" ;;
     esac
 }

@@ -32,6 +32,7 @@ import (
 
 	"codefree2api/internal/autostart"
 	"codefree2api/internal/desktop"
+	"codefree2api/internal/product"
 )
 
 // desktopShellBuilt 表示这个二进制是否真的带 GUI 外壳（菜单栏/托盘）。
@@ -302,7 +303,7 @@ func (t *windowsTray) tipText() string {
 	t.mu.Lock()
 	auth := t.auth
 	t.mu.Unlock()
-	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", t.cfg.Version, desktop.FormatAuthStatus(auth))
+	return fmt.Sprintf("%s %s（授权：%s）", product.DisplayName, t.cfg.Version, desktop.FormatAuthStatus(auth))
 }
 
 // utf16Units 把提示文字转成带终止 NUL 的 UTF-16 序列。
@@ -483,13 +484,13 @@ func startupScriptPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "codefree2api.cmd"), nil
+	return filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", product.ArtifactPrefix+".cmd"), nil
 }
 
 // startupScriptContent 生成 .cmd 内容：用 start 拉起 GUI 程序，避免留下控制台窗口。
 func startupScriptContent(exe string) string {
 	return "@echo off" + "\r\n" +
-		"rem 由 CodeFree 2API 的托盘菜单生成；删除本文件即可关闭开机自启。" + "\r\n" +
+		"rem 由 " + product.DisplayName + " 的托盘菜单生成；删除本文件即可关闭开机自启。" + "\r\n" +
 		`start "" "` + exe + `" -desktop` + "\r\n"
 }
 

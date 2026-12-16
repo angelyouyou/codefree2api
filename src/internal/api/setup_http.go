@@ -8,8 +8,10 @@ package api
 import (
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"codefree2api/internal/product"
 	"codefree2api/internal/setup"
 )
 
@@ -107,10 +109,10 @@ func requestHostOnly(raw string) string {
 // portHint 返回当前监听端口，用于错误文案里的可操作指引。
 func (s *Server) portHint() string {
 	if s.opts.Config == nil || s.opts.Config.ListenAddr == "" {
-		return "7864"
+		return strconv.Itoa(product.DefaultPort)
 	}
 	if _, port, err := net.SplitHostPort(s.opts.Config.ListenAddr); err == nil && port != "" {
 		return port
 	}
-	return "7864"
+	return strconv.Itoa(product.DefaultPort)
 }

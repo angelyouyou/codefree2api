@@ -74,7 +74,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [ -z "$VERSION" ]; then
     VERSION="$(tr -d ' \t\r\n' < "$ROOT/VERSION")"
 fi
-DISPLAY_NAME="$(sed -n 's/.*"display_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/packaging/product.json")"
+PRODUCT_JSON="$ROOT/packaging/product.json"
+product_field() {
+    sed -n "s/.*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$PRODUCT_JSON"
+}
+DISPLAY_NAME="$(product_field display_name)"
+BINARY_NAME="$(product_field binary_name)"
+DATA_DIR_NAME="$(product_field data_dir_name)"
+BUNDLE_ID="$(product_field macos_bundle_id)"
+AGENT_ID="$(product_field macos_agent_id)"
+ARTIFACT_PREFIX="$(product_field artifact_prefix)"
+DEFAULT_PORT="$(sed -n 's/.*"default_port":[[:space:]]*\([0-9]*\).*/\1/p' "$PRODUCT_JSON")"
 APP_NAME="${DISPLAY_NAME}.app"
 
 # 目录参数归一化为「相对 ROOT 的前缀」：本脚本内部一律用 "$ROOT/$VAR/..." 拼路径。
@@ -134,9 +144,8 @@ if [ -z "$ARCH" ]; then
 fi
 
 APP_DIR="$ROOT/$STAGE/$APP_NAME"
-EXE_NAME="codefree2api-server"
-BUNDLE_ID="com.codefree2api.app"
-DMG_PATH="$ROOT/$OUT/codefree2api_${VERSION}_macos_${ARCH}.dmg"
+EXE_NAME="$BINARY_NAME"
+DMG_PATH="$ROOT/$OUT/${ARTIFACT_PREFIX}_${VERSION}_macos_${ARCH}.dmg"
 
 # 应用图标：真源是 `scripts/build/gen-icons.py` 的产物 packaging/icons/Icon.icns（与 .ico、模板图同
 # 一张源图）。这里保留 packaging/macos/AppIcon.icns 作为兼容路径，但**不再静默跳过**——
@@ -159,8 +168,8 @@ info_plist() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>CodeFree 2API</string>
-  <key>CFBundleDisplayName</key><string>CodeFree 2API</string>
+  <key>CFBundleName</key><string>$DISPLAY_NAME</string>
+  <key>CFBundleDisplayName</key><string>$DISPLAY_NAME</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleExecutable</key><string>launcher.sh</string>
   <key>CFBundleIconFile</key><string>$ICON_NAME</string>
@@ -185,7 +194,7 @@ set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # -desktop 显式声明桌面形态：自启项、安装器快捷方式与这里保持同一个约定。
 LOG="${TMPDIR:-/tmp}/codefree2api-launcher.log"
-"$DIR/codefree2api-server" -desktop "$@" >"$LOG" 2>&1 &
+"$DIR/__BINARY_NAME__" -desktop "$@" >"$LOG" 2>&1 &
 pid=$!
 trap 'kill -TERM "$pid" 2>/dev/null || true' INT TERM
 # 最多等 10s（50 × 0.2s）：服务启动后会打印一行 console_url=…，用它拿真实端口——
@@ -200,7 +209,7 @@ while [ "$i" -lt 50 ]; do
     sleep 0.2
     i=$((i + 1))
 done
-[ -n "$URL" ] || URL="http://127.0.0.1:7864/console/"
+[ -n "$URL" ] || URL="http://127.0.0.1:__DEFAULT_PORT__/console/"
 open "$URL" >/dev/null 2>&1 || true
 wait "$pid"
 LAUNCHER
@@ -212,17 +221,17 @@ stop_script() {
 #!/bin/sh
 # 停止由 .app 启动的服务（也会顺带卸掉 LaunchAgent，若已安装）。
 set -eu
-launchctl remove com.codefree2api.agent >/dev/null 2>&1 || true
-pkill -TERM -f 'CodeFree 2API.app/Contents/MacOS/codefree2api-server' >/dev/null 2>&1 || true
+launchctl remove __AGENT_ID__ >/dev/null 2>&1 || true
+pkill -TERM -f '__APP_NAME__/Contents/MacOS/__BINARY_NAME__' >/dev/null 2>&1 || true
 echo "已发送停止信号。"
 STOP
 }
 
 quickstart_text() {
     cat <<TXT
-CodeFree 2API（macOS，版本 ${VERSION}）
+${DISPLAY_NAME}（macOS，版本 ${VERSION}）
 
-1. 双击 CodeFree 2API.app：会启动服务，并在浏览器打开控制台。
+1. 双击 $APP_NAME：会启动服务，并在浏览器打开控制台。
 2. 退出：在应用包内运行 Contents/MacOS/stop（或在终端 kill 对应进程）。
 3. 开机自启：运行 deploy/macos/install-autostart.sh（写入 ~/Library/LaunchAgents）。
 
@@ -230,7 +239,7 @@ CodeFree 2API（macOS，版本 ${VERSION}）
       授权状态 / 开机自动启动 / 退出」，平时不需要看这个文件。
       若你手上的是**离线组装的结构样本**（非 macOS 上 --no-sign 的产物，包内二进制
       CGO_ENABLED=0，不含 AppKit），则没有菜单栏，请按上面 1/2 的方式启动与退出。
-数据与日志：~/Library/Application Support/codefree2api
+数据与日志：~/Library/Application Support/$DATA_DIR_NAME
 TXT
 }
 
@@ -251,7 +260,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  $APP_NAME/Contents/MacOS/$EXE_NAME"
     echo "  $APP_NAME/Contents/MacOS/stop"
     echo "  $APP_NAME/Contents/Resources/$ICON_NAME.icns"
-    echo "  $APP_NAME/Contents/Resources/com.codefree2api.agent.plist"
+    echo "  $APP_NAME/Contents/Resources/$AGENT_ID.plist"
     echo "  $APP_NAME/Contents/Resources/快速开始.txt"
     if [ -n "$ICON_SRC" ]; then
         echo "[dry-run] 图标来源：${ICON_SRC}（$(wc -c < "$ICON_SRC" | tr -d ' ') 字节）"
@@ -261,9 +270,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "[dry-run] Info.plist 内容："
     info_plist | sed 's/^/    /'
     echo "[dry-run] launcher.sh 内容："
-    launcher_script | sed 's/^/    /'
+    launcher_script | sed -e "s|__BINARY_NAME__|$BINARY_NAME|g" -e "s|__DEFAULT_PORT__|$DEFAULT_PORT|g" | sed 's/^/    /'
     if [ "$MAKE_DMG" -eq 1 ]; then
-        echo "[dry-run] DMG：diskutil image create from $APP_DIR $DMG_PATH --format UDZO --volumeName 'CodeFree 2API'"
+        echo "[dry-run] DMG：diskutil image create from $APP_DIR $DMG_PATH --format UDZO --volumeName '$DISPLAY_NAME'"
     else
         echo "[dry-run] 交付目录：$ROOT/${OUT}（本次只装配，不产 DMG）"
     fi
@@ -322,8 +331,8 @@ echo "==> 组装应用包 $APP_NAME"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 chmod +x "$APP_DIR/Contents/MacOS/$EXE_NAME"
 info_plist > "$APP_DIR/Contents/Info.plist"
-launcher_script > "$APP_DIR/Contents/MacOS/launcher.sh"
-stop_script > "$APP_DIR/Contents/MacOS/stop"
+launcher_script | sed -e "s|__BINARY_NAME__|$BINARY_NAME|g" -e "s|__DEFAULT_PORT__|$DEFAULT_PORT|g" > "$APP_DIR/Contents/MacOS/launcher.sh"
+stop_script | sed -e "s|__AGENT_ID__|$AGENT_ID|g" -e "s|__APP_NAME__|$APP_NAME|g" -e "s|__BINARY_NAME__|$BINARY_NAME|g" > "$APP_DIR/Contents/MacOS/stop"
 quickstart_text > "$APP_DIR/Contents/Resources/快速开始.txt"
 chmod +x "$APP_DIR/Contents/MacOS/launcher.sh" "$APP_DIR/Contents/MacOS/stop"
 
@@ -349,14 +358,14 @@ fi
 PLIST_TMP="$(mktemp "${TMPDIR:-/tmp}/cf2api-agent.XXXXXX")"
 "$PLIST_BIN" -print-autostart plist \
     -exe "$APP_DIR/Contents/MacOS/$EXE_NAME" \
-    -data-dir "$HOME/Library/Application Support/codefree2api" \
+    -data-dir "$HOME/Library/Application Support/$DATA_DIR_NAME" \
     > "$PLIST_TMP"
 if [ ! -s "$PLIST_TMP" ]; then
     echo "错误：-print-autostart 未产出 LaunchAgent 模板（临时文件为空）。" >&2
     rm -f "$PLIST_TMP"
     exit 1
 fi
-cp "$PLIST_TMP" "$APP_DIR/Contents/Resources/com.codefree2api.agent.plist"
+cp "$PLIST_TMP" "$APP_DIR/Contents/Resources/$AGENT_ID.plist"
 rm -f "$PLIST_TMP"
 [ "$(uname -s)" = "Darwin" ] || rm -rf "$PLIST_HELPER_DIR"
 
@@ -395,15 +404,15 @@ if [ "$MAKE_DMG" -eq 1 ]; then
     fi
     DMG_RW="${DMG_STAGE}.rw.dmg"
     if have_diskutil_image; then
-        diskutil image create from "$DMG_STAGE" "$DMG_RW" --format UDRW --volumeName "CodeFree 2API" >/dev/null 2>&1
+        diskutil image create from "$DMG_STAGE" "$DMG_RW" --format UDRW --volumeName "$DISPLAY_NAME" >/dev/null 2>&1
     else
-        hdiutil create -volname "CodeFree 2API" -srcfolder "$DMG_STAGE" -fs HFS+ -ov -format UDRW "$DMG_RW" >/dev/null
+        hdiutil create -volname "$DISPLAY_NAME" -srcfolder "$DMG_STAGE" -fs HFS+ -ov -format UDRW "$DMG_RW" >/dev/null
     fi
     # 建盘前先卸掉同名残留卷。Finder 的 `disk "<卷名>"` 是全局名字匹配：本机若已有同名卷，
     # 新盘会挂成 "CodeFree 2API 1"，AppleScript 把布局写进旧卷，新 DMG 悄悄退回默认视图
     # （无背景、图标堆在左上角）。2026-12-13 的交付物就是这样坏的，而 osascript 与脚本都
     # 返回 0，所以这里既清残留，也在下面改成"布局没落盘就失败"。
-    stale_vols="$(mount | sed -n 's|.* on \(/Volumes/CodeFree 2API[^)]*\) (.*|\1|p')"
+    stale_vols="$(mount | sed -n "s|.* on \(/Volumes/${DISPLAY_NAME}[^)]*\) (.*|\\1|p")"
     if [ -n "$stale_vols" ]; then
         while IFS= read -r stale; do
             [ -n "$stale" ] || continue
@@ -413,7 +422,7 @@ if [ "$MAKE_DMG" -eq 1 ]; then
 $stale_vols
 EOF
     fi
-    if mount | grep -q ' on /Volumes/CodeFree 2API'; then
+    if mount | grep -q " on /Volumes/$DISPLAY_NAME"; then
         echo "错误：同名卷无法卸载，无法保证 DMG 布局写到正确卷上" >&2
         rm -rf "$DMG_STAGE"
         rm -f "$DMG_RW" "$DMG_PATH"
@@ -431,8 +440,8 @@ EOF
     fi
     # 卷名从实际挂载点取，不写死：写死时挂成 "... 1" 也会把布局写到别的卷。
     VOLNAME="$(basename "$MNT")"
-    if [ "$VOLNAME" != "CodeFree 2API" ]; then
-        echo "错误：卷名不是 CodeFree 2API（实际 ${VOLNAME}），布局脚本会写错目标" >&2
+    if [ "$VOLNAME" != "$DISPLAY_NAME" ]; then
+        echo "错误：卷名不是 $DISPLAY_NAME（实际 ${VOLNAME}），布局脚本会写错目标" >&2
         hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
         rm -rf "$DMG_STAGE"
         rm -f "$DMG_RW" "$DMG_PATH"
@@ -476,7 +485,7 @@ on run argv
             -- 窗口内容 600x400pt（背景图 1200x800px/144DPI 正好铺满）；app {150,200} 与
             -- Applications {450,200} 关于窗口中点 x=300 左右对称、y=200 垂直居中。
             -- 背景图里的箭头横跨 x≈212→412，正好落在两图标之间的空档、指向右侧 Applications。
-            set position of item "CodeFree 2API.app" of container window to {150, 200}
+            set position of item "__APP_NAME__" of container window to {150, 200}
             set position of item "Applications" of container window to {450, 200}
             update without registering applications
             delay 2
@@ -487,6 +496,8 @@ on run argv
     end tell
 end run
 APPLESCRIPT
+    sed "s|__APP_NAME__|$APP_NAME|g" "$LAYOUT_SCRIPT" > "$LAYOUT_SCRIPT.rendered"
+    mv "$LAYOUT_SCRIPT.rendered" "$LAYOUT_SCRIPT"
     if ! osascript "$LAYOUT_SCRIPT" "$VOLNAME" >>"$LAYOUT_LOG" 2>&1; then
         echo "警告：Finder 布局脚本首次执行失败，稍后重试一次（详见下方日志）" >&2
     fi

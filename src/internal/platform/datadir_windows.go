@@ -9,9 +9,11 @@ package platform
 import (
 	"os"
 	"path/filepath"
+
+	"codefree2api/internal/product"
 )
 
-const appDirName = "codefree2api"
+const appDirName = product.DataDirName
 
 // platformSupported 表示本平台在交付范围内（Windows 是）。
 func platformSupported() bool { return true }

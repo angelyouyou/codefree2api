@@ -47,6 +47,8 @@ import time
 import layout
 
 ROOT = layout.ROOT
+POSIX_OUT = os.path.relpath(layout.OUT, ROOT).replace(os.sep, "/")
+POSIX_STAGE = os.path.relpath(layout.STAGE, ROOT).replace(os.sep, "/")
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 
@@ -524,7 +526,7 @@ def build_steps(args, go, bash, py):
                 "--version",
                 args.version,
                 "--exe",
-                os.path.join(layout.OUT, f"codefree2api_{args.version}_windows_amd64_desktop_setup.exe"),
+                os.path.join(layout.OUT, layout.desktop_setup_name(args.version, "amd64")),
             ],
             platforms="win",
             note="需要上一步先产出 setup.exe；没有则退出码 3 记跳过",
@@ -546,9 +548,9 @@ def build_steps(args, go, bash, py):
                 "--version",
                 args.version,
                 "--out",
-                "dist/release",
+                POSIX_OUT,
                 "--stage",
-                "dist/staging/macos",
+                POSIX_STAGE + "/macos",
                 "--no-sign",
             ],
             note="需要 bash + go（交叉编译 darwin 二进制；跳过 codesign/DMG）",
@@ -562,7 +564,7 @@ def build_steps(args, go, bash, py):
                 py,
                 "scripts/gates/check-macos-bundle.py",
                 "--app",
-                os.path.join(layout.STAGE, "macos", "CodeFree 2API.app"),
+                os.path.join(layout.STAGE, "macos", layout.macos_app_name()),
                 "--version",
                 args.version,
                 "--go",

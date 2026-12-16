@@ -28,6 +28,7 @@ import (
 	"unsafe"
 
 	"codefree2api/internal/desktop"
+	"codefree2api/internal/product"
 )
 
 // 自检用的固定输入与读回参数。
@@ -35,7 +36,7 @@ const (
 	// selfTestDataDirDarwin 用 /tmp：自检只建菜单模型，不读写用户数据目录。
 	selfTestDataDirDarwin = "/tmp"
 	// selfTestTip 是状态栏项的悬停提示（自检时也要真的设上去）。
-	selfTestTip = "CodeFree 2API selftest"
+	selfTestTip = product.DisplayName + " selftest"
 	// selfTestFallbackGlyph 是状态栏项创建失败时的兜底字符，与正式启动时一致。
 	selfTestFallbackGlyph = "⌁"
 	// macProbeBufferSize 是状态栏诊断文字的缓冲区大小。

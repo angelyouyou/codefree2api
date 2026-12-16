@@ -3,8 +3,8 @@
 > **体系定位**：L1 需求层 · 下位 [设计文档](../design/design-and-implementation.md)（§15 TC 定义）· 证据 [生成报告](../reports/) · 读者：评审、开发 · 索引：[docs/README.md](../README.md)
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
-> 文档版本：**v1.52**（2026-12-15）
-> 逐轮变更记录（v1.0 → v1.52）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
+> 文档版本：**v1.53**（2026-12-16）
+> 逐轮变更记录（v1.0 → v1.53）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
 > 用途：开发落地时的需求-实现-测试-任务四向追踪，防止功能遗漏与实现偏差。
 
 ---
@@ -368,6 +368,8 @@
 
 倒序追加：最新在上。每条记录当时做了什么、证据在哪、以及**诚实边界**（哪些没验）。
 文档结构层面的版本（v2.x）记在《设计文档》附录 A。
+
+- **v1.53：产品元数据收敛到 `packaging/product.json`（2026-12-16）**：此前产品名、二进制名、安装目录、数据目录、端口、bundle id、自启名、防火墙锚点等散落在 Go、Python、Makefile、macOS/Windows 安装器中，改一处必漏几处。本轮把 `packaging/product.json` 扩成产品元数据 SSOT，并新增 `scripts/build/sync-product.py` 生成 `src/internal/product/product.go`、前端 `constants/product.ts`、Inno `product.iss`、WiX `product.wxi`、macOS `product_name.h`，同步内嵌 `setup.sh` / `setup.ps1` 默认端口；`--check` 接入 `make lint` 与 `guard.sh`，生成 Go 文件经 `gofmt`。Go 侧默认端口/数据目录/SQLite 名/实例锁/自启任务与 Run 值/launchd Label/防火墙规则与 pf anchor/桌面托盘文案/winres 元数据/登录页与 OpenAPI 标题全部改读 product；Python 侧 `layout.py` 增加产物名派生，构建矩阵、发布、CI、打包与各 gate 改用同一来源；macOS `bundle.sh` 改读 display_name/binary_name/data_dir_name/bundle_id/agent_id/artifact_prefix/default_port，Windows Inno/WiX/构建/测试脚本改读 `product.json` 或生成的宏。**同轮修 CI**：run `49740865615` 的 guard 因缺 console dist 仍尝试链接 exe 而红，`check-winres.py` 改为缺 dist 时只查 `.syso`；`staticcheck` 增加 `$(go env GOPATH)/bin` 兜底。**验证**：`make lint`、`guard.sh`、`go test ./...`、`sync-product --check`、`sync-version --check`、`build-all`、PE 导入/图标/winres/控制台真浏览器、macOS bundle 装配与 `check-macos-bundle` 均通过。**诚实边界**：本机无 `pwsh`，Inno/WiX 真编译与 MSI 真装真卸仍待 Windows CI；`v0.0.1.11` 发布尚未完成。
 
 - **v1.51：调试台改为单页协议选择器（2026-12-15）**：用户指出「对话补全」「任务调用」两个 tab 除提示文案外完全相同，询问是否必要。根因是设计稿中的 Responses 专属能力（推理强度、工具定义、保存响应）未落地，页内只剩端点与请求体差异，却仍以两个并列 tab 呈现。改为单页「接口调试」，表单首项「接口协议」切换两种协议；切换时清空上一协议输出与上一轮响应 ID；Responses 下隐藏不参与请求体的温度 / Max Tokens，Chat 下保留；提示行继续显示各自端点。验证：前端 typecheck/lint/i18n **232 键**/Vitest **47 例**/build 通过。**未验**：未补真实桌面截图；协议切换的视觉过渡由组件测试覆盖。
 

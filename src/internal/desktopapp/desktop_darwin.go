@@ -32,6 +32,7 @@ import (
 	"unsafe"
 
 	"codefree2api/internal/desktop"
+	"codefree2api/internal/product"
 )
 
 // desktopShellBuilt 表示这个二进制是否真的带 GUI 外壳（菜单栏/托盘）。
@@ -288,7 +289,7 @@ func (b *macMenuBar) tipText() string {
 	b.mu.Lock()
 	auth := b.auth
 	b.mu.Unlock()
-	return fmt.Sprintf("CodeFree 2API %s（授权：%s）", b.cfg.Version, desktop.FormatAuthStatus(auth))
+	return fmt.Sprintf("%s %s（授权：%s）", product.DisplayName, b.cfg.Version, desktop.FormatAuthStatus(auth))
 }
 
 // cfMacAction 由 AppKit 在主线程调用，转给 Go 侧派发。

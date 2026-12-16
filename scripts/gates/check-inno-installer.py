@@ -45,26 +45,30 @@ import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本
 ROOT = layout.ROOT
 ISS = os.path.join(ROOT, "packaging", "windows", "installer.iss")
 BUILD_PS1 = os.path.join(ROOT, "packaging", "windows", "build-installer.ps1")
-OUT_DIR = os.path.join(ROOT, "dist", "release")
-DISPLAY_NAME = "CodeFree 2API"
+OUT_DIR = layout.OUT
+PRODUCT = layout.product_meta()
+DISPLAY_NAME = PRODUCT["display_name"]
+BINARY_NAME = layout.server_name("windows")
+DATA_DIR_NAME = PRODUCT["data_dir_name"]
+ARTIFACT_PREFIX = PRODUCT["artifact_prefix"]
 PS = shutil.which("powershell") or shutil.which("pwsh")
 
 # 静态断言：坏样本自检时把这些替换掉，必须每条都能被报出来。
 SCRIPT_RULES = [
     ("INNO-01", "AppId 固定（升级识别键）", "AppId={{", "AppId 里没有固定的 GUID"),
     ("INNO-02", "按当前用户安装（不要管理员）", "PrivilegesRequired=lowest", "PrivilegesRequired 不是 lowest"),
-    ("INNO-03", "安装目录沿用旧安装（升级不搬家）", "DefaultDirName={localappdata}\\Programs\\codefree2api", "安装目录不是 %LOCALAPPDATA%\\Programs\\codefree2api"),
-    ("INNO-04", "带桌面版 exe", "{#SourceDir}\\codefree2api-server.exe", "[Files] 里没有 codefree2api-server.exe"),
+    ("INNO-03", "安装目录沿用旧安装（升级不搬家）", "DefaultDirName={localappdata}\\Programs\\{#InstallDirName}", "安装目录没有使用 product.iss 的 InstallDirName"),
+    ("INNO-04", "带桌面版 exe", "{#SourceDir}\\{#BinaryName}.exe", "[Files] 里没有 {#BinaryName}.exe"),
     ("INNO-05", "带快速开始", "{#SourceDir}\\快速开始.txt", "[Files] 里没有 快速开始.txt"),
     ("INNO-06", "带配置示例", "{#SourceDir}\\config.yaml.example", "[Files] 里没有 config.yaml.example"),
     ("INNO-07", "带版本文件", "{#SourceDir}\\VERSION.txt", "[Files] 里没有 VERSION.txt"),
-    ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\CodeFree 2API', "[Icons] 里没有开始菜单快捷方式"),
+    ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\{#StartMenuName}', "[Icons] 里没有开始菜单快捷方式"),
     ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
     ("INNO-10", "安装器不提供开机自启选项", 'Name: "autostart"', "[Tasks] 里不应该再有开机自启选项"),
-    ("INNO-11", "制品名可识别", "OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 不是 codefree2api_<ver>_windows_<arch>_desktop_setup"),
-    ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\codefree2api-server.exe", "UninstallDisplayIcon 没指向 exe"),
+    ("INNO-11", "制品名可识别", "OutputBaseFilename={#ArtifactPrefix}_{#AppVersion}_windows_{#Arch}_desktop_setup", "OutputBaseFilename 没有使用 ArtifactPrefix"),
+    ("INNO-12", "卸载项图标", "UninstallDisplayIcon={app}\\{#BinaryName}.exe", "UninstallDisplayIcon 没指向 exe"),
     ("INNO-20", "编译器版本守卫（7.1+）", "#if Ver < EncodeVer(7, 1, 0)", "installer.iss 没有 7.1+ 的编译期版本守卫"),
-    ("INNO-21", "卸载前关闭运行中的实例", "taskkill /IM codefree2api-server.exe", "installer.iss 卸载前没有先关闭运行中的实例（exe 被占用会留残目录）"),
+    ("INNO-21", "卸载前关闭运行中的实例", "taskkill /IM {#BinaryName}.exe", "installer.iss 卸载前没有先关闭运行中的实例（exe 被占用会留残目录）"),
 ]
 
 PS1_RULES = [
@@ -249,7 +253,7 @@ def check_e2e(setup, version):
     # 就会留下空壳目录（CI 上真踩过 INNO-E13 假红）。
     log_dir = tempfile.mkdtemp(prefix="inno-log-")
     log_path = os.path.join(log_dir, "install.log")
-    data_dir = os.path.join(os.environ.get("APPDATA", ""), "codefree2api")
+    data_dir = os.path.join(os.environ.get("APPDATA", ""), DATA_DIR_NAME)
     created_marker = False
     if not os.path.isdir(data_dir):
         os.makedirs(data_dir, exist_ok=True)
@@ -263,8 +267,8 @@ def check_e2e(setup, version):
             fails.append(("INNO-E01", "静默安装退出码 0（实际 %d）" % code, output[-800:]))
             return fails
 
-        exe = os.path.join(target, "codefree2api-server.exe")
-        for name in ("codefree2api-server.exe", "快速开始.txt", "config.yaml.example", "VERSION.txt"):
+        exe = os.path.join(target, BINARY_NAME)
+        for name in (BINARY_NAME, "快速开始.txt", "config.yaml.example", "VERSION.txt"):
             if not os.path.isfile(os.path.join(target, name)):
                 fails.append(("INNO-E02", "安装目录缺少 %s" % name, target))
         if os.path.isfile(exe):

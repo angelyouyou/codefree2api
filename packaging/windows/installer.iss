@@ -29,6 +29,9 @@
   #define OutputDir "..\..\dist\release"
 #endif
 
+; 产品名、二进制名、安装目录等来自 packaging/product.json 生成的 product.iss。
+#include "product.iss"
+
 ; 编译器版本守卫：Ver 是 ISPP 内置的编译器版本数值，EncodeVer 把它编码成可比较的整数。
 ; 6.x 也能编出可安装的包，但 v1.31.4 交付的是 7.1 的安装器，版本不符时当场失败而不是悄悄降级。
 #if Ver < EncodeVer(7, 1, 0)
@@ -38,18 +41,18 @@
 [Setup]
 ; AppId 是升级识别的唯一键：换掉它，新包会被当成另一个程序（出现两份卸载项）。
 AppId={{4F0D7C9A-6B21-4A8E-9C33-5E1B7D2A8F64}
-AppName=CodeFree 2API
+AppName={#ProductName}
 AppVersion={#AppVersion}
-AppVerName=CodeFree 2API {#AppVersion}
-AppPublisher=CodeFree2API
-AppPublisherURL=https://github.com/angelyouyou/codefree2api
-AppSupportURL=https://github.com/angelyouyou/codefree2api/issues
-AppUpdatesURL=https://github.com/angelyouyou/codefree2api/releases
-VersionInfoCompany=CodeFree2API
-VersionInfoDescription=CodeFree 2API安装程序
-VersionInfoProductName=CodeFree 2API
-DefaultDirName={localappdata}\Programs\codefree2api
-DefaultGroupName=CodeFree 2API
+AppVerName={#ProductName} {#AppVersion}
+AppPublisher={#ProductPublisher}
+AppPublisherURL={#ProductHomepage}
+AppSupportURL={#ProductHomepage}/issues
+AppUpdatesURL={#ProductHomepage}/releases
+VersionInfoCompany={#ProductPublisher}
+VersionInfoDescription={#ProductName}安装程序
+VersionInfoProductName={#ProductName}
+DefaultDirName={localappdata}\Programs\{#InstallDirName}
+DefaultGroupName={#ProductName}
 DisableDirPage=auto
 DisableProgramGroupPage=yes
 ; 只装当前用户：装到 Program Files 需要管理员，还会把"数据目录权限"变成一道门槛。
@@ -57,14 +60,14 @@ PrivilegesRequired=lowest
 ; Windows 10 以下不装（与《设计文档》的目标平台一致）。
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename=codefree2api_{#AppVersion}_windows_{#Arch}_desktop_setup
+OutputBaseFilename={#ArtifactPrefix}_{#AppVersion}_windows_{#Arch}_desktop_setup
 Compression=lzma2/max
 SolidCompression=yes
 ; 安装向导界面仍是英文：Inno Setup 官方发行版只带英文消息，简体中文需要另取语言包；
 ; 应用名、快捷方式、任务描述是中文（Inno 6.3 起 .iss 允许无 BOM 的 UTF-8）。
 SetupLogging=yes
-UninstallDisplayIcon={app}\codefree2api-server.exe
-UninstallDisplayName=CodeFree 2API
+UninstallDisplayIcon={app}\{#BinaryName}.exe
+UninstallDisplayName={#ProductName}
 ; 安装包按目标架构限定可安装的机器：amd64 包允许 x64 兼容机（含 ARM64 上的 x64 模拟），
 ; arm64 包只允许原生 ARM64——否则会把 ARM64 二进制装到 x64 机器上，装完跑不起来。
 #if Arch == "arm64"
@@ -94,25 +97,25 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\codefree2api-server.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\{#BinaryName}.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\快速开始.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\config.yaml.example"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
-Name: "{autodesktop}\CodeFree 2API"; Filename: "{app}\codefree2api-server.exe"; Parameters: "-desktop"; Tasks: desktopicon
+Name: "{autoprograms}\{#StartMenuName}"; Filename: "{app}\{#BinaryName}.exe"; Comment: "本地 OpenAI 兼容网关（托盘运行）"
+Name: "{autodesktop}\{#StartMenuName}"; Filename: "{app}\{#BinaryName}.exe"; Parameters: "-desktop"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\codefree2api-server.exe"; Description: "启动 CodeFree 2API（通知区域运行）"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#BinaryName}.exe"; Description: "启动 {#ProductName}（通知区域运行）"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; 卸载前先让运行中的实例自己退出。taskkill 不带 /F 会给进程的顶层窗口发 WM_CLOSE，
 ; 程序的隐藏窗口收到后走正常关闭流程（不是强杀）；不先关的话 exe 被占用删不掉，
 ; 卸载会留下"只剩一个 exe"的残目录（真机手工卸载时踩过）。
-Filename: "{sys}\cmd.exe"; Parameters: "/c taskkill /IM codefree2api-server.exe >nul 2>&1 & ping -n 3 127.0.0.1 >nul"; Flags: runhidden waituntilterminated; RunOnceId: "StopRunningApp"
+Filename: "{sys}\cmd.exe"; Parameters: "/c taskkill /IM {#BinaryName}.exe >nul 2>&1 & ping -n 3 127.0.0.1 >nul"; Flags: runhidden waituntilterminated; RunOnceId: "StopRunningApp"
 ; 卸载前把自启关掉，否则"启动"文件夹/计划任务里会留下指向已删 exe 的残条。
-Filename: "{app}\codefree2api-server.exe"; Parameters: "-apply-autostart off"; Flags: runhidden; RunOnceId: "DisableAutostart"
+Filename: "{app}\{#BinaryName}.exe"; Parameters: "-apply-autostart off"; Flags: runhidden; RunOnceId: "DisableAutostart"
 
 [Code]
 { install.ps1 与安装包是两条路，都装会在"设置 → 应用"里出现两条卸载项。
@@ -123,7 +126,7 @@ var
 begin
   Result := True;
   if RegQueryStringValue(HKCU,
-       'Software\Microsoft\Windows\CurrentVersion\Uninstall\codefree2api',
+       'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#ArtifactPrefix}',
        'DisplayName', existing) then
   begin
     if not WizardSilent then

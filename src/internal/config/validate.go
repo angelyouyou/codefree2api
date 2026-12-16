@@ -117,7 +117,7 @@ func (c *Config) validateLogLevel() error {
 func (c *Config) validateListenAddr() error {
 	host, _, err := net.SplitHostPort(c.ListenAddr)
 	if err != nil {
-		return fmt.Errorf("listen_addr 需为 host:port 形式（如 127.0.0.1:7864）: %w", err)
+		return fmt.Errorf("listen_addr 需为 host:port 形式（如 127.0.0.1:%d）: %w", DefaultListenPort, err)
 	}
 	// 非回环暴露 + 无密钥 = 把上游额度敞开给局域网，必须显著提示（TC-CFG-02）。
 	c.appendExposureWarning(host)

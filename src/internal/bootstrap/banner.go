@@ -15,6 +15,7 @@ import (
 
 	"codefree2api/internal/config"
 	"codefree2api/internal/platform"
+	"codefree2api/internal/product"
 )
 
 // preflight 处理 -h/--help 与 -version/--version；返回 handled 表示已处理完毕。
@@ -28,7 +29,7 @@ func preflight(args []string, stdout io.Writer) (handled bool, code int) {
 			printUsage(stdout)
 			return true, exitOK
 		case "-version", "--version", "-v":
-			fmt.Fprintf(stdout, "codefree2api-server %s (%s/%s, %s)\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+			fmt.Fprintf(stdout, "%s %s (%s/%s, %s)\n", product.BinaryName, version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 			return true, exitOK
 		}
 	}
@@ -40,17 +41,18 @@ func preflight(args []string, stdout io.Writer) (handled bool, code int) {
 // 参数列表与"环境变量对照"都由 config 包生成（config.WriteUsage / config.EnvSummary），
 // 而不是在这里手抄一份：手抄必然漂移，本项目已因此漏过 -log-file / -api-key。
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, "CodeFree2API —— 把 www.srdcloud.cn 的 CodeFree 能力转成 OpenAI / Anthropic / Responses API。\n\n")
-	fmt.Fprint(w, "用法：\n  codefree2api-server [选项]\n\n")
+	fmt.Fprintf(w, "%s —— 把 www.srdcloud.cn 的 CodeFree 能力转成 OpenAI / Anthropic / Responses API。\n\n", product.ProductID)
+	fmt.Fprintf(w, "用法：\n  %s [选项]\n\n", product.BinaryName)
 	config.WriteUsage(w)
 	fmt.Fprint(w, "\n")
 	fmt.Fprint(w, config.EnvSummary())
-	fmt.Fprint(w, `
+	fmt.Fprintf(w, `
 示例：
-  codefree2api-server                              # 本机 127.0.0.1:7864 启动，控制台 http://127.0.0.1:7864/console/
-  codefree2api-server -data-dir ./data             # 把配置/授权/留档都放到指定目录
-  codefree2api-server -listen-addr 0.0.0.0:7864 -api-key s3cret   # 对外暴露（务必配 api_key）
-`)
+  %s                              # 本机 127.0.0.1:%d 启动，控制台 http://127.0.0.1:%d/console/
+  %s -data-dir ./data             # 把配置/授权/留档都放到指定目录
+  %s -listen-addr 0.0.0.0:%d -api-key s3cret   # 对外暴露（务必配 api_key）
+`, product.BinaryName, product.DefaultPort, product.DefaultPort,
+		product.BinaryName, product.BinaryName, product.DefaultPort)
 }
 
 // listenDescription 把监听地址写成给人看的文案。
@@ -72,7 +74,7 @@ func listenDescription(addr string) string {
 func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	line := strings.Repeat("─", 62)
 	fmt.Fprintf(w, "%s\n", line)
-	fmt.Fprintf(w, "CodeFree2API %s  （%s/%s）\n", ver, runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(w, "%s %s  （%s/%s）\n", product.ProductID, ver, runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(w, "  监听      %s\n", listenDescription(cfg.ListenAddr))
 	fmt.Fprintf(w, "  控制台    http://%s/console/\n", hostForURL(cfg.ListenAddr))
 	fmt.Fprintf(w, "  数据目录  %s（来源：%s）\n", cfg.DataDir, cfg.Source(config.FieldDataDir))

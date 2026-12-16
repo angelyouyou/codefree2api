@@ -508,6 +508,7 @@ flowchart LR
 | `make matrix VERSION=<version>` | 四平台制品元数据校验 + 报告 | 写 `docs/reports/build-matrix.md` |
 | `make icons` | `.ico` / `.icns` / 预览图 + Windows 资源段 | 改图标后重跑 |
 | `make sync-version` | 派生版本文件 + Windows 资源段 | 改 `VERSION` 后重跑 |
+| `make sync-product` | Go/TS/Inno/WiX 产品元数据 + Windows 资源段 | 改 `packaging/product.json` 后重跑 |
 
 ### 5.4 打包发布
 
@@ -518,7 +519,8 @@ make app VERSION=<version>         # macOS .app + DMG（仅 macOS）
 ```
 
 修改 `VERSION` 后先执行 `make sync-version`，把版本播种到 `winres`、manifest、Inno 与前端文件并重建 `.syso`；
-本地与 CI 的 `make lint` / `guard.sh` 会校验派生文件与 `VERSION` 一致。
+修改 `packaging/product.json` 后执行 `make sync-product`，把产品名、二进制名、安装目录、开始菜单、端口等播种到 Go、前端、Inno/WiX 与 macOS 产品名头。
+本地与 CI 的 `make lint` / `guard.sh` 会校验派生文件与 `VERSION`、`product.json` 一致。
 
 CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`（如 `VERSION=1.2.3` → `v1.2.3`），
 `.github/workflows/ci.yml` 会在全部代码检查、双平台打包与一致性校验通过后自动创建 GitHub Release。
@@ -623,10 +625,10 @@ src/
 | `tests/coverage/` | `registry.json`：128 条 TC 的判据与归属 |
 | `scripts/ci.py` | 一键门禁（44 步，含跳过原因） |
 | `scripts/gates/` | 各专项守卫（布局、追溯、边界、PE 导入、图标、安装包语义等） |
-| `scripts/build/` | 构建矩阵、图标生成 |
+| `scripts/build/` | 构建矩阵、图标生成、`sync-product.py` 产品元数据播种 |
 | `scripts/release/` | 发布归档与校验 |
 | `scripts/ops/` | `coverage.py`（TC 覆盖报告）等运维脚本 |
-| `packaging/windows/` | `package.ps1`（桌面 zip）、`installer.iss` + `build-installer.ps1`（Inno 安装包）、`installer.wxs` + `build-msi.ps1`（MSI） |
+| `packaging/windows/` | `product.json` 派生的 `product.iss` / `product.wxi`；`package.ps1`（桌面 zip）、`installer.iss` + `build-installer.ps1`（Inno 安装包）、`installer.wxs` + `build-msi.ps1`（MSI） |
 | `packaging/macos/` | `bundle.sh`（.app 装配 + 签名 + DMG）、DMG 背景图 |
 | `packaging/icons/` | 图标真源与生成物 |
 | `packaging/quickstart/` | 随包《快速开始》文本（版本用 `{version}` 占位） |
@@ -810,3 +812,4 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | 2026-12-14 | 同步控制台与工程演进：补充调试台多模态/任务调用、模型自动同步、OpenAPI 3.0.3 + Orval 契约生成（`make gen-api` / `src/cmd/openapi/`）、Node.js 22 构建要求与前端门禁说明，校准「打开授权登录页」等用户可见文案 |
 | 2026-12-14 | 新增「关于软件」页面、全站表格序号列与 token 单位、暗色模式防白闪、模型 ID 一键复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空、设置页目标地址实时预览 |
 | 2026-12-15 | 文档清理：门禁 43 → 44 步（本机 35 通过 / 9 跳过）；覆盖率与目录说明对齐当日报告；`tests/console` 标记为已废弃，前端测试统一指向 `src/web/console-src` 的 Vitest；`make ci` 自动刷新 CI 报告 |
+| 2026-12-16 | 新增 `packaging/product.json` 产品元数据 SSOT 与 `make sync-product`：构建表、目录树、门禁说明同步补充 Go/前端/Inno/WiX/macOS 派生文件 |

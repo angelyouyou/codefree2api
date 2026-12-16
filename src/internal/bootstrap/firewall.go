@@ -17,11 +17,12 @@ import (
 	"strings"
 
 	"codefree2api/internal/platform"
+	"codefree2api/internal/product"
 )
 
 // defaultFirewallPort 与默认 listen_addr 的端口保持一致（§4.4），避免"没传参数时
 // 打印的命令和实际监听端口不一致"这种最难发现的坑。
-const defaultFirewallPort = 7864
+const defaultFirewallPort = product.DefaultPort
 
 // printFirewallCommandIfRequested 处理 `-print-firewall-command`。
 //
@@ -76,7 +77,7 @@ func firewallPort(listenAddr, portText string) (int, error) {
 	if addr := strings.TrimSpace(listenAddr); addr != "" {
 		_, portPart, err := net.SplitHostPort(addr)
 		if err != nil {
-			return 0, fmt.Errorf("listen_addr 需为 host:port 形式（如 0.0.0.0:7864），当前 %q", listenAddr)
+			return 0, fmt.Errorf("listen_addr 需为 host:port 形式（如 0.0.0.0:%d），当前 %q", defaultFirewallPort, listenAddr)
 		}
 		parsed, convErr := strconv.Atoi(portPart)
 		if convErr != nil {

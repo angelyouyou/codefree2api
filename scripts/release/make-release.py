@@ -31,19 +31,15 @@ import zipfile
 # 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import layout
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
 
 ROOT = layout.ROOT
 
 # 目标矩阵与《设计文档》§11.1 一致；扩展名决定归档格式。
 TARGETS = [
-    ("windows", "amd64", "codefree2api-server.exe"),
-    ("windows", "arm64", "codefree2api-server.exe"),
-    ("darwin", "amd64", "codefree2api-server"),
-    ("darwin", "arm64", "codefree2api-server"),
+    (goos, arch, layout.server_name(goos))
+    for goos, arch in (("windows", "amd64"), ("windows", "arm64"),
+                       ("darwin", "amd64"), ("darwin", "arm64"))
 ]
 
 
@@ -73,7 +69,7 @@ def os_label(target_os):
 def archive_name(version, target_os, arch):
     """发布包命名：`codefree2api_<ver>_<os>_<arch>.<ext>`（下划线分隔，见 workspace-layout §2）。"""
     ext = "zip" if target_os == "windows" else "tar.gz"
-    return f"codefree2api_{version}_{os_label(target_os)}_{arch}.{ext}"
+    return f"{layout.artifact_prefix()}_{version}_{os_label(target_os)}_{arch}.{ext}"
 
 
 def pack(version, target_os, arch, binary, docs, out_dir):
@@ -87,7 +83,7 @@ def pack(version, target_os, arch, binary, docs, out_dir):
     （之前 zip 用条目 mtime、tar.gz 用文件 mtime，重复打包字节每次都不同）。
     zip 能表示的最早时间是 1980-01-01，tar 用 0（Unix epoch），gzip 头也写 0。
     """
-    stem = f"codefree2api_{version}_{os_label(target_os)}_{arch}"
+    stem = f"{layout.artifact_prefix()}_{version}_{os_label(target_os)}_{arch}"
     inner = os.path.basename(binary)
     dest = os.path.join(out_dir, archive_name(version, target_os, arch))
     members = [(f"{stem}/{inner}", binary, 0o755)]

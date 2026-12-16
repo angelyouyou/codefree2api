@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"codefree2api/internal/product"
 )
 
-// TaskName 是 Windows 计划任务名，也是 macOS launchd 的 Label 后缀来源。
-const TaskName = "codefree2api"
+// TaskName 是 Windows 计划任务名；macOS 的 Label 独立由 MacOSAgentID 定义。
+const TaskName = product.ArtifactPrefix
 
 // Windows 开机自启走注册表"登录时运行"标准键：HKCU 下普通用户可写，
 // 不依赖管理员权限，卸载时删值即可；PlanTask（schtasks）留作策略禁写时的退路。
@@ -21,7 +23,7 @@ const (
 	// RegistryRunKey 是 Run 键的相对路径（HKCU 下）。
 	RegistryRunKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 	// RegistryRunValueName 是本程序在 Run 键里的值名。
-	RegistryRunValueName = "CodeFree2API"
+	RegistryRunValueName = product.WindowsAutostartValue
 )
 
 // RegistryRunValue 生成 Run 键的数据：带引号的可执行路径 + 额外参数。
@@ -72,7 +74,7 @@ func LaunchdPlist(spec AutostartSpec) (string, error) {
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
 	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
-	fmt.Fprintf(&b, "  <key>Label</key>\n  <string>%s</string>\n", escape("com."+TaskName+".agent"))
+	fmt.Fprintf(&b, "  <key>Label</key>\n  <string>%s</string>\n", escape(Label))
 	b.WriteString("  <key>ProgramArguments</key>\n  <array>\n")
 	for _, arg := range args {
 		fmt.Fprintf(&b, "    <string>%s</string>\n", escape(arg))

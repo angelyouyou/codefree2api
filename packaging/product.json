@@ -2,6 +2,17 @@
   "display_name": "CodeFree 2API",
   "product_id": "CodeFree2API",
   "binary_name": "codefree2api-server",
+  "artifact_prefix": "codefree2api",
+  "install_dir_name": "codefree2api",
+  "start_menu_name": "CodeFree 2API",
+  "data_dir_name": "codefree2api",
+  "macos_bundle_id": "com.codefree2api.app",
+  "macos_agent_id": "com.codefree2api.agent",
+  "windows_install_registry_key": "Software\\CodeFree2API\\Install",
+  "windows_autostart_value": "CodeFree2API",
+  "default_port": 7864,
+  "homepage": "https://github.com/angelyouyou/codefree2api",
   "copyright_year": "2026",
-  "license": "MIT"
+  "license": "MIT",
+  "macos_firewall_anchor": "com.codefree2api"
 }

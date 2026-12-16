@@ -1,7 +1,7 @@
 /**
  * 接入管理代码片段生成器：为 cURL、Codex、Claude Code、OmO、OpenAI SDK 生成即时配置代码。
  */
-import { API_PATHS } from '@/constants';
+import { API_PATHS, PRODUCT_DISPLAY_NAME } from '@/constants';
 
 export type ClientKind = 'curl' | 'codex' | 'claude' | 'omo' | 'openai';
 
@@ -19,7 +19,7 @@ model_provider = "codefree"
 model = "${m}"
 
 [model_providers.codefree]
-name = "CodeFree 2API"
+name = "${PRODUCT_DISPLAY_NAME}"
 base_url = "${v1Base}"
 env_key = "OPENAI_API_KEY"
 wire_api = "responses"`,

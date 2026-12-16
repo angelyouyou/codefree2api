@@ -41,6 +41,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
 
 ROOT = layout.ROOT
+PRODUCT = layout.product_meta()
+DISPLAY_NAME = PRODUCT["display_name"]
+BINARY_NAME = PRODUCT["binary_name"]
+BUNDLE_ID = PRODUCT["macos_bundle_id"]
+AGENT_ID = PRODUCT["macos_agent_id"]
+DATA_DIR_NAME = PRODUCT["data_dir_name"]
 
 # 二进制魔数（Mach-O 32/64 位、两种字节序，以及 FAT/universal）
 MACHO_MAGICS = {
@@ -136,7 +142,7 @@ class Checker:
             return
         problems = []
         want = {
-            "CFBundleIdentifier": "com.codefree2api.app",
+            "CFBundleIdentifier": BUNDLE_ID,
             "CFBundleExecutable": "launcher.sh",
             "CFBundleIconFile": "AppIcon",
             "CFBundlePackageType": "APPL",
@@ -177,9 +183,9 @@ class Checker:
                     if not problems else "；".join(problems))
 
     def check_binary(self):
-        exe = os.path.join(self.contents(), "MacOS", "codefree2api-server")
+        exe = os.path.join(self.contents(), "MacOS", BINARY_NAME)
         if not os.path.exists(exe):
-            self.expect("MAC-APP-04", False, "Contents/MacOS/codefree2api-server 不存在")
+            self.expect("MAC-APP-04", False, "Contents/MacOS/%s 不存在" % BINARY_NAME)
             return
         with open(exe, "rb") as fh:
             magic = fh.read(4)
@@ -218,7 +224,7 @@ class Checker:
                     "Mach-O 且 GOOS=darwin / " + want_cgo_desc if not problems else "；".join(problems))
 
     def check_launchagent(self):
-        path = os.path.join(self.contents(), "Resources", "com.codefree2api.agent.plist")
+        path = os.path.join(self.contents(), "Resources", AGENT_ID + ".plist")
         if not os.path.exists(path):
             self.expect("MAC-APP-05", False, "LaunchAgent 模板不存在")
             return
@@ -229,10 +235,10 @@ class Checker:
             self.expect("MAC-APP-05", False, "模板解析失败：%s" % exc)
             return
         problems = []
-        if pl.get("Label") != "com.codefree2api.agent":
+        if pl.get("Label") != AGENT_ID:
             problems.append("Label=%r" % pl.get("Label"))
         args = pl.get("ProgramArguments") or []
-        exe = os.path.join(self.contents(), "MacOS", "codefree2api-server")
+        exe = os.path.join(self.contents(), "MacOS", BINARY_NAME)
         if not args:
             problems.append("ProgramArguments 为空")
         else:
@@ -245,7 +251,7 @@ class Checker:
         if pl.get("RunAtLoad") is not True:
             problems.append("RunAtLoad 不是 true（登录不会自启）")
         out_path = pl.get("StandardOutPath") or ""
-        if "codefree2api" not in out_path or not out_path.endswith("launchd.out.log"):
+        if DATA_DIR_NAME not in out_path or not out_path.endswith("launchd.out.log"):
             problems.append("StandardOutPath=%r 不像数据目录里的日志" % out_path)
         self.expect("MAC-APP-05", not problems, "LaunchAgent 模板正确" if not problems else "；".join(problems))
 
@@ -302,7 +308,7 @@ def run_negative_controls(app, go):
     mutants = [
         ("砍掉 CFBundleIconFile", lambda root: _drop_plist_key(os.path.join(root, "Contents", "Info.plist"), "CFBundleIconFile"), "MAC-APP-02"),
         ("图标换成 1 张图", lambda root: _shrink_icns(os.path.join(root, "Contents", "Resources", "AppIcon.icns")), "MAC-APP-03"),
-        ("二进制换成文本文件", lambda root: open(os.path.join(root, "Contents", "MacOS", "codefree2api-server"), "wb").write(b"not a mach-o"), "MAC-APP-04"),
+        ("二进制换成文本文件", lambda root: open(os.path.join(root, "Contents", "MacOS", BINARY_NAME), "wb").write(b"not a mach-o"), "MAC-APP-04"),
         ("快速开始删掉菜单栏说明", lambda root: open(os.path.join(root, "Contents", "Resources", "快速开始.txt"), "w", encoding="utf-8").write("1. 双击启动。\n2. 退出：stop。\n"), "MAC-APP-07"),
     ]
     all_ok = True

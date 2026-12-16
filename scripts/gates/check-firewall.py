@@ -29,13 +29,10 @@ import sys
 # 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import layout
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
 
 ROOT = layout.ROOT
-DEFAULT_PORT = 7864
+DEFAULT_PORT = int(layout.product_meta()["default_port"])
 
 
 def run(cmd, timeout=120):

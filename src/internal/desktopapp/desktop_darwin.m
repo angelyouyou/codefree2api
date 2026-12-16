@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "desktop_darwin.h"
+#include "product_name.h"
 
 // CFMenuTarget 是菜单项的 target：点击后只把 tag 交回 Go，不在这里做任何业务。
 @interface CFMenuTarget : NSObject
@@ -96,7 +97,7 @@ void *cf_macos_status_item_create(const char *tooltip, const char *fallback_titl
 				// 实心方框比细线圆环更有“托盘图标”的分量：16px 下轮廓仍然完整，
 				// 白色双箭头作为负形也看得清；与品牌方图标的圆角方块同形。
 				NSImage *image = [NSImage imageWithSystemSymbolName:@"arrow.left.arrow.right.square.fill"
-				                           accessibilityDescription:@"CodeFree 2API"];
+				                           accessibilityDescription:@CODEFREE_PRODUCT_NAME];
 				if (image != nil) {
 					// 符号默认按 16pt 画，实心方块在 24pt 高的菜单栏里比邻居小一圈。
 					// 这里把字号烘进 symbol configuration 再交给状态栏；只改 image.size
@@ -149,7 +150,7 @@ void cf_macos_status_item_set_tooltip(void *itemPtr, const char *tooltip) {
 
 void *cf_macos_menu_create(void) {
 	@autoreleasepool {
-		NSMenu *menu = [[NSMenu alloc] initWithTitle:@"CodeFree 2API"];
+		NSMenu *menu = [[NSMenu alloc] initWithTitle:@CODEFREE_PRODUCT_NAME];
 		// 关掉自动启停：菜单项的可用性完全以 Go 侧的菜单模型为准，
 		// 否则 AppKit 会因为"没有 target/action"把项自动置灰，读回来和模型对不上。
 		[menu setAutoenablesItems:NO];

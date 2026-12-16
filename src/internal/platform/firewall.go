@@ -15,6 +15,8 @@ package platform
 import (
 	"fmt"
 	"runtime"
+
+	"codefree2api/internal/product"
 )
 
 // FirewallCommand 是一条"限制来源"的防火墙命令及其说明。
@@ -29,7 +31,7 @@ type FirewallCommand struct {
 }
 
 // firewallRuleName 是规则名的稳定前缀：告警、安装脚本、卸载说明都靠它认回自己那条规则。
-const firewallRuleName = "CodeFree 2API"
+const firewallRuleName = product.DisplayName
 
 // trustedCIDR 是默认放行来源：只限私有网段，公网地址一律不放行。
 //
@@ -65,12 +67,12 @@ func FirewallAdviceFor(goos string, port int) (FirewallCommand, error) {
 		return FirewallCommand{
 			DisplayName: name,
 			Command: fmt.Sprintf(
-				"sudo pfctl -a com.codefree2api -f - <<'EOF'\n"+
+				"sudo pfctl -a "+product.MacOSFirewallAnchor+" -f - <<'EOF'\n"+
 					"pass in proto tcp from %s to any port %d\n"+
 					"EOF\n"+
 					"sudo pfctl -e", trustedCIDR, port),
-			Note: "把规则装进独立锚点 com.codefree2api，只放行 " + trustedCIDR +
-				" 到本端口的入站 TCP。撤销用 sudo pfctl -a com.codefree2api -F rules；" +
+			Note: "把规则装进独立锚点 " + product.MacOSFirewallAnchor + "，只放行 " + trustedCIDR +
+				" 到本端口的入站 TCP。撤销用 sudo pfctl -a " + product.MacOSFirewallAnchor + " -F rules；" +
 				"若 /etc/pf.conf 未引用该锚点，需按 Apple 文档在主规则集里加一行",
 		}, nil
 	}

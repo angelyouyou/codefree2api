@@ -9,11 +9,13 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+
+	"codefree2api/internal/product"
 )
 
 const (
 	openAPIVersion     = "3.0.3"
-	openAPITitle       = "CodeFree 2API Console API"
+	openAPITitle       = product.DisplayName + " Console API"
 	openAPIDescription = "本规范覆盖控制台与授权端点（/healthz、/console/api/*、/auth/codefree/*）。/v1/* 网关协议遵循 OpenAI/Anthropic 兼容契约，不在本文件范围内。"
 	openAPIDefaultVer  = "v1.0.0"
 	openAPIContentCT   = "application/json; charset=utf-8"

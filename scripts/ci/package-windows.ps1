@@ -6,6 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ProductMeta = Get-Content (Join-Path $Root "packaging\product.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 
 & (Join-Path $PSScriptRoot "install-inno.ps1")
 & (Join-Path $PSScriptRoot "install-wix.ps1")
@@ -18,7 +19,7 @@ foreach ($arch in @("amd64", "arm64")) {
 }
 
 foreach ($arch in @("amd64", "arm64")) {
-    $setup = Join-Path $Root "dist/release/codefree2api_${Version}_windows_${arch}_desktop_setup.exe"
+    $setup = Join-Path $Root "dist/release/$($ProductMeta.artifact_prefix)_${Version}_windows_${arch}_desktop_setup.exe"
     python scripts/gates/check-inno-installer.py --exe $setup --version $Version
 }
 python scripts/gates/check-package-smoke.py

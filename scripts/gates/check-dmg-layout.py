@@ -32,7 +32,8 @@ import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本
 
 ROOT = layout.ROOT
 
-APP_ITEM = "CodeFree 2API.app"
+APP_ITEM = layout.macos_app_name()
+VOLUME_NAME = layout.product_meta()["display_name"]
 APP_POSITION = (150, 200)
 LINK_ITEM = "Applications"
 LINK_POSITION = (450, 200)
@@ -377,7 +378,7 @@ def self_test():
         "backgroundType": 2,
         "iconSize": ICON_SIZE,
         "arrangeBy": "none",
-        "backgroundImageAlias": b"/Volumes/CodeFree 2API/.background/dmg-bg.png",
+        "backgroundImageAlias": ("/Volumes/%s/.background/dmg-bg.png" % VOLUME_NAME).encode(),
     }
     good_window = {
         "WindowBounds": "{{200, 460}, {600, 422}}",

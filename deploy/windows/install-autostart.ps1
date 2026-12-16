@@ -16,17 +16,20 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ProductMeta = Get-Content (Join-Path $Root "packaging\product.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$BinaryName = "$($ProductMeta.binary_name).exe"
 
 if (-not $Exe) {
     # 默认认为脚本与 exe 同目录（发布包解压后的形态），其次找 PATH。
-    $candidate = Join-Path $PSScriptRoot "codefree2api-server.exe"
+    $candidate = Join-Path $PSScriptRoot $BinaryName
     if (Test-Path $candidate) {
         $Exe = $candidate
     }
     else {
-        $cmd = Get-Command codefree2api-server.exe -ErrorAction SilentlyContinue
+        $cmd = Get-Command $BinaryName -ErrorAction SilentlyContinue
         if (-not $cmd) {
-            throw "找不到 codefree2api-server.exe：请用 -Exe 指定路径。"
+            throw "找不到 $BinaryName：请用 -Exe 指定路径。"
         }
         $Exe = $cmd.Source
     }

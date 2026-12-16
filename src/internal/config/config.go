@@ -13,8 +13,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"codefree2api/internal/product"
 )
 
 // AuthMode 是上游凭据来源的选择。
@@ -31,11 +34,9 @@ const (
 
 // 默认值（§4.2）。
 const (
-	// defaultListenPort 是默认监听端口。单独命名，让测试与帮助文本引用同一来源，
-	// 避免"文档写 7864、代码改 7865"这类漂移。
-	defaultListenPort = "7864"
-	// DefaultListenAddr 是默认监听地址，只绑回环，避免装好即暴露到局域网。
-	DefaultListenAddr = "127.0.0.1:" + defaultListenPort
+	// DefaultListenPort 是默认监听端口；数值来自 packaging/product.json 生成的
+	// internal/product，避免"文档写 7864、代码改 7865"这类漂移。
+	DefaultListenPort = product.DefaultPort
 	// DefaultBaseURL 是上游默认基址（末尾不带斜杠，拼路径不会出现 //）。
 	DefaultBaseURL = "https://www.srdcloud.cn"
 	// DefaultMaxConcurrent 是默认上游并发上限。
@@ -52,6 +53,9 @@ const (
 	// 这样"装好就能用"，不需要用户先手工登录。
 	DefaultImportLocalAuth = false
 )
+
+// DefaultListenAddr 是默认监听地址，只绑回环，避免装好即暴露到局域网。
+var DefaultListenAddr = "127.0.0.1:" + strconv.Itoa(DefaultListenPort)
 
 // clientVersionFile 是 client_version 的唯一源文件；go:embed 保证二进制运行时不依赖外部文件。
 // Python 侧通过 scripts/layout.py 读取同一文件，禁止再写字面量。
@@ -72,11 +76,11 @@ const (
 	// defaultAuthFileName 是授权文件默认名，与原版同名，便于用户迁移。
 	defaultAuthFileName = "codefree-auth.json"
 	// defaultSQLiteFileName 是留档数据库默认名。
-	defaultSQLiteFileName = "codefree2api.db"
+	defaultSQLiteFileName = product.ArtifactPrefix + ".db"
 	// defaultLogFileName 是网关日志默认名。
 	defaultLogFileName = "gateway.log"
 	// defaultDataDirName 是兜底用户级数据目录名。
-	defaultDataDirName = "codefree2api"
+	defaultDataDirName = product.DataDirName
 )
 
 // 字段来源标记，用于诊断与测试断言（TC-CFG-03/05）。

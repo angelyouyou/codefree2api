@@ -24,15 +24,12 @@ import sys
 # 脚本位于 scripts/<子目录>/，公共模块 layout.py 仍在 scripts/：把上一级加入 sys.path。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import layout
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import layout  # noqa: E402  scripts/layout.py 是路径唯一来源，各脚本不再自己拼 ROOT
 
 ROOT = layout.ROOT
 DEFAULT_EXES = [
-    os.path.join(layout.bin_dir("windows", "amd64"), "codefree2api-server.exe"),
-    os.path.join(layout.bin_dir("windows", "arm64"), "codefree2api-server.exe"),
+    os.path.join(layout.bin_dir("windows", "amd64"), layout.server_name("windows")),
+    os.path.join(layout.bin_dir("windows", "arm64"), layout.server_name("windows")),
 ]
 
 
@@ -79,6 +76,11 @@ def main():
     exes = args.exe or DEFAULT_EXES
     missing = [p for p in exes if not os.path.exists(p)]
     if missing:
+        console_index = os.path.join(ROOT, "src", "web", "console", "dist", "index.html")
+        if not os.path.exists(console_index):
+            print("   跳过链接检查：缺少前端 dist（先构建控制台或下载 console-dist）")
+            print("✓ .syso 同步检查通过（%d 项）" % total)
+            return
         arch = [os.path.basename(os.path.dirname(p)).split("-")[-1] for p in missing]
         print("   未找到 %d 个 dist 制品，改为现场构建：%s" % (len(missing), ", ".join(arch)))
         for a in arch:

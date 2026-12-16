@@ -27,6 +27,8 @@ import (
 	"html"
 	"net/http"
 	"strings"
+
+	"codefree2api/internal/product"
 )
 
 // AuthControl 是控制台登录所需的授权编排能力（由 cmd/server 适配 internal/auth）。
@@ -229,7 +231,7 @@ func (s *Server) writeCallbackPage(w http.ResponseWriter, status int, ok bool, m
 	// html.EscapeString 处理 message：错误信息里可能带上游返回的文本。
 	_, _ = fmt.Fprintf(w, `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
-<title>%s · CodeFree2API</title>
+<title>%s · %s</title>
 <style>
 body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f7f9;color:#1f2328;
 display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
@@ -241,7 +243,7 @@ p{margin:0;line-height:1.7;color:#4a5056;word-break:break-word}
 </style></head>
 <body><div class="card"><h1>%s</h1><p>%s</p>
 <p class="tip">本页面不会展示授权码或令牌；确认结果后可直接关闭。</p></div></body></html>`,
-		html.EscapeString(title), accent, html.EscapeString(title), html.EscapeString(message))
+		html.EscapeString(title), product.ProductID, accent, html.EscapeString(title), html.EscapeString(message))
 }
 
 // writeError 输出统一错误响应（与既有 API 的错误形状一致）。

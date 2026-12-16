@@ -14,10 +14,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"codefree2api/internal/product"
 )
 
-// Label 是 LaunchAgent 的标识，必须与 plist 生成器使用的 TaskName 一致。
-const Label = "com." + TaskName + ".agent"
+// Label 是 LaunchAgent 的标识；plist 的 Label 与 launchctl 操作都用它。
+const Label = product.MacOSAgentID
 
 // PListName 是 plist 文件在 LaunchAgents 目录下的文件名。
 const PListName = Label + ".plist"

@@ -147,7 +147,7 @@ def assemble(stage, arch, version, ps1_text):
 def pack(stage, arch, version, out_dir):
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    name = f"codefree2api_{version}_windows_{arch}_desktop"
+    name = f"{layout.artifact_prefix()}_{version}_windows_{arch}_desktop"
     zp = out / f"{name}.zip"
     if zp.exists():
         zp.unlink()

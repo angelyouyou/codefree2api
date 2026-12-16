@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"codefree2api/internal/product"
 )
 
 const (
@@ -25,7 +27,7 @@ const (
 	// PortModeFixed 表示固定端口（Port 字段）。
 	PortModeFixed = "fixed"
 	// DefaultPort 与 config.DefaultListenAddr 的端口保持一致，升级后行为不变。
-	DefaultPort = 7864
+	DefaultPort = product.DefaultPort
 	// MinPort 是桌面端允许的下限：<1024 在 macOS/Linux 需要特权，桌面双击启动拿不到。
 	MinPort = 1024
 	// MaxPort 是 TCP 端口上限。

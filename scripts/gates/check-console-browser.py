@@ -132,7 +132,7 @@ def dump_gateway_log(path, tail=20):
 def find_exe():
     for path in (
         layout.host_bin(),
-        os.path.join(layout.bin_dir(), "codefree2api-server.exe"),
+        os.path.join(layout.bin_dir(), layout.server_name()),
     ):
         if os.path.exists(path):
             return path
@@ -149,7 +149,7 @@ def build_exe(go, workdir):
         return None
     if not os.path.exists(go) and not shutil.which(go):
         return None
-    out = os.path.join(workdir, "codefree2api-server")
+    out = os.path.join(workdir, layout.server_name())
     if sys.platform == "win32":
         out += ".exe"
     proc = subprocess.run(

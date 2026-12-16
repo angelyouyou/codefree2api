@@ -5,8 +5,7 @@
 > 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建制品与桌面集成层**。
-> 文档版本：v2.20（2026-12-15，三轮清理：TC-DIFF-06 / T-M4-05 按 run `49071100389` 的真实
-> 结果改为已关闭，消除正文“仍联调”与 RTM 的矛盾）
+> 文档版本：v2.21（2026-12-16，产品元数据 SSOT：Inno 产品名/二进制/安装目录/开始菜单改由 `packaging/product.json` 生成的 `product.iss` 提供）
 > 历史版本见[附录 A](#附录-a修订记录)；逐轮项目变更（v1.x）的权威记录在
 > [需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
 
@@ -2045,6 +2044,7 @@ tidy / clean / help
 |---|---|---|---|
 | `make build` | `dist/bin/<os>-<arch>/codefree2api-server[.exe]` | 任意（Go 1.26+） | ✅ 实测（`-version` + `/healthz` + `/v1/models`） |
 | `make build-all` | windows-{amd64,arm64}、darwin-{arm64,amd64} | 任意（CGO=0） | ✅ 四制品实测（元数据/格式/摘要，`docs/reports/build-matrix.md`） |
+| `make sync-product` | Go/TS/Inno/WiX 产品常量 + Windows 资源段 | 任意（Go + Python 3） | ✅ 2026-12-16 实测（`sync-product --check`） |
 | `make matrix` | 同上 + `dist/reports/build-matrix.json` + `docs/reports/build-matrix.md` | 任意 + Python 3 | ✅ 2026-12-10 实测 |
 | `make universal` | `dist/bin/darwin-universal/codefree2api-server` | 仅 macOS（`lipo`） | 待 macOS 机器 |
 | `make app` | `dist/staging/macos/CodeFree 2API.app` + `dist/release/*.dmg` | 真打包仅 macOS（`codesign`/`diskutil`） | ✅ 脚本 + CI 真打包（`desktop` job 在 macOS 上出 `.app`/DMG；`CGO_ENABLED=1`） |
@@ -2262,7 +2262,7 @@ Windows 上仍是控制台子系统可执行文件（`-H windowsgui` 属形态 B
 | 脚本 | 做什么 | 内建校验 |
 | --- | --- | --- |
 | `packaging/windows/package.ps1` | `-tags desktop -H windowsgui` 构建；exe 图标来自包目录里已提交的 `rsrc_windows_{amd64,arm64}.syso`（`cmd/winres` 生成，`check-winres.py` 保证与 `packaging/icons/app.ico` 字节一致），`go build` 自动链进 PE `.rsrc`；打包后额外断言 `.rsrc` 节存在（防 syso 被误删后交付空白图标）→ 组装 zip（exe / 快速开始.txt / config.yaml.example / install-autostart.cmd / uninstall-autostart.cmd / VERSION.txt，共 6 条，exe 在根层与原版一致；v1.31.5 起 zip 是纯绿色版，不再带 PowerShell 安装脚本） | PE 头 `MZ` + `PE\0\0` + `Subsystem==2`；重开 zip 确认 exe 在包内**并核对条目数**；输出 `.sha256` |
-| `packaging/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前先结束运行中的实例（`taskkill` 不带 `/F`，发 WM_CLOSE 让程序自己收尾）再关自启；`CloseApplications=force`；版本/架构/源目录/输出目录全由 `/D` 传入 | `check-inno-installer.py --script` 钉住 17 条语义（按用户装 / 目录与旧安装一致 / 卸载前关实例 / 卸载关自启 / 自启默认不勾 / 7.1+ 编译期断言），4 个负向对照证明断言真会报错 |
+| `packaging/windows/installer.iss` | Inno Setup 7.1 脚本：按用户装到 `%LOCALAPPDATA%\Programs\codefree2api`、开始菜单、自启任务（默认不勾）、卸载前先结束运行中的实例（`taskkill` 不带 `/F`，发 WM_CLOSE 让程序自己收尾）再关自启；`CloseApplications=force`；产品名/二进制/安装目录/开始菜单来自 `packaging/product.json` 生成的 `product.iss`，版本/架构/源目录/输出目录由 `/D` 传入 | `check-inno-installer.py --script` 钉住 17 条语义（按用户装 / 目录与旧安装一致 / 卸载前关实例 / 卸载关自启 / 自启默认不勾 / 7.1+ 编译期断言），4 个负向对照证明断言真会报错 |
 | `packaging/windows/build-installer.ps1` | 定位 ISCC（7.1+ 由 `installer.iss` 的 `#if Ver` 在编译期断言；ISCC.exe 的 FileVersion 官方没填）→ 校验源目录四件 → 编译 → 回读 setup.exe（MZ / ProductName）+ 写 `.sha256`；没装 Inno 时退出码 3（"跳过"而不是"失败"） | Windows CI 上真编译；`scripts/gates/check-inno-installer.py` 再静默装/卸一遍（非 Windows 只跑 `--script`） |
 | `packaging/macos/bundle.sh` | 组装 `.app`（Info.plist / launcher.sh / stop / LaunchAgent 模板 / `AppIcon.icns`）→ ad-hoc 签名 → DMG；`--no-sign` 只组装 + 跳过签名/DMG（任意平台可跑，非 macOS 时用临时本机二进制生成 LaunchAgent 模板） | `codesign --verify --strict`；非 macOS 且未给 `--no-sign` 时拒绝执行（退出码 2）；图标文件缺失时**报错退出**而不是静默跳过 |
 | `scripts/gates/check-dmg-layout.py` | 挂载 DMG 并解析 `.DS_Store`（Bud1 容器 + B 树），断言窗口 600×422、app/Applications 坐标 (150,200)/(450,200)、96px 图标、图片背景 alias、排列方式 none；同时验 600×400 背景图与 `Applications→/Applications` | 布局字段任何一项不符退 1；解析不了 `.DS_Store` 退 1；非 macOS/挂载失败退 3；`--self-test` 用合成坏样本（坐标跑偏/窗口变宽/背景退回纯色）证明断言会报错 |
@@ -3963,6 +3963,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.18 | 2026-12-15 | 文档清理：门禁步数校准为 44 步 / 35 通过 / 9 跳过（`--quick` 23 步、`--with-coverage` 45 步）；§15 覆盖率快照对齐 2026-12-15 报告（86 `auto` / 29 `partial` / 4 `creds` / 7 `os` / 2 `gui`，104 通过 / 3 环境跳过）；修正版本头、失效链接与 `tests/console` 的废弃说明；`make ci` 现在自动刷新 `docs/reports/ci-report.md` |
 | v2.19 | 2026-12-15 | 二轮清理：§5.2 前端接线证据从已废弃的 `tests/console/auth-flow.mjs` 改为 `src/web/console-src` 的 Vitest；§15 可执行检查数 100 → 107，`TC-MIG-02` 未重复执行的原因改为报告约定；§16.9 标注为 v2.2 历史记录；校准 `TC-DIFF-06` 的当前结果表述 |
 | v2.20 | 2026-12-15 | 三轮清理：§15 的 `TC-DIFF-06` 与 §12 的 `T-M4-05` 仍写“联调”，但 RTM 已按 run `49071100389` 关闭；两条状态改为 ✅ 并写明双平台一致 104 / 不一致 0、黑盒 64 项一致，本机只出“未对拍”分支 |
+| v2.21 | 2026-12-16 | 产品元数据 SSOT：`packaging/product.json` 生成 Go/前端/Inno/WiX/macOS 常量；Inno 安装器的产品名、二进制、安装目录与开始菜单不再手写 |
 
 ## 附录 B：术语表
 

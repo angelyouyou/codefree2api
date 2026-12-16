@@ -55,7 +55,7 @@ $ExeName = "$($ProductMeta.binary_name).exe"
 # 名字里必须带 desktop：scripts/release/make-release.py 已经占用了
 # codefree2api_<ver>_windows_<arch>.zip 这个名字（CLI 归档）。两个脚本都往 dist/release 写，
 # 同名就会互相覆盖——而且是在"都成功"的情况下悄悄覆盖，最难查。
-$PackageName = "codefree2api_${Version}_windows_${Arch}_desktop"
+$PackageName = "$($ProductMeta.artifact_prefix)_${Version}_windows_${Arch}_desktop"
 $ZipPath = Join-Path $OutPath "$PackageName.zip"
 
 # 1) 找 go：优先参数，其次 PATH。找不到就明确报错，不让后面出现"凭空失败"。
@@ -197,13 +197,13 @@ $archNote = if ($Arch -eq "arm64") {
     ""
 }
 $readme = @"
-CodeFree 2API 网关（Windows $Arch，版本 $Version）
+$($ProductMeta.display_name) 网关（Windows $Arch，版本 $Version）
 ================================================
 
 $($archNote)0. 安装（可选，推荐）
-   运行发布包里的 codefree2api_${Version}_windows_${Arch}_desktop_setup.exe（Inno Setup）
-   或 codefree2api_${Version}_windows_${Arch}_desktop.msi（MSI）：
-   按当前用户装到 %LOCALAPPDATA%\Programs\codefree2api，开始菜单出现"CodeFree 2API"，
+   运行发布包里的 $($ProductMeta.artifact_prefix)_${Version}_windows_${Arch}_desktop_setup.exe（Inno Setup）
+   或 $($ProductMeta.artifact_prefix)_${Version}_windows_${Arch}_desktop.msi（MSI）：
+   按当前用户装到 %LOCALAPPDATA%\Programs\$($ProductMeta.install_dir_name)，开始菜单出现"$($ProductMeta.display_name)"，
    "设置 → 应用"里能卸载（卸载不删数据）。不需要管理员。
    不想安装也可以直接双击 exe（绿色版，行为完全一样）。
 
@@ -211,7 +211,7 @@ $($archNote)0. 安装（可选，推荐）
    双击 $ExeName 即可：不弹命令行窗口、不弹启动弹窗，托盘图标出现在任务栏通知区。
    Windows 11 默认把新出现的图标收进任务栏右下角的 ^ 溢出区：点开 ^ 就能看到，
    把它拖到任务栏上即可常显（这是系统策略，不是程序没起来）。
-   默认监听 http://127.0.0.1:7864 （本机回环，仅自己可访问）。
+   默认监听 http://127.0.0.1:$($ProductMeta.default_port) （本机回环，仅自己可访问）。
 
 2. 托盘操作
    右键托盘图标：
@@ -223,10 +223,10 @@ $($archNote)0. 安装（可选，推荐）
    - 退出：停止网关并退出
 
 3. 登录 CodeFree
-   打开 http://127.0.0.1:7864/console/ 。
+   打开 http://127.0.0.1:$($ProductMeta.default_port)/console/ 。
    - 若本机 codefree-o 已登录，网关会自动导入授权，稍等即可；
    - 否则在控制台点击"登录 CodeFree"完成网页授权。
-   授权文件、留档库、日志都在数据目录里（默认 %APPDATA%\codefree2api）。
+   授权文件、留档库、日志都在数据目录里（默认 %APPDATA%\$($ProductMeta.data_dir_name)）。
    若本程序被放在原版目录里（同目录已有 data\），会沿用那份 data\，
    原版的授权与历史记录不会丢。
 
@@ -240,7 +240,7 @@ $($archNote)0. 安装（可选，推荐）
    请务必设置 api_key（-api-key 或 CODEFREE2API_API_KEY），或前置防火墙/反向代理。
 
 6. 常用环境变量（PowerShell 中 $env:NAME="值"）
-   LISTEN_ADDR              监听地址（默认 127.0.0.1:7864）
+   LISTEN_ADDR              监听地址（默认 127.0.0.1:$($ProductMeta.default_port)）
    CODEFREE_AUTH_MODE       auto / oauth / environment
    CODEFREE2API_DATA_DIR    数据目录
    SQLITE_PATH              留档数据库路径
@@ -257,8 +257,8 @@ $($archNote)0. 安装（可选，推荐）
 
 7. 接入 Codex / Claude Code / 其他 OpenAI 兼容客户端
    打开控制台"接入管理"页，按提示复制一键命令即可。要点：
-   - OpenAI 兼容：base_url = http://127.0.0.1:7864/v1
-   - Anthropic 兼容：base_url = http://127.0.0.1:7864
+   - OpenAI 兼容：base_url = http://127.0.0.1:$($ProductMeta.default_port)/v1
+   - Anthropic 兼容：base_url = http://127.0.0.1:$($ProductMeta.default_port)
    - 若设了 api_key，客户端里填同一个值即可。
 
 8. 命令行参数

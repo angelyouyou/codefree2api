@@ -10,7 +10,10 @@ package setup
 import (
 	"embed"
 	"fmt"
+	"strconv"
 	"strings"
+
+	"codefree2api/internal/product"
 )
 
 // 脚本资源名（与 assets/ 下的文件名一致）。
@@ -25,7 +28,7 @@ const (
 //
 // 它与 config 的默认监听地址一致（127.0.0.1:7864）；
 // 服务端渲染时会替换成实际地址，所以这里只作为"替换锚点"存在。
-const defaultOrigin = "http://127.0.0.1:7864"
+var defaultOrigin = "http://127.0.0.1:" + strconv.Itoa(product.DefaultPort)
 
 // assets 是嵌入的安装器脚本。
 //

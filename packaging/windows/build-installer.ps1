@@ -53,7 +53,9 @@ if (-not $SourceDir) {
     $SourceDir = Join-Path $Root "dist\staging\win-package-$Arch"
 }
 $IssPath = Join-Path $Root "packaging\windows\installer.iss"
-$SetupName = "codefree2api_${Version}_windows_${Arch}_desktop_setup.exe"
+$ProductMeta = Get-Content (Join-Path $Root "packaging\product.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$BinaryName = "$($ProductMeta.binary_name).exe"
+$SetupName = "$($ProductMeta.artifact_prefix)_${Version}_windows_${Arch}_desktop_setup.exe"
 $SetupPath = Join-Path $OutPath $SetupName
 
 # 1) 找 ISCC：参数 > 环境变量 > 三个默认安装位置 > PATH。
@@ -89,7 +91,7 @@ Write-Host "ISCC：$iscc（FileVersion=$isccVersion，以 installer.iss 的 #if 
 if (-not (Test-Path $SourceDir)) {
     throw "源码目录不存在：$SourceDir（先运行 packaging/windows/package.ps1 -Version $Version -Arch $Arch）"
 }
-$required = @("codefree2api-server.exe", "快速开始.txt", "config.yaml.example", "VERSION.txt")
+$required = @($BinaryName, "快速开始.txt", "config.yaml.example", "VERSION.txt")
 $missing = @($required | Where-Object { -not (Test-Path (Join-Path $SourceDir $_)) })
 if ($missing.Count -gt 0) {
     throw "源码目录缺少：$($missing -join ', ')（$SourceDir）"
@@ -135,7 +137,7 @@ if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
     throw "安装包不是有效的 PE 文件（缺 MZ 头）：$SetupPath"
 }
 $info = (Get-Item $SetupPath).VersionInfo
-if ($info.ProductName -notlike "*CodeFree*") {
+if ($info.ProductName -ne $ProductMeta.display_name) {
     throw "安装包版本信息里没有产品名（ProductName='$($info.ProductName)'）：$SetupPath"
 }
 $sha = (Get-FileHash -Path $SetupPath -Algorithm SHA256).Hash.ToLowerInvariant()

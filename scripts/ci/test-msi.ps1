@@ -9,6 +9,10 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+$Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ProductMeta = Get-Content (Join-Path $Root "packaging\product.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$BinaryName = "$($ProductMeta.binary_name).exe"
+
 function Fail([string]$Message, [string[]]$Logs = @()) {
     Write-Host "FAIL: $Message" -ForegroundColor Red
     foreach ($log in $Logs) {
@@ -34,7 +38,7 @@ if (-not (Get-Command msiexec.exe -ErrorAction SilentlyContinue)) {
     Fail "找不到 msiexec.exe"
 }
 
-$installDir = Join-Path $env:LOCALAPPDATA "Programs\codefree2api"
+$installDir = Join-Path (Join-Path $env:LOCALAPPDATA "Programs") $ProductMeta.install_dir_name
 $installLog = Join-Path $env:RUNNER_TEMP "msi-install-$Arch.log"
 $uninstallLog = Join-Path $env:RUNNER_TEMP "msi-uninstall-$Arch.log"
 if (Test-Path $installDir) {
@@ -47,7 +51,7 @@ if ($p.ExitCode -notin @(0, 3010)) {
     Fail "MSI 安装失败（退出码 $($p.ExitCode)）" @($installLog)
 }
 
-$required = @("codefree2api-server.exe", "快速开始.txt", "config.yaml.example", "VERSION.txt")
+$required = @($BinaryName, "快速开始.txt", "config.yaml.example", "VERSION.txt")
 foreach ($name in $required) {
     $path = Join-Path $installDir $name
     if (-not (Test-Path $path)) {
@@ -61,7 +65,7 @@ if ($Version) {
     }
 }
 
-$exe = Join-Path $installDir "codefree2api-server.exe"
+$exe = Join-Path $installDir $BinaryName
 $bytes = [System.IO.File]::ReadAllBytes($exe)
 if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
     Fail "安装后的 exe 不是有效 PE 文件" @($installLog)
@@ -73,7 +77,7 @@ if ($machine -ne $want) {
     Fail ("PE 架构不符：期望 0x{0:X4}，实际 0x{1:X4}" -f $want, $machine) @($installLog)
 }
 
-$startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\CodeFree 2API.lnk"
+$startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$($ProductMeta.start_menu_name).lnk"
 if (-not (Test-Path $startMenu)) {
     Fail "开始菜单快捷方式不存在：$startMenu" @($installLog)
 }

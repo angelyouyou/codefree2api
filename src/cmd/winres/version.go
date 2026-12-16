@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"codefree2api/internal/product"
 )
 
 const (
@@ -67,10 +69,10 @@ type productMeta struct {
 
 func defaultProductMeta() productMeta {
 	return productMeta{
-		DisplayName:   "CodeFree 2API",
-		ProductID:     "CodeFree2API",
-		BinaryName:    "codefree2api-server",
-		CopyrightYear: "2026",
+		DisplayName:   product.DisplayName,
+		ProductID:     product.ProductID,
+		BinaryName:    product.BinaryName,
+		CopyrightYear: product.CopyrightYear,
 	}
 }
 

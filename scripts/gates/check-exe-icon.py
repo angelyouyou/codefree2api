@@ -185,7 +185,7 @@ def check(path):
 
 def build_and_check(arch, go):
     """按指定架构构建一个临时 exe 再检查（CI 里用来覆盖两个架构）。"""
-    out = os.path.join(tempfile.mkdtemp(prefix="iconcheck-"), "codefree2api-server.exe")
+    out = os.path.join(tempfile.mkdtemp(prefix="iconcheck-"), layout.server_name("windows"))
     env = dict(os.environ, GOOS="windows", GOARCH=arch, CGO_ENABLED="0")
     cmd = [go, "build", "-o", out, "./cmd/server"]
     proc = subprocess.run(cmd, cwd=os.path.join(ROOT, "src"), env=env, capture_output=True, text=True)

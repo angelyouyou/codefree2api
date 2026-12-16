@@ -123,7 +123,24 @@ def check_product_ssot(errors):
         return None
 
     meta = layout.product_meta()
-    for key in ("display_name", "product_id", "binary_name", "copyright_year", "license"):
+    for key in (
+        "display_name",
+        "product_id",
+        "binary_name",
+        "artifact_prefix",
+        "install_dir_name",
+        "start_menu_name",
+        "data_dir_name",
+        "macos_bundle_id",
+        "macos_agent_id",
+        "macos_firewall_anchor",
+        "windows_install_registry_key",
+        "windows_autostart_value",
+        "default_port",
+        "homepage",
+        "copyright_year",
+        "license",
+    ):
         if not str(meta.get(key, "")).strip():
             errors.append(f"packaging/product.json 缺少字段：{key}")
 
@@ -131,6 +148,12 @@ def check_product_ssot(errors):
     product_id = meta["product_id"]
     binary_name = meta["binary_name"]
     license_name = meta["license"]
+    artifact_prefix = meta["artifact_prefix"]
+    install_dir_name = meta["install_dir_name"]
+    start_menu_name = meta["start_menu_name"]
+    data_dir_name = meta["data_dir_name"]
+    bundle_id = meta["macos_bundle_id"]
+    agent_id = meta["macos_agent_id"]
 
     if "product_meta()" not in read_text("scripts/layout.py"):
         errors.append("scripts/layout.py 未使用 product_meta() 派生 binary_name")
@@ -144,30 +167,112 @@ def check_product_ssot(errors):
     if r"packaging\product.json" not in read_text("packaging/windows/package.ps1"):
         errors.append("packaging/windows/package.ps1 未从 packaging/product.json 读取 binary_name")
 
+    if not os.path.exists(os.path.join(ROOT, "scripts", "build", "sync-product.py")):
+        errors.append("缺少产品播种脚本 scripts/build/sync-product.py")
+    if "sync-product.py --check" not in read_text("Makefile"):
+        errors.append("make lint 未执行 sync-product.py --check")
+    if "sync-product.py --check" not in read_text("scripts/ci/guard.sh"):
+        errors.append("scripts/ci/guard.sh 未执行 sync-product.py --check")
+
+    inno_product = read_text("packaging/windows/product.iss")
+    for macro, value in (
+        ("ProductName", display_name),
+        ("ProductPublisher", product_id),
+        ("ArtifactPrefix", artifact_prefix),
+        ("BinaryName", binary_name),
+        ("InstallDirName", install_dir_name),
+        ("StartMenuName", start_menu_name),
+    ):
+        expected = f'#define {macro} "{value}"'
+        if expected not in inno_product:
+            errors.append(f"packaging/windows/product.iss 缺少：{expected}")
+
     iss = read_text("packaging/windows/installer.iss")
-    for expected in (f"AppName={display_name}", f"AppPublisher={product_id}", f"{binary_name}.exe"):
+    for expected in (
+        '#include "product.iss"',
+        "AppName={#ProductName}",
+        "AppPublisher={#ProductPublisher}",
+        "DefaultDirName={localappdata}\\Programs\\{#InstallDirName}",
+        "{#BinaryName}.exe",
+        "Name: \"{autoprograms}\\{#StartMenuName}\"",
+    ):
         if expected not in iss:
-            errors.append(f"packaging/windows/installer.iss 缺少与 product.json 一致的声明：{expected}")
+            errors.append(f"packaging/windows/installer.iss 缺少 product.iss 派生声明：{expected}")
+
+    wix_product = read_text("packaging/windows/product.wxi")
+    for macro, value in (
+        ("ProductName", display_name),
+        ("ProductPublisher", product_id),
+        ("ArtifactPrefix", artifact_prefix),
+        ("BinaryName", binary_name),
+        ("InstallDirName", install_dir_name),
+        ("StartMenuName", start_menu_name),
+    ):
+        expected = f'<?define {macro}="{value}" ?>'
+        if expected not in wix_product:
+            errors.append(f"packaging/windows/product.wxi 缺少：{expected}")
 
     wxs = read_text("packaging/windows/installer.wxs")
-    for expected in (f'Name="{display_name}"', f'Manufacturer="{product_id}"', f"{binary_name}.exe"):
+    for expected in (
+        "<?include product.wxi ?>",
+        'Name="$(var.ProductName)"',
+        'Manufacturer="$(var.ProductPublisher)"',
+        'Name="$(var.InstallDirName)"',
+        '$(var.BinaryName).exe',
+    ):
         if expected not in wxs:
-            errors.append(f"packaging/windows/installer.wxs 缺少与 product.json 一致的声明：{expected}")
+            errors.append(f"packaging/windows/installer.wxs 缺少 product.wxi 派生声明：{expected}")
+
+    go_product = read_text("src/internal/product/product.go")
+    for const, value in (
+        ("DisplayName", display_name),
+        ("ProductID", product_id),
+        ("BinaryName", binary_name),
+        ("ArtifactPrefix", artifact_prefix),
+        ("InstallDirName", install_dir_name),
+        ("StartMenuName", start_menu_name),
+        ("DataDirName", data_dir_name),
+        ("MacOSBundleID", bundle_id),
+        ("MacOSAgentID", agent_id),
+    ):
+        if f'{const}' not in go_product or f'"{value}"' not in go_product:
+            errors.append(f"src/internal/product/product.go 的 {const} 与 product.json 不一致")
 
     winres_ver = read_text("src/cmd/winres/version.go")
-    if "loadProductMeta" not in winres_ver or f'DisplayName:   "{display_name}"' not in winres_ver:
-        errors.append("src/cmd/winres/version.go 未接入 packaging/product.json")
+    if "loadProductMeta" not in winres_ver or "internal/product" not in winres_ver:
+        errors.append("src/cmd/winres/version.go 未接入 packaging/product.json / internal/product")
 
     for locale in ("zh-CN", "en-US"):
         loc_text = read_text(f"src/web/console-src/src/i18n/locales/{locale}/common.json")
         if display_name not in loc_text or f"{license_name} License" not in loc_text:
             errors.append(f"前端 i18n ({locale}/common.json) 与 packaging/product.json 不一致")
 
-    if display_name not in read_text("src/internal/desktopapp/desktop_windows.go"):
+    desktop_windows = read_text("src/internal/desktopapp/desktop_windows.go")
+    if display_name not in desktop_windows and "product.DisplayName" not in desktop_windows:
         errors.append("src/internal/desktopapp/desktop_windows.go 托盘文案未与 display_name 一致")
+    for rel, needle in (
+        ("src/internal/config/config.go", "product.DefaultPort"),
+        ("src/internal/config/config.go", "product.DataDirName"),
+        ("src/internal/settings/settings.go", "product.DefaultPort"),
+        ("src/internal/platform/datadir_windows.go", "product.DataDirName"),
+        ("src/internal/platform/datadir_darwin.go", "product.DataDirName"),
+        ("src/internal/platform/firewall.go", "product.DisplayName"),
+        ("src/internal/autostart/config.go", "product.ArtifactPrefix"),
+        ("src/internal/autostart/launchd.go", "product.MacOSAgentID"),
+        ("src/internal/bootstrap/firewall.go", "product.DefaultPort"),
+        ("src/internal/setup/setup.go", "product.DefaultPort"),
+        ("packaging/macos/bundle.sh", "product_field binary_name"),
+        ("packaging/windows/build-installer.ps1", "packaging\\product.json"),
+        ("packaging/windows/build-msi.ps1", "packaging\\product.json"),
+        ("scripts/ci/test-msi.ps1", "packaging\\product.json"),
+        ("scripts/ci/package-windows.ps1", "packaging\\product.json"),
+    ):
+        if needle not in read_text(rel):
+            errors.append(f"{rel} 未接入产品 SSOT：{needle}")
 
-    if display_name not in read_text("src/internal/desktopapp/desktop_darwin.m"):
-        errors.append("src/internal/desktopapp/desktop_darwin.m 菜单栏名称未与 display_name 一致")
+    desktop_darwin_m = read_text("src/internal/desktopapp/desktop_darwin.m")
+    if display_name not in desktop_darwin_m and "CODEFREE_PRODUCT_NAME" not in desktop_darwin_m:
+        errors.append("src/internal/desktopapp/desktop_darwin.m 菜单栏名称未与 product.json 一致")
 
     return meta
 
@@ -189,7 +294,7 @@ def check_ci_release_version(errors):
         if "run_number" in text:
             errors.append(f"{rel} 仍在使用 github.run_number，会与发布版本号不一致")
 
-    copy_pos = release_sh.find('cp "$src" dist/release/')
+    copy_pos = release_sh.find('cp "$src" "$release"/')
     make_pos = release_sh.find("python scripts/release/make-release.py")
     if copy_pos < 0 or make_pos < 0 or copy_pos > make_pos:
         errors.append("scripts/ci/release.sh 必须在 make-release.py 之前并入桌面制品，"
