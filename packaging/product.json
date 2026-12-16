@@ -13,6 +13,5 @@
   "default_port": 7864,
   "homepage": "https://github.com/angelyouyou/codefree2api",
   "copyright_year": "2026",
-  "license": "MIT",
-  "macos_firewall_anchor": "com.codefree2api"
+  "license": "MIT"
 }

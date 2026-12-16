@@ -14,8 +14,6 @@ python scripts/gates/check-migration.py --bin "$bin"
 python scripts/gates/check-migration.py --bin "$bin" --export "dist/staging/migration/fixture-${os_tag}.tar.gz"
 python scripts/ops/probe-platform.py --bin "$bin"
 
-if [ "$os_tag" = "windows-latest" ]; then
-    python scripts/gates/check-firewall.py --bin "$bin"
-elif [ "$os_tag" = "macos-latest" ]; then
+if [ "$os_tag" = "macos-latest" ]; then
     python scripts/gates/check-soak.py --bin "$bin" --duration 30 --rps 40 --concurrency 6
 fi

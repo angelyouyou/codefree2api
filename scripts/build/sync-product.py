@@ -30,7 +30,6 @@ REQUIRED = (
     "data_dir_name",
     "macos_bundle_id",
     "macos_agent_id",
-    "macos_firewall_anchor",
     "windows_install_registry_key",
     "windows_autostart_value",
     "default_port",
@@ -77,7 +76,6 @@ const (
 \tDataDirName              = {go_string(meta["data_dir_name"])}
 \tMacOSBundleID            = {go_string(meta["macos_bundle_id"])}
 \tMacOSAgentID             = {go_string(meta["macos_agent_id"])}
-\tMacOSFirewallAnchor      = {go_string(meta["macos_firewall_anchor"])}
 \tWindowsInstallRegistryKey = {go_string(meta["windows_install_registry_key"])}
 \tWindowsAutostartValue    = {go_string(meta["windows_autostart_value"])}
 \tDefaultPort              = {int(meta["default_port"])}

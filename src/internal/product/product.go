@@ -16,7 +16,6 @@ const (
 	DataDirName               = "codefree2api"
 	MacOSBundleID             = "com.codefree2api.app"
 	MacOSAgentID              = "com.codefree2api.agent"
-	MacOSFirewallAnchor       = "com.codefree2api"
 	WindowsInstallRegistryKey = "Software\\CodeFree2API\\Install"
 	WindowsAutostartValue     = "CodeFree2API"
 	DefaultPort               = 7864

@@ -43,13 +43,13 @@ if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
         exit 1
     fi
     if [[ ! -f "$version_file" ]]; then
-        echo "错误：找不到版本源文件 $version_file，无法校验发布标签" >&2
+        echo "错误：找不到版本源文件 ${version_file}，无法校验发布标签" >&2
         exit 1
     fi
     expected_version="$(tr -d ' \t\r\n' < "$version_file")"
     expected_version="${expected_version#v}"
     if [[ "$GITHUB_REF_NAME" != "v$expected_version" ]]; then
-        echo "错误：发布标签 $GITHUB_REF_NAME 与 VERSION（v$expected_version）不一致" >&2
+        echo "错误：发布标签 $GITHUB_REF_NAME 与 VERSION（v${expected_version}）不一致" >&2
         exit 1
     fi
     printf '%s\n' "$GITHUB_REF_NAME"

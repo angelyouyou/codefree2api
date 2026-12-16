@@ -31,14 +31,13 @@ scripts/
 | `check-go-magic.py` | Go 魔鬼数字与裸字符串门禁（默认控制台重点文件；其余文件按位置参数传入） |
 | `check-shell-portability.py` | bash 5 + GNU 写法在 macOS bash 3.2 上也能跑 |
 | `check-package-boundary.py` | internal 包不得循环依赖/越界 import；`api`/`model` 不得直接依赖 `store`，`api` 不得依赖 `desktop` |
-| `check-audit-regressions.py` | 审计结论的结构不变量：`cmd/server` 只做入口、SSE 头只在 `sse.go`、前端定时器只在 `usePolling`、防火墙/自启归属不回退 |
+| `check-audit-regressions.py` | 审计结论的结构不变量：`cmd/server` 只做入口、SSE 头只在 `sse.go`、前端定时器只在 `usePolling`、自启归属不回退 |
 | `check-migration.py` | 换二进制后旧 `data/` 仍可读（用真制品跑导入导出） |
 | `check-encoding.ps1` | 上面 shell 版的 PowerShell 等价物（Windows runner 用） |
 | `check-console-browser.py` | 控制台首屏真浏览器冒烟（无 Chromium 时退 3 跳过） |
 | `check-darwin-cgo-gating.py` | `.m` 只在 `desktop && cgo` 下参与编译 |
 | `check-dmg-layout.py` | DMG 的 `.DS_Store` 布局回读与自检 |
 | `check-exe-icon.py` | Windows exe 图标资源（PE 节）核对 |
-| `check-firewall.py` | Windows 防火墙规则真建/回读/删净（需提权，CI 专用） |
 | `check-inno-installer.py` | Inno Setup 脚本语义与编译器版本 |
 | `check-msi-pipeline.py` | MSI 构建、安装验证与发布链路完整性 |
 | `check-macos-bundle.py` | `.app` 结构 7 项断言 + 负向对照 |

@@ -11,8 +11,9 @@
     {
       "id": "TC-CFG-02",
       "kind": "auto",
-      "check": "go test ./internal/config -run ^TestNonLoopbackWarning_TC_CFG_02$",
-      "runnable": true
+      "check": "go test ./internal/config -run ^TestNonLoopbackRejected_TC_CFG_02$",
+      "runnable": true,
+      "note": "非回环监听在启动前被拒绝，不进入监听循环"
     },
     {
       "id": "TC-CFG-03",
@@ -588,13 +589,10 @@
     },
     {
       "id": "TC-SEC-04",
-      "kind": "partial",
-      "check": "",
-      "runnable": false,
-      "note": "告警与命令文案由 go test（横幅 + FirewallAdviceFor 三平台）覆盖；「真建入站规则 → 回读 7 项 → 删净」由 CI 的 windows-latest 作业跑 scripts/gates/check-firewall.py（本机无法提权，故此条不登记为可执行）；macOS pf / Linux ufw 只验证文案（§18.10）",
-      "platforms": [
-        "windows"
-      ]
+      "kind": "auto",
+      "check": "go test ./internal/config -run ^TestNonLoopbackRejected_TC_SEC_04$",
+      "runnable": true,
+      "note": "只允许回环监听；0.0.0.0、::、空主机名、局域网 IP 与普通域名均在 Validate 阶段被拒绝，避免控制台和 /v1 暴露到网络"
     },
     {
       "id": "TC-OPS-01",

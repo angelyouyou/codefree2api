@@ -7,7 +7,7 @@
 1. `cmd/server` 只做进程入口，业务编排必须留在 bootstrap；
 2. SSE 的协议头只能由 `internal/api/sse.go` 统一写，三套协议不得各写一份；
 3. 前端定时器只能来自 `hooks/usePolling.ts`，页面不得重新散落 `setInterval`；
-4. 防火墙/自启的实现归属固定在 `platform`/`autostart`，旧文件不得复活；
+4. 自启的实现归属固定在 `autostart`，旧文件不得复活；
 5. 签名密钥不得重新内置到代码，必须由 `.env` / `CODEFREE_SIGNING_SECRET` 提供。
 
 这五类问题编译能过、单测也可能过，所以用本脚本把它们钉成 CI 断言。
@@ -56,15 +56,10 @@ POLLING_PAGES = (
 )
 
 REQUIRED_FILES = (
-    "src/internal/platform/firewall.go",
-    "src/internal/platform/firewall_test.go",
     "src/internal/autostart/config.go",
     "src/internal/autostart/config_test.go",
 )
-FORBIDDEN_FILES = (
-    "src/internal/desktop/firewall.go",
-    "src/internal/desktop/firewall_test.go",
-)
+FORBIDDEN_FILES = ()
 
 
 def read(rel):
@@ -147,7 +142,7 @@ def scan_polling(files):
 
 
 def scan_placement():
-    """防火墙/自启归属固定，旧路径与旧 import 不得复活。"""
+    """自启归属固定，旧路径与旧 import 不得复活。"""
     problems = []
     for rel in REQUIRED_FILES:
         if not os.path.exists(os.path.join(ROOT, rel)):

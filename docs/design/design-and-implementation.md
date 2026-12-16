@@ -5,7 +5,7 @@
 > 用途：指导开发一个与原版 `codefree2api-server.exe` 行为对等的本地 API 网关（Windows + macOS）。
 > 依据：《CodeFree2API 逆向分析报告》（同目录）中还原的架构、协议与流程。
 > 目标平台：**Windows 10+（amd64/arm64）与 macOS 13+（Apple Silicon 优先，universal 可选）——单代码库，差异仅在构建制品与桌面集成层**。
-> 文档版本：v2.21（2026-12-16，产品元数据 SSOT：Inno 产品名/二进制/安装目录/开始菜单改由 `packaging/product.json` 生成的 `product.iss` 提供）
+> 文档版本：v2.22（2026-12-16，只允许回环监听：移除 `-print-firewall-command`、防火墙告警与 Windows/macOS 防火墙检查）
 > 历史版本见[附录 A](#附录-a修订记录)；逐轮项目变更（v1.x）的权威记录在
 > [需求追踪矩阵 附录 B](../requirements/rtm-ir-sr-ar.md)。
 
@@ -32,7 +32,7 @@
 ### 1.3 不在本版范围
 
 - **Linux 全形态（含 CLI 与桌面）——已正式废弃（ADR-0005）**：不再有构建目标、打包制品、
-  systemd 单元、防火墙命令与 CI 作业；`platform.DataDir` 在非 Windows/macOS 上直接返回
+  systemd 单元与 CI 作业；`platform.DataDir` 在非 Windows/macOS 上直接返回
   `ErrUnsupportedPlatform`，启动即失败。代码之所以仍能在 Linux 上编译，只为让 `go build ./...`
   与依赖图检查不在非交付平台上报"文件缺失"——**能编译不等于支持**；
 - 客户端鉴权（与原版一致：默认仅监听回环；`gateway_auth_required` 为可选槽位）；
@@ -85,7 +85,7 @@ codefree2api/
 │   ├── cmd/openapi/                        # OpenAPI 3.0.3 规范导出工具（供前端 Orval 生成客户端）
 │   ├── cmd/complexity/                     # 函数规模门禁（圈复杂度 ≤10 / NBNC ≤50）
 │   ├── internal/                           # 业务核心 + 组合根/桌面壳
-│   │   ├── bootstrap/                      # 启动装配、服务循环、生命周期、防火墙：run_* / authflow / firewall
+│   │   ├── bootstrap/                      # 启动装配、服务循环、生命周期：run_* / authflow
 │   │   ├── desktopapp/                     # 桌面外壳：托盘/菜单栏/自检/自启
 │   │   └── ...                             # api / auth / autostart / config / desktop / logging / model /
 │   │                                       # platform / settings / setup / store / testutil / upstream
@@ -185,7 +185,7 @@ codefree2api/
 ### 4.4 校验规则（`Validate`）
 
 - `base_url` 必须 https，除非主机名为 loopback（允许本地联调）；
-- 非回环 `listen_addr` 时打印醒目告警（无鉴权暴露）。
+- `listen_addr` **只允许回环**：`127.0.0.1`、`localhost`、`[::1]`；`0.0.0.0`、`[::]`、空主机名、局域网 IP、普通域名与非法端口全部在 `Validate` 阶段拒绝，进程不会进入监听。
 
 ### 4.5 已落地实现与验证记录（M0，2026-12-09）
 
@@ -197,7 +197,7 @@ codefree2api/
 | `src/internal/config/file.go` | 指针字段稀疏视图（**不含任何 token 字段**）、`KnownFields(true)` 拒绝未知键、相对路径按配置文件目录解析 | TC-CFG-04/06/09 + 未知键/相对路径用例 | 已实现 |
 | `src/internal/config/env.go` | 11 个环境变量，空串视作未设置，`MAX_CONCURRENT` 强制整数 | TC-CFG-03/05 + 优先级矩阵用例 | 已实现 |
 | `src/internal/config/flags.go` | 14 个 flag（含仅作显式声明的 `-desktop`），`isSet` 语义保证"只有显式给出的 flag 才覆盖"，`response-retention` 接受 `168h` 或裸小时数 | TC-CFG-03 + flag 解析/未知 flag 用例 | 已实现 |
-| `src/internal/config/validate.go` | 枚举、https（loopback 例外）、`net.SplitHostPort`、非回环无 `api_key` 的"无鉴权暴露"告警；`Validate` **幂等**（每次由 `notes` 重建 `warnings`） | TC-CFG-01/02/07/08 + 幂等用例 | 已实现 |
+| `src/internal/config/validate.go` | 枚举、https（loopback 例外）、`net.SplitHostPort`、回环白名单与 `0~65535` 端口校验；非回环直接拒绝；`Validate` **幂等**（每次由 `notes` 重建 `warnings`） | TC-CFG-01/02/07/08、TC-SEC-04 + 幂等用例 | 已实现 |
 
 **分层修正（重要）**：初版 `config` 直接 `import "codefree2api/internal/platform"`，违反 §14.2 "核心包不得依赖平台实现"（CI 的 `platform-isolation` job 会红）。已改为：
 - `Options.DataDirFunc` 注入平台探测（默认回落为包内 `fallbackDataDir()`，用 `os.UserConfigDir()`，**不 import platform**）；
@@ -1330,7 +1330,7 @@ type Model struct {
 
 **网关鉴权**（§6.1 的落地点）在 `internal/api/models.go`：配置 `api_key` 后 `/v1/*` 要求 `Authorization: Bearer` 或 `x-api-key`，用 `subtle.ConstantTimeCompare` 比较；失败返回 401 与 `{"error":{"message":…,"code":"invalid_api_key"}}`。未配置时放行（本机单用户模式，启动横幅已警告）。
 
-**鉴权覆盖面（有意为之，勿"顺手补上"）**：`requireGatewayAuth` 只挂在 7 个 `/v1/*` 路由处理器上（models、chat/completions、messages、messages/count_tokens、responses 的 POST/GET/DELETE）；`/healthz`、`/console/` 静态资源、`/console/api/*`（含别名写入）、`/auth/codefree/*` **不校验密钥**；`/setup.sh`、`/setup.ps1` 另按 Host 只放行本机来源（通配监听时非回环一律 403，见 `setup_http.go`）。原因：控制台是内嵌的本机调试界面、页面请求不带 `Authorization`，给它加校验等于把入口锁死；上游登录端点则必须能在"还没有密钥"时先联通。代价是：**开了 `api_key` 也不等于可以安全暴露 `/console`**——远程使用请走 SSH 隧道或自建反向代理认证。这条现状由 `TestConsoleStaysOpenWithGatewayAuth` 固定（TC-AUT-04）。
+**鉴权覆盖面（有意为之，勿"顺手补上"）**：`requireGatewayAuth` 只挂在 7 个 `/v1/*` 路由处理器上（models、chat/completions、messages、messages/count_tokens、responses 的 POST/GET/DELETE）；`/healthz`、`/console/` 静态资源、`/console/api/*`（含别名写入）、`/auth/codefree/*` **不校验密钥**；`/setup.sh`、`/setup.ps1` 另按 Host 只放行本机来源（监听已强制回环，Host 校验仍作为第二道防线，见 `setup_http.go`）。原因：控制台是内嵌的本机调试界面、页面请求不带 `Authorization`，给它加校验等于把入口锁死；上游登录端点则必须能在"还没有密钥"时先联通。代价是：**开了 `api_key` 也不等于可以安全暴露 `/console`**——远程使用请走 SSH 隧道或自建反向代理认证。这条现状由 `TestConsoleStaysOpenWithGatewayAuth` 固定（TC-AUT-04）。
 
 **未落地**：`/v1/models` 的每小时自动刷新与手动刷新端点（要等 auth + upstream，M1/M3）；`api_capabilities.anthropic_messages` 目前原样留在 `Raw` 里未解析（§6.3 转换层需要时再取）。
 
@@ -2087,8 +2087,8 @@ python3 scripts/ci.py --race           # 单测加 -race（需 cgo 与 C 编译�
 可留成文档可引用的表（本仓库的最近一次：[`docs/reports/ci-report.md`](../reports/ci-report.md)）。
 
 实测（2026-12-15，macOS arm64 本机，Go 1.27.5）：`--quick` **23 步**、静态检查与单测全过约 30 s；
-默认全量 **44 步**（本机 35 通过 / 0 失败 / 9 跳过，约 76 s；跳过项按平台与宿主能力判定，见下），
-加 `--with-coverage` 变 **45 步**、约 1200 s（TC 覆盖那一步独占 980 s 左右）。
+默认全量 **43 步**（本机 35 通过 / 0 失败 / 8 跳过，约 76 s；跳过项按平台与宿主能力判定，见下），
+加 `--with-coverage` 变 **44 步**、约 1200 s（TC 覆盖那一步独占 980 s 左右）。
 > **v1.31.4 变化（2026-12-13）**：默认步数 **36 → 39**（新增 4 步、删掉旧的「安装/卸载脚本」1 步），
 > 新增「安装包脚本语义自检」「安装包脚本语义」（任意平台）与「Windows 安装包（Inno Setup 7.1）」
 > 「安装包端到端（静默装/卸 + 卸载项 + 数据保留）」（Windows）。直接原因是用户要求 Windows 交付
@@ -2431,7 +2431,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 1. **闭合**：§15 定义的用例集合与登记表必须相等——少一条（漏登记）、多一条（ID 拼错或已删除）都报错；
 2. **引用**：`go test` 的 `-run` 正则在目标包内**必须匹配到至少一个真实测试函数**，脚本路径必须存在——
    测试改名后映射立刻变红，而不是静默失效；
-3. **真跑**：`--run` 把 107 条可执行检查逐条执行，同一包的用例合并成一批（失败再逐条定位到具体 TC）。
+3. **真跑**：`--run` 把 108 条可执行检查逐条执行，同一包的用例合并成一批（失败再逐条定位到具体 TC）。
 
 实测（2026-12-15，macOS arm64，`--run` 全量；证据见 [`docs/reports/coverage.md`](../reports/coverage.md)）：
 
@@ -2444,6 +2444,10 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | 需要真实界面 `gui` | 2 | 未执行（浏览器流式渲染、Safari/Edge 回归） |
 | 依赖未实现功能 `blocked` | 0 | —— 桌面端落地后本类清零（R-12 剩余项转 `partial`） |
 | **合计** | **128** | 可执行 107 条：**104 通过 / 0 失败 / 3 环境跳过**；其余 21 条按归属不执行 |
+
+> **v2.22 后的登记表变化**：`TC-SEC-04` 从 `partial` 改为 `auto`（拒绝非回环的表驱动测试），当前分布为
+> `auto 87 / partial 28 / creds 4 / os 7 / gui 2`，可执行检查 **108** 条。上表仍是 2026-12-15 的完整运行快照，
+> 本轮只重跑了相关 `go test`，**没有**重跑 980 s 的全量 `coverage --run`；下一次 `make ci` 会刷新生成报告。
 
 两个反直觉的读数，比"全绿"有用：
 
@@ -2602,7 +2606,7 @@ mingw 与 Windows SDK），所以**按 COFF/PE 规范自己拼字节**，不引�
 | 支撑层 | `internal/store` | SQLite DAO、留档、清理、聚合 | contract、标准库+驱动 | 全部上层 |
 | 契约层 | `internal/contract` | 跨层持久化记录与分页错误哨兵 | 标准库 | 任何 internal 包 |
 | 上游层 | `internal/upstream` | 出站 HTTP、认证、签名、刷新、限流 | config（只读）、platform（仅取数据目录） | api, store（凭据文件读写除外） |
-| 平台层 | `internal/platform` | 数据目录探测、私有权限、单实例锁、防火墙命令生成、通知、开浏览器 | 标准库 + 各平台 syscall | 任何业务判断 |
+| 平台层 | `internal/platform` | 数据目录探测、私有权限、单实例锁、通知、开浏览器 | 标准库 + 各平台 syscall | 任何业务判断 |
 | 自启层 | `internal/autostart` | Windows Run 值/计划任务参数、macOS LaunchAgent plist 与安装 | 标准库 | GUI API |
 | 桌面层 | `internal/desktop` | 菜单项模型与图标资产（平台无关） | 标准库 | 直接调用平台 GUI API |
 
@@ -2786,7 +2790,7 @@ Client        api/App         upstream.Client      srdcloud
 | 用例 | 优先级 | 步骤 | 预期 |
 |---|---|---|---|
 | TC-CFG-01 | P0 | 无任何配置启动 | listen=127.0.0.1:7864，data 目录自动创建 |
-| TC-CFG-02 | P0 | `--listen-addr 0.0.0.0:8080` | 生效，且日志出现"无鉴权暴露"告警 |
+| TC-CFG-02 | P0 | `--listen-addr 0.0.0.0:8080` | 启动失败：`listen_addr 仅允许回环地址…当前 … 会暴露到网络` |
 | TC-CFG-03 | P0 | flag 与 env 同名冲突 | flag 胜出（优先级验证） |
 | TC-CFG-04 | P1 | config.yaml 设 listen_addr，无 env/flag | yaml 生效 |
 | TC-CFG-05 | P1 | config.yaml 设 listen_addr 且 env 同名 | env 胜出 |
@@ -2928,7 +2932,7 @@ TC-CHAT-05/08/09 于 2026-12-09 落地并实测（证据见 §5.6.1）；**TC-CH
 | TC-SEC-01 | P0 | 全量检查 gateway.log 与 /health | 不含任何 token、提示词、响应内容 |
 | TC-SEC-02 | P0 | auth 文件权限 | 0600；目录 0700 |
 | TC-SEC-03 | P0 | 非 loopback Host 头访问 /setup.sh | 拒绝生成（validSetupHost） |
-| TC-SEC-04 | P1 | /console/api/* 从外网访问（绑定 0.0.0.0 时） | 功能可用但告警提示；文档明示需防火墙/反代 |
+| TC-SEC-04 | P1 | 尝试用 `0.0.0.0`、`[::]`、空主机名、局域网 IP、普通域名启动 | `Validate` 返回错误，进程不以非回环地址监听；远程访问只能走反代/SSH 隧道 |
 | TC-OPS-01 | P0 | kill -TERM | 优雅退出：10s 内停监听、关库、日志 flush |
 | TC-OPS-02 | P1 | SQLite 删除（模拟损坏） | 启动失败给出明确修复指引，不 panic 循环 |
 | TC-OPS-03 | P2 | go test -race ./... | 无竞争 |
@@ -3718,7 +3722,6 @@ arm64 runner 上通过**（`arch -x86_64`，Rosetta 2），与原生 darwin/arm6
 
 | 症状 | 真实原因 | 修法 |
 |---|---|---|
-| `go test ./cmd/server -run Firewall` 在 macOS 红 5 例：`输出含占位符` | 占位符判据写成"出现 `<` 就算"，而 macOS 的 pf 命令用 heredoc（`<<'EOF'`）装锚点 | 先去掉 `<<` 再查剩余 `<`；同时把同一条判据补进 `FirewallAdviceFor` 的三平台单测，Windows 上也能提前拦住 |
 | 设置用例 `TC-SET-01..05` 全红（一个脚本失败连坐 8 条） | `expect_mode` 只用 `stat -c %a`（GNU），macOS 的 BSD `stat` 没有 `-c`，权限断言读成 `missing` | GNU/BSD 双写法回退（`stat -f %Lp`） |
 | 同上（安装器侧） | `cp -p -- "$target" "$backup"` 在 macOS 上被当成非法选项 | 去掉 `--`（路径都是绝对路径，不会以 `-` 开头） |
 | `TC-SET-06`（sh/ps1 对拍）红 | `setup.ps1` 是**给 Windows 写的**安装器；在 macOS 上比 sh 与 ps1，比出来的全是平台差异 | 非 Windows 直接退出码 3（"本环境跑不了"），登记表加 `platforms: ["windows"]` |
@@ -3735,57 +3738,27 @@ arm64 runner 上通过**（`arch -x86_64`，Rosetta 2），与原生 darwin/arm6
   确实需要 GNU 写法的地方用行尾 `# noqa: shell-portability` 显式豁免（`run.sh` 的
   `stat -c || stat -f` 回退就是这种）。
 
-### 18.10 防火墙入站规则的"命令即真相"（IR-015 / TC-SEC-04 / A-34，v1.31）
+### 18.10 只允许回环监听（IR-015 / TC-SEC-04 / A-34，v2.22）
 
-TC-SEC-04 的验收口径是「绑定 `0.0.0.0` 时功能可用但**告警提示**；文档明示需防火墙/反代」。
-这条从 v1.6 起一直挂在 `❌`/`🔶` 上，理由写的是"安装层动作，进程内做不了"。缺口其实是
-**没有人给出那条命令**：用户看到的是一句「请用防火墙限制来源」，于是要么忽略，要么从网上
-抄一条 `-RemoteAddress Any` 把端口对全世界放行——比没有提示更糟。
+TC-SEC-04 的验收口径在 v2.22 改为「非回环监听必须被拒绝」。这不是把原问题换个说法，而是
+承认上一版「打印防火墙命令」没有闭合风险：Windows 侧的命令只有 CI 真跑过，macOS 的 pf anchor
+从未被安装过，启动横幅里的提示则完全依赖用户自己复制执行。对本地自用网关来说，更可靠的边界
+是**根本不监听非回环地址**，而不是先暴露再提醒用户去补规则。
 
-v1.31 的做法是让**命令成为唯一真相**，三个引用点都从同一处取文本：
-
-| 引用点 | 取法 | 谁验 |
+| 层 | 现在的行为 | 验证 |
 |---|---|---|
-| 启动横幅 | `printBanner` 内 `cfg.ExposedToNetwork()` + `platform.FirewallAdvice(port)` | `go test ./internal/bootstrap -run Banner`（非回环出现、回环不出现） |
-| 安装脚本/文档 | `codefree2api-server -print-firewall-command -listen-addr 0.0.0.0:7864` | `go test ./internal/bootstrap -run Firewall`（端口优先级、非法输入非零退出） |
-| CI 门禁 | `python scripts/gates/check-firewall.py --bin <本机制品>` | 真建规则 → 回读 7 项 → 删净 |
+| `config.Validate` | 只接受 `127.0.0.1`、`localhost`、`[::1]` 与 `0~65535` 端口；`0.0.0.0`、`[::]`、空主机名、局域网 IP、普通域名直接返回错误 | `TC-CFG-02`、`TC-SEC-04` 的 `go test ./internal/config` 表驱动用例 |
+| 启动装配 | `LoadWith` 失败即退出，不会先监听再打印告警；横幅不再生成防火墙建议 | `go test ./internal/bootstrap`（回环横幅用例） |
+| 安装/文档 | 不再提供 `-print-firewall-command`；Windows 与 macOS 文档都不再要求放行入站规则 | 脚本/文档静态守卫与人工复核 |
 
-命令生成放在 `src/internal/platform/firewall.go`：只生成文本、不执行，由 `bootstrap`
-统一打印；两个交付平台各一条，**都带来源限制**：
+**删除的旧实现**：`src/internal/platform/firewall.go`、`src/internal/bootstrap/firewall.go`、
+`scripts/gates/check-firewall.py`、`packaging/product.json` 的 `macos_firewall_anchor`，以及
+`scripts/ci.py` 的 `firewall` Step。`scripts/gates/check-version-ssot.py` 不再要求这些文件存在，
+避免"删了功能但门禁还逼它复活"。
 
-- Windows：`New-NetFirewallRule ... -RemoteAddress LocalSubnet -Profile Private`（只放行专用网络里
-  的本子网；公网与"公用网络"不在放行范围）
-- macOS：`sudo pfctl -a com.codefree2api -f -` 装进独立锚点后 `pfctl -e`（不动用户既有规则）
-
-> Linux 的 `ufw` 那一条已随 Linux 支持一并删除（ADR-0005）：一条没人执行过、也没人回读过
-> 的命令，留在 `-print-firewall-command` 里就是在暗示"Linux 可用"。
-
-`scripts/gates/check-firewall.py` 只执行 `-print-firewall-command` **打印出来的那一行**，不另写一份
-命令——验的是"用户会复制的东西"。7 项回读断言（`Direction=Inbound`、`Action=Allow`、
-`Enabled=True`、`Protocol=TCP`、`LocalPort`、`RemoteAddress=LocalSubnet`、`Profile=Private`）
-加 2 项负向对照（建之前查不到同名规则；删之后查不到）。退出码 3 = 本机验不了（非 Windows 或
-当前 shell 未提权），此时**不允许**把它读成通过：`windows-latest` 的 runner 是提权的，CI 里
-这一步是硬门禁，本机（普通用户）如实记 3。
-
-**清理断言的前置条件必须自己等出来**：判据 4 要求「保留 1s 重启后 `responses` 归零」，
-但压测刚结束时最后几百毫秒写入的行还没过期，重启后自然还在库里——于是判据会间歇性报
-「清理没生效」，而清理本身是对的。本机用 8 秒短跑复现了这次假红（220 行只剩 4 行）。
-修法是先查 `MAX(created_at)`，等「最新一行也老于保留期 + 0.6 s」再重启
-（`wait_until_expired`），并把等待秒数写进报告。压测判据里凡是「时间到了就该发生」的
-断言，都得先把时钟前提等出来，否则验的是运气。
-
-本机 `scripts/ci.py` 第一次接入这一步时是**红**的，而且红得有价值：`subprocess.run(text=True)`
-按 Windows 本地代码页（GBK）解码 pwsh 7 的 UTF-8 输出，读到 `0xaa` 直接抛
-`UnicodeDecodeError`，脚本还没判"是不是提权"就退出 1——于是"这台机器验不了"被错报成
-"功能坏了"。修法是固定 `encoding="utf-8", errors="replace"` 并在 PowerShell 侧先设
-`[Console]::OutputEncoding`，之后同一台机器如实退 3（输出里能读到 `PermissionDenied` /
-`Windows System Error 5`）。这条缺陷只有当检查**真的接进门禁**才会暴露，写在文档里是为了
-记住：门禁的假红与假绿一样有害。
-
-macOS 侧**只验文案不验装载**（`go test ./internal/desktop -run Firewall` 逐平台断言
-命令内容与"绝不允许出现"的写法）。原因写在脚本头注释里：pf/ufw 没有 netfilters 这种可回读的
-规则接口，在 CI 里装 pf 规则要碰全局开关，风险大于收益。
-这条限制写进了 RTM 的 IR-015 备注，不作为"已闭合"论据。
+**仍然保留的边界**：`-api-key` 只保护 `/v1/*`，`/healthz`、`/console/` 与控制台 API 仍免鉴权；
+因此「监听回环」是网络边界，不是完整鉴权。需要远程使用时，应在同机放反向代理（回源
+`127.0.0.1:7864`）或走 SSH 隧道，并自行在代理层加认证。
 
 ### 18.11 长跑、库体积与"过期真的会被删"（IR-010 / SR-010-02 / A-27，v1.31）
 
@@ -3964,6 +3937,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | v2.19 | 2026-12-15 | 二轮清理：§5.2 前端接线证据从已废弃的 `tests/console/auth-flow.mjs` 改为 `src/web/console-src` 的 Vitest；§15 可执行检查数 100 → 107，`TC-MIG-02` 未重复执行的原因改为报告约定；§16.9 标注为 v2.2 历史记录；校准 `TC-DIFF-06` 的当前结果表述 |
 | v2.20 | 2026-12-15 | 三轮清理：§15 的 `TC-DIFF-06` 与 §12 的 `T-M4-05` 仍写“联调”，但 RTM 已按 run `49071100389` 关闭；两条状态改为 ✅ 并写明双平台一致 104 / 不一致 0、黑盒 64 项一致，本机只出“未对拍”分支 |
 | v2.21 | 2026-12-16 | 产品元数据 SSOT：`packaging/product.json` 生成 Go/前端/Inno/WiX/macOS 常量；Inno 安装器的产品名、二进制、安装目录与开始菜单不再手写 |
+| v2.22 | 2026-12-16 | 只允许回环监听：移除 `-print-firewall-command`、`platform/firewall.go`、启动横幅防火墙提示、`check-firewall.py` 与 macOS pf anchor；`Validate` 直接拒绝 `0.0.0.0`/`::`/空主机/局域网 IP/域名；TC-CFG-02、TC-SEC-04 改为拒绝语义；门禁 44 → 43 步；顺带修复 4 处 `$var` 紧跟中文的 bash 3.2 变量名解析错误 |
 
 ## 附录 B：术语表
 
@@ -3981,7 +3955,7 @@ build（三平台矩阵）──► 各自 --export dist/staging/migration/fixtu
 | **对拍** | 双平台同一 TC 的响应逐字段比对，比较前先归一化平台差异字段 | §18 |
 | **归一化** | 对拍前抹掉时间戳、随机 id、路径等不可比字段 | §18 |
 | **桶（bucket）** | `dist/` 下的四类制品目录：`bin`/`staging`/`reports`/`release` | [工程目录规划](workspace-layout.md) §3 |
-| **门禁（gate）** | `scripts/ci.py` 的一次完整检查（默认 44 步），CI 与本机跑同一份实现 | §11 |
+| **门禁（gate）** | `scripts/ci.py` 的一次完整检查（默认 43 步），CI 与本机跑同一份实现 | §11 |
 | **迁移快照** | 迁移测试时对数据目录做的可回滚副本，落在 `dist/staging/migration/` | §19 |
 | **模板图（template image）** | macOS 菜单栏图标的一种渲染模式，系统按明暗主题自动着色 | §9.5 |
 

@@ -231,7 +231,7 @@ quickstart_text() {
     cat <<TXT
 ${DISPLAY_NAME}（macOS，版本 ${VERSION}）
 
-1. 双击 $APP_NAME：会启动服务，并在浏览器打开控制台。
+1. 双击 ${APP_NAME}：会启动服务，并在浏览器打开控制台。
 2. 退出：在应用包内运行 Contents/MacOS/stop（或在终端 kill 对应进程）。
 3. 开机自启：运行 deploy/macos/install-autostart.sh（写入 ~/Library/LaunchAgents）。
 
@@ -441,7 +441,7 @@ EOF
     # 卷名从实际挂载点取，不写死：写死时挂成 "... 1" 也会把布局写到别的卷。
     VOLNAME="$(basename "$MNT")"
     if [ "$VOLNAME" != "$DISPLAY_NAME" ]; then
-        echo "错误：卷名不是 $DISPLAY_NAME（实际 ${VOLNAME}），布局脚本会写错目标" >&2
+        echo "错误：卷名不是 ${DISPLAY_NAME}（实际 ${VOLNAME}），布局脚本会写错目标" >&2
         hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
         rm -rf "$DMG_STAGE"
         rm -f "$DMG_RW" "$DMG_PATH"

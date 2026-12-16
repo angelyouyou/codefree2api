@@ -154,31 +154,21 @@ func testLoadDefaultsSideEffects(t *testing.T) {
 	assertNoWarning(t, cfg.Warnings(), "无鉴权暴露", "回环监听不应告警")
 }
 
-// TC-CFG-02：非回环监听 → 生效并告警"无鉴权暴露"。
-func TestNonLoopbackWarning_TC_CFG_02(t *testing.T) {
+// TC-CFG-02：非回环监听必须直接拒绝，不能"启动后再靠防火墙补救"。
+func TestNonLoopbackRejected_TC_CFG_02(t *testing.T) {
 	h := newHarness(t, nil)
-	cfg := h.mustLoad("--listen-addr", "0.0.0.0:8080")
-	if cfg.ListenAddr != "0.0.0.0:8080" {
-		t.Fatalf("listen_addr 未生效: %q", cfg.ListenAddr)
-	}
-	var found bool
-	for _, w := range cfg.Warnings() {
-		if strings.Contains(w, "无鉴权暴露") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("缺少无鉴权暴露告警，实际告警: %v", cfg.Warnings())
+	if _, err := h.load("--listen-addr", "0.0.0.0:8080"); err == nil {
+		t.Fatal("0.0.0.0 监听应被拒绝")
+	} else {
+		mustContain(t, err.Error(), "仅允许回环", "错误信息")
+		mustContain(t, err.Error(), "0.0.0.0:8080", "错误信息")
 	}
 
-	// 设了 api_key 就不该再提示"无鉴权"
-	cfg2 := h.mustLoad("--listen-addr", "0.0.0.0:8080", "--api-key", "secret-key")
-	for _, w := range cfg2.Warnings() {
-		if strings.Contains(w, "无鉴权暴露") {
-			t.Fatalf("已配置 api_key 仍告警: %s", w)
-		}
+	cfg := h.mustLoad("--listen-addr", "127.0.0.1:8080", "--api-key", "secret-key")
+	if cfg.ListenAddr != "127.0.0.1:8080" {
+		t.Fatalf("回环监听应生效: %q", cfg.ListenAddr)
 	}
-	if !cfg2.GatewayAuthRequired() {
+	if !cfg.GatewayAuthRequired() {
 		t.Fatal("配置 api_key 后 gateway_auth_required 应为 true")
 	}
 }
@@ -499,7 +489,7 @@ func TestDataDirFlagDrivesDerivedPaths(t *testing.T) {
 // Validate 幂等：重复调用不重复累积告警。
 func TestValidateIdempotentWarnings(t *testing.T) {
 	h := newHarness(t, nil)
-	cfg := h.mustLoad("--listen-addr", "0.0.0.0:8080")
+	cfg := h.mustLoad("--listen-addr", "127.0.0.1:8080")
 	first := len(cfg.Warnings())
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("二次校验失败: %v", err)
@@ -833,32 +823,32 @@ func TestValidateWarnsImportLocalAuthConsumesToken(t *testing.T) {
 	}
 }
 
-// ExposedToNetwork 是 TC-SEC-04 的判据：它错了，横幅要么漏报暴露面，要么对只看回环的
-// 用户刷无意义的防火墙提示。这里把几种写法逐一定死，包括"空主机名 = 所有网卡"。
-func TestExposedToNetwork_TC_SEC_04(t *testing.T) {
+// TC-SEC-04：只允许回环监听；任何会让其他主机连上来的写法都必须在启动前拒绝。
+func TestNonLoopbackRejected_TC_SEC_04(t *testing.T) {
 	cases := []struct {
-		addr    string
-		exposed bool
-		port    int
+		addr string
+		ok   bool
 	}{
-		{"127.0.0.1:7864", false, 7864},
-		{"localhost:7864", false, 7864},
-		{"[::1]:7864", false, 7864},
-		{"0.0.0.0:9000", true, 9000},
-		{":7864", true, 7864},
-		{"192.168.1.5:7864", true, 7864},
-		// 解析不了时按"没有额外暴露"处理：Validate 早就因为格式错误拒绝启动，
-		// 这里再喊一次暴露没有意义。
-		{"not-an-address", false, 0},
+		{"127.0.0.1:7864", true},
+		{"localhost:7864", true},
+		{"[::1]:7864", true},
+		{"0.0.0.0:9000", false},
+		{"[::]:9000", false},
+		{":7864", false},
+		{"192.168.1.5:7864", false},
+		{"example.com:7864", false},
 	}
 	for _, tc := range cases {
-		cfg := &Config{ListenAddr: tc.addr}
-		_, port, exposed := cfg.ExposedToNetwork()
-		if exposed != tc.exposed {
-			t.Errorf("%s 的 exposed 应为 %v，实际 %v", tc.addr, tc.exposed, exposed)
+		err := (&Config{ListenAddr: tc.addr}).validateListenAddr()
+		if tc.ok && err != nil {
+			t.Errorf("%s 应允许回环监听，实际报错: %v", tc.addr, err)
 		}
-		if tc.exposed && port != tc.port {
-			t.Errorf("%s 的端口应为 %d，实际 %d", tc.addr, tc.port, port)
+		if !tc.ok {
+			if err == nil {
+				t.Errorf("%s 应被拒绝", tc.addr)
+			} else if !strings.Contains(err.Error(), "仅允许回环") {
+				t.Errorf("%s 的报错应说明只允许回环，实际: %v", tc.addr, err)
+			}
 		}
 	}
 }

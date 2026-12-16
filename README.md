@@ -5,10 +5,8 @@
 差异仅收敛在桌面集成、数据目录解析、构建打包三处。
 
 > **状态**：本机自用已跑通——真实账号下 OpenAI Chat / Responses / Anthropic 三套接口的非流式与流式均 200。
-> 门禁 `python3 scripts/ci.py` 已增至 **44 步**；macOS 本机实测 **35 通过 / 0 失败 / 9 环境跳过**（跳过的
-> 是 Windows 专属的资源/桌面包/安装包/冒烟、双平台逐字段比对，以及本机未提权无法真建防火墙规则——
-> 都记"环境跑不了"，不伪装成通过），`go test -race ./...` 全部 Go 包通过；128 条 TC 逐条执行，
-> Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**（Windows 专属用例），其余需真实凭据或人工目视。
+> 门禁 `python3 scripts/ci.py` 已增至 **43 步**；macOS 本机实测 **35 通过 / 0 失败 / 8 环境跳过**（跳过的
+> 是 Windows 专属的资源/桌面包/安装包/冒烟、双平台逐字段比对——都记"环境跑不了"，不伪装成通过），`go test -race ./...` 全部 Go 包通过；128 条 TC 逐条执行，最近一次完整快照（2026-12-15）Windows 侧 **107 通过 / 0 失败**、macOS 真机 **104 通过 / 0 失败 / 3 环境跳过**；v1.54 的 TC-SEC-04 回环拒绝用例已单独通过，完整 coverage 待下次全量重跑。
 > **不提供任何服务担保，也不替代官方客户端**，详见 §9 免责声明。
 
 ## 目录
@@ -203,7 +201,7 @@ SSE 解析按行切帧，专门处理跨 chunk 的半帧与 CRLF；流内 `{"err
 
 #### 1.3.6 平台层
 
-平台层负责**差异收敛**。平台差异被压到两处：`internal/platform`（数据目录、单实例锁、通知、开浏览器、文件权限、防火墙命令）与
+平台层负责**差异收敛**。平台差异被压到两处：`internal/platform`（数据目录、单实例锁、通知、开浏览器、文件权限）与
 `internal/desktopapp` 的桌面壳（Windows 托盘 / macOS 菜单栏 / 无桌面回退）；两平台自启配置在
 `internal/autostart`。核心包不允许 import 平台 API，
 需要时注入函数（例如 `auth.Hardener`），`check-package-boundary.py` 用依赖图守这条线。
@@ -348,7 +346,7 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 1. 双击 `codefree2api_<version>_windows_<arch>_desktop_setup.exe` 或 `..._desktop.msi`；
 2. 安装器**按当前用户装**（不要求管理员），沿用旧安装目录，升级不会搬家；
 3. 装完从开始菜单启动「CodeFree 2API」，通知区域出现托盘图标；
-4. 首次启动可能需要允许网络访问（Windows 防火墙）；若被拦截，托盘菜单「打开日志」能看到失败原因。
+4. 程序只监听 `127.0.0.1`，不需要放行 Windows 防火墙；若启动失败，托盘菜单「打开日志」能看到原因。
 
 安装包**未签名**，SmartScreen 可能提示“未知发布者”；确认来源后可点「更多信息 → 仍要运行」。
 
@@ -533,7 +531,7 @@ CI 发布入口：把与根目录 `VERSION` 一致的 `v*` 标签推到 `main`�
 
 | 入口 | 内容 |
 | --- | --- |
-| `python3 scripts/ci.py` | 44 步：静态检查、边界、单测、四平台构建、打包、冒烟等 |
+| `python3 scripts/ci.py` | 43 步：静态检查、边界、单测、四平台构建、打包、冒烟等 |
 | `make test` | `go test ./...`（含跨目录黑盒测试的编排） |
 | `make coverage` | 128 条 TC 逐条归属与真跑，写 `docs/reports/coverage.md` |
 | `make trace-check` | 需求追踪矩阵守卫（TC 双向闭合、编号格式、章节号连续） |
@@ -597,7 +595,7 @@ src/
 ├── cmd/winres/          # PE 资源段生成器（图标 + app.manifest / RT_MANIFEST 入库）
 ├── cmd/complexity/      # 函数规模门禁（圈复杂度 / NBNC）
 ├── internal/            # 核心逻辑（平台无关）+ 组合根/桌面壳
-│   ├── bootstrap/       # 启动装配、服务循环、生命周期、防火墙（被 main 调用）
+│   ├── bootstrap/       # 启动装配、服务循环、生命周期（被 main 调用）
 │   ├── desktopapp/      # 桌面外壳：托盘/菜单栏/自检/自启
 │   ├── api/             # 路由、鉴权、SSE、协议转换、控制台 API、OpenAPI 导出
 │   ├── upstream/        # 上游私有协议与 SSE 解析
@@ -623,7 +621,7 @@ src/
 | `tests/diff/` | 与原版逐字段比对（compare / probe / run + expected.json） |
 | `tests/setup/` | 安装器功能测试 + sh/ps1 两份脚本逐项比对 |
 | `tests/coverage/` | `registry.json`：128 条 TC 的判据与归属 |
-| `scripts/ci.py` | 一键门禁（44 步，含跳过原因） |
+| `scripts/ci.py` | 一键门禁（43 步，含跳过原因） |
 | `scripts/gates/` | 各专项守卫（布局、追溯、边界、PE 导入、图标、安装包语义等） |
 | `scripts/build/` | 构建矩阵、图标生成、`sync-product.py` 产品元数据播种 |
 | `scripts/release/` | 发布归档与校验 |
@@ -655,7 +653,7 @@ src/
 
 - 默认监听 `127.0.0.1:7864`（仅本机可访问）；
 - 改地址：`--listen-addr 127.0.0.1:8080`；
-- 改绑非回环地址且未设 `api_key` 时，启动会打印告警——暴露到局域网前请先设鉴权。
+- 只允许回环地址：`0.0.0.0`、`::`、局域网 IP 与普通域名会在校验阶段直接拒绝，进程不会启动监听。
 
 **桌面端（托盘/菜单栏）不想碰命令行**：菜单里点「系统设置…」会打开控制台「系统设置」页，可选
 
@@ -713,7 +711,7 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 令牌存放 | `codefree-auth.json`（access/refresh/cf 三套令牌）。目录 POSIX `0700` / Windows **受保护 DACL**；文件 `0600` / 同样三条 ACE（当前用户 + `SYSTEM` + `Administrators`），写入走"临时文件 + 收紧 + `Sync` + 原子重命名" |
 | 自查权限（Windows） | `icacls "$env:APPDATA\codefree2api\codefree-auth.json"` —— 正常是**三行且都不带 `(I)`**；带 `(I)` 说明仍是父目录的继承权限，重启一次程序会自动修正并记日志 |
 | 日志与 `/healthz` | 日志脱敏（`user_id` 形如 `3***4`），`/healthz` 只报状态与到期时间，**不吐令牌** |
-| 监听地址 | 默认只绑回环 `127.0.0.1:7864`；改绑非回环且未设 `--api-key` 时启动告警 |
+| 监听地址 | 只绑回环 `127.0.0.1:7864`；`0.0.0.0` / `::` / 局域网 IP / 普通域名在 `Validate` 阶段直接拒绝 |
 | 不入库的东西 | `codefree.json`、`codefree-auth.json`、`data/`、`*.db`、`*.log`、`dist/`、`.env` 均在 `.gitignore` 里——**仓库不含任何用户令牌、签名密钥或登录态** |
 
 **签名密钥不再内置**：`internal/upstream/sign.go` 不保存 `DefaultSigningSecret`，
@@ -755,7 +753,7 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 代码质量门禁 | [docs/design/code-quality.md](docs/design/code-quality.md) | 圈复杂度 ≤10 / NBNC ≤50 的口径、工具、豁免与坏味道清单 |
 | 剩余工作规划 | [docs/design/remaining-work-plan.md](docs/design/remaining-work-plan.md) | 逐项关闭后剩余项的分类与优先级（带时效声明） |
 | 架构决策记录 | [docs/adr/](docs/adr/) | ADR-0001 起，只增不改 |
-| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 44 步结果与耗时 |
+| CI 报告（生成物） | [docs/reports/ci-report.md](docs/reports/ci-report.md) | 每次门禁跑的 43 步结果与耗时 |
 | 用例覆盖（生成物） | [docs/reports/coverage.md](docs/reports/coverage.md) | 128 条 TC 的判据、归属与最近一次结果 |
 | 构建矩阵（生成物） | [docs/reports/build-matrix.md](docs/reports/build-matrix.md) | 四平台制品的元数据校验结果 |
 | 双平台结果比对（生成物） | [docs/reports/platform-parity.md](docs/reports/platform-parity.md) | 两平台 TC 结果相减与黑盒响应对齐情况 |
@@ -813,3 +811,4 @@ README 只记"读者能感知的结构变化"，逐轮细节在
 | 2026-12-14 | 新增「关于软件」页面、全站表格序号列与 token 单位、暗色模式防白闪、模型 ID 一键复制、调试台 `Cmd/Ctrl+Enter` 与输出复制/清空、设置页目标地址实时预览 |
 | 2026-12-15 | 文档清理：门禁 43 → 44 步（本机 35 通过 / 9 跳过）；覆盖率与目录说明对齐当日报告；`tests/console` 标记为已废弃，前端测试统一指向 `src/web/console-src` 的 Vitest；`make ci` 自动刷新 CI 报告 |
 | 2026-12-16 | 新增 `packaging/product.json` 产品元数据 SSOT 与 `make sync-product`：构建表、目录树、门禁说明同步补充 Go/前端/Inno/WiX/macOS 派生文件 |
+| 2026-12-16 | 只允许回环监听：移除 `-print-firewall-command`、防火墙告警与 Windows/macOS 防火墙检查；门禁 44 → 43 步（本机 35 通过 / 8 跳过），非回环监听在 `Validate` 阶段直接拒绝 |

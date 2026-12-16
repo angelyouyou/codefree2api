@@ -3,8 +3,8 @@
 > **体系定位**：L1 需求层 · 下位 [设计文档](../design/design-and-implementation.md)（§15 TC 定义）· 证据 [生成报告](../reports/) · 读者：评审、开发 · 索引：[docs/README.md](../README.md)
 
 > 配套文档：《设计文档》`docs/design/design-and-implementation.md`（下称《设计文档》）；目录规划 `docs/design/workspace-layout.md`
-> 文档版本：**v1.53**（2026-12-16）
-> 逐轮变更记录（v1.0 → v1.53）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
+> 文档版本：**v1.54**（2026-12-16）
+> 逐轮变更记录（v1.0 → v1.54）见[附录 B](#附录-b修订记录)，正文只保留当前状态。
 > 用途：开发落地时的需求-实现-测试-任务四向追踪，防止功能遗漏与实现偏差。
 
 ---
@@ -45,7 +45,7 @@
 | IR-012 | 日志与可观测性 | JSON 滚动日志、/healthz、请求记录，零敏感内容 | 逆向实测 | ✅ 关闭（滚动 JSON 日志 + `/healthz` 字段集 13 例 + 请求留档；日志与响应均无 token 原文，由 grep 断言） |
 | IR-013 | 桌面形态（双平台） | 形态 A（CLI，两平台）／形态 B（Windows 托盘 + 无控制台窗口；macOS 菜单栏 + bundle + DMG） | 设计新增 | 验收（Windows 托盘：`-desktop-selftest` 9/9 + 冒烟 48/48；**macOS 菜单栏已实现**，macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项自检，见《设计文档》§9.3；剩余为 §9.6 人眼四项） |
 | IR-014 | 升级与数据迁移 | 覆盖升级保 data；Windows ↔ macOS 双向数据迁移 | 设计新增 | ✅ 关闭（覆盖升级保数据 §19.3 实测 11/11；v1.31 跨平台双向由 CI 两个作业真做：Windows 导出→macOS 启动、macOS 导出→Windows 启动，各 9 项断言 + 篡改清单负向对照，§18.12） |
-| IR-015 | 安全基线 | 回环默认、https 校验、私有权限、防火墙告警 | 逆向实测 | 🔶 部分关闭（回环默认 + 非回环无密钥告警 + `base_url` 强制 https + **私有权限两平台闭合**（POSIX `0600` / Windows DACL，§5.5.5）+ 日志零敏感 + **防火墙告警已升级为可执行命令**（`-print-firewall-command`，横幅/安装脚本/文档同一份文本，§18.10）；残余口径：Windows 侧「真建规则 → 回读 7 项 → 删净」由 CI `windows-latest` 硬门禁（`scripts/gates/check-firewall.py`），macOS pf / Linux ufw **只验文案未验装载**——不在 CI 里改 runner 的全局防火墙开关，故此条不记 ✅） |
+| IR-015 | 安全基线 | 回环强制、https 校验、私有权限、日志脱敏 | 逆向实测 | ✅ 关闭（v1.54：仅允许 `127.0.0.1`/`localhost`/`[::1]`；`0.0.0.0`/`[::]`/空主机/局域网 IP/域名在 `Validate` 阶段拒绝；`base_url` 强制 https（loopback 例外）；凭据 POSIX `0600`/Windows DACL；日志零敏感。原「打印防火墙命令」不再存在，见《设计文档》§18.10） |
 | IR-016 | 稳定性与运维 | 并发闸、优雅退出、panic 恢复、端口冲突、race-free | 逆向实测+设计新增 | ✅ 关闭（并发闸/优雅退出/端口冲突/panic 恢复均已关闭；`-race` 由 CI 三平台矩阵 `go test ./... -race` 跑过——本机无 C 编译器，从未本机执行） |
 | **IR-017** | **跨平台构建与制品** | 单代码库 `src/`；`build-all` 产出 windows/darwin × amd64/arm64；CGO 分层（A=0 可交叉，B=1 需本机） | 设计新增 | ✅ 关闭（`make build-all` 四平台矩阵 + `check-matrix.py` 元数据/格式/摘要 + 发布归档可复现两次逐字节相同；CGO 分层由 `desktop_stub.go` 兜底并有降级断言） |
 | **IR-018** | **平台集成层** | 数据目录探测、文件私有权限、单实例锁、开机自启、通知、打开浏览器——统一接口 + 分平台实现 | 设计新增 | 🔶 部分关闭（数据目录三级探测 + 单实例锁 + 自启（Windows 注册表 Run 键/计划任务/启动文件夹三层、macOS LaunchAgent）+ 打开浏览器/数据目录/日志全部落地并有断言；**通知未做**（设计上取消 Toast）；**macOS 菜单栏已实现**（macOS CI 编译 + 8 项自检）；Windows ACL 已于 v1.29.0 落地——纯 `syscall` 设 DACL，由 `auth.SetHardener` 注入，`TestHardenFile` 9 项覆盖，见 §5.5.5） |
@@ -95,7 +95,7 @@
 | SR-013-02 | 形态 B：**Windows 托盘+`-H windowsgui` 无控制台窗口**；**macOS 菜单栏（无 Dock）+深浅色图标+bundle+DMG** | IR-013 | 验收（Windows：托盘 9 项自检 + 冒烟 53 项 + PE `Subsystem=2` + 自启载荷真执行；**macOS 菜单栏已实现**（`CGO_ENABLED=1` 构建 + 8 项自检在 macOS CI 跑），`.app` 图标/结构与 DMG 打包由同一 job 覆盖；人眼项见 §9.6） |
 | SR-014-01 | Windows `data/`（auth+sqlite）拷到 mac 后直接可用；反向亦可 | IR-014 | ✅ 关闭（同机异路径 + 无路径绑定 §19；跨平台双向见 §18.12 的 `migration-win-to-mac` / `migration-mac-to-win`：授权文件 sha256 一致、别名与留档可读、无导出侧绝对路径、负向对照成立） |
 | SR-014-02 | 覆盖升级：替换二进制，data 保留，配置兼容 | IR-014 | ✅ 关闭（§19.3 第 4~11 项：换目录换二进制后数据原样可用；**R-18** 起覆盖原版目录也不再启动失败——识别到原版留档库就原文件不动、改用 `<base>-v2.db`，`store_test.go` 断言原文件哈希不变） |
-| SR-015-01 | 回环默认；非回环告警；非 https 上游拒绝（回环例外） | IR-015 | ✅ 关闭（`validateBaseURL` 强制 https、回环放行；非回环 + 空 `api_key` 必发"无鉴权暴露"告警；TC-CFG-02/07/08 各有断言） |
+| SR-015-01 | 回环强制；非 https 上游拒绝（回环例外） | IR-015 | ✅ 关闭（`validateListenAddr` 只接受 `127.0.0.1`/`localhost`/`[::1]`，`0.0.0.0`/`::`/空主机/局域网 IP/域名直接拒绝；`validateBaseURL` 强制 https、回环放行；TC-CFG-02/07/08 与 TC-SEC-04 各有断言） |
 | SR-016-01 | 并发 ≤ max_concurrent 排队不拒绝；断开不泄漏 goroutine | IR-016 | ✅ 关闭（§5.6.1；慢请求排队 9.12s/单并发实测、断开释放槽位用例） |
 | SR-016-02 | SIGTERM/托盘退出 10s 内优雅关闭；panic 恢复不崩进程 | IR-016 | ✅ 关闭（优雅退出 + `withRecover`；已发头场景不改状态码，§5.6.2） |
 | SR-016-03 | 二实例端口冲突：报错含占用指引 | IR-016 | ✅ 关闭（真实端口冲突用例） |
@@ -198,7 +198,7 @@
 | SR-013-02 | AR-013-02 | TC-MAC-01, TC-MAC-02, TC-MAC-03, TC-MAC-04, TC-MAC-05, TC-MAC-06, TC-MAC-07 / TC-WIN-01, TC-WIN-02 / TC-BLD-03 | T-M5-01, T-M5-02 | — | 验收（Windows：`-desktop-selftest` 9/9 + 冒烟 48/48，图标注册/菜单结构/派发表/自启载荷均为机器判定；**macOS 菜单栏已实现**——macOS CI 上 `CGO_ENABLED=1` 构建 + `-desktop-selftest` 8 项，见《设计文档》§9.3；「图标外观、菜单观感、点击效果、注销重登」待 §9.6） |
 | SR-014-01 | AR-014-01 | TC-MIG-01, TC-MIG-03 | T-M4-03 | — | ✅ 关闭（§19 同机搬移；v1.31 跨平台双向见 §18.12；**ACL 自动修正**仍未做，属 R-12/§19.5，不随本条关闭） |
 | SR-014-02 | AR-014-02 | TC-MIG-02 | T-M4-03 | — | ✅ 关闭（§19.3：二进制换目录后别名/历史/模型目录全部保持，日志无迁移告警） |
-| SR-015-01 | AR-015-01 | TC-CFG-02, TC-CFG-07, TC-CFG-08 / TC-SEC-04 | T-M0-02 | — | ✅ 关闭（2026-12-09：https 强制 + 回环放行 + 无鉴权告警；v1.31 补 TC-SEC-04 的可执行命令，§18.10） |
+| SR-015-01 | AR-015-01 | TC-CFG-02, TC-CFG-07, TC-CFG-08 / TC-SEC-04 | T-M0-02 | — | ✅ 关闭（2026-12-09：https 强制 + 回环放行；v1.54 改为拒绝非回环，防火墙命令已移除，§18.10） |
 | SR-016-01 | AR-016-01 | TC-CHAT-05, TC-CHAT-08, TC-CHAT-09 / TC-OPS-03 | T-M2-05 | — | ✅ 关闭（闸门+追踪+429 退避已实测，§5.6.1；OPS-03 的 `-race` 已由 CI 覆盖，真实长流仍待） |
 | SR-016-02 | AR-016-02 | TC-OPS-01 / TC-MAC-04 / TC-WIN-02 | T-M0-04 | — | ✅ 关闭（§5.6.2） |
 | SR-016-03 | AR-016-03 | TC-OPS-04 | T-M0-04 | — | ✅ 关闭（真实端口冲突实测） |
@@ -347,7 +347,7 @@
 | A-31 | 形态 B 桌面集成（§9） | SR-013-02 | TC-MAC-01~07 / TC-WIN-01~03 | 联调（Windows 托盘/打包实测；macOS 菜单栏已实现并在 macOS CI 上构建 + 自检；真机人眼项见 §9.6） |
 | A-32 | Windows↔macOS 数据迁移（§4.3/§11.3） | SR-014-01 | TC-MIG-01,03 | ✅ 关闭（`check-migration.py --export/--import` + CI 双 runner 交换件，§18.12；ACL 自动修正仍属 R-12，另行跟踪） |
 | A-33 | 覆盖升级保数据（§11） | SR-014-02 | TC-MIG-02 | ✅ 关闭（§19.3：换目录换二进制后数据原样可用；**R-18** 起放进原版目录也能启动：留档库识别后原文件不动、改用 `<base>-v2.db`） |
-| A-34 | 回环默认/https 校验/告警（§4.4） | SR-015-01 | TC-CFG-02,07,08 / TC-SEC-04 | ✅ 关闭（回环默认 + 非回环无密钥告警 + 非回环 `base_url` 强制 https，`internal/config` 用例覆盖；TC-SEC-04 的「给出可执行防火墙命令」已由 `platform.FirewallAdviceFor` + 横幅接入 + `check-firewall.py` 覆盖，见 §18.10） |
+| A-34 | 回环强制/https 校验/私有权限（§4.4） | SR-015-01 | TC-CFG-02,07,08 / TC-SEC-04 | ✅ 关闭（TC-CFG-02/TC-SEC-04 断言非回环监听被 `Validate` 拒绝；非回环 `base_url` 强制 https；v1.54 移除防火墙告警/命令，见 §18.10） |
 | A-35 | 并发闸/goroutine 无泄漏（§14.5） | SR-016-01 | TC-CHAT-05,09 / TC-OPS-03 | ✅ 关闭（名额归还与 `Close()` 已断言；`-race` 由 CI 三平台矩阵跑过，本机无 C 编译器） |
 | A-36 | 优雅退出/panic 恢复（§14.5） | SR-016-02 | TC-OPS-01 / TC-MAC-04 / TC-WIN-02 | ✅ 关闭（真实端口冲突 + panic 单测） |
 | A-37 | 端口冲突报错（新增） | SR-016-03 | TC-OPS-04 | ✅ 关闭（真实端口冲突实测） |
@@ -368,6 +368,8 @@
 
 倒序追加：最新在上。每条记录当时做了什么、证据在哪、以及**诚实边界**（哪些没验）。
 文档结构层面的版本（v2.x）记在《设计文档》附录 A。
+
+- **v1.54：只允许回环监听，删除防火墙功能（2026-12-16）**：上一版把「非回环监听 + 打印防火墙命令」当作 `IR-015 / TC-SEC-04` 的闭合路径，但 macOS pf anchor 从未真正装载，Windows 命令也只在 CI 里验证过，用户仍需自己复制执行。本轮改为**策略性拒绝**：`validateListenAddr` 只接受 `127.0.0.1`、`localhost`、`[::1]`，校验 `0~65535` 端口；`0.0.0.0`、`[::]`、空主机名、局域网 IP 与普通域名全部在 `Validate` 阶段报错，进程不会以非回环地址监听。删除 `-print-firewall-command`、`src/internal/platform/firewall.go`、`src/internal/bootstrap/firewall.go`、启动横幅防火墙提示、`scripts/gates/check-firewall.py`、`packaging/product.json` 的 `macos_firewall_anchor` 与 CI 的 `firewall` Step；`check-version-ssot.py` / `check-audit-regressions.py` / `scripts/README.md` 同步去掉对应断言与索引。同轮修复上一提交引入的 4 处 shell 可移植性错误（`packaging/macos/bundle.sh` 与 `scripts/ci/release-version.sh` 中 `$var` 紧跟中文，macOS bash 3.2 会把中文字节算进变量名）。`TC-CFG-02`、`TC-SEC-04` 改为拒绝语义，`registry.json` 两条均为 `auto`。**验证**：`go test ./...`、`make lint`、`bash scripts/ci/guard.sh`、`sync-product --check`、`git diff --check` 全部通过；用真实二进制执行 `-listen-addr 0.0.0.0:0` 退出码 2，错误文案明确指向回环白名单，且 `-print-firewall-command` 已不再被识别（退出码 2）。**诚实边界**：只验证配置拒绝与单元测试，不验证「非回环地址无法被其他机器访问」这一网络事实；远程访问改由同机反向代理或 SSH 隧道承接，见《设计文档》§18.10。
 
 - **v1.53：产品元数据收敛到 `packaging/product.json`（2026-12-16）**：此前产品名、二进制名、安装目录、数据目录、端口、bundle id、自启名、防火墙锚点等散落在 Go、Python、Makefile、macOS/Windows 安装器中，改一处必漏几处。本轮把 `packaging/product.json` 扩成产品元数据 SSOT，并新增 `scripts/build/sync-product.py` 生成 `src/internal/product/product.go`、前端 `constants/product.ts`、Inno `product.iss`、WiX `product.wxi`、macOS `product_name.h`，同步内嵌 `setup.sh` / `setup.ps1` 默认端口；`--check` 接入 `make lint` 与 `guard.sh`，生成 Go 文件经 `gofmt`。Go 侧默认端口/数据目录/SQLite 名/实例锁/自启任务与 Run 值/launchd Label/防火墙规则与 pf anchor/桌面托盘文案/winres 元数据/登录页与 OpenAPI 标题全部改读 product；Python 侧 `layout.py` 增加产物名派生，构建矩阵、发布、CI、打包与各 gate 改用同一来源；macOS `bundle.sh` 改读 display_name/binary_name/data_dir_name/bundle_id/agent_id/artifact_prefix/default_port，Windows Inno/WiX/构建/测试脚本改读 `product.json` 或生成的宏。**同轮修 CI**：run `49740865615` 的 guard 因缺 console dist 仍尝试链接 exe 而红，`check-winres.py` 改为缺 dist 时只查 `.syso`；`staticcheck` 增加 `$(go env GOPATH)/bin` 兜底。**验证**：`make lint`、`guard.sh`、`go test ./...`、`sync-product --check`、`sync-version --check`、`build-all`、PE 导入/图标/winres/控制台真浏览器、macOS bundle 装配与 `check-macos-bundle` 均通过。**诚实边界**：本机无 `pwsh`，Inno/WiX 真编译与 MSI 真装真卸仍待 Windows CI；`v0.0.1.11` 发布尚未完成。
 

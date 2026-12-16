@@ -246,7 +246,7 @@ def build_steps(args, go, bash, py):
         )
     )
     # 审计发现的结构回退：入口重新变厚、SSE 头重新散落、页面重新用 setInterval、
-    # 防火墙/自启搬回 desktop。先跑负向对照，确认守卫本身能报错。
+    # 自启配置搬回 desktop。先跑负向对照，确认守卫本身能报错。
     add(
         Step(
             "audit-regressions-selftest",
@@ -410,19 +410,6 @@ def build_steps(args, go, bash, py):
             "双平台一致性对拍（两侧快照相减）",
             [py, "scripts/gates/check-platform-parity.py", "--dir", layout.parity_dir()],
             note="本机只有单平台快照；跨平台对拍在 CI 的 parity 作业里做",
-            exit3_skip=True,
-        )
-    )
-
-    # TC-SEC-04：真建一次入站规则再删掉。非 Windows 一律退出码 3（pf/ufw 没有可回读的
-    # 规则接口，硬"验证"只能验字符串，那已由单元测试覆盖）；Windows 上没提权也记 3，
-    # 但 CI 的 windows-latest 是提权的，所以那边必然真跑。
-    add(
-        Step(
-            "firewall",
-            "防火墙入站规则（真建 → 回读 7 项 → 删净 → 2 项负向对照）",
-            [py, "scripts/gates/check-firewall.py", "--bin", host_bin],
-            note="非 Windows，或当前 shell 未提权",
             exit3_skip=True,
         )
     )
@@ -704,7 +691,7 @@ def main():
             log("%2d. %-22s %s" % (i, st.sid, st.title))
         return 0
     if args.only:
-        # --only 的用途：只重跑刚改动的那几步（例如只验 macOS 包结构），而不必等完整 44 步。
+        # --only 的用途：只重跑刚改动的那几步（例如只验 macOS 包结构），而不必等完整 43 步。
         # 未选中的步骤保留在列表里、标成 SKIP 并注明"按 --only 过滤"，避免汇总数字看起来像全跑过。
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
         unknown = wanted - {st.sid for st in steps}

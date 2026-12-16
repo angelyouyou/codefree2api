@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"codefree2api/internal/config"
-	"codefree2api/internal/platform"
 	"codefree2api/internal/product"
 )
 
@@ -50,7 +49,7 @@ func printUsage(w io.Writer) {
 示例：
   %s                              # 本机 127.0.0.1:%d 启动，控制台 http://127.0.0.1:%d/console/
   %s -data-dir ./data             # 把配置/授权/留档都放到指定目录
-  %s -listen-addr 0.0.0.0:%d -api-key s3cret   # 对外暴露（务必配 api_key）
+  %s -listen-addr 127.0.0.1:%d -api-key s3cret  # 指定回环端口并给 /v1 加鉴权
 `, product.BinaryName, product.DefaultPort, product.DefaultPort,
 		product.BinaryName, product.BinaryName, product.DefaultPort)
 }
@@ -92,33 +91,13 @@ func printBanner(w io.Writer, cfg *config.Config, ver string) {
 	if cfg.GatewayAuthRequired() {
 		fmt.Fprintf(w, "  网关鉴权  已开启（/v1 与控制台需 Bearer token）\n")
 	} else {
-		fmt.Fprintf(w, "  网关鉴权  未开启（仅建议本机使用；暴露到网络前请设置 api_key）\n")
+		fmt.Fprintf(w, "  网关鉴权  未开启（仅回环可用；远程访问请走同机反代或 SSH 隧道）\n")
 	}
 	fmt.Fprintf(w, "%s\n", line)
 
 	for _, warn := range cfg.Warnings() {
 		fmt.Fprintf(w, "⚠  %s\n", warn)
 	}
-
-	// TC-SEC-04：监听非回环时，把"该跑哪条防火墙命令"直接印在横幅里。
-	//
-	// 只写一句"请用防火墙限制来源"是不够的：用户不知道具体该跑什么，于是要么忽略，
-	// 要么从网上抄一条把端口对全世界放行的规则。这里打印的文本与
-	// `-print-firewall-command` 是同一份（同一个函数生成），安装脚本、文档、告警
-	// 三处不会各说一套。
-	if host, port, exposed := cfg.ExposedToNetwork(); exposed {
-		if advice, err := platform.FirewallAdvice(port); err == nil {
-			fmt.Fprintf(w, "⚠  已监听非回环地址 %s：控制台与 /v1 对网络可达。建议先限制来源：\n", host)
-			fmt.Fprintf(w, "     %s\n", indentLines(advice.Command, "     "))
-			fmt.Fprintf(w, "     （%s）\n", advice.Note)
-		}
-	}
-}
-
-// indentLines 给多行命令的续行补缩进：macOS 那条是 heredoc，不缩进会顶格糊在横幅左边，
-// 用户复制时容易只选中第一行。
-func indentLines(text, prefix string) string {
-	return strings.ReplaceAll(text, "\n", "\n"+prefix)
 }
 
 // configFileDescription 描述配置来源：文件路径 + 是否真的读到了文件。

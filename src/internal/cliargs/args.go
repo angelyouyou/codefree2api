@@ -1,6 +1,6 @@
 // args.go 提供 cmd 层共享的"轻量参数扫描"工具。
 //
-// 为什么不用 flag 包：这些开关（`-print-autostart`、`-print-firewall-command` 等）
+// 为什么不用 flag 包：这些开关（`-print-autostart` 等）
 // 必须在 config.LoadWith 之前处理，而 config 已经用 flag 建了自己的 FlagSet；
 // 再建一个会把"未知参数"变成两次报错，也会让 `-h` 的输出分成两套。
 // 因此在最前面用"字符串匹配 + 手工消费下一个参数"扫一遍，规则与旧实现逐字一致：

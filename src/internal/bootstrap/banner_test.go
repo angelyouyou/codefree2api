@@ -67,7 +67,7 @@ func TestBannerReportsSourcesAndWarnings(t *testing.T) {
 	// 用真实的加载流程构造配置：只有经过 LoadWith 的 Config 才有 sources 记录，
 	// 而横幅正是靠它告诉用户"这个值来自命令行还是默认值"。
 	cfg, err := config.LoadWith(config.Options{
-		Args:          []string{"-listen-addr", "0.0.0.0:7864", "-data-dir", dir},
+		Args:          []string{"-listen-addr", "127.0.0.1:7864", "-data-dir", dir},
 		Getenv:        func(string) string { return "" },
 		DataDirFunc:   func() (string, bool, error) { return dir, false, nil },
 		EnsureDirFunc: func(string) error { return nil },
@@ -82,8 +82,7 @@ func TestBannerReportsSourcesAndWarnings(t *testing.T) {
 
 	for _, want := range []string{
 		"CodeFree2API v9.9.9",
-		"http://0.0.0.0:7864",
-		"http://127.0.0.1:7864/console/", // 0.0.0.0 在展示时必须换成 127.0.0.1
+		"http://127.0.0.1:7864/console/",
 		"数据目录  " + dir + "（来源：flag）",
 		"不存在，使用默认值",
 		"授权模式  auto（来源：default）",
@@ -104,38 +103,6 @@ func TestBannerWarnsWhenNoGatewayAuth(t *testing.T) {
 	printBanner(&buf, cfg, "dev")
 	if !strings.Contains(buf.String(), "网关鉴权  未开启") {
 		t.Fatalf("未开启鉴权时的提示缺失：%s", buf.String())
-	}
-}
-
-// 非回环监听时横幅必须把"该跑哪条防火墙命令"印出来（TC-SEC-04）。
-//
-// 判据是「用户能直接照抄」：命令里要有真实端口、要有来源限制；并且**回环监听时不许出现**
-// ——对只听 127.0.0.1 的用户弹"请配防火墙"是纯噪音，会训练用户忽略告警。
-func TestBannerShowsFirewallAdviceOnNonLoopback_TC_SEC_04(t *testing.T) {
-	exposed := &config.Config{ListenAddr: "0.0.0.0:9007", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
-	var buf bytes.Buffer
-	printBanner(&buf, exposed, "dev")
-	got := buf.String()
-	if !strings.Contains(got, "已监听非回环") {
-		t.Fatalf("非回环监听必须告警暴露面：\n%s", got)
-	}
-	if !strings.Contains(got, "9007") {
-		t.Fatalf("命令里的端口必须是真实监听端口 9007：\n%s", got)
-	}
-	want := map[string]string{
-		"windows": "New-NetFirewallRule",
-		"darwin":  "pfctl",
-	}[runtime.GOOS]
-	if want != "" && !strings.Contains(got, want) {
-		t.Fatalf("%s 上应给出 %s 命令：\n%s", runtime.GOOS, want, got)
-	}
-
-	// 负向对照：回环监听不该出现防火墙建议。
-	loopback := &config.Config{ListenAddr: "127.0.0.1:9007", AuthMode: config.AuthModeAuto, ResponseRetention: time.Hour}
-	var quiet bytes.Buffer
-	printBanner(&quiet, loopback, "dev")
-	if strings.Contains(quiet.String(), "已监听非回环") {
-		t.Fatalf("只听回环时不该有防火墙告警：\n%s", quiet.String())
 	}
 }
 

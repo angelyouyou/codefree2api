@@ -89,7 +89,7 @@ var newSingleton = platform.NewSingleton
 // run 是 main 的可测试版本：参数与输出全部显式传入，不读全局状态。
 //
 // 它只做三段（顺序不可调换）：
-//  1. 早期查询开关：帮助/版本/自启导出/防火墙命令/桌面自检，必须在读配置之前——
+//  1. 早期查询开关：帮助/版本/自启导出/桌面自检，必须在读配置之前——
 //     配置坏了也要能看帮助、导出部署脚本、自检外壳；
 //  2. 启动装配：配置 → 日志 → 单实例锁 → 信号 → 留档库 → 模型目录 → 授权 →
 //     上游 → 首次目录同步（见 bootstrap）；
@@ -110,9 +110,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return app.serve()
 }
 
-// handleEarlyExit 处理四个"不进入服务循环"的查询开关。
+// handleEarlyExit 处理三个"不进入服务循环"的查询开关。
 //
-// 顺序固定：帮助/版本 → 自启配置 → 防火墙命令 → 桌面自检。它们都不读配置，
+// 顺序固定：帮助/版本 → 自启配置 → 桌面自检。它们都不读配置，
 // 所以都放在 config.LoadWith 之前；自检的退出码 3 表示"本平台或本会话不具备条件"，
 // 不是失败（见 desktop.go 的退出码说明）。
 func handleEarlyExit(args []string, stdout, stderr io.Writer) (bool, int) {
@@ -127,13 +127,7 @@ func handleEarlyExit(args []string, stdout, stderr io.Writer) (bool, int) {
 		return true, code
 	}
 
-	// 1.55) 防火墙命令导出：安装脚本与文档从这里取文本（TC-SEC-04），
-	//       同样不需要配置——它只关心端口，而端口来自参数。
-	if handled, code := printFirewallCommandIfRequested(args, stdout, stderr); handled {
-		return true, code
-	}
-
-	// 1.6) 桌面端自检：同样早于配置加载——它检查的是外壳（窗口/图标/菜单），
+	// 1.5) 桌面端自检：同样早于配置加载——它检查的是外壳（窗口/图标/菜单），
 	//      不是服务配置。退出码 3 表示"本平台或本会话不具备自检条件"，不是失败。
 	return desktopapp.MaybeRunSelfTest(args, stdout, stderr, version)
 }

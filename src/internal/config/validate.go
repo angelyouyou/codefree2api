@@ -113,25 +113,24 @@ func (c *Config) validateLogLevel() error {
 	return nil
 }
 
-// validateListenAddr 校验监听地址格式，并在"非回环 + 无密钥"时追加暴露告警。
+// validateListenAddr 校验监听地址格式，并强制只允许回环地址。
+//
+// 这是纯本机程序：一旦允许绑定 0.0.0.0 或局域网地址，无鉴权的控制台就会对同网段
+// 可达；靠"提示用户配防火墙"既不可验证，也无法覆盖 macOS pf 未接入主规则集的情况。
+// 因此这里直接拒绝任何非回环主机，而不是在启动后追加暴露告警。
 func (c *Config) validateListenAddr() error {
-	host, _, err := net.SplitHostPort(c.ListenAddr)
+	host, portText, err := net.SplitHostPort(c.ListenAddr)
 	if err != nil {
 		return fmt.Errorf("listen_addr 需为 host:port 形式（如 127.0.0.1:%d）: %w", DefaultListenPort, err)
 	}
-	// 非回环暴露 + 无密钥 = 把上游额度敞开给局域网，必须显著提示（TC-CFG-02）。
-	c.appendExposureWarning(host)
-	return nil
-}
-
-// appendExposureWarning 在监听地址超出回环且未设密钥时追加告警。
-func (c *Config) appendExposureWarning(host string) {
-	if isLoopbackHost(host) || c.APIKey != "" {
-		return
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 0 || port > 65535 {
+		return fmt.Errorf("listen_addr 的端口必须是 0~65535，当前 %q", portText)
 	}
-	c.warnings = append(c.warnings, fmt.Sprintf(
-		"listen_addr=%s 监听非回环地址且未设置 api_key：控制台与 /v1 将无鉴权暴露，请用防火墙或反向代理限制来源",
-		c.ListenAddr))
+	if !isLoopbackHost(host) {
+		return fmt.Errorf("listen_addr 仅允许回环地址（127.0.0.1、::1 或 localhost），当前 %q 会暴露到网络", c.ListenAddr)
+	}
+	return nil
 }
 
 // appendImportLocalAuthWarning 说明导入本机登录态的副作用。
@@ -178,21 +177,4 @@ func isLoopbackHost(host string) bool {
 		return ip.IsLoopback()
 	}
 	return false
-}
-
-// ExposedToNetwork 报告监听地址是否超出回环，并返回宿主名与端口（TC-SEC-04 的判据）。
-//
-// 为什么把这件事做成方法而不是让调用方自己切字符串：`ListenAddr` 解析与"什么算回环"
-// 的口径必须和 `Validate` 里那条告警、`validateBaseURL` 的放行判断完全一致。
-// 一旦三处各写一份，"配置说回环、横幅说暴露"这类自相矛盾的输出迟早出现。
-func (c *Config) ExposedToNetwork() (host string, port int, exposed bool) {
-	host, portText, err := net.SplitHostPort(c.ListenAddr)
-	if err != nil {
-		return "", 0, false
-	}
-	parsed, convErr := strconv.Atoi(portText)
-	if convErr != nil {
-		return host, 0, false
-	}
-	return host, parsed, !isLoopbackHost(host)
 }

@@ -70,9 +70,8 @@ func TestValidateURLEdgeCases(t *testing.T) {
 	if err := c.validateBaseURL(); err == nil {
 		t.Fatal("非法 URL 应被拒绝")
 	}
-	host, port, exposed := (&Config{ListenAddr: "127.0.0.1:not-a-port"}).ExposedToNetwork()
-	if host != "127.0.0.1" || port != 0 || exposed {
-		t.Fatalf("非法端口 = (%q, %d, %v)", host, port, exposed)
+	if err := (&Config{ListenAddr: "127.0.0.1:not-a-port"}).validateListenAddr(); err == nil {
+		t.Fatal("非法端口应被拒绝")
 	}
 }
 

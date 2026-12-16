@@ -120,7 +120,7 @@ const (
 // 各层只覆盖显式出现的字段。调用方应把它当只读结果使用；需要新配置时重新 Load，
 // 不要手工构造（否则 sources/warnings 会缺失，诊断信息对不上）。
 type Config struct {
-	// ListenAddr 本地监听地址，形如 127.0.0.1:7864；非回环且无 APIKey 时启动告警。
+	// ListenAddr 本地监听地址，形如 127.0.0.1:7864；只接受回环地址，非回环在 Validate 阶段拒绝。
 	ListenAddr string
 	// AuthMode 上游凭据来源：auto（默认，先导入本机登录态）/ oauth / environment。
 	AuthMode AuthMode
@@ -168,7 +168,7 @@ type Config struct {
 // Source 返回某字段最终取自哪一层（default/file/env/flag/derived）。
 func (c *Config) Source(field string) string { return c.sources[field] }
 
-// Warnings 返回启动时需要打印的非致命提示（如无鉴权暴露、数据目录回退）。
+// Warnings 返回启动时需要打印的非致命提示（如导入本机登录态的副作用）。
 func (c *Config) Warnings() []string { return c.warnings }
 
 // AuthModeNote 返回"授权模式"这一行的补充说明；没有补充说明时返回空串。

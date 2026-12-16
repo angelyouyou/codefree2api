@@ -95,7 +95,7 @@
 | `file.go` | ✅ 新增 | ✅ `fileConfig`（含"刻意不含 token"的安全理由） | ✅ 稀疏合并语义、`str` 闭包三段行为、未知键拒绝、相对路径展开 | **合格** |
 | `env.go` | ✅ 新增 | ✅ `envSpecs` 结构与两个字段 | ✅ 空值语义、为何部分变量无前缀 | **合格** |
 | `flags.go` | ✅ 新增 | ✅ `flagValues` 与 `set` 表 | ✅ `fs.Visit` 判定显式设置的**原因**（否则会盖掉 env/file）、`Usage` 置空原因、`parseRetention` 双写法 | **合格** |
-| `validate.go` | ✅ 新增 | ✅ `Validate` 契约（error vs warning） | ✅ 幂等实现方式、非回环告警的安全含义、https 例外、空主机名不算回环 | **合格** |
+| `validate.go` | ✅ 新增 | ✅ `Validate` 契约（error vs warning） | ✅ 幂等实现方式、强制回环的安全含义、https 例外、空主机名不算回环 | **合格** |
 | `datadir.go` | ✅ 包文档 + §4.3/§9.4 依据 | ✅ `ErrNoDataDir`、3 个导出函数、返回三元组语义 | ✅ 三级探测顺序、`EvalSymlinks` 为何必要、**0700 与 token 同目录的关系** | **合格** |
 | `datadir_{windows,darwin,other}.go` | ✅ 新增（置于 `//go:build` 之上） | ✅ `platformDataDir` / `platformSupported` 各一处 | ✅ 各自路径惯例与依据章节；非交付平台明确"能编译不等于支持" | **合格** |
 | `embed.go` | ✅ 包文档 + §16.7 依据 | ✅ `FS`/`Asset`/`Names` | ✅ `Names` 必须与 `//go:embed` 同步、缺失只会在运行时 404 | **合格** |

@@ -600,7 +600,7 @@ codefree-o 本地导入（`-import-local-auth`）对真实 `codefree.json` 仍�
 | 9 | 诚实边界 | ⚠️ 只测单机单账号（"第二个 OS 账号读不到"未做真机验证）；FAT32/exFAT 无 ACL，此时**明确报错**而非假装成功；`Administrators`/root 永远可读（目标是同机普通账号隔离）；`codefree2api.db`/`gateway.log` 仍只靠目录 `0700` 的继承结果，未单独收紧 | §5.5.5 |
 
 **本批改判**：IR-006/IR-015 里「Windows ACL 收紧单列/未做」的措辞删除；IR-015 未闭合项收敛到
-**只剩 TC-SEC-04（防火墙/入站规则）**——那是安装层动作，不在进程内。
+**只剩 TC-SEC-04（防火墙/入站规则）**——那是安装层动作，不在进程内。v1.54 起该功能已从产品删除，改为在 `Validate` 阶段拒绝非回环监听。
 **遗留**：第二账号真机验证、FAT32 卷上的行为（预期是启动即报错，未实测）、
 `codefree2api.db`/日志文件的显式 DACL。
 
@@ -763,9 +763,9 @@ macOS 菜单栏的人眼四项（图标观感、浏览器前置、深浅色反�
 - **`tests/console` 已废弃**：§4、§18 引用的 jsdom `smoke.mjs` / `auth-flow.mjs` 对应 v2.2 原生
   四文件；React + Vite 重构后资产已移除，现行前端测试在 `src/web/console-src/src/test/`（Vitest），
   旧脚本不再由 CI 执行。历史断言数字保留，不作为当前证据。
-- **门禁与覆盖率快照已更新**：当前 `scripts/ci.py` 为 44 步，2026-12-15 本机 35 通过 / 0 失败 /
-  9 环境跳过；覆盖率归属为 86 `auto` / 29 `partial` / 4 `creds` / 7 `os` / 2 `gui`，104 通过 /
-  3 环境跳过。详见 `docs/reports/ci-report.md` 与 `docs/reports/coverage.md`。
+- **门禁与覆盖率快照已更新**：当前 `scripts/ci.py` 为 43 步，2026-12-16 本机 35 通过 / 0 失败 /
+  8 环境跳过；覆盖率登记表为 87 `auto` / 28 `partial` / 4 `creds` / 7 `os` / 2 `gui`；上一轮完整执行 104 通过 /
+  3 环境跳过，v1.54 的 `TC-SEC-04` 由单独 `go test ./internal/config` 验证。详见 `docs/reports/ci-report.md` 与 `docs/reports/coverage.md`。
 
 ## 31. 二轮清理（2026-12-15）
 

@@ -236,8 +236,9 @@ $($archNote)0. 安装（可选，推荐）
    路径优先取环境变量 LOG_FILE 或 -log-file，其次 <数据目录>\gateway.log。
 
 5. 网络安全
-   网关默认只监听回环地址，且**不提供客户端鉴权**。若要暴露到局域网/容器，
-   请务必设置 api_key（-api-key 或 CODEFREE2API_API_KEY），或前置防火墙/反向代理。
+   网关只监听回环地址（127.0.0.1 / localhost / [::1]），且**不提供客户端鉴权**。
+   非回环地址会被配置校验直接拒绝；需要远程使用时，请在同机放反向代理
+   （回源 127.0.0.1）或走 SSH 隧道，并自行在代理层加认证。
 
 6. 常用环境变量（PowerShell 中 $env:NAME="值"）
    LISTEN_ADDR              监听地址（默认 127.0.0.1:$($ProductMeta.default_port)）
