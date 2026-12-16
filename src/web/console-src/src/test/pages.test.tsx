@@ -31,6 +31,8 @@ describe('Console business pages', () => {
     vi.stubGlobal('fetch', fetchMock);
     wrap(<HistoryPage />);
     await waitFor(() => expect(screen.getByText('trace_1')).toBeInTheDocument());
+    expect(screen.queryByRole('columnheader', { name: '协议' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '模型' })).toBeInTheDocument();
   });
 
   it('ModelsPage reports an up-to-date catalog instead of syncing zero models', async () => {

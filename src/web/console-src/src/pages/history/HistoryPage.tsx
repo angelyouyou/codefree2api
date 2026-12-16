@@ -6,7 +6,7 @@
  * 正文一起删除，避免留下打不开详情的“半条记录”。
  */
 import { DeleteOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons';
-import { App, Button, Card, Input, Popconfirm, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Input, Popconfirm, Space, Table, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { TFunction } from 'i18next';
 import { useCallback, useMemo, useState } from 'react';
@@ -32,13 +32,13 @@ import { ResponseDetailModal } from './ResponseDetailModal';
 /**
  * 列宽用百分比而不是固定像素：历史表在宽屏上曾把剩余空间全塞给模型列，
  * 结果模型列巨大、Token 与时间列被挤窄。固定布局 + 百分比让各列随容器等比伸缩。
+ * 协议不单独占列（详情弹窗仍展示），把宽度让给模型名。
  */
 const REQUEST_WIDTHS = {
   index: '3%',
   status: '6%',
   id: '13.5%',
-  api: '6.5%',
-  model: '19%',
+  model: '25.5%',
   input: '7%',
   output: '7%',
   total: '6.5%',
@@ -46,12 +46,6 @@ const REQUEST_WIDTHS = {
   time: '15%',
   actions: '9%',
 } as const;
-
-/** 协议族标签。 */
-function ApiTag({ api }: { api: RequestItem['api'] }) {
-  const color = api === 'chat' ? 'blue' : api === 'responses' ? 'purple' : 'gold';
-  return <Tag color={color}>{api}</Tag>;
-}
 
 /** 请求摘要表格列定义。 */
 function buildRequestColumns(t: TFunction, onInspect: (row: RequestItem) => void, onDelete: (id: string) => void): ColumnsType<RequestItem> {
@@ -65,7 +59,6 @@ function buildRequestColumns(t: TFunction, onInspect: (row: RequestItem) => void
       ellipsis: { showTitle: false },
       render: (id: string) => <Tooltip title={id}><Typography.Text className="mono" copyable={{ text: id }}>{id}</Typography.Text></Tooltip>,
     },
-    { title: t('history.api'), dataIndex: 'api', width: REQUEST_WIDTHS.api, render: (api: RequestItem['api']) => <ApiTag api={api} /> },
     {
       title: t('history.model'),
       dataIndex: 'model',
