@@ -72,35 +72,36 @@ function ResponseBody({ archiveId, loading, detail }: { archiveId?: string | nul
   );
 }
 
-/** 按留档 ID 加载响应正文；无 ID 或组件关闭时清空。 */
+interface DetailState {
+  archiveId: string;
+  detail: ResponseDetail | null;
+}
+
+/** 按留档 ID 加载响应正文；无 ID 或组件关闭时不展示旧详情。 */
 function useResponseDetail(archiveId?: string | null) {
   const { message } = App.useApp();
-  const [loading, setLoading] = useState(false);
-  const [detail, setDetail] = useState<ResponseDetail | null>(null);
+  const [state, setState] = useState<DetailState | null>(null);
 
   useEffect(() => {
-    if (!archiveId) {
-      setDetail(null);
-      setLoading(false);
-      return;
-    }
+    if (!archiveId) return;
     let cancelled = false;
-    setLoading(true);
     consoleApi
       .getResponseDetail(archiveId)
       .then((value) => {
-        if (!cancelled) setDetail(value);
+        if (!cancelled) setState({ archiveId, detail: value });
       })
       .catch((err: Error) => {
-        if (!cancelled) message.error(err.message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (cancelled) return;
+        setState({ archiveId, detail: null });
+        message.error(err.message);
       });
     return () => {
       cancelled = true;
     };
   }, [archiveId, message]);
+
+  const detail = state && state.archiveId === archiveId ? state.detail : null;
+  const loading = Boolean(archiveId) && detail === null && state?.archiveId !== archiveId;
 
   return { loading, detail };
 }

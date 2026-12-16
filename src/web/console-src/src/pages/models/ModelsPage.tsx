@@ -53,11 +53,10 @@ function useModelsData() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [autoSyncHours, setAutoSyncHours] = useState<number>(DEFAULT_AUTO_SYNC_HOURS);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
-  const loadModels = useCallback(async () => {
-    setLoading(true);
+  const fetchModels = useCallback(async () => {
     try {
       const res = await consoleApi.getModels();
       setModels(res.data ?? []);
@@ -73,8 +72,15 @@ function useModelsData() {
   }, [message]);
 
   useEffect(() => {
-    void loadModels();
-  }, [loadModels]);
+    // 首次进入需要同步外部模型目录；数据到达后才写状态，不是渲染期派生。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchModels();
+  }, [fetchModels]);
+
+  const loadModels = useCallback(async () => {
+    setLoading(true);
+    await fetchModels();
+  }, [fetchModels]);
 
   const handleSync = async () => {
     setSyncing(true);

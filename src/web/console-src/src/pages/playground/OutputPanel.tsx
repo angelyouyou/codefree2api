@@ -3,7 +3,7 @@
  */
 import { ClearOutlined, CopyOutlined } from '@ant-design/icons';
 import { App, Badge, Button, Card, Empty, Space, Tabs, type TabsProps } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { copyToClipboard } from '@/api/client';
 import { DEFAULT_BADGE_OFFSET, PREVIEW_HEIGHT_LG, PREVIEW_HEIGHT_SM, SPACING_SM } from '@/constants';
@@ -49,20 +49,15 @@ function buildTabItems(
   ];
 }
 
-/** 调试台输出展示面板。 */
-export function OutputPanel({ outputText, rawEvents, errorText, onClear }: OutputPanelProps) {
+interface OutputTabsProps extends OutputPanelProps {
+  safeHtml: string;
+}
+
+/** 页签本体：由外层用 key 在错误出现/内容清空时重置默认页签。 */
+function OutputTabs({ outputText, rawEvents, errorText, onClear, safeHtml }: OutputTabsProps) {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const safeHtml = useMemo(() => renderSafeMarkdown(outputText), [outputText]);
   const [activeKey, setActiveKey] = useState<string>(errorText ? 'error' : 'output');
-
-  useEffect(() => {
-    if (errorText) {
-      setActiveKey('error');
-    } else if (!outputText && rawEvents.length === 0) {
-      setActiveKey('output');
-    }
-  }, [errorText, outputText, rawEvents.length]);
 
   const handleCopy = async () => {
     const ok = await copyToClipboard(outputText || rawEvents.join('\n'));
@@ -84,4 +79,11 @@ export function OutputPanel({ outputText, rawEvents, errorText, onClear }: Outpu
       />
     </Card>
   );
+}
+
+/** 调试台输出展示面板。 */
+export function OutputPanel({ outputText, rawEvents, errorText, onClear }: OutputPanelProps) {
+  const safeHtml = useMemo(() => renderSafeMarkdown(outputText), [outputText]);
+  const mode = errorText ? 'error' : (!outputText && rawEvents.length === 0 ? 'empty' : 'normal');
+  return <OutputTabs key={mode} outputText={outputText} rawEvents={rawEvents} errorText={errorText} onClear={onClear} safeHtml={safeHtml} />;
 }
