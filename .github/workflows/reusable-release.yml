@@ -75,6 +75,8 @@ jobs:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-env
         with:
           go-version: ${{ inputs.go-version }}
@@ -105,12 +107,16 @@ jobs:
             dist/release/checksums.txt
             dist/release/manifest.json
           if-no-files-found: error
+      - name: 生成发布修订记录
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: python3 scripts/release/render-notes.py --tag "${GITHUB_REF_NAME}" --out dist/release/release-notes.md
       - name: 发布 GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: CodeFree2API ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: dist/release/release-notes.md
           files: |
             dist/release/codefree2api_*
             dist/release/checksums.txt
