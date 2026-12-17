@@ -72,7 +72,7 @@ describe('QuotaCard', () => {
     expect(screen.queryByText('未开始')).not.toBeInTheDocument();
     expect(screen.getByText('用量累计中')).toBeInTheDocument();
     expect(screen.getByText('80%')).toBeInTheDocument();
-    expect(screen.getByText(/额度恢复 12月22日/)).toBeInTheDocument();
+    expect(screen.getByText(/下次额度重置 12月22日/)).toBeInTheDocument();
     expect(screen.getByText('尚未产生用量')).toBeInTheDocument();
   });
 
@@ -134,7 +134,7 @@ describe('QuotaCard', () => {
     expect(screen.queryByText('已用尽')).not.toBeInTheDocument();
     expect(screen.queryByText('计时中')).not.toBeInTheDocument();
     expect(screen.queryByText('未开始')).not.toBeInTheDocument();
-    expect(screen.getAllByText(/额度已用尽 · 额度恢复/)).toHaveLength(2);
+    expect(screen.getAllByText(/额度已用尽 · 下次额度重置/)).toHaveLength(2);
     expect(screen.getAllByText('100%')).toHaveLength(2);
   });
 
