@@ -105,6 +105,83 @@ func TestConsoleQuotaUnauthorized(t *testing.T) {
 	}
 }
 
+// fakeUpgrader 是可控的升级编排器，用于驱动升级端点各条错误分支。
+type fakeUpgrader struct {
+	res     QuotaUpgradeResult
+	err     error
+	records []QuotaUpgradeRecord
+}
+
+// Upgrade 返回预设结果。
+func (f *fakeUpgrader) Upgrade(context.Context) (QuotaUpgradeResult, error) { return f.res, f.err }
+
+// UpgradeHistory 返回预设历史。
+func (f *fakeUpgrader) UpgradeHistory(context.Context, int) ([]QuotaUpgradeRecord, error) {
+	return f.records, nil
+}
+
+// withUpgrader 把升级编排器注入 Options。
+func withUpgrader(up QuotaUpgrader) func(*Options) {
+	return func(o *Options) { o.QuotaUpgrade = up }
+}
+
+func TestHandleQuotaUpgradeApplied(t *testing.T) {
+	srv := newTestServer(t, withUpgrader(&fakeUpgrader{res: QuotaUpgradeResult{Status: "APPLIED", Quota: &QuotaSnapshot{Level: "L5"}}}))
+	rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("状态 = %d", rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), `"APPLIED"`) {
+		t.Fatalf("body = %s", rr.Body.String())
+	}
+}
+
+func TestHandleQuotaUpgradePending(t *testing.T) {
+	srv := newTestServer(t, withUpgrader(&fakeUpgrader{res: QuotaUpgradeResult{Status: "PENDING_SYNC"}}))
+	rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("状态 = %d，期望 202", rr.Code)
+	}
+}
+
+func TestHandleQuotaUpgradeErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+		code string
+	}{
+		{"in_progress", ErrUpgradeInProgress, http.StatusConflict, "upgrade_in_progress"},
+		{"unauthorized", fmt.Errorf("%w：x", ErrQuotaUnauthorized), http.StatusUnauthorized, "unauthorized"},
+		{"conflict", &QuotaUpgradeFailedError{Status: 409, Code: "upgrade_not_available", Message: "当前不满足升级条件"}, http.StatusConflict, "upgrade_not_available"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newTestServer(t, withUpgrader(&fakeUpgrader{err: c.err}))
+			rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
+			if rr.Code != c.want || !strings.Contains(rr.Body.String(), c.code) {
+				t.Fatalf("状态=%d body=%s", rr.Code, rr.Body.String())
+			}
+		})
+	}
+}
+
+func TestHandleQuotaUpgradeNotConfigured(t *testing.T) {
+	srv := newTestServer(t, nil)
+	rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("状态 = %d", rr.Code)
+	}
+}
+
+func TestHandleQuotaUpgradesHistory(t *testing.T) {
+	srv := newTestServer(t, withUpgrader(&fakeUpgrader{records: []QuotaUpgradeRecord{{FromLevel: "L4", ToLevel: "L5", Status: "APPLIED"}}}))
+	rr := do(t, srv, http.MethodGet, "/console/api/quota/upgrades?limit=5")
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"L4"`) {
+		t.Fatalf("状态=%d body=%s", rr.Code, rr.Body.String())
+	}
+}
+
 // 其它上游失败归类成 upstream_error，页面只拿到可执行提示，不拿上游原始报文。
 func TestConsoleQuotaUpstreamError(t *testing.T) {
 	backend := &fakeQuota{err: errors.New("上游返回 HTTP 500：boom")}

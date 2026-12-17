@@ -13,6 +13,14 @@ func openAPISystemPaths() map[string]any {
 				queryParam("force", "string", false),
 			}),
 		},
+		"/console/api/quota/upgrade": map[string]any{
+			"post": opDef("overview", "upgradeQuota", "升级额度等级", "QuotaUpgradeResponse", "", nil),
+		},
+		"/console/api/quota/upgrades": map[string]any{
+			"get": opDef("overview", "getQuotaUpgrades", "查询额度升级历史", "QuotaUpgradeHistoryResponse", "", []map[string]any{
+				queryParam("limit", "integer", false),
+			}),
+		},
 		"/console/api/request-history": map[string]any{
 			"get": opDef("overview", "getRequestHistory", "近 1 小时请求分布", "RequestHistoryResponse", "", nil),
 		},

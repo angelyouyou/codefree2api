@@ -68,6 +68,8 @@ type Options struct {
 	ListenAddr func() string
 	// Quota 是上游额度只读通道；nil 表示未装配（页面显示"先完成授权"）。
 	Quota QuotaBackend
+	// QuotaUpgrade 执行额度等级升级并读取历史；nil 表示未装配。
+	QuotaUpgrade QuotaUpgrader
 	// ProbePort 判断端口此刻能否绑定；nil 用 settings.ProbePort（试绑 127.0.0.1）。
 	//
 	// 抽成函数只为测试：真实实现要真占一个端口，断言"被占用"时不能依赖环境。
@@ -161,6 +163,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /console/api/requests/{id}", s.handleConsoleDeleteRequest)
 	// 概览页的上游额度：只读、带短缓存，读不到不报 5xx。
 	s.mux.HandleFunc("GET /console/api/quota", s.handleConsoleQuota)
+	// 额度等级升级与升级历史：写操作走装配层的升级编排器。
+	s.mux.HandleFunc("POST /console/api/quota/upgrade", s.handleConsoleQuotaUpgrade)
+	s.mux.HandleFunc("GET /console/api/quota/upgrades", s.handleConsoleQuotaUpgrades)
 	s.mux.HandleFunc("GET /console/api/model-usage", s.handleConsoleModelUsage)
 	s.mux.HandleFunc("GET /console/api/request-history", s.handleConsoleRequestHistory)
 	s.mux.HandleFunc("GET /console/api/openapi.json", s.handleOpenAPISpec)

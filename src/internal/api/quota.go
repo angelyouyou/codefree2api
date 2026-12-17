@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -152,4 +153,125 @@ func quotaFailureReason(err error) string {
 		return "unauthorized"
 	}
 	return "upstream_error"
+}
+
+// QuotaUpgrader 执行一次升级并读取升级历史。
+//
+// 与 QuotaBackend 一样只暴露接口：真正的上游调用与落库在装配层，api 包不 import
+// internal/upstream 或 internal/store（§14.2 分层约束）。
+type QuotaUpgrader interface {
+	Upgrade(ctx context.Context) (QuotaUpgradeResult, error)
+	UpgradeHistory(ctx context.Context, limit int) ([]QuotaUpgradeRecord, error)
+}
+
+// QuotaUpgradeResult 是控制台升级接口的响应体。
+type QuotaUpgradeResult struct {
+	// Status 是 APPLIED（已生效）或 PENDING_SYNC（待下游同步）。
+	Status string `json:"status"`
+	// Quota 是升级后的最新快照；PENDING_SYNC 时可能为空。
+	Quota *QuotaSnapshot `json:"quota,omitempty"`
+}
+
+// QuotaUpgradeRecord 是一条升级历史。
+type QuotaUpgradeRecord struct {
+	// FromLevel 是升级前等级展示名。
+	FromLevel string `json:"from_level"`
+	// ToLevel 是升级后等级展示名。
+	ToLevel string `json:"to_level"`
+	// Status 是升级结果：APPLIED / PENDING_SYNC / FAILED。
+	Status string `json:"status"`
+	// Reason 是失败原因码（成功时为空）。
+	Reason string `json:"reason,omitempty"`
+	// Message 是给人看的一句话（成功时可为空）。
+	Message string `json:"message,omitempty"`
+	// CreatedAt 是这次升级的发起时刻。
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// quotaUpgradeHistoryView 是 `GET /console/api/quota/upgrades` 的响应体。
+type quotaUpgradeHistoryView struct {
+	Items []QuotaUpgradeRecord `json:"items"`
+}
+
+// ErrUpgradeInProgress 表示已有升级在进行。
+//
+// 单独做哨兵：前端要把它和"不满足升级条件"分开提示（后者引导用户看规则，
+// 前者只需稍后重试）。
+var ErrUpgradeInProgress = errors.New("已有升级在进行")
+
+// QuotaUpgradeFailedError 是 bootstrap 翻译后的升级失败（保留上游状态码与 code）。
+type QuotaUpgradeFailedError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+// Error 实现 error。
+func (e *QuotaUpgradeFailedError) Error() string { return e.Message }
+
+// handleConsoleQuotaUpgrade 处理 `POST /console/api/quota/upgrade`。
+func (s *Server) handleConsoleQuotaUpgrade(w http.ResponseWriter, r *http.Request) {
+	if s.opts.QuotaUpgrade == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "upgrade_unavailable", "尚未完成授权，无法升级。")
+		return
+	}
+	res, err := s.opts.QuotaUpgrade.Upgrade(r.Context())
+	if err != nil {
+		s.writeQuotaUpgradeError(w, err)
+		return
+	}
+	// PENDING_SYNC 表示"已受理、下游异步生效"：用 202 让前端知道还要轮询额度，
+	// 而不是把它当成已生效的 200 直接刷新展示。
+	status := http.StatusOK
+	if res.Status == "PENDING_SYNC" {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, res)
+}
+
+// writeQuotaUpgradeError 把升级错误映射成控制台错误信封。
+func (s *Server) writeQuotaUpgradeError(w http.ResponseWriter, err error) {
+	var failed *QuotaUpgradeFailedError
+	switch {
+	case errors.Is(err, ErrUpgradeInProgress):
+		s.writeError(w, http.StatusConflict, "upgrade_in_progress", "升级正在进行，请稍候。")
+	case errors.Is(err, ErrQuotaUnauthorized):
+		s.writeError(w, http.StatusUnauthorized, "unauthorized", "授权已失效，请重新登录后再试。")
+	case errors.As(err, &failed):
+		// bootstrap 已把上游状态码翻译好，这里原样透传；缺省按"暂不可用"处理，
+		// 避免 0 状态码写进响应行。
+		if failed.Status == 0 {
+			failed.Status = http.StatusServiceUnavailable
+		}
+		s.writeError(w, failed.Status, failed.Code, failed.Message)
+	default:
+		if s.opts.Logger != nil {
+			s.opts.Logger.Warn("额度升级失败", "err", err)
+		}
+		s.writeError(w, http.StatusServiceUnavailable, "upgrade_unavailable", "暂时无法完成升级，请稍后重试。")
+	}
+}
+
+// handleConsoleQuotaUpgrades 处理 `GET /console/api/quota/upgrades`。
+func (s *Server) handleConsoleQuotaUpgrades(w http.ResponseWriter, r *http.Request) {
+	if s.opts.QuotaUpgrade == nil {
+		// 未装配时回空列表而不是 503：历史区块不该因为"还没授权"整块报错。
+		writeJSON(w, http.StatusOK, quotaUpgradeHistoryView{Items: []QuotaUpgradeRecord{}})
+		return
+	}
+	limit := 10
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	items, err := s.opts.QuotaUpgrade.UpgradeHistory(r.Context(), limit)
+	if err != nil {
+		s.writeError(w, http.StatusServiceUnavailable, "upgrade_unavailable", "暂时无法读取升级历史。")
+		return
+	}
+	if items == nil {
+		items = []QuotaUpgradeRecord{}
+	}
+	writeJSON(w, http.StatusOK, quotaUpgradeHistoryView{Items: items})
 }
