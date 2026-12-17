@@ -115,9 +115,9 @@ STAGE="$(normalize_dir --stage "$STAGE")" || exit 2
 # 探测不过就以退出码 3（仓库约定的"这台机器验不了"）结束，并明说 .app 在哪。
 #
 # macOS 26 起 hdiutil create/convert 被标记为 deprecated，改用
-# `diskutil image create from`；旧系统没有该子命令时回退 hdiutil。
+# `diskutil image create from`；旧系统的该子命令不支持 --volumeName，回退 hdiutil。
 have_diskutil_image() {
-    diskutil image create --help >/dev/null 2>&1
+    diskutil image create from --help 2>&1 | grep -q -- '--volumeName'
 }
 
 dmg_probe() {
@@ -389,7 +389,7 @@ fi
 
 if [ "$MAKE_DMG" -eq 1 ]; then
     if ! dmg_probe; then
-        echo "==> 跳过 DMG：本机不允许建盘映像（hdiutil 被拒，常见于容器/受限终端）" >&2
+        echo "==> 跳过 DMG：本机无法创建盘映像（hdiutil/diskutil 被拒，常见于容器/受限终端）" >&2
         echo "    .app 已产出：${APP_DIR}（结构校验可单独跑 check-macos-bundle.py）" >&2
         exit 3
     fi
