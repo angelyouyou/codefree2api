@@ -113,7 +113,17 @@
     "usageSub": "近 24 小时各模型调用次数",
     "noUsage": "暂无模型用量",
     "usageTokens": "{{count}} Token",
-    "remaining": "剩余 {{amount}}"
+    "remaining": "剩余 {{amount}}",
+    "quotaUpgradeButton": "升级到 {{level}}",
+    "quotaUpgradeConfirmTitle": "确认升级等级",
+    "quotaUpgradeConfirmBody": "将从 {{from}} 升级到 {{to}}。升级后额度档位会变化且可能不可逆，是否继续？",
+    "quotaUpgradeSuccess": "升级成功，当前等级 {{level}}",
+    "quotaUpgradePending": "升级已受理，正在同步新等级…",
+    "quotaUpgradeHistoryTitle": "升级历史",
+    "quotaUpgradeHistoryEmpty": "暂无升级记录",
+    "quotaUpgradeStatusApplied": "已生效",
+    "quotaUpgradeStatusPending": "同步中",
+    "quotaUpgradeStatusFailed": "失败"
   },
   "history": {
     "title": "历史记录",

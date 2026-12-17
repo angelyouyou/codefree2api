@@ -6,7 +6,13 @@
 import { completeAuth, getAuthStatus, logoutAuth, startAuth } from '@/api/generated/auth/auth';
 import { deleteRequest, deleteResponse, getResponseDetail, listRequests, listResponses } from '@/api/generated/history/history';
 import { getAliases, getModels, refreshModels, saveAliases } from '@/api/generated/models/models';
-import { getModelUsage, getQuota, getRequestHistory } from '@/api/generated/overview/overview';
+import {
+  getModelUsage,
+  getQuota,
+  getQuotaUpgrades,
+  getRequestHistory,
+  upgradeQuota,
+} from '@/api/generated/overview/overview';
 import { getSettings, saveSettings } from '@/api/generated/settings/settings';
 import { getHealthz } from '@/api/generated/system/system';
 import { customFetch } from '@/api/mutator';
@@ -43,6 +49,8 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 export const consoleApi = {
   getHealthz: async () => (await getHealthz()).data,
   getQuota: async (force = false) => (await getQuota(force ? { force: '1' } : undefined)).data,
+  upgradeQuota: async () => (await upgradeQuota()).data,
+  getQuotaUpgrades: async (limit = 10) => (await getQuotaUpgrades({ limit })).data.items ?? [],
   getRequestHistory: async () => (await getRequestHistory()).data,
   getResponses: async (limit = DEFAULT_RESPONSE_LIMIT, query = '') =>
     (await listResponses(query ? { limit, q: query } : { limit })).data,

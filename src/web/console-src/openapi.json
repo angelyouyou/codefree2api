@@ -408,6 +408,69 @@
         ],
         "type": "object"
       },
+      "QuotaUpgradeHistoryResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuotaUpgradeRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "QuotaUpgradeRecord": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from_level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "to_level": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_level",
+          "to_level",
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "QuotaUpgradeResponse": {
+        "properties": {
+          "quota": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaSnapshot"
+              }
+            ],
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "QuotaWindow": {
         "properties": {
           "limit": {
@@ -967,6 +1030,58 @@
           }
         },
         "summary": "查询可用 Token 额度",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/console/api/quota/upgrade": {
+      "post": {
+        "operationId": "upgradeQuota",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaUpgradeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "升级额度等级",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/console/api/quota/upgrades": {
+      "get": {
+        "operationId": "getQuotaUpgrades",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaUpgradeHistoryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "查询额度升级历史",
         "tags": [
           "overview"
         ]

@@ -7,8 +7,11 @@
  */
 import type {
   GetQuotaParams,
+  GetQuotaUpgradesParams,
   ModelUsageResponse,
   QuotaResponse,
+  QuotaUpgradeHistoryResponse,
+  QuotaUpgradeResponse,
   RequestHistoryResponse
 } from '../models';
 
@@ -82,6 +85,83 @@ export const getGetQuotaUrl = (params?: GetQuotaParams,) => {
 export const getQuota = async (params?: GetQuotaParams, options?: Parameters<typeof customFetch>[1]): Promise<getQuotaResponse> => {
 
   return customFetch<getQuotaResponse>(getGetQuotaUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type upgradeQuotaResponse200 = {
+  data: QuotaUpgradeResponse
+  status: 200
+}
+
+export type upgradeQuotaResponseSuccess = (upgradeQuotaResponse200) & {
+  headers: Headers;
+};
+;
+
+export type upgradeQuotaResponse = (upgradeQuotaResponseSuccess)
+
+export const getUpgradeQuotaUrl = () => {
+
+
+
+
+  return `/console/api/quota/upgrade`
+}
+
+/**
+ * @summary 升级额度等级
+ */
+export const upgradeQuota = async ( options?: Parameters<typeof customFetch>[1]): Promise<upgradeQuotaResponse> => {
+
+  return customFetch<upgradeQuotaResponse>(getUpgradeQuotaUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type getQuotaUpgradesResponse200 = {
+  data: QuotaUpgradeHistoryResponse
+  status: 200
+}
+
+export type getQuotaUpgradesResponseSuccess = (getQuotaUpgradesResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getQuotaUpgradesResponse = (getQuotaUpgradesResponseSuccess)
+
+export const getGetQuotaUpgradesUrl = (params?: GetQuotaUpgradesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/console/api/quota/upgrades?${stringifiedParams}` : `/console/api/quota/upgrades`
+}
+
+/**
+ * @summary 查询额度升级历史
+ */
+export const getQuotaUpgrades = async (params?: GetQuotaUpgradesParams, options?: Parameters<typeof customFetch>[1]): Promise<getQuotaUpgradesResponse> => {
+
+  return customFetch<getQuotaUpgradesResponse>(getGetQuotaUpgradesUrl(params),
   {
     ...options,
     method: 'GET'

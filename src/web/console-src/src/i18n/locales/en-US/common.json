@@ -113,7 +113,17 @@
     "usageSub": "Calls per model over the last 24 hours",
     "noUsage": "No usage data",
     "usageTokens": "{{count}} Tokens",
-    "remaining": "{{amount}} left"
+    "remaining": "{{amount}} left",
+    "quotaUpgradeButton": "Upgrade to {{level}}",
+    "quotaUpgradeConfirmTitle": "Confirm level upgrade",
+    "quotaUpgradeConfirmBody": "Upgrade from {{from}} to {{to}}. Quota tiers will change and this may be irreversible. Continue?",
+    "quotaUpgradeSuccess": "Upgraded successfully to {{level}}",
+    "quotaUpgradePending": "Upgrade accepted, syncing the new level…",
+    "quotaUpgradeHistoryTitle": "Upgrade history",
+    "quotaUpgradeHistoryEmpty": "No upgrade records",
+    "quotaUpgradeStatusApplied": "Applied",
+    "quotaUpgradeStatusPending": "Pending",
+    "quotaUpgradeStatusFailed": "Failed"
   },
   "history": {
     "title": "History",
