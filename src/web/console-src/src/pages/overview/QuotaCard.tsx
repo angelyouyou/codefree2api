@@ -61,7 +61,12 @@ function isQuotaExhausted(q: QuotaCardSnapshot): boolean {
 function resolveStatusTag(q: QuotaCardSnapshot, t: TFunction) {
   if (q.reason === 'OUTSIDE_WORK_TIME') return { color: 'orange', text: t('overview.quotaStatusOffHours') };
   if (q.status === 'BYPASSED') return { color: 'orange', text: t('overview.quotaStatusUnlimited') };
-  if (q.status === 'DEGRADED') return { color: 'red', text: t('overview.quotaStatusDegraded') };
+  if (q.status === 'DEGRADED') {
+    const text = q.reason === 'REDIS_UNAVAILABLE'
+      ? t('overview.quotaStatusDegradedRedis')
+      : t('overview.quotaStatusDegraded');
+    return { color: 'red', text };
+  }
   if (isQuotaExhausted(q)) return { color: 'red', text: t('overview.quotaStatusExhausted') };
   return { color: 'blue', text: t('overview.quotaStatusActive') };
 }
@@ -78,15 +83,44 @@ function resolveWindowHint(w: Partial<QuotaWindow>, kind: WindowKind, isEn: bool
   return w.reset_at ? t('overview.quotaResetHint', { reset: shortReset }) : t('overview.quotaActiveHint');
 }
 
+/** 环内文案：无窗口数据时用占位符，避免把上游降级显示成 0%。 */
+function WindowRingLabel({ hasData, pct, t }: { hasData: boolean; pct: number; t: TFunction }) {
+  if (!hasData) return <div style={{ fontSize: 19, fontWeight: 600, color: 'var(--ui-text-muted)' }}>—</div>;
+  return (
+    <div style={{ lineHeight: 1.1 }}>
+      <div style={{ fontSize: 10, color: 'var(--ui-text-secondary)' }}>{t('overview.usedLabel')}</div>
+      <div style={{ fontSize: 19, fontWeight: 600, color: 'var(--ui-text-primary)' }}>{`${pct}%`}</div>
+    </div>
+  );
+}
+
+/** 已用 / 额度文本：无窗口数据时用占位符。 */
+function windowAmountText(w: Partial<QuotaWindow>, hasData: boolean, isEn: boolean): string {
+  if (!hasData) return '— / —';
+  return `${formatQuotaTokens(w.used, isEn)} / ${formatQuotaTokens(w.limit, isEn)}`;
+}
+
+/** 单窗口的展示状态，集中处理"上游未返回窗口"的占位逻辑。 */
+function windowView(win: Partial<QuotaWindow> | undefined, kind: WindowKind, isEn: boolean, t: TFunction) {
+  const w = win ?? {};
+  const hasData = Boolean(w.status);
+  return {
+    w,
+    hasData,
+    pct: hasData ? Math.min(PERCENT_FULL, Math.max(0, Math.round(w.usage_percent ?? 0))) : 0,
+    resetAt: formatLocalTime(w.reset_at),
+    remaining: hasData && typeof w.used === 'number' && typeof w.limit === 'number'
+      ? Math.max(0, w.limit - w.used)
+      : undefined,
+    hint: hasData ? resolveWindowHint(w, kind, isEn, t) : t('overview.quotaWindowUnavailableHint'),
+  };
+}
+
 /** 渲染单个额度窗口面板。 */
 function WindowPanel({ title, win, kind, isEn }: { title: string; win?: Partial<QuotaWindow>; kind: WindowKind; isEn: boolean }) {
   const { t } = useTranslation();
-  const w = win ?? {};
-  const pct = Math.min(PERCENT_FULL, Math.max(0, Math.round(w.usage_percent ?? 0)));
-  const resetAt = formatLocalTime(w.reset_at);
-  const remaining = typeof w.used === 'number' && typeof w.limit === 'number' ? Math.max(0, w.limit - w.used) : undefined;
+  const { w, hasData, pct, resetAt, remaining, hint } = windowView(win, kind, isEn, t);
   const info = kind === 'five_hour' ? t('overview.quotaFiveHourInfo') : t('overview.quotaWeeklyInfo');
-  const hint = resolveWindowHint(w, kind, isEn, t);
 
   return (
     <div style={{ padding: '16px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', flexDirection: 'column', gap: SPACING_MD, height: '100%', minHeight: WINDOW_PANEL_MIN_HEIGHT }}>
@@ -103,20 +137,15 @@ function WindowPanel({ title, win, kind, isEn }: { title: string; win?: Partial<
           status="normal"
           size={RING_SIZE}
           strokeWidth={RING_STROKE}
-          strokeColor={getStrokeColor(pct)}
-          format={() => (
-            <div style={{ lineHeight: 1.1 }}>
-              <div style={{ fontSize: 10, color: 'var(--ui-text-secondary)' }}>{t('overview.usedLabel')}</div>
-              <div style={{ fontSize: 19, fontWeight: 600, color: 'var(--ui-text-primary)' }}>{`${pct}%`}</div>
-            </div>
-          )}
+          strokeColor={hasData ? getStrokeColor(pct) : undefined}
+          format={() => <WindowRingLabel hasData={hasData} pct={pct} t={t} />}
         />
         <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
           <div className="mono" style={{ fontWeight: 600, fontSize: 'clamp(14px, 1.1vw, 17px)', letterSpacing: '-0.01em', whiteSpace: 'nowrap', color: 'var(--ui-text-primary)' }}>
-            {formatQuotaTokens(w.used, isEn)} / {formatQuotaTokens(w.limit, isEn)}
+            {windowAmountText(w, hasData, isEn)}
           </div>
           <RemainingQuota remaining={remaining} isEn={isEn} t={t} />
-          <Tooltip title={w.reset_at ? resetAt : undefined}>
+          <Tooltip title={hasData && w.reset_at ? resetAt : undefined}>
             <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{hint}</Typography.Text>
           </Tooltip>
         </div>
@@ -135,17 +164,31 @@ function RemainingQuota({ remaining, isEn, t }: { remaining?: number; isEn: bool
   );
 }
 
-/** 状态标签：非工作时间附 info 图标，说明放在 hover 提示里，不占卡片空间。 */
+/** 状态标签：非工作时间与上游降级附 info 图标，说明放在 hover 提示里，不占卡片空间。 */
 function QuotaStatusTag({ q, tag, t }: { q: QuotaCardSnapshot; tag: { color: string; text: string }; t: TFunction }) {
-  if (q.reason !== 'OUTSIDE_WORK_TIME') return <Tag color={tag.color}>{tag.text}</Tag>;
-  const hint = t('overview.quotaOutsideWorkHint');
-  return (
-    <Tooltip title={hint}>
-      <Tag color={tag.color} icon={<InfoCircleOutlined />} tabIndex={0} aria-label={hint} style={{ cursor: 'help' }}>
-        {tag.text}
-      </Tag>
-    </Tooltip>
-  );
+  if (q.reason === 'OUTSIDE_WORK_TIME') {
+    const hint = t('overview.quotaOutsideWorkHint');
+    return (
+      <Tooltip title={hint}>
+        <Tag color={tag.color} icon={<InfoCircleOutlined />} tabIndex={0} aria-label={hint} style={{ cursor: 'help' }}>
+          {tag.text}
+        </Tag>
+      </Tooltip>
+    );
+  }
+  if (q.status === 'DEGRADED') {
+    const hint = q.reason === 'REDIS_UNAVAILABLE'
+      ? t('overview.quotaDegradedRedisHint')
+      : t('overview.quotaDegradedHint');
+    return (
+      <Tooltip title={hint}>
+        <Tag color={tag.color} icon={<InfoCircleOutlined />} tabIndex={0} aria-label={hint} style={{ cursor: 'help' }}>
+          {tag.text}
+        </Tag>
+      </Tooltip>
+    );
+  }
+  return <Tag color={tag.color}>{tag.text}</Tag>;
 }
 
 /** 额度不可用提示：按原因给出处理动作，不展示后端原始报文。 */

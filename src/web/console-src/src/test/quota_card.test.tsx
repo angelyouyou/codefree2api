@@ -145,6 +145,31 @@ describe('QuotaCard', () => {
     expect(screen.queryByText('用量累计中')).not.toBeInTheDocument();
   });
 
+  it('renders degraded quota without fake zero usage', () => {
+    const empty = (period: QuotaWindow['period']) =>
+      window(period, { status: '' as QuotaWindow['status'], used: 0, limit: 0, usage_percent: 0 });
+    wrap(
+      <QuotaCard
+        quota={quota({
+          five_hour: empty('5H'),
+          reason: 'REDIS_UNAVAILABLE',
+          seven_day: empty('7D'),
+          status: 'DEGRADED',
+        })}
+        loading={false}
+        onRefresh={() => { }}
+      />,
+    );
+
+    expect(screen.getByText('额度服务降级')).toBeInTheDocument();
+    expect(screen.queryByText('剩余 0')).not.toBeInTheDocument();
+    expect(screen.queryByText('尚未使用 · 发送第一条消息后开始 5 小时计时')).not.toBeInTheDocument();
+    expect(screen.queryByText('尚未产生用量')).not.toBeInTheDocument();
+    expect(screen.getAllByText('上游暂未返回额度数据，请稍后刷新。')).toHaveLength(2);
+    expect(screen.getAllByText('— / —')).toHaveLength(2);
+    expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  });
+
   it('ignores the upstream VIP flag when rendering status', () => {
     wrap(<QuotaCard quota={quota({ vip: true })} loading={false} onRefresh={() => { }} />);
 
