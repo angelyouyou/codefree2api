@@ -232,6 +232,7 @@ function useUpgradeAction({ q, t, onUpgrade, onRefresh, loadHistory }: {
 
 /** 升级历史状态：展开时按需加载，升级成功后也可主动刷新。 */
 function useUpgradeHistory(loadUpgradeHistory?: () => Promise<QuotaUpgradeRecord[]>) {
+  const { message } = App.useApp();
   const [records, setRecords] = useState<QuotaUpgradeRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const load = useCallback(async () => {
@@ -239,10 +240,12 @@ function useUpgradeHistory(loadUpgradeHistory?: () => Promise<QuotaUpgradeRecord
     setLoading(true);
     try {
       setRecords(await loadUpgradeHistory());
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [loadUpgradeHistory]);
+  }, [loadUpgradeHistory, message]);
   return { records, loading, load };
 }
 

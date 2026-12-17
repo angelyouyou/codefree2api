@@ -6,6 +6,13 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { QuotaCard } from '@/pages/overview/QuotaCard';
 import type { QuotaUpgradeRecord, QuotaUpgradeResponse } from '@/api/generated/models';
 
+const I18N = {
+  'overview.quotaUpgradeApplied': '升级成功，当前等级 L6',
+} as const;
+
+const UPGRADE_BUTTON = /升级到|Upgrade quota/;
+const CONFIRM_OK = /确\s*定/;
+
 function wrap(ui: React.ReactNode) {
   return render(
     <ThemeProvider>
@@ -35,25 +42,51 @@ afterEach(cleanup);
 
 describe('QuotaCard upgrade', () => {
   it('can_upgrade=false 不显示升级按钮', () => {
-    wrap(<QuotaCard quota={quotaData(false)} loading={false} onRefresh={() => {}} />);
-    expect(screen.queryByText(/升级到/)).not.toBeInTheDocument();
+    wrap(<QuotaCard quota={quotaData(false)} loading={false} onRefresh={() => {}} onUpgrade={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: UPGRADE_BUTTON })).toBeNull();
   });
 
-  it('确认后调用 onUpgrade 并提示成功', async () => {
-    const onUpgrade = vi.fn(async (): Promise<QuotaUpgradeResponse> => ({ status: 'APPLIED', quota: { level: 'L6' } }) as never);
+  it('点击升级按钮但未确认时不调用 onUpgrade', async () => {
+    const onUpgrade = vi.fn(async (): Promise<QuotaUpgradeResponse> => ({ status: 'APPLIED' }) as never);
+    wrap(<QuotaCard quota={quotaData(true)} loading={false} onRefresh={() => {}} onUpgrade={onUpgrade} />);
+
+    fireEvent.click(screen.getByRole('button', { name: UPGRADE_BUTTON }));
+    const ok = await screen.findByRole('button', { name: CONFIRM_OK });
+    expect(onUpgrade).not.toHaveBeenCalled();
+
+    fireEvent.click(ok);
+    await waitFor(() => expect(onUpgrade).toHaveBeenCalledTimes(1));
+  });
+
+  it('APPLIED 显示成功提示并刷新', async () => {
+    const onUpgrade = vi.fn(async (): Promise<QuotaUpgradeResponse> => ({ status: 'APPLIED' }) as never);
     const onRefresh = vi.fn();
     wrap(<QuotaCard quota={quotaData(true)} loading={false} onRefresh={onRefresh} onUpgrade={onUpgrade} />);
-    fireEvent.click(screen.getByText('升级到 L6'));
-    fireEvent.click(await screen.findByRole('button', { name: /确\s*定/ }));
-    await waitFor(() => expect(onUpgrade).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: UPGRADE_BUTTON }));
+    fireEvent.click(await screen.findByRole('button', { name: CONFIRM_OK }));
+
+    expect(await screen.findByText(I18N['overview.quotaUpgradeApplied'])).toBeInTheDocument();
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  });
+
+  it('失败显示错误信息', async () => {
+    const onUpgrade = vi.fn(async (): Promise<QuotaUpgradeResponse> => { throw new Error('boom'); });
+    wrap(<QuotaCard quota={quotaData(true)} loading={false} onRefresh={() => {}} onUpgrade={onUpgrade} />);
+
+    fireEvent.click(screen.getByRole('button', { name: UPGRADE_BUTTON }));
+    fireEvent.click(await screen.findByRole('button', { name: CONFIRM_OK }));
+
+    expect(await screen.findByText('boom')).toBeInTheDocument();
+    await waitFor(() => expect(onUpgrade).toHaveBeenCalledTimes(1));
   });
 
   it('PENDING_SYNC 显示同步提示', async () => {
     const onUpgrade = vi.fn(async (): Promise<QuotaUpgradeResponse> => ({ status: 'PENDING_SYNC' }) as never);
     wrap(<QuotaCard quota={quotaData(true)} loading={false} onRefresh={() => {}} onUpgrade={onUpgrade} />);
-    fireEvent.click(screen.getByText('升级到 L6'));
-    fireEvent.click(await screen.findByRole('button', { name: /确\s*定/ }));
+
+    fireEvent.click(screen.getByRole('button', { name: UPGRADE_BUTTON }));
+    fireEvent.click(await screen.findByRole('button', { name: CONFIRM_OK }));
     await waitFor(() => expect(onUpgrade).toHaveBeenCalled());
   });
 
@@ -62,8 +95,18 @@ describe('QuotaCard upgrade', () => {
       { from_level: 'L4', to_level: 'L5', status: 'APPLIED', created_at: '2026-12-17T13:00:00+08:00' },
     ]) as never);
     wrap(<QuotaCard quota={quotaData(false)} loading={false} onRefresh={() => {}} loadUpgradeHistory={loadUpgradeHistory} />);
+
     fireEvent.click(screen.getByText('升级历史'));
     await waitFor(() => expect(loadUpgradeHistory).toHaveBeenCalled());
     expect(await screen.findByText(/L4/)).toBeInTheDocument();
+  });
+
+  it('历史加载失败显示错误', async () => {
+    const loadUpgradeHistory = vi.fn(async (): Promise<QuotaUpgradeRecord[]> => { throw new Error('history boom'); });
+    wrap(<QuotaCard quota={quotaData(false)} loading={false} onRefresh={() => {}} loadUpgradeHistory={loadUpgradeHistory} />);
+
+    fireEvent.click(screen.getByText('升级历史'));
+    expect(await screen.findByText('history boom')).toBeInTheDocument();
+    await waitFor(() => expect(loadUpgradeHistory).toHaveBeenCalled());
   });
 });
