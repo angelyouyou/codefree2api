@@ -9,10 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
 	"codefree2api/internal/api"
+	"codefree2api/internal/store"
 	"codefree2api/internal/upstream"
 )
 
@@ -22,22 +24,61 @@ import (
 // 20 秒既能反映"我刚用掉一大截"，也不会让概览页的轮询打爆上游。
 const quotaCacheTTL = 20 * time.Second
 
+// QuotaUpgradeRecorder 是升级流水读写口（*store.Store 实现）。
+//
+// 抽成接口有两个目的：装配层不直接依赖 SQLite 细节；测试能用内存实现观察状态机，
+// 不必为"升级编排"再搭一套数据库。
+type QuotaUpgradeRecorder interface {
+	RecordQuotaUpgrade(store.QuotaUpgradeEntry) (int64, error)
+	UpdateQuotaUpgradeResult(id int64, status, toLevel, message string) error
+	RecentQuotaUpgrades(limit int) ([]store.QuotaUpgradeEntry, error)
+}
+
+// 升级 PENDING_SYNC 时的轮询参数（字段化便于测试注入）。
+//
+// 上游对升级是"受理后异步生效"，快照不会立刻变；5 次 × 500ms 覆盖常见的同步延迟，
+// 再多只会让控制台按钮长时间转圈——超时就如实返回 PENDING_SYNC，让前端继续轮询。
+const (
+	defaultUpgradePollAttempts = 5
+	defaultUpgradePollDelay    = 500 * time.Millisecond
+)
+
 // quotaBackend 是 api.QuotaBackend 的实现。
 type quotaBackend struct {
 	client *upstream.Client
 	ttl    time.Duration
+
+	// rec 为 nil 时只读（没有留档库的形态仍能看额度，只是不记流水）。
+	rec QuotaUpgradeRecorder
+	// upgradeMu 只保护 upgrading 标志：升级是"同一时刻只允许一个"的操作，
+	// 但网络请求本身不能被锁包住，否则并发页面会被一起卡死。
+	upgradeMu    sync.Mutex
+	upgrading    bool
+	pollAttempts int
+	pollDelay    time.Duration
 
 	mu        sync.Mutex
 	cached    api.QuotaSnapshot
 	fetchedAt time.Time
 }
 
-// newQuotaBackend 构造额度通道；client 为 nil 时返回 nil（页面显示"先授权"）。
+// newQuotaBackend 保持原语义：无 recorder，仅只读。
 func newQuotaBackend(client *upstream.Client) api.QuotaBackend {
+	return newQuotaBackendWithRecorder(client, nil)
+}
+
+// newQuotaBackendWithRecorder 构造带升级流水的额度通道；client 为 nil 时返回 nil。
+func newQuotaBackendWithRecorder(client *upstream.Client, rec QuotaUpgradeRecorder) api.QuotaBackend {
 	if client == nil {
 		return nil
 	}
-	return &quotaBackend{client: client, ttl: quotaCacheTTL}
+	return &quotaBackend{
+		client:       client,
+		ttl:          quotaCacheTTL,
+		rec:          rec,
+		pollAttempts: defaultUpgradePollAttempts,
+		pollDelay:    defaultUpgradePollDelay,
+	}
 }
 
 // Quota 返回额度快照；force 为真时跳过缓存。
@@ -66,6 +107,163 @@ func (q *quotaBackend) Quota(ctx context.Context, force bool) (api.QuotaSnapshot
 	q.cached, q.fetchedAt = snap, snap.FetchedAt
 	q.mu.Unlock()
 	return snap, nil
+}
+
+// Upgrade 执行一次等级升级：上游调用 → 落库 → 缓存/轮询。
+//
+// 先读一次旧快照是为了拿 from/to 等级给流水用；读失败不阻断升级（等级字段留空，
+// 不能因为"记不清从哪来"就放弃用户主动发起的操作）。
+func (q *quotaBackend) Upgrade(ctx context.Context) (api.QuotaUpgradeResult, error) {
+	q.upgradeMu.Lock()
+	if q.upgrading {
+		q.upgradeMu.Unlock()
+		return api.QuotaUpgradeResult{}, api.ErrUpgradeInProgress
+	}
+	q.upgrading = true
+	q.upgradeMu.Unlock()
+	defer func() {
+		q.upgradeMu.Lock()
+		q.upgrading = false
+		q.upgradeMu.Unlock()
+	}()
+
+	before, _ := q.Quota(ctx, false)
+	entry := store.QuotaUpgradeEntry{FromLevel: before.Level, ToLevel: before.NextLevel, Status: "PENDING_SYNC", Source: "console"}
+
+	res, err := q.client.UpgradeQuota(ctx)
+	if err != nil {
+		entry.Status = "FAILED"
+		entry.Message = err.Error()
+		var qe *upstream.QuotaUpgradeError
+		if errors.As(err, &qe) {
+			entry.Reason, entry.Code, entry.RequestID = qe.Reason, qe.Code, qe.RequestID
+		}
+		// 失败也要留痕：用户点过一次却没记录，事后无从解释"为什么没升"。
+		q.record(entry)
+		if qe != nil && qe.Unauthorized() {
+			return api.QuotaUpgradeResult{}, fmt.Errorf("%w：%v", api.ErrQuotaUnauthorized, err)
+		}
+		if qe != nil {
+			return api.QuotaUpgradeResult{}, &api.QuotaUpgradeFailedError{
+				Status:  qe.Status,
+				Code:    upgradeCodeFor(qe),
+				Message: upgradeMessageFor(qe),
+			}
+		}
+		return api.QuotaUpgradeResult{}, err
+	}
+
+	entry.Status = res.Status
+	id, _ := q.record(entry)
+
+	if res.Status == "APPLIED" {
+		return q.finishApplied(ctx, res.Quota, id, entry)
+	}
+	// PENDING_SYNC：轮询新额度，直到等级变化或次数用尽。
+	for i := 0; i < q.pollAttempts; i++ {
+		if q.pollDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return api.QuotaUpgradeResult{Status: "PENDING_SYNC"}, ctx.Err()
+			case <-time.After(q.pollDelay):
+			}
+		}
+		snap, err := q.fetchAndCache(ctx)
+		if err != nil {
+			continue
+		}
+		if snap.Level != before.Level {
+			q.update(id, "APPLIED", snap.Level, "")
+			return api.QuotaUpgradeResult{Status: "APPLIED", Quota: &snap}, nil
+		}
+	}
+	snap, _ := q.Quota(ctx, true)
+	return api.QuotaUpgradeResult{Status: "PENDING_SYNC", Quota: &snap}, nil
+}
+
+// finishApplied 把上游已确认的新额度写进缓存，并回填流水。
+func (q *quotaBackend) finishApplied(ctx context.Context, raw *upstream.Quota, id int64, entry store.QuotaUpgradeEntry) (api.QuotaUpgradeResult, error) {
+	var snap api.QuotaSnapshot
+	if raw != nil {
+		snap = toQuotaSnapshot(raw, time.Now())
+		q.mu.Lock()
+		q.cached, q.fetchedAt = snap, snap.FetchedAt
+		q.mu.Unlock()
+	} else {
+		var err error
+		snap, err = q.fetchAndCache(ctx)
+		if err != nil {
+			q.update(id, "FAILED", entry.ToLevel, err.Error())
+			return api.QuotaUpgradeResult{}, err
+		}
+	}
+	q.update(id, "APPLIED", snap.Level, "")
+	return api.QuotaUpgradeResult{Status: "APPLIED", Quota: &snap}, nil
+}
+
+// fetchAndCache 拉一次快照并写入缓存，供升级后的轮询复用。
+func (q *quotaBackend) fetchAndCache(ctx context.Context) (api.QuotaSnapshot, error) {
+	raw, err := q.client.FetchQuota(ctx)
+	if err != nil {
+		return api.QuotaSnapshot{}, err
+	}
+	snap := toQuotaSnapshot(raw, time.Now())
+	q.mu.Lock()
+	q.cached, q.fetchedAt = snap, snap.FetchedAt
+	q.mu.Unlock()
+	return snap, nil
+}
+
+// record 写一条流水；没有 recorder 时不影响升级主流程。
+func (q *quotaBackend) record(e store.QuotaUpgradeEntry) (int64, error) {
+	if q.rec == nil {
+		return 0, nil
+	}
+	return q.rec.RecordQuotaUpgrade(e)
+}
+
+// update 回填流水最终状态；id 为 0 表示当初没记上，直接跳过。
+func (q *quotaBackend) update(id int64, status, toLevel, msg string) {
+	if q.rec == nil || id == 0 {
+		return
+	}
+	_ = q.rec.UpdateQuotaUpgradeResult(id, status, toLevel, msg)
+}
+
+// UpgradeHistory 返回升级流水；没有 recorder 时返回空（而不是报错）。
+func (q *quotaBackend) UpgradeHistory(_ context.Context, limit int) ([]api.QuotaUpgradeRecord, error) {
+	if q.rec == nil {
+		return nil, nil
+	}
+	entries, err := q.rec.RecentQuotaUpgrades(limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.QuotaUpgradeRecord, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, api.QuotaUpgradeRecord{
+			FromLevel: e.FromLevel, ToLevel: e.ToLevel, Status: e.Status,
+			Reason: e.Reason, Message: e.Message, CreatedAt: e.At,
+		})
+	}
+	return out, nil
+}
+
+// upgradeCodeFor / upgradeMessageFor 把上游 reason 翻成稳定 code 与中文文案。
+//
+// 前端只认这几个稳定 code，不直接展示上游 code——上游改名时提示不该跟着坏。
+func upgradeCodeFor(e *upstream.QuotaUpgradeError) string {
+	if e.Status == http.StatusConflict {
+		return "upgrade_not_available"
+	}
+	return "upgrade_unavailable"
+}
+
+func upgradeMessageFor(e *upstream.QuotaUpgradeError) string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "当前不满足升级条件"
 }
 
 // toQuotaSnapshot 把上游结构翻成控制台 DTO。

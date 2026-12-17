@@ -351,6 +351,28 @@ func consoleStoreAdapters(st *store.Store) (api.ConsoleData, api.RequestRecorder
 	return st, st
 }
 
+// quotaUpgradeRecorder 把 *store.Store 转成 recorder；st 为 nil 时返回 nil 接口。
+//
+// 必须显式判 nil 再返回 nil：直接 `return st` 会得到"非 nil 接口包着 nil 指针"，
+// 下游 `q.rec == nil` 判不出来，调用方法时才崩——这是典型的 typed-nil 陷阱。
+func quotaUpgradeRecorder(st *store.Store) QuotaUpgradeRecorder {
+	if st == nil {
+		return nil
+	}
+	return st
+}
+
+// quotaUpgraderOf 从 QuotaBackend 取升级能力；nil 或未实现时返回 nil。
+//
+// 升级是可选能力：api 层用 nil 表示"未装配"，端点在未授权时如实返回 503。
+func quotaUpgraderOf(qb api.QuotaBackend) api.QuotaUpgrader {
+	if qb == nil {
+		return nil
+	}
+	up, _ := qb.(api.QuotaUpgrader)
+	return up
+}
+
 // buildAPIServer 组装 HTTP 层。
 //
 // 数据库状态由 store.Ping 实时决定，因此 /healthz 现在能如实返回 200；
@@ -360,6 +382,8 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 	cfg, lg, st, catalog, up := app.cfg, app.lg, app.st, app.catalog, app.up
 	limiter := api.NewLimiter(cfg.MaxConcurrent)
 	consoleData, recorder := consoleStoreAdapters(st)
+	// 额度通道同时承担只读查询与升级：recorder 为 nil 时退化成只读（无留档库的形态）。
+	qb := newQuotaBackendWithRecorder(up, quotaUpgradeRecorder(st))
 
 	srv, err := api.New(api.Options{
 		Version:   version,
@@ -377,7 +401,8 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 			return syncCatalog(ctx, up, catalog, lg)
 		},
 		Chat:           chatBackend{client: up},
-		Quota:          newQuotaBackend(up),
+		Quota:          qb,
+		QuotaUpgrade:   quotaUpgraderOf(qb),
 		Limiter:        limiter,
 		ActiveRequests: limiter.Active,
 		// Responses 链式追问与 GET/DELETE 靠留档；库未打开时保持 nil，相关端点透明地返回 501。
