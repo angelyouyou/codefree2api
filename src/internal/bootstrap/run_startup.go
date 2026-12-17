@@ -406,25 +406,11 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 		Limiter:        limiter,
 		ActiveRequests: limiter.Active,
 		// Responses 链式追问与 GET/DELETE 靠留档；库未打开时保持 nil，相关端点透明地返回 501。
-		ResponseStore: st,
-		ConsoleData:   consoleData,
-		Record:        recorder,
-		AuthInfo: func(ctx context.Context) api.AuthInfo {
-			s := app.aud.manager.Snapshot(ctx)
-			return api.AuthInfo{
-				Status:           string(s.Status),
-				UserID:           s.UserID,
-				Account:          s.Account,
-				ExpiresAt:        s.ExpiresAt,
-				RefreshExpiresAt: s.RefreshExpiresAt,
-			}
-		},
-		DatabaseStatus: func(ctx context.Context) string {
-			if err := st.Ping(ctx); err != nil {
-				return "error: " + err.Error()
-			}
-			return "ok"
-		},
+		ResponseStore:  st,
+		ConsoleData:    consoleData,
+		Record:         recorder,
+		AuthInfo:       authInfoFunc(app),
+		DatabaseStatus: databaseStatusFunc(st),
 	})
 	if err != nil {
 		lg.Error("服务启动失败", "stage", "api", "err", err)
@@ -432,4 +418,28 @@ func buildAPIServer(app *application) (srv *api.Server, done bool, code int) {
 		return nil, true, exitConfig
 	}
 	return srv, false, exitOK
+}
+
+// authInfoFunc 把授权快照映射成控制台展示所需的 AuthInfo。
+func authInfoFunc(app *application) func(context.Context) api.AuthInfo {
+	return func(ctx context.Context) api.AuthInfo {
+		s := app.aud.manager.Snapshot(ctx)
+		return api.AuthInfo{
+			Status:           string(s.Status),
+			UserID:           s.UserID,
+			Account:          s.Account,
+			ExpiresAt:        s.ExpiresAt,
+			RefreshExpiresAt: s.RefreshExpiresAt,
+		}
+	}
+}
+
+// databaseStatusFunc 把库健康检查翻译成控制台状态字符串。
+func databaseStatusFunc(st *store.Store) func(context.Context) string {
+	return func(ctx context.Context) string {
+		if err := st.Ping(ctx); err != nil {
+			return "error: " + err.Error()
+		}
+		return "ok"
+	}
 }

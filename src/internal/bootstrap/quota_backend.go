@@ -113,65 +113,74 @@ func (q *quotaBackend) Quota(ctx context.Context, force bool) (api.QuotaSnapshot
 //
 // 先读一次旧快照是为了拿 from/to 等级给流水用；读失败不阻断升级（等级字段留空，
 // 不能因为"记不清从哪来"就放弃用户主动发起的操作）。
+// Upgrade 发起一次额度升级：同一时刻只允许一个请求打上游，避免重复升级与重复留痕。
 func (q *quotaBackend) Upgrade(ctx context.Context) (api.QuotaUpgradeResult, error) {
-	q.upgradeMu.Lock()
-	if q.upgrading {
-		q.upgradeMu.Unlock()
-		return api.QuotaUpgradeResult{}, api.ErrUpgradeInProgress
+	release, err := q.beginUpgrade()
+	if err != nil {
+		return api.QuotaUpgradeResult{}, err
 	}
-	q.upgrading = true
-	q.upgradeMu.Unlock()
-	defer func() {
-		q.upgradeMu.Lock()
-		q.upgrading = false
-		q.upgradeMu.Unlock()
-	}()
+	defer release()
 
 	before, _ := q.Quota(ctx, false)
 	entry := store.QuotaUpgradeEntry{FromLevel: before.Level, ToLevel: before.NextLevel, Status: "PENDING_SYNC", Source: "console"}
 
 	res, err := q.client.UpgradeQuota(ctx)
 	if err != nil {
-		entry.Status = "FAILED"
-		entry.Message = err.Error()
-		var qe *upstream.QuotaUpgradeError
-		if errors.As(err, &qe) {
-			entry.Reason, entry.Code, entry.RequestID = qe.Reason, qe.Code, qe.RequestID
-		}
-		// 失败也要留痕：用户点过一次却没记录，事后无从解释"为什么没升"。
-		q.record(entry)
-		if qe != nil && qe.Unauthorized() {
-			return api.QuotaUpgradeResult{}, fmt.Errorf("%w：%v", api.ErrQuotaUnauthorized, err)
-		}
-		if qe != nil {
-			return api.QuotaUpgradeResult{}, &api.QuotaUpgradeFailedError{
-				Status:  qe.Status,
-				Code:    upgradeCodeFor(qe),
-				Message: upgradeMessageFor(qe),
-			}
-		}
-		return api.QuotaUpgradeResult{}, err
+		return api.QuotaUpgradeResult{}, q.failUpgrade(entry, err)
 	}
 
 	entry.Status = res.Status
 	id, _ := q.record(entry)
-
 	if res.Status == "APPLIED" {
 		return q.finishApplied(ctx, res.Quota, id, entry)
 	}
-	// PENDING_SYNC：先取一次，再在两次尝试之间等待，直到等级变化或次数用尽。
-	// 基线为空时（升级前没读到等级）把首次成功快照当作基线，不算"变化"；
-	// 否则会把首次轮询误判为已生效。
-	baseline := before.Level
+	return q.pollUpgrade(ctx, before.Level, id)
+}
+
+// beginUpgrade 取得单飞闸门；返回的 release 必须由调用方 defer 执行。
+func (q *quotaBackend) beginUpgrade() (func(), error) {
+	q.upgradeMu.Lock()
+	defer q.upgradeMu.Unlock()
+	if q.upgrading {
+		return nil, api.ErrUpgradeInProgress
+	}
+	q.upgrading = true
+	return func() {
+		q.upgradeMu.Lock()
+		q.upgrading = false
+		q.upgradeMu.Unlock()
+	}, nil
+}
+
+// failUpgrade 记录失败流水，并把上游错误翻译成 api 自有错误。
+func (q *quotaBackend) failUpgrade(entry store.QuotaUpgradeEntry, err error) error {
+	entry.Status = "FAILED"
+	entry.Message = err.Error()
+	var qe *upstream.QuotaUpgradeError
+	if errors.As(err, &qe) {
+		entry.Reason, entry.Code, entry.RequestID = qe.Reason, qe.Code, qe.RequestID
+	}
+	// 失败也要留痕：用户点过一次却没记录，事后无从解释"为什么没升"。
+	q.record(entry)
+	if qe == nil {
+		return err
+	}
+	if qe.Unauthorized() {
+		return fmt.Errorf("%w：%v", api.ErrQuotaUnauthorized, err)
+	}
+	return &api.QuotaUpgradeFailedError{
+		Status:  qe.Status,
+		Code:    upgradeCodeFor(qe),
+		Message: upgradeMessageFor(qe),
+	}
+}
+
+// pollUpgrade 等待 PENDING_SYNC 生效：先取一次，再在两次尝试之间等待，直到等级变化或次数用尽。
+// 基线为空时（升级前没读到等级）把首次成功快照当作基线，不算"变化"；否则会把首次轮询误判为已生效。
+func (q *quotaBackend) pollUpgrade(ctx context.Context, baseline string, id int64) (api.QuotaUpgradeResult, error) {
 	for i := 0; i < q.pollAttempts; i++ {
-		snap, err := q.fetchAndCache(ctx)
-		if err == nil {
-			if baseline == "" {
-				baseline = snap.Level
-			} else if snap.Level != baseline {
-				q.update(id, "APPLIED", snap.Level, "")
-				return api.QuotaUpgradeResult{Status: "APPLIED", Quota: &snap}, nil
-			}
+		if applied, ok := q.pollOnce(ctx, &baseline, id); ok {
+			return applied, nil
 		}
 		if i < q.pollAttempts-1 && q.pollDelay > 0 {
 			select {
@@ -181,6 +190,28 @@ func (q *quotaBackend) Upgrade(ctx context.Context) (api.QuotaUpgradeResult, err
 			}
 		}
 	}
+	return q.pendingUpgrade(ctx)
+}
+
+// pollOnce 抓一次额度；命中新等级时把流水回填为 APPLIED。
+func (q *quotaBackend) pollOnce(ctx context.Context, baseline *string, id int64) (api.QuotaUpgradeResult, bool) {
+	snap, err := q.fetchAndCache(ctx)
+	if err != nil {
+		return api.QuotaUpgradeResult{}, false
+	}
+	if *baseline == "" {
+		*baseline = snap.Level
+		return api.QuotaUpgradeResult{}, false
+	}
+	if snap.Level == *baseline {
+		return api.QuotaUpgradeResult{}, false
+	}
+	q.update(id, "APPLIED", snap.Level, "")
+	return api.QuotaUpgradeResult{Status: "APPLIED", Quota: &snap}, true
+}
+
+// pendingUpgrade 返回 PENDING_SYNC；尽力带回当前快照，失败时保持无快照而不是伪造空值。
+func (q *quotaBackend) pendingUpgrade(ctx context.Context) (api.QuotaUpgradeResult, error) {
 	snap, err := q.Quota(ctx, true)
 	if err != nil {
 		return api.QuotaUpgradeResult{Status: "PENDING_SYNC"}, nil

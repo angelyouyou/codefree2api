@@ -191,6 +191,16 @@ func TestUpgradeQuotaSendsPostNoChatHeaders(t *testing.T) {
 		t.Fatalf("升级失败: %v", err)
 	}
 	got := (*seen)[0]
+	assertUpgradeRequestShape(t, got)
+	assertNoChatOnlyHeaders(t, got)
+	if up.Status != "APPLIED" || up.Quota == nil || up.Quota.Level.Level != "L6" {
+		t.Fatalf("解析结果 = %+v", up)
+	}
+}
+
+// assertUpgradeRequestShape 断言升级请求用 POST、无请求体、带 Bearer。
+func assertUpgradeRequestShape(t *testing.T, got captureRequest) {
+	t.Helper()
 	if got.Method != http.MethodPost || got.Path != QuotaUpgradePath {
 		t.Fatalf("请求 = %s %s，期望 POST %s", got.Method, got.Path, QuotaUpgradePath)
 	}
@@ -200,13 +210,15 @@ func TestUpgradeQuotaSendsPostNoChatHeaders(t *testing.T) {
 	if want := "Bearer tok-abc"; got.Header.Get(HeaderAuthorization) != want {
 		t.Fatalf("Authorization = %q，期望 %q", got.Header.Get(HeaderAuthorization), want)
 	}
+}
+
+// assertNoChatOnlyHeaders 断言升级端点不携带 chat 专属头。
+func assertNoChatOnlyHeaders(t *testing.T, got captureRequest) {
+	t.Helper()
 	for _, h := range []string{HeaderQuotaSchema, HeaderCodefreeClient, HeaderSubService} {
 		if v := got.Header.Get(h); v != "" {
 			t.Fatalf("%s = %q，升级端点不应发送 chat 专属头", h, v)
 		}
-	}
-	if up.Status != "APPLIED" || up.Quota == nil || up.Quota.Level.Level != "L6" {
-		t.Fatalf("解析结果 = %+v", up)
 	}
 }
 
