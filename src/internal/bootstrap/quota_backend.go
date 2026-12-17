@@ -48,7 +48,7 @@ type quotaBackend struct {
 	client *upstream.Client
 	ttl    time.Duration
 
-	// rec 为 nil 时只读（没有留档库的形态仍能看额度，只是不记流水）。
+	// rec 为 nil 时升级仍可用，只是不记流水（没有留档库的形态也能升级）。
 	rec QuotaUpgradeRecorder
 	// upgradeMu 只保护 upgrading 标志：升级是"同一时刻只允许一个"的操作，
 	// 但网络请求本身不能被锁包住，否则并发页面会被一起卡死。
@@ -62,12 +62,12 @@ type quotaBackend struct {
 	fetchedAt time.Time
 }
 
-// newQuotaBackend 保持原语义：无 recorder，仅只读。
+// newQuotaBackend 构造无 recorder 的额度通道：升级可用，但不记流水。
 func newQuotaBackend(client *upstream.Client) api.QuotaBackend {
 	return newQuotaBackendWithRecorder(client, nil)
 }
 
-// newQuotaBackendWithRecorder 构造带升级流水的额度通道；client 为 nil 时返回 nil。
+// newQuotaBackendWithRecorder 构造带升级流水的额度通道：记录每次升级尝试；client 为 nil 时返回 nil。
 func newQuotaBackendWithRecorder(client *upstream.Client, rec QuotaUpgradeRecorder) api.QuotaBackend {
 	if client == nil {
 		return nil
@@ -159,25 +159,32 @@ func (q *quotaBackend) Upgrade(ctx context.Context) (api.QuotaUpgradeResult, err
 	if res.Status == "APPLIED" {
 		return q.finishApplied(ctx, res.Quota, id, entry)
 	}
-	// PENDING_SYNC：轮询新额度，直到等级变化或次数用尽。
+	// PENDING_SYNC：先取一次，再在两次尝试之间等待，直到等级变化或次数用尽。
+	// 基线为空时（升级前没读到等级）把首次成功快照当作基线，不算"变化"；
+	// 否则会把首次轮询误判为已生效。
+	baseline := before.Level
 	for i := 0; i < q.pollAttempts; i++ {
-		if q.pollDelay > 0 {
+		snap, err := q.fetchAndCache(ctx)
+		if err == nil {
+			if baseline == "" {
+				baseline = snap.Level
+			} else if snap.Level != baseline {
+				q.update(id, "APPLIED", snap.Level, "")
+				return api.QuotaUpgradeResult{Status: "APPLIED", Quota: &snap}, nil
+			}
+		}
+		if i < q.pollAttempts-1 && q.pollDelay > 0 {
 			select {
 			case <-ctx.Done():
 				return api.QuotaUpgradeResult{Status: "PENDING_SYNC"}, ctx.Err()
 			case <-time.After(q.pollDelay):
 			}
 		}
-		snap, err := q.fetchAndCache(ctx)
-		if err != nil {
-			continue
-		}
-		if snap.Level != before.Level {
-			q.update(id, "APPLIED", snap.Level, "")
-			return api.QuotaUpgradeResult{Status: "APPLIED", Quota: &snap}, nil
-		}
 	}
-	snap, _ := q.Quota(ctx, true)
+	snap, err := q.Quota(ctx, true)
+	if err != nil {
+		return api.QuotaUpgradeResult{Status: "PENDING_SYNC"}, nil
+	}
 	return api.QuotaUpgradeResult{Status: "PENDING_SYNC", Quota: &snap}, nil
 }
 

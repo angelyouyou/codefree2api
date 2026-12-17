@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,6 +121,163 @@ func TestUpgradeConflictRecordsFailed(t *testing.T) {
 	}
 	got, _ := rec.RecentQuotaUpgrades(10)
 	if len(got) != 1 || got[0].Status != "FAILED" || got[0].Reason != "LEVEL_NOT_USER_UPGRADABLE" {
+		t.Fatalf("流水 = %+v", got)
+	}
+}
+
+// 并发升级只能有一个真正打到上游，其余应立即返回 ErrUpgradeInProgress。
+func TestUpgradeConcurrentSingleFlight(t *testing.T) {
+	var postCount int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	client := newUpgradeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == upstream.QuotaUpgradePath {
+			if atomic.AddInt32(&postCount, 1) == 1 {
+				close(entered)
+			}
+			<-release
+			_, _ = w.Write([]byte(`{"status":"APPLIED","quota":` + quotaBody("L5") + `}`))
+			return
+		}
+		_, _ = w.Write([]byte(quotaBody("L4")))
+	})
+	rec := &memRecorder{}
+	up := newQuotaBackendWithRecorder(client, rec).(api.QuotaUpgrader)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := up.Upgrade(context.Background())
+		done <- err
+	}()
+
+	<-entered
+	if _, err := up.Upgrade(context.Background()); !errors.Is(err, api.ErrUpgradeInProgress) {
+		t.Fatalf("并发升级应返回 ErrUpgradeInProgress，实际 %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("首个升级失败: %v", err)
+	}
+	if got := atomic.LoadInt32(&postCount); got != 1 {
+		t.Fatalf("上游 POST 次数 = %d，期望 1", got)
+	}
+}
+
+// PENDING_SYNC 时应轮询到等级变化为止，并回填 APPLIED 与最新等级。
+func TestUpgradePendingPollsUntilLevelChange(t *testing.T) {
+	var getCount int32
+	client := newUpgradeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == upstream.QuotaUpgradePath {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"status":"PENDING_SYNC"}`))
+			return
+		}
+		// 首次 GET 给基线 L4，之后给 L5。
+		if atomic.AddInt32(&getCount, 1) == 1 {
+			_, _ = w.Write([]byte(quotaBody("L4")))
+			return
+		}
+		_, _ = w.Write([]byte(quotaBody("L5")))
+	})
+	rec := &memRecorder{}
+	qb := newQuotaBackendWithRecorder(client, rec).(*quotaBackend)
+	qb.pollAttempts = 3
+	qb.pollDelay = time.Millisecond
+
+	res, err := qb.Upgrade(context.Background())
+	if err != nil {
+		t.Fatalf("升级失败: %v", err)
+	}
+	if res.Status != "APPLIED" || res.Quota == nil || res.Quota.Level != "L5" {
+		t.Fatalf("结果 = %+v", res)
+	}
+	got, _ := rec.RecentQuotaUpgrades(10)
+	if len(got) != 1 || got[0].Status != "APPLIED" {
+		t.Fatalf("流水 = %+v", got)
+	}
+}
+
+// 轮询次数用尽仍未变化时应停在 PENDING_SYNC，且返回非空快照。
+func TestUpgradePollExhaustedStaysPending(t *testing.T) {
+	client := newUpgradeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == upstream.QuotaUpgradePath {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"status":"PENDING_SYNC"}`))
+			return
+		}
+		_, _ = w.Write([]byte(quotaBody("L4")))
+	})
+	rec := &memRecorder{}
+	qb := newQuotaBackendWithRecorder(client, rec).(*quotaBackend)
+	qb.pollAttempts = 2
+	qb.pollDelay = time.Millisecond
+
+	res, err := qb.Upgrade(context.Background())
+	if err != nil {
+		t.Fatalf("升级不应报错: %v", err)
+	}
+	if res.Status != "PENDING_SYNC" || res.Quota == nil {
+		t.Fatalf("结果 = %+v", res)
+	}
+	got, _ := rec.RecentQuotaUpgrades(10)
+	if len(got) != 1 || got[0].Status != "PENDING_SYNC" {
+		t.Fatalf("流水 = %+v", got)
+	}
+}
+
+// 上游 401 应折成 ErrQuotaUnauthorized，同时流水记为 FAILED。
+func TestUpgradeUnauthorized(t *testing.T) {
+	client := newUpgradeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == upstream.QuotaUpgradePath {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":"UNAUTHORIZED","message":"no auth"}`))
+			return
+		}
+		_, _ = w.Write([]byte(quotaBody("L4")))
+	})
+	rec := &memRecorder{}
+	up := newQuotaBackendWithRecorder(client, rec).(api.QuotaUpgrader)
+
+	_, err := up.Upgrade(context.Background())
+	if !errors.Is(err, api.ErrQuotaUnauthorized) {
+		t.Fatalf("错误 = %v，期望 ErrQuotaUnauthorized", err)
+	}
+	got, _ := rec.RecentQuotaUpgrades(10)
+	if len(got) != 1 || got[0].Status != "FAILED" {
+		t.Fatalf("流水 = %+v", got)
+	}
+}
+
+// 升级前等级为空时，首次轮询只用来建立基线，不能误判为 APPLIED。
+func TestUpgradeEmptyBaselineStaysPending(t *testing.T) {
+	var getCount int32
+	client := newUpgradeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == upstream.QuotaUpgradePath {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"status":"PENDING_SYNC"}`))
+			return
+		}
+		// 升级前快照等级为空，之后稳定返回 L4。
+		if atomic.AddInt32(&getCount, 1) == 1 {
+			_, _ = w.Write([]byte(quotaBody("")))
+			return
+		}
+		_, _ = w.Write([]byte(quotaBody("L4")))
+	})
+	rec := &memRecorder{}
+	qb := newQuotaBackendWithRecorder(client, rec).(*quotaBackend)
+	qb.pollAttempts = 2
+	qb.pollDelay = time.Millisecond
+
+	res, err := qb.Upgrade(context.Background())
+	if err != nil {
+		t.Fatalf("升级不应报错: %v", err)
+	}
+	if res.Status != "PENDING_SYNC" {
+		t.Fatalf("空基线不应判为 APPLIED，结果 = %+v", res)
+	}
+	got, _ := rec.RecentQuotaUpgrades(10)
+	if len(got) != 1 || got[0].Status != "PENDING_SYNC" {
 		t.Fatalf("流水 = %+v", got)
 	}
 }
