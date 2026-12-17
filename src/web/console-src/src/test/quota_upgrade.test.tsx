@@ -93,19 +93,21 @@ describe('QuotaCard upgrade', () => {
   it('展开历史展示记录', async () => {
     const loadUpgradeHistory = vi.fn(async (): Promise<QuotaUpgradeRecord[]> => ([
       { from_level: 'L4', to_level: 'L5', status: 'APPLIED', created_at: '2026-12-17T13:00:00+08:00' },
+      { from_level: 'L5', to_level: 'L6', status: 'FAILED', message: '当前不满足升级条件', created_at: '2026-12-17T14:00:00+08:00' },
     ]) as never);
     wrap(<QuotaCard quota={quotaData(false)} loading={false} onRefresh={() => {}} loadUpgradeHistory={loadUpgradeHistory} />);
 
-    fireEvent.click(screen.getByText('升级历史'));
+    fireEvent.click(screen.getByText('额度等级升级记录'));
     await waitFor(() => expect(loadUpgradeHistory).toHaveBeenCalled());
     expect(await screen.findByText(/L4/)).toBeInTheDocument();
+    expect(screen.getByText('当前不满足升级条件')).toBeInTheDocument();
   });
 
   it('历史加载失败显示错误', async () => {
     const loadUpgradeHistory = vi.fn(async (): Promise<QuotaUpgradeRecord[]> => { throw new Error('history boom'); });
     wrap(<QuotaCard quota={quotaData(false)} loading={false} onRefresh={() => {}} loadUpgradeHistory={loadUpgradeHistory} />);
 
-    fireEvent.click(screen.getByText('升级历史'));
+    fireEvent.click(screen.getByText('额度等级升级记录'));
     expect(await screen.findByText('history boom')).toBeInTheDocument();
     await waitFor(() => expect(loadUpgradeHistory).toHaveBeenCalled());
   });

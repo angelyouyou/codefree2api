@@ -2,8 +2,9 @@
  * 上游额度卡片组件：对齐 /console/api/quota（available + quota.five_hour / seven_day）真实结构，
  * 展示 5 小时与周额度双圆环与工作时段状态。
  */
-import { InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Col, Collapse, Progress, Row, Space, Tag, Tooltip, Typography } from 'antd';
+import { ArrowUpOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Col, Collapse, Progress, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import type { TableColumnsType } from 'antd';
 import type { TFunction } from 'i18next';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -184,7 +185,12 @@ function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, upgrading, on
       {showMeta && q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
       {showMeta ? <QuotaStatusTag q={q} tag={statusTag} t={t} /> : null}
       {showMeta && q.can_upgrade && onUpgradeClick ? (
-        <Button type="primary" size="small" loading={upgrading} onClick={onUpgradeClick}>
+        <Button
+          size="small"
+          loading={upgrading}
+          onClick={onUpgradeClick}
+          icon={<ArrowUpOutlined style={{ color: '#16a34a' }} />}
+        >
           {t('overview.quotaUpgradeButton', { level: q.next_level ?? '' })}
         </Button>
       ) : null}
@@ -249,20 +255,42 @@ function useUpgradeHistory(loadUpgradeHistory?: () => Promise<QuotaUpgradeRecord
   return { records, loading, load };
 }
 
-/** 历史记录主体：加载中 / 空态 / 列表三态。 */
+/** 历史记录主体：加载中 / 空态 / 表格三态。 */
 function UpgradeHistoryList({ records, loading, t }: { records: QuotaUpgradeRecord[]; loading: boolean; t: TFunction }) {
   if (loading) return <Typography.Text type="secondary">{t('common.loading')}</Typography.Text>;
   if (records.length === 0) return <Typography.Text type="secondary">{t('overview.quotaUpgradeHistoryEmpty')}</Typography.Text>;
+  const columns: TableColumnsType<QuotaUpgradeRecord> = [
+    {
+      title: t('overview.quotaUpgradeHistoryColChange'),
+      key: 'change',
+      render: (_, h) => `${h.from_level} → ${h.to_level}`,
+    },
+    {
+      title: t('overview.quotaUpgradeHistoryColStatus'),
+      key: 'status',
+      width: 96,
+      render: (_, h) => <Tag color={upgradeStatusColor(h.status)}>{upgradeStatusText(h.status, t)}</Tag>,
+    },
+    {
+      title: t('overview.quotaUpgradeHistoryColNote'),
+      key: 'note',
+      render: (_, h) => h.message ?? '—',
+    },
+    {
+      title: t('overview.quotaUpgradeHistoryColTime'),
+      key: 'time',
+      width: 180,
+      render: (_, h) => formatLocalTime(h.created_at),
+    },
+  ];
   return (
-    <Space orientation="vertical" size={SPACING_SM} style={{ width: '100%' }}>
-      {records.map((h, i) => (
-        <Space key={`${h.created_at}-${i}`} size={SPACING_SM} wrap>
-          <Typography.Text>{`${h.from_level} → ${h.to_level}`}</Typography.Text>
-          <Tag color={upgradeStatusColor(h.status)}>{upgradeStatusText(h.status, t)}</Tag>
-          <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{formatLocalTime(h.created_at)}</Typography.Text>
-        </Space>
-      ))}
-    </Space>
+    <Table
+      size="small"
+      pagination={false}
+      dataSource={records}
+      columns={columns}
+      rowKey={(h) => `${h.created_at}-${h.from_level}-${h.to_level}`}
+    />
   );
 }
 
