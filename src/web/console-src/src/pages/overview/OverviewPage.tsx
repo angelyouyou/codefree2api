@@ -30,6 +30,7 @@ interface KpiItem {
   value: string;
   badge: { text: string; color: string };
   sub: string;
+  subAction?: { text: string; onClick: () => void };
   icon: ReactNode;
 }
 
@@ -39,9 +40,11 @@ const KPI_SPAN = { xs: 24, sm: 12, xl: 6 };
 const PRIMARY_LG = { xs: 24, lg: 12 };
 const SECONDARY_LG = { xs: 24, lg: 12 };
 const ICON_BOX_SIZE = 28;
+/** 概览页升级历史一次拉取的条数。 */
+const UPGRADE_HISTORY_LIMIT = 10;
 
 /** 渲染单个 KPI 统计卡片。 */
-function StatCard({ title, value, badge, sub, icon }: KpiItem) {
+function StatCard({ title, value, badge, sub, subAction, icon }: KpiItem) {
   return (
     <Card className="stat-card" size="small" style={{ height: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -55,6 +58,9 @@ function StatCard({ title, value, badge, sub, icon }: KpiItem) {
       </div>
       <Typography.Title level={3} style={{ margin: '10px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{value}</Typography.Title>
       <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{sub}</Typography.Text>
+      {subAction ? (
+        <div><Typography.Link onClick={subAction.onClick}>{subAction.text}</Typography.Link></div>
+      ) : null}
     </Card>
   );
 }
@@ -81,6 +87,9 @@ function buildAuthKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiItem
     value: t(meta.labelKey),
     badge: { text: t(resolveAuthModeLabelKey(h?.auth_mode)), color: badgeColor },
     sub: h?.auth_expires_at ? t('overview.tokenExpireAt', { time: formatLocalTime(h.auth_expires_at) }) : '—',
+    subAction: h?.auth_status !== 'authorized'
+      ? { text: t('overview.quotaGoAuth'), onClick: () => { window.location.hash = '#auth'; } }
+      : undefined,
     icon: <SafetyCertificateOutlined />,
   };
 }
@@ -135,16 +144,19 @@ function useOverviewData() {
     setQuotaLoading(false);
   }, []);
 
+  const upgradeQuota = useCallback(async () => consoleApi.upgradeQuota(), []);
+  const loadUpgradeHistory = useCallback(async () => (await consoleApi.getQuotaUpgrades(UPGRADE_HISTORY_LIMIT)) ?? [], []);
+
   usePolling(() => void loadAll(false), OVERVIEW_POLL_MS);
 
-  return { quota, quotaLoading, traffic, recent, usage, refreshQuota: () => void loadAll(true) };
+  return { quota, quotaLoading, traffic, recent, usage, refreshQuota: () => void loadAll(true), upgradeQuota, loadUpgradeHistory };
 }
 
 /** 控制台概览页。 */
 export function OverviewPage({ healthz }: { healthz: Partial<HealthzResponse> | null }) {
   const { t } = useTranslation();
   const { lang } = useTheme();
-  const { quota, quotaLoading, traffic, recent, usage, refreshQuota } = useOverviewData();
+  const { quota, quotaLoading, traffic, recent, usage, refreshQuota, upgradeQuota, loadUpgradeHistory } = useOverviewData();
   const isEn = lang === LANG_EN_US;
   const peak5m = traffic.reduce((max, pt) => Math.max(max, pt.count || 0), 0);
 
@@ -152,7 +164,7 @@ export function OverviewPage({ healthz }: { healthz: Partial<HealthzResponse> | 
     <div data-testid="overview-page">
       <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, peak5m, t, isEn).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
-        <Col {...PRIMARY_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} /></Col>
+        <Col {...PRIMARY_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} onUpgrade={upgradeQuota} loadUpgradeHistory={loadUpgradeHistory} /></Col>
         <Col {...SECONDARY_LG}><TrafficBarCard points={traffic} /></Col>
       </Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
