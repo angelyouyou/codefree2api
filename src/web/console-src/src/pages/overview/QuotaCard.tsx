@@ -106,7 +106,7 @@ function WindowPanel({ title, win, kind, isEn }: { title: string; win?: Partial<
           )}
         />
         <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
-          <div className="mono" style={{ fontWeight: 600, fontSize: 'clamp(18px, 1.8vw, 22px)', color: 'var(--ui-text-primary)' }}>
+          <div className="mono" style={{ fontWeight: 600, fontSize: 'clamp(14px, 1.1vw, 17px)', letterSpacing: '-0.01em', whiteSpace: 'nowrap', color: 'var(--ui-text-primary)' }}>
             {formatQuotaTokens(w.used, isEn)} / {formatQuotaTokens(w.limit, isEn)}
           </div>
           <RemainingQuota remaining={remaining} isEn={isEn} t={t} />

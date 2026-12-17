@@ -76,6 +76,21 @@ describe('QuotaCard', () => {
     expect(screen.getByText('尚未产生用量')).toBeInTheDocument();
   });
 
+  it('keeps large token amounts on one line', () => {
+    wrap(
+      <QuotaCard
+        quota={quota({
+          five_hour: window('5H', { used: 51801000, limit: 165000000, usage_percent: 31 }),
+        })}
+        loading={false}
+        onRefresh={() => { }}
+      />,
+    );
+
+    const tokenLine = screen.getByText(/5180\.1 万 \/ 1\.65 亿/);
+    expect(tokenLine).toHaveStyle({ whiteSpace: 'nowrap' });
+  });
+
   it('renders off-hours status without VIP or timezone', async () => {
     wrap(
       <QuotaCard
