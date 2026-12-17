@@ -13,7 +13,7 @@ package store
 //
 // 用 var 而非 const，是为了让测试能临时注入一条"下一个版本"的迁移来演练前向升级路径
 // （见 store_test.go 的 TestMigrateForwardAppliesNewVersion）。生产代码只读不写。
-var currentSchemaVersion = 2
+var currentSchemaVersion = 3
 
 // migrations 按版本号升序排列；下标 0 对应版本 1。
 //
@@ -70,5 +70,23 @@ CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts DESC);
 	// 空串表示该请求没有可查看的响应正文（Anthropic、失败请求或 store=false）。
 	`
 ALTER TABLE requests ADD COLUMN response_id TEXT NOT NULL DEFAULT '';
+`,
+
+	// ── v3：额度等级升级流水 ──
+	// 每次升级尝试一行；PENDING_SYNC 轮询命中后按 id 更新为 APPLIED。
+	`
+CREATE TABLE IF NOT EXISTS quota_upgrades (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         INTEGER NOT NULL,
+    from_level TEXT    NOT NULL DEFAULT '',
+    to_level   TEXT    NOT NULL DEFAULT '',
+    status     TEXT    NOT NULL,
+    reason     TEXT    NOT NULL DEFAULT '',
+    code       TEXT    NOT NULL DEFAULT '',
+    request_id TEXT    NOT NULL DEFAULT '',
+    source     TEXT    NOT NULL DEFAULT 'console',
+    message    TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_quota_upgrades_ts ON quota_upgrades(ts DESC);
 `,
 }
