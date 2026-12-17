@@ -125,6 +125,7 @@ func withUpgrader(up QuotaUpgrader) func(*Options) {
 	return func(o *Options) { o.QuotaUpgrade = up }
 }
 
+// 升级立即生效：200 + APPLIED。
 func TestHandleQuotaUpgradeApplied(t *testing.T) {
 	srv := newTestServer(t, withUpgrader(&fakeUpgrader{res: QuotaUpgradeResult{Status: "APPLIED", Quota: &QuotaSnapshot{Level: "L5"}}}))
 	rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
@@ -136,6 +137,7 @@ func TestHandleQuotaUpgradeApplied(t *testing.T) {
 	}
 }
 
+// 升级待同步：202 + PENDING_SYNC。
 func TestHandleQuotaUpgradePending(t *testing.T) {
 	srv := newTestServer(t, withUpgrader(&fakeUpgrader{res: QuotaUpgradeResult{Status: "PENDING_SYNC"}}))
 	rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
@@ -144,6 +146,7 @@ func TestHandleQuotaUpgradePending(t *testing.T) {
 	}
 }
 
+// 升级失败按哨兵/翻译后的错误映射到对应状态码与 code。
 func TestHandleQuotaUpgradeErrors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -166,6 +169,7 @@ func TestHandleQuotaUpgradeErrors(t *testing.T) {
 	}
 }
 
+// 未装配升级器时 POST 返回 503。
 func TestHandleQuotaUpgradeNotConfigured(t *testing.T) {
 	srv := newTestServer(t, nil)
 	rr := do(t, srv, http.MethodPost, "/console/api/quota/upgrade")
@@ -174,6 +178,7 @@ func TestHandleQuotaUpgradeNotConfigured(t *testing.T) {
 	}
 }
 
+// 升级历史透传记录列表。
 func TestHandleQuotaUpgradesHistory(t *testing.T) {
 	srv := newTestServer(t, withUpgrader(&fakeUpgrader{records: []QuotaUpgradeRecord{{FromLevel: "L4", ToLevel: "L5", Status: "APPLIED"}}}))
 	rr := do(t, srv, http.MethodGet, "/console/api/quota/upgrades?limit=5")

@@ -201,8 +201,11 @@ var ErrUpgradeInProgress = errors.New("已有升级在进行")
 
 // QuotaUpgradeFailedError 是 bootstrap 翻译后的升级失败（保留上游状态码与 code）。
 type QuotaUpgradeFailedError struct {
-	Status  int
-	Code    string
+	// Status 是响应用的 HTTP 状态码；0 时按 503 处理。
+	Status int
+	// Code 是错误信封里的 code（前端据此分支提示）。
+	Code string
+	// Message 是给人看的一句话。
 	Message string
 }
 
