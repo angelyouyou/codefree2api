@@ -1,3 +1,5 @@
+// quota_upgrades_test.go 锁死额度升级流水的持久化行为：写入自增 id、
+// 按 id 回填结果、最近记录的数量上限与时间倒序，以及 v3 迁移后的表可读。
 package store
 
 import (
@@ -5,6 +7,7 @@ import (
 	"time"
 )
 
+// TestRecordAndRecentQuotaUpgrades 验证写入返回 id、回填结果后能读回最新状态。
 func TestRecordAndRecentQuotaUpgrades(t *testing.T) {
 	st := newStore(t, nil)
 	at := time.UnixMilli(1_700_000_000_000)
@@ -26,6 +29,7 @@ func TestRecordAndRecentQuotaUpgrades(t *testing.T) {
 	}
 }
 
+// TestRecentQuotaUpgradesLimitAndOrder 验证 limit 生效且结果按时间倒序。
 func TestRecentQuotaUpgradesLimitAndOrder(t *testing.T) {
 	st := newStore(t, nil)
 	for i := 0; i < 3; i++ {
@@ -42,6 +46,7 @@ func TestRecentQuotaUpgradesLimitAndOrder(t *testing.T) {
 	}
 }
 
+// TestUpdateQuotaUpgradeMissingID 验证回填不存在的 id 时返回错误。
 func TestUpdateQuotaUpgradeMissingID(t *testing.T) {
 	st := newStore(t, nil)
 	if err := st.UpdateQuotaUpgradeResult(999, "APPLIED", "L5", ""); err == nil {
@@ -49,6 +54,7 @@ func TestUpdateQuotaUpgradeMissingID(t *testing.T) {
 	}
 }
 
+// TestQuotaUpgradesMigrationForward 验证迁移到 v3 后升级流水表可读。
 func TestQuotaUpgradesMigrationForward(t *testing.T) {
 	st := newStore(t, nil)
 	assertSchemaVersion(t, st) // newStore 已应用 v3，且版本等于 currentSchemaVersion(3)

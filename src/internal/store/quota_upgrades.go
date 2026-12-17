@@ -20,15 +20,24 @@ const (
 
 // QuotaUpgradeEntry 是一次升级尝试。
 type QuotaUpgradeEntry struct {
-	At        time.Time
+	// At 是尝试发生的时刻；为零值时由 RecordQuotaUpgrade 补当前时间。
+	At time.Time
+	// FromLevel 是升级前等级，如 `L4`。
 	FromLevel string
-	ToLevel   string
-	Status    string
-	Reason    string
-	Code      string
+	// ToLevel 是目标等级，如 `L5`。
+	ToLevel string
+	// Status 是升级状态，如 PENDING_SYNC / APPLIED / FAILED。
+	Status string
+	// Reason 是失败或不满足条件的原因，正常时为空。
+	Reason string
+	// Code 是上游返回的错误码，正常时为空。
+	Code string
+	// RequestID 是上游请求 id，便于排障对齐。
 	RequestID string
-	Source    string
-	Message   string
+	// Source 是发起方，如 `console`；为空时落库补 `console`。
+	Source string
+	// Message 是附加说明，正常时可为空。
+	Message string
 }
 
 // RecordQuotaUpgrade 写入一次尝试并返回自增 id。

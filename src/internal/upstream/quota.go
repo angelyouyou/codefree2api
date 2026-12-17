@@ -223,16 +223,23 @@ const QuotaUpgradePath = QuotaPath + "/upgrade"
 
 // QuotaUpgrade 是一次升级调用的结果。
 type QuotaUpgrade struct {
+	// Status 是升级状态，如 APPLIED / PENDING_SYNC；上游缺省时按 APPLIED 处理。
 	Status string
-	Quota  *Quota
+	// Quota 是升级后的额度快照；上游未返回额度时为 nil。
+	Quota *Quota
 }
 
 // QuotaUpgradeError 是升级被拒时的结构化错误（HTTP 409 等）。
 type QuotaUpgradeError struct {
-	Status    int
-	Code      string
-	Reason    string
-	Message   string
+	// Status 是上游 HTTP 状态码，如 409。
+	Status int
+	// Code 是上游错误码，如 `AI_QUOTA_UPGRADE_NOT_AVAILABLE`。
+	Code string
+	// Reason 是上游给出的具体原因，如 `LEVEL_NOT_USER_UPGRADABLE`。
+	Reason string
+	// Message 是面向用户的错误说明。
+	Message string
+	// RequestID 是上游 requestId，缺省时退回本地 trace ID。
 	RequestID string
 }
 

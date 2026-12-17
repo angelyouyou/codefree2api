@@ -173,6 +173,7 @@ func TestParseQuotaTimeToleratesBadValues(t *testing.T) {
 	}
 }
 
+// TestUpgradeQuotaSendsPostNoChatHeaders 验证升级用 POST、无请求体、带 Bearer 且不发 chat 专属头。
 func TestUpgradeQuotaSendsPostNoChatHeaders(t *testing.T) {
 	srv, seen, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
 		w.Header().Set("Content-Type", "application/json")
@@ -209,6 +210,7 @@ func TestUpgradeQuotaSendsPostNoChatHeaders(t *testing.T) {
 	}
 }
 
+// TestUpgradeQuotaPendingSync 验证 202 且仅带状态时解析为 PENDING_SYNC、额度为 nil。
 func TestUpgradeQuotaPendingSync(t *testing.T) {
 	srv, _, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
 		w.Header().Set("Content-Type", "application/json")
@@ -224,6 +226,7 @@ func TestUpgradeQuotaPendingSync(t *testing.T) {
 	}
 }
 
+// TestUpgradeQuotaConflict 验证 409 解析为 *QuotaUpgradeError 且字段齐全、不算鉴权错误。
 func TestUpgradeQuotaConflict(t *testing.T) {
 	srv, _, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
 		w.Header().Set("Content-Type", "application/json")
@@ -244,6 +247,7 @@ func TestUpgradeQuotaConflict(t *testing.T) {
 	}
 }
 
+// TestUpgradeQuotaUnauthorized 验证 401 解析为鉴权类 *QuotaUpgradeError。
 func TestUpgradeQuotaUnauthorized(t *testing.T) {
 	srv, _, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
 		w.WriteHeader(http.StatusUnauthorized)
