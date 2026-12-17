@@ -78,8 +78,18 @@ function buildGatewayKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiI
   };
 }
 
+/** 授权是否已就绪：已授权或使用环境变量凭据均视为可用。 */
+function isAuthReady(h: Partial<HealthzResponse> | null): boolean {
+  return h?.auth_status === 'authorized' || h?.auth_status === 'environment';
+}
+
+/** 是否需要在授权 KPI 卡上给出授权入口（未知态、就绪态或额度卡已给出入口时不重复）。 */
+function shouldShowAuthAction(h: Partial<HealthzResponse> | null, quotaShowsAuth: boolean): boolean {
+  return !!h && !isAuthReady(h) && !quotaShowsAuth;
+}
+
 /** 构造账号授权状态 KPI 项。 */
-function buildAuthKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiItem {
+function buildAuthKpi(h: Partial<HealthzResponse> | null, t: TFunction, quotaShowsAuth: boolean): KpiItem {
   const meta = resolveAuthStatusMeta(h?.auth_status);
   const badgeColor = h?.auth_status === 'authorized' ? 'blue' : meta.color;
   return {
@@ -87,32 +97,48 @@ function buildAuthKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiItem
     value: t(meta.labelKey),
     badge: { text: t(resolveAuthModeLabelKey(h?.auth_mode)), color: badgeColor },
     sub: h?.auth_expires_at ? t('overview.tokenExpireAt', { time: formatLocalTime(h.auth_expires_at) }) : '—',
-    subAction: h?.auth_status !== 'authorized'
+    subAction: shouldShowAuthAction(h, quotaShowsAuth)
       ? { text: t('overview.quotaGoAuth'), onClick: () => { window.location.hash = '#auth'; } }
       : undefined,
     icon: <SafetyCertificateOutlined />,
   };
 }
 
+/** 构造在途并发 KPI 项。 */
+function buildInFlightKpi(h: Partial<HealthzResponse> | null, peak5m: number, t: TFunction): KpiItem {
+  return {
+    title: t('overview.inFlight'),
+    value: t('overview.inFlightValue', { count: h?.concurrency?.active ?? 0 }),
+    badge: { text: t('overview.limitCap', { cap: h?.concurrency?.limit ?? DEFAULT_MAX_CONCURRENT }), color: 'processing' },
+    sub: t('overview.peakHint', { peak: peak5m }),
+    icon: <ThunderboltOutlined />,
+  };
+}
+
+/** 构造响应留存 KPI 项。 */
+function buildRetentionKpi(h: Partial<HealthzResponse> | null, t: TFunction, isEn: boolean): KpiItem {
+  return {
+    title: t('overview.retention'),
+    value: formatDurationHuman(h?.response_retention || '168h0m0s', isEn),
+    badge: { text: t('overview.autoClean'), color: 'default' },
+    sub: t('overview.retentionHint'),
+    icon: <ClockCircleOutlined />,
+  };
+}
+
+/** 额度卡自身是否会给出授权入口，用于 KPI 卡去重。 */
+function quotaShowsAuthEntry(quota: QuotaResponse | null): boolean {
+  if (!quota || quota.available !== false) return false;
+  return quota.reason === 'not_configured' || quota.reason === 'unauthorized';
+}
+
 /** 聚合概览页顶部四张 KPI 卡片数据。 */
-function buildKpiItems(h: Partial<HealthzResponse> | null, peak5m: number, t: TFunction, isEn: boolean): KpiItem[] {
+function buildKpiItems(h: Partial<HealthzResponse> | null, peak5m: number, t: TFunction, isEn: boolean, quota: QuotaResponse | null): KpiItem[] {
   return [
     buildGatewayKpi(h, t),
-    buildAuthKpi(h, t),
-    {
-      title: t('overview.inFlight'),
-      value: t('overview.inFlightValue', { count: h?.concurrency?.active ?? 0 }),
-      badge: { text: t('overview.limitCap', { cap: h?.concurrency?.limit ?? DEFAULT_MAX_CONCURRENT }), color: 'processing' },
-      sub: t('overview.peakHint', { peak: peak5m }),
-      icon: <ThunderboltOutlined />,
-    },
-    {
-      title: t('overview.retention'),
-      value: formatDurationHuman(h?.response_retention || '168h0m0s', isEn),
-      badge: { text: t('overview.autoClean'), color: 'default' },
-      sub: t('overview.retentionHint'),
-      icon: <ClockCircleOutlined />,
-    },
+    buildAuthKpi(h, t, quotaShowsAuthEntry(quota)),
+    buildInFlightKpi(h, peak5m, t),
+    buildRetentionKpi(h, t, isEn),
   ];
 }
 
@@ -162,7 +188,7 @@ export function OverviewPage({ healthz }: { healthz: Partial<HealthzResponse> | 
 
   return (
     <div data-testid="overview-page">
-      <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, peak5m, t, isEn).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
+      <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, peak5m, t, isEn, quota).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
         <Col {...PRIMARY_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} onUpgrade={upgradeQuota} loadUpgradeHistory={loadUpgradeHistory} /></Col>
         <Col {...SECONDARY_LG}><TrafficBarCard points={traffic} /></Col>
