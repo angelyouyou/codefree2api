@@ -3,12 +3,13 @@
  * 展示 5 小时与周额度双圆环与工作时段状态。
  */
 import { InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, Progress, Row, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Collapse, Progress, Row, Space, Tag, Tooltip, Typography } from 'antd';
 import type { TFunction } from 'i18next';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, QUOTA_ERR_PCT, QUOTA_WARN_PCT, SPACING_LG, SPACING_MD, SPACING_SM } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
-import type { QuotaResponse, QuotaSnapshot, QuotaWindow } from '@/api/generated/models';
+import type { QuotaResponse, QuotaSnapshot, QuotaUpgradeRecord, QuotaUpgradeResponse, QuotaWindow } from '@/api/generated/models';
 import { formatLocalShortTime, formatLocalTime, formatQuotaTokens } from '@/utils/format';
 
 type QuotaCardSnapshot = Omit<Partial<QuotaSnapshot>, 'five_hour' | 'seven_day'> & {
@@ -22,6 +23,10 @@ interface QuotaCardProps {
   quota: QuotaCardData | null;
   loading: boolean;
   onRefresh: () => void;
+  /** 触发等级升级；由页面注入，未注入时卡片不展示升级入口。 */
+  onUpgrade?: () => Promise<QuotaUpgradeResponse>;
+  /** 拉取升级历史；由页面注入，未注入时卡片不展示历史折叠面板。 */
+  loadUpgradeHistory?: () => Promise<QuotaUpgradeRecord[]>;
 }
 
 type WindowKind = 'five_hour' | 'seven_day';
@@ -163,12 +168,14 @@ function QuotaUnavailableAlert({ quota, t }: { quota: QuotaCardData; t: TFunctio
 }
 
 /** 卡片右上角：额度不可用时只保留刷新按钮，不展示会误导人的等级/额度标签。 */
-function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, t }: {
+function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, upgrading, onUpgradeClick, t }: {
   quota: QuotaCardData | null;
   q: QuotaCardSnapshot;
   statusTag: { color: string; text: string };
   loading: boolean;
   onRefresh: () => void;
+  upgrading: boolean;
+  onUpgradeClick?: () => void;
   t: TFunction;
 }) {
   const showMeta = quota?.available !== false;
@@ -176,20 +183,148 @@ function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, t }: {
     <Space size={SPACING_SM} wrap>
       {showMeta && q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
       {showMeta ? <QuotaStatusTag q={q} tag={statusTag} t={t} /> : null}
+      {showMeta && q.can_upgrade && onUpgradeClick ? (
+        <Button type="primary" size="small" loading={upgrading} onClick={onUpgradeClick}>
+          {t('overview.quotaUpgradeButton', { level: q.next_level ?? '' })}
+        </Button>
+      ) : null}
       <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={onRefresh}>{t('common.refresh')}</Button>
     </Space>
   );
 }
 
+/** 升级动作：二次确认后调用 onUpgrade，并按结果提示、刷新与回填历史。 */
+function useUpgradeAction({ q, t, onUpgrade, onRefresh, loadHistory }: {
+  q: QuotaCardSnapshot;
+  t: TFunction;
+  onUpgrade?: () => Promise<QuotaUpgradeResponse>;
+  onRefresh: () => void;
+  loadHistory: () => Promise<void>;
+}) {
+  const { message, modal } = App.useApp();
+  const [upgrading, setUpgrading] = useState(false);
+  const handleUpgrade = useCallback(() => {
+    if (!onUpgrade) return;
+    const from = q.level ?? '';
+    const to = q.next_level ?? '';
+    modal.confirm({
+      title: t('overview.quotaUpgradeConfirmTitle'),
+      content: t('overview.quotaUpgradeConfirmBody', { from, to }),
+      onOk: async () => {
+        setUpgrading(true);
+        try {
+          const res = await onUpgrade();
+          // APPLIED 表示上游已切档；其余状态视为受理待同步，但都刷新以尽早拿到新等级。
+          if (res.status === 'APPLIED') message.success(t('overview.quotaUpgradeSuccess', { level: res.quota?.level ?? to }));
+          else message.info(t('overview.quotaUpgradePending'));
+          onRefresh();
+          void loadHistory();
+        } catch (err) {
+          message.error(err instanceof Error ? err.message : String(err));
+        } finally {
+          setUpgrading(false);
+        }
+      },
+    });
+  }, [onUpgrade, modal, message, q.level, q.next_level, t, onRefresh, loadHistory]);
+  return { upgrading, handleUpgrade };
+}
+
+/** 升级历史状态：展开时按需加载，升级成功后也可主动刷新。 */
+function useUpgradeHistory(loadUpgradeHistory?: () => Promise<QuotaUpgradeRecord[]>) {
+  const [records, setRecords] = useState<QuotaUpgradeRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const load = useCallback(async () => {
+    if (!loadUpgradeHistory) return;
+    setLoading(true);
+    try {
+      setRecords(await loadUpgradeHistory());
+    } finally {
+      setLoading(false);
+    }
+  }, [loadUpgradeHistory]);
+  return { records, loading, load };
+}
+
+/** 历史记录主体：加载中 / 空态 / 列表三态。 */
+function UpgradeHistoryList({ records, loading, t }: { records: QuotaUpgradeRecord[]; loading: boolean; t: TFunction }) {
+  if (loading) return <Typography.Text type="secondary">{t('common.loading')}</Typography.Text>;
+  if (records.length === 0) return <Typography.Text type="secondary">{t('overview.quotaUpgradeHistoryEmpty')}</Typography.Text>;
+  return (
+    <Space orientation="vertical" size={SPACING_SM} style={{ width: '100%' }}>
+      {records.map((h, i) => (
+        <Space key={`${h.created_at}-${i}`} size={SPACING_SM} wrap>
+          <Typography.Text>{`${h.from_level} → ${h.to_level}`}</Typography.Text>
+          <Tag color={upgradeStatusColor(h.status)}>{upgradeStatusText(h.status, t)}</Tag>
+          <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{formatLocalTime(h.created_at)}</Typography.Text>
+        </Space>
+      ))}
+    </Space>
+  );
+}
+
+/** 升级历史折叠面板：展开时才触发加载，避免无谓请求。 */
+function UpgradeHistorySection({ records, loading, onOpen, t }: {
+  records: QuotaUpgradeRecord[];
+  loading: boolean;
+  onOpen: () => Promise<void>;
+  t: TFunction;
+}) {
+  return (
+    <Collapse
+      ghost
+      style={{ marginTop: SPACING_SM }}
+      onChange={(keys) => { if (keys.length > 0) void onOpen(); }}
+      items={[{
+        key: 'history',
+        label: t('overview.quotaUpgradeHistoryTitle'),
+        children: <UpgradeHistoryList records={records} loading={loading} t={t} />,
+      }]}
+    />
+  );
+}
+
+/** 可用状态下的额度主体：双窗口 + 规则说明 + 历史折叠。 */
+function QuotaContent({ q, isEn, records, historyLoading, onOpenHistory, t }: {
+  q: QuotaCardSnapshot;
+  isEn: boolean;
+  records: QuotaUpgradeRecord[];
+  historyLoading: boolean;
+  onOpenHistory?: () => Promise<void>;
+  t: TFunction;
+}) {
+  const ruleInfo = t('overview.quotaRuleInfo');
+  const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
+  return (
+    <>
+      <Row gutter={GUTTER_MD} style={{ flex: 1 }}>
+        <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} kind="five_hour" isEn={isEn} /></Col>
+        <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} kind="seven_day" isEn={isEn} /></Col>
+      </Row>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: SPACING_SM, marginTop: SPACING_MD }}>
+        <Tooltip title={ruleInfo}>
+          <InfoCircleOutlined tabIndex={0} aria-label={ruleInfo} style={{ color: 'var(--ui-text-muted)', fontSize: 12, marginTop: 3, cursor: 'help' }} />
+        </Tooltip>
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: FONT_SIZE_SM }}>
+          {t('overview.quotaNote', { schedule, time: formatLocalShortTime(q.fetched_at, isEn) })}
+        </Typography.Text>
+      </div>
+      {onOpenHistory ? (
+        <UpgradeHistorySection records={records} loading={historyLoading} onOpen={onOpenHistory} t={t} />
+      ) : null}
+    </>
+  );
+}
+
 /** 上游额度监控卡片。 */
-export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
+export function QuotaCard({ quota, loading, onRefresh, onUpgrade, loadUpgradeHistory }: QuotaCardProps) {
   const { t } = useTranslation();
   const { lang } = useTheme();
   const q: QuotaCardSnapshot = quota?.quota ?? {};
   const isEn = lang === LANG_EN_US;
-  const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
   const statusTag = resolveStatusTag(q, t);
-  const ruleInfo = t('overview.quotaRuleInfo');
+  const { records, loading: historyLoading, load: loadHistory } = useUpgradeHistory(loadUpgradeHistory);
+  const { upgrading, handleUpgrade } = useUpgradeAction({ q, t, onUpgrade, onRefresh, loadHistory });
 
   return (
     <Card
@@ -199,28 +334,47 @@ export function QuotaCard({ quota, loading, onRefresh }: QuotaCardProps) {
         body: { flex: 1, display: 'flex', flexDirection: 'column' },
       }}
       title={<div style={{ minWidth: 0 }}><div>{t('overview.quotaTitle')}</div><Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM, fontWeight: 400 }}>{t('overview.quotaSub')}</Typography.Text></div>}
-      extra={<QuotaCardExtra quota={quota} q={q} statusTag={statusTag} loading={loading} onRefresh={onRefresh} t={t} />}
+      extra={(
+        <QuotaCardExtra
+          quota={quota}
+          q={q}
+          statusTag={statusTag}
+          loading={loading}
+          onRefresh={onRefresh}
+          upgrading={upgrading}
+          onUpgradeClick={q.can_upgrade && onUpgrade ? handleUpgrade : undefined}
+          t={t}
+        />
+      )}
     >
       {quota && !quota.available ? (
         <QuotaUnavailableAlert quota={quota} t={t} />
       ) : (
-        <>
-          <Row gutter={GUTTER_MD} style={{ flex: 1 }}>
-            <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} kind="five_hour" isEn={isEn} /></Col>
-            <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} kind="seven_day" isEn={isEn} /></Col>
-          </Row>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: SPACING_SM, marginTop: SPACING_MD }}>
-            <Tooltip title={ruleInfo}>
-              <InfoCircleOutlined tabIndex={0} aria-label={ruleInfo} style={{ color: 'var(--ui-text-muted)', fontSize: 12, marginTop: 3, cursor: 'help' }} />
-            </Tooltip>
-            <Typography.Text type="secondary" style={{ display: 'block', fontSize: FONT_SIZE_SM }}>
-              {t('overview.quotaNote', { schedule, time: formatLocalShortTime(q.fetched_at, isEn) })}
-            </Typography.Text>
-          </div>
-        </>
+        <QuotaContent
+          q={q}
+          isEn={isEn}
+          records={records}
+          historyLoading={historyLoading}
+          onOpenHistory={loadUpgradeHistory ? loadHistory : undefined}
+          t={t}
+        />
       )}
     </Card>
   );
+}
+
+/** 历史记录状态对应的标签色：仅成功为绿，同步中为蓝，其余按失败处理。 */
+function upgradeStatusColor(status: string): string {
+  if (status === 'APPLIED') return 'success';
+  if (status === 'PENDING_SYNC') return 'processing';
+  return 'error';
+}
+
+/** 历史记录状态文案复用升级结果的三态键。 */
+function upgradeStatusText(status: string, t: TFunction): string {
+  if (status === 'APPLIED') return t('overview.quotaUpgradeStatusApplied');
+  if (status === 'PENDING_SYNC') return t('overview.quotaUpgradeStatusPending');
+  return t('overview.quotaUpgradeStatusFailed');
 }
 
 /** 把额度失败原因翻成可执行提示；不展示后端原始报文。 */
