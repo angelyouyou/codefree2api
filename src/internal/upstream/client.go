@@ -248,10 +248,16 @@ type APIError struct {
 	Status int
 	// Code 是上游错误码（有则填）。
 	Code string
+	// Reason 是上游的细分原因（如 LEVEL_NOT_USER_UPGRADABLE），升级端点用它区分拒绝场景。
+	Reason string
 	// Message 是可读错误信息，来自上游 body 或状态文本。
 	Message string
 	// RequestID 是本次请求的追踪 ID，便于与上游排障对齐。
 	RequestID string
+	// UpstreamRequestID 是上游错误体里自带的 requestId；为空表示错误体未提供。
+	//
+	// 与 RequestID 分开：前者是本地 X-Trace-Id，后者是上游侧编号，排障时两侧都要能对。
+	UpstreamRequestID string
 }
 
 // RateLimitError 是上游 429 的结构化描述（保留 Retry-After）。
@@ -530,10 +536,12 @@ func (c *Client) failedResponse(resp *http.Response, path, requestID string, ela
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 	_ = resp.Body.Close()
 	apiErr := &APIError{
-		Status:    resp.StatusCode,
-		RequestID: requestID,
-		Code:      extractErrorCode(raw),
-		Message:   extractErrorMessage(raw),
+		Status:            resp.StatusCode,
+		RequestID:         requestID,
+		UpstreamRequestID: extractErrorRequestID(raw),
+		Code:              extractErrorCode(raw),
+		Reason:            extractErrorReason(raw),
+		Message:           extractErrorMessage(raw),
 	}
 	c.log.Warn("上游请求失败",
 		"status", resp.StatusCode,
@@ -733,4 +741,26 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// extractErrorReason 从错误体里取上游的细分 reason（如 LEVEL_NOT_USER_UPGRADABLE）。
+func extractErrorReason(raw []byte) string {
+	var env struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(env.Reason)
+}
+
+// extractErrorRequestID 从错误体里取上游自带的 requestId；缺失或格式不对时返回空串。
+func extractErrorRequestID(raw []byte) string {
+	var env struct {
+		RequestID string `json:"requestId"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(env.RequestID)
 }

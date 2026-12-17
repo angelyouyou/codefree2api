@@ -172,3 +172,86 @@ func TestParseQuotaTimeToleratesBadValues(t *testing.T) {
 		t.Fatalf("合法时间应解析出来：%v", got)
 	}
 }
+
+func TestUpgradeQuotaSendsPostNoChatHeaders(t *testing.T) {
+	srv, seen, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"APPLIED","quota":{"level":{"level":"L6","displayName":"L6"},
+			"vip":false,"quotaStatus":"ACTIVE","statusReason":null,
+			"fiveHour":{"status":"ACTIVE","used":0,"limit":1,"usagePercent":0,"warningPercent":70},
+			"sevenDay":{"status":"ACTIVE","used":0,"limit":1,"usagePercent":0,"warningPercent":70},
+			"quotaWorkTime":{"timeZone":"Asia/Shanghai","startTime":"08:30","endTime":"17:30"},
+			"gradingPending":false,"canUpgrade":false,"nextLevel":null,"nextUpgradeAt":null}}`))
+	})
+	c := newClient(t, srv.URL, nil)
+
+	up, err := c.UpgradeQuota(context.Background())
+	if err != nil {
+		t.Fatalf("升级失败: %v", err)
+	}
+	got := (*seen)[0]
+	if got.Method != http.MethodPost || got.Path != QuotaUpgradePath {
+		t.Fatalf("请求 = %s %s，期望 POST %s", got.Method, got.Path, QuotaUpgradePath)
+	}
+	if got.Body != "" {
+		t.Fatalf("升级不应带请求体，实际 %q", got.Body)
+	}
+	if want := "Bearer tok-abc"; got.Header.Get(HeaderAuthorization) != want {
+		t.Fatalf("Authorization = %q，期望 %q", got.Header.Get(HeaderAuthorization), want)
+	}
+	for _, h := range []string{HeaderQuotaSchema, HeaderCodefreeClient, HeaderSubService} {
+		if v := got.Header.Get(h); v != "" {
+			t.Fatalf("%s = %q，升级端点不应发送 chat 专属头", h, v)
+		}
+	}
+	if up.Status != "APPLIED" || up.Quota == nil || up.Quota.Level.Level != "L6" {
+		t.Fatalf("解析结果 = %+v", up)
+	}
+}
+
+func TestUpgradeQuotaPendingSync(t *testing.T) {
+	srv, _, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"status":"PENDING_SYNC"}`))
+	})
+	up, err := newClient(t, srv.URL, nil).UpgradeQuota(context.Background())
+	if err != nil {
+		t.Fatalf("升级失败: %v", err)
+	}
+	if up.Status != "PENDING_SYNC" || up.Quota != nil {
+		t.Fatalf("解析结果 = %+v", up)
+	}
+}
+
+func TestUpgradeQuotaConflict(t *testing.T) {
+	srv, _, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"AI_QUOTA_UPGRADE_NOT_AVAILABLE","message":"当前不满足升级条件","reason":"LEVEL_NOT_USER_UPGRADABLE","requestId":"req-1"}`))
+	})
+	_, err := newClient(t, srv.URL, nil).UpgradeQuota(context.Background())
+	var qe *QuotaUpgradeError
+	if !errors.As(err, &qe) {
+		t.Fatalf("错误 = %v，期望 *QuotaUpgradeError", err)
+	}
+	if qe.Status != 409 || qe.Code != "AI_QUOTA_UPGRADE_NOT_AVAILABLE" ||
+		qe.Reason != "LEVEL_NOT_USER_UPGRADABLE" || qe.RequestID != "req-1" {
+		t.Fatalf("错误字段 = %+v", qe)
+	}
+	if qe.Unauthorized() {
+		t.Fatal("409 不应算鉴权错误")
+	}
+}
+
+func TestUpgradeQuotaUnauthorized(t *testing.T) {
+	srv, _, _ := newSignedServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"message":"unauthorized"}`))
+	})
+	_, err := newClient(t, srv.URL, nil).UpgradeQuota(context.Background())
+	var qe *QuotaUpgradeError
+	if !errors.As(err, &qe) || !qe.Unauthorized() {
+		t.Fatalf("错误 = %v，期望鉴权类 QuotaUpgradeError", err)
+	}
+}

@@ -12,6 +12,7 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -190,6 +191,11 @@ func (c *Client) FetchQuota(ctx context.Context) (*Quota, error) {
 	if err := c.DoJSON(ctx, Request{Method: "GET", Path: QuotaPath, Bearer: true}, &payload); err != nil {
 		return nil, err
 	}
+	return toQuota(payload), nil
+}
+
+// toQuota 把线格式额度转成对外结构。
+func toQuota(payload quotaPayload) *Quota {
 	q := &Quota{
 		Level:    QuotaLevel{Level: payload.Level.Level, DisplayName: payload.Level.DisplayName},
 		VIP:      payload.VIP,
@@ -209,7 +215,76 @@ func (c *Client) FetchQuota(ctx context.Context) (*Quota, error) {
 	if payload.NextLevel != nil {
 		q.NextLevel = &QuotaLevel{Level: payload.NextLevel.Level, DisplayName: payload.NextLevel.DisplayName}
 	}
-	return q, nil
+	return q
+}
+
+// QuotaUpgradePath 是额度升级端点。
+const QuotaUpgradePath = QuotaPath + "/upgrade"
+
+// QuotaUpgrade 是一次升级调用的结果。
+type QuotaUpgrade struct {
+	Status string
+	Quota  *Quota
+}
+
+// QuotaUpgradeError 是升级被拒时的结构化错误（HTTP 409 等）。
+type QuotaUpgradeError struct {
+	Status    int
+	Code      string
+	Reason    string
+	Message   string
+	RequestID string
+}
+
+// Error 实现 error。
+func (e *QuotaUpgradeError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "上游升级失败"
+}
+
+// Unauthorized 报告是否为鉴权类错误（与 APIError 同口径）。
+func (e *QuotaUpgradeError) Unauthorized() bool {
+	return e.Status == 401 || e.Status == 403 || e.Status == 406
+}
+
+// quotaUpgradePayload 是升级响应的线格式。
+type quotaUpgradePayload struct {
+	Status string        `json:"status"`
+	Quota  *quotaPayload `json:"quota"`
+}
+
+// UpgradeQuota 发起一次等级升级。无请求体，签名方法为 POST。
+func (c *Client) UpgradeQuota(ctx context.Context) (*QuotaUpgrade, error) {
+	var payload quotaUpgradePayload
+	if err := c.DoJSON(ctx, Request{Method: "POST", Path: QuotaUpgradePath, Bearer: true}, &payload); err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			// 优先暴露上游自带的 requestId；错误体没给时退回本地 trace ID，避免字段为空。
+			requestID := apiErr.UpstreamRequestID
+			if requestID == "" {
+				requestID = apiErr.RequestID
+			}
+			return nil, &QuotaUpgradeError{
+				Status:    apiErr.Status,
+				Code:      apiErr.Code,
+				Reason:    apiErr.Reason,
+				Message:   apiErr.Message,
+				RequestID: requestID,
+			}
+		}
+		return nil, err
+	}
+	status := payload.Status
+	if status == "" {
+		status = "APPLIED"
+	}
+	up := &QuotaUpgrade{Status: status}
+	if payload.Quota != nil {
+		up.Quota = toQuota(*payload.Quota)
+	}
+	return up, nil
 }
 
 // toQuotaWindow 把线格式的窗口转成对外结构，并补上周期标识。
