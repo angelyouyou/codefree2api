@@ -55,7 +55,8 @@ func TestUpgradeIntegrationPersistsRow(t *testing.T) {
 	if _, err := up.Upgrade(context.Background()); err != nil {
 		t.Fatalf("首次升级失败: %v", err)
 	}
-	snap, err := qb.Quota(context.Background(), false)
+	// 传 force=true 强制回源，绕过快照缓存，确认假上游此刻确已切到 L6。
+	snap, err := qb.Quota(context.Background(), true)
 	if err != nil || snap.Level != "L6" {
 		t.Fatalf("升级后额度 = %+v err=%v，期望 L6", snap, err)
 	}
@@ -78,7 +79,8 @@ func TestUpgradeIntegrationPersistsRow(t *testing.T) {
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("流水 = %+v err=%v，期望 2 条", entries, err)
 	}
-	if entries[0].Status != "FAILED" {
-		t.Fatalf("最新流水 = %+v，期望 FAILED", entries[0])
+	// 断言最新一条流水保留了失败原因与升级前等级，证明 409 拒绝也完整留痕。
+	if entries[0].Status != "FAILED" || entries[0].Reason != "LEVEL_NOT_USER_UPGRADABLE" || entries[0].FromLevel != "L6" {
+		t.Fatalf("最新流水 = %+v，期望 FAILED / LEVEL_NOT_USER_UPGRADABLE / L6", entries[0])
 	}
 }
