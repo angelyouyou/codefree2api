@@ -17,7 +17,7 @@
 ; 没填，用 PowerShell 读出是 0.0.0.0；CI 另外用 SHA-256 钉死 7.1.1 的官方安装器）。
 
 #ifndef AppVersion
-  #define AppVersion "0.0.1.19"
+  #define AppVersion "0.0.1.20"
 #endif
 #ifndef Arch
   #define Arch "amd64"
