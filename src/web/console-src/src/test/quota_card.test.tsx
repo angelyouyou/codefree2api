@@ -149,8 +149,8 @@ describe('QuotaCard', () => {
       />,
     );
 
-    expect(screen.getByText('额度状态异常')).toBeInTheDocument();
-    expect(screen.getByText('暂时无法获取额度状态；当前不会限制使用，数据可能延迟。')).toBeInTheDocument();
+    expect(screen.getByText('暂无额度管控')).toBeInTheDocument();
+    expect(screen.getByText('当前暂无额度管控，不会限制使用。')).toBeInTheDocument();
     expect(screen.getByText('暂无历史额度记录，请稍后点击右上角「刷新」重试。')).toBeInTheDocument();
     expect(screen.getAllByText('暂未获取到额度数据')).toHaveLength(2);
     expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('QuotaCard', () => {
     );
 
     expect(screen.getAllByText(/数据可能延迟 · 上次记录/)).toHaveLength(2);
-    expect(screen.getByText('请稍后点击右上角「刷新」重试。')).toBeInTheDocument();
+    expect(screen.getByText('额度数据暂时无法获取，请稍后点击右上角「刷新」重试。')).toBeInTheDocument();
     expect(screen.getByText(/剩余 1\.20 亿 \/ 1\.65 亿 Token/)).toBeInTheDocument();
     expect(screen.getByText(/剩余 2\.10 亿 \/ 6\.00 亿 Token/)).toBeInTheDocument();
   });
