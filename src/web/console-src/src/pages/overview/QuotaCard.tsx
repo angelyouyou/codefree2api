@@ -1,7 +1,8 @@
 /**
  * 上游额度卡片组件：对齐 /console/api/quota（available + quota.five_hour / seven_day）真实结构。
  *
- * 展示方式按方案 A：以「剩余」为主轴（进度条表示剩余比例），并把整体状态收敛成
+ * 展示方式：进度条表示已用比例，同时给出已用/剩余百分比，避免把长条误读成剩余量；
+ * 整体状态收敛成
  * 非工作时间 / 工作时段 / 额度用尽 / 状态异常四态；状态异常时优先展示上次成功记录，
  * 没有历史就不伪造数值。
  */
@@ -80,8 +81,15 @@ function idleHint(kind: WindowKind, t: TFunction): string {
   return kind === 'five_hour' ? t('overview.quotaFiveHourIdleHint') : t('overview.quotaWeeklyIdleHint');
 }
 
-/** 有真实窗口数据时的行文案：用尽优先，其次是剩余百分比与恢复时刻。 */
-function activeWindowLine(w: Partial<QuotaWindow>, pct: number, kind: WindowKind, isEn: boolean, t: TFunction): string {
+/** 有真实窗口数据时的行文案：用尽优先，其次是已用/剩余百分比与恢复时刻。 */
+function activeWindowLine(
+  w: Partial<QuotaWindow>,
+  usedPct: number,
+  remainingPct: number,
+  kind: WindowKind,
+  isEn: boolean,
+  t: TFunction,
+): string {
   if (isWindowExhausted(w)) {
     return w.reset_at
       ? t('overview.quotaExhaustedHint', { reset: formatLocalShortTime(w.reset_at, isEn) })
@@ -89,17 +97,22 @@ function activeWindowLine(w: Partial<QuotaWindow>, pct: number, kind: WindowKind
   }
   if (w.status !== 'ACTIVE' && w.status !== 'EXHAUSTED') return idleHint(kind, t);
   return w.reset_at
-    ? t('overview.quotaRowRemainingReset', { pct, reset: formatLocalShortTime(w.reset_at, isEn) })
-    : t('overview.quotaRowRemaining', { pct });
+    ? t('overview.quotaRowUsageReset', {
+      used: usedPct,
+      pct: remainingPct,
+      reset: formatLocalShortTime(w.reset_at, isEn),
+    })
+    : t('overview.quotaRowUsage', { used: usedPct, pct: remainingPct });
 }
 
 /** 单窗口展示模型：集中处理“降级回填 / 从未获取”两种缺数据路径。 */
 function windowView(win: Partial<QuotaWindow> | undefined, kind: WindowKind, q: QuotaCardSnapshot, isEn: boolean, t: TFunction) {
   const w = win ?? {};
   const hasData = Boolean(w.status);
-  const pct = hasData
-    ? Math.max(0, Math.min(PERCENT_FULL, Math.round(PERCENT_FULL - (w.usage_percent ?? 0))))
+  const usedPct = hasData
+    ? Math.max(0, Math.min(PERCENT_FULL, Math.round(w.usage_percent ?? 0)))
     : 0;
+  const remainingPct = hasData ? PERCENT_FULL - usedPct : 0;
   const remaining = hasData && typeof w.used === 'number' && typeof w.limit === 'number'
     ? Math.max(0, w.limit - w.used)
     : undefined;
@@ -111,12 +124,12 @@ function windowView(win: Partial<QuotaWindow> | undefined, kind: WindowKind, q: 
       ? t('overview.quotaRowStale', { time: formatLocalShortTime(q.data_at, isEn) })
       : t('overview.quotaRowUnavailable');
   } else {
-    line = activeWindowLine(w, pct, kind, isEn, t);
+    line = activeWindowLine(w, usedPct, remainingPct, kind, isEn, t);
   }
-  return { w, hasData, pct, remaining, line };
+  return { w, hasData, usedPct, remainingPct, remaining, line };
 }
 
-/** 单个额度窗口行：标题 + 状态行 + 剩余进度条 + 剩余量。 */
+/** 单个额度窗口行：标题 + 状态行 + 已用进度条 + 剩余量。 */
 function WindowRow({ title, win, kind, q, isEn }: {
   title: string;
   win?: Partial<QuotaWindow>;
@@ -125,7 +138,7 @@ function WindowRow({ title, win, kind, q, isEn }: {
   isEn: boolean;
 }) {
   const { t } = useTranslation();
-  const { w, hasData, pct, remaining, line } = windowView(win, kind, q, isEn, t);
+  const { w, hasData, usedPct, remainingPct, remaining, line } = windowView(win, kind, q, isEn, t);
   const info = kind === 'five_hour' ? t('overview.quotaFiveHourInfo') : t('overview.quotaWeeklyInfo');
   const amount = hasData && remaining !== undefined && typeof w.limit === 'number'
     ? t('overview.quotaRemainingAmount', {
@@ -154,10 +167,10 @@ function WindowRow({ title, win, kind, q, isEn }: {
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={PERCENT_FULL}
-          aria-valuenow={pct}
+          aria-valuenow={usedPct}
           style={{ height: BAR_HEIGHT, borderRadius: 999, background: 'var(--ui-bg-subtle)', overflow: 'hidden', margin: `${SPACING_MD}px 0 ${SPACING_SM}px` }}
         >
-          <span style={{ display: 'block', height: '100%', width: `${pct}%`, borderRadius: 'inherit', background: remainingBarColor(pct), transition: 'width 260ms ease, background 260ms ease' }} />
+          <span style={{ display: 'block', height: '100%', width: `${usedPct}%`, borderRadius: 'inherit', background: remainingBarColor(remainingPct), transition: 'width 260ms ease, background 260ms ease' }} />
         </div>
       ) : null}
       {amount ? (

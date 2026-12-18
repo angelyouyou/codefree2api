@@ -69,8 +69,9 @@ describe('QuotaCard', () => {
     expect(screen.getByText('5 小时额度')).toBeInTheDocument();
     expect(screen.getByText('周额度')).toBeInTheDocument();
     expect(screen.getByText('用量累计中')).toBeInTheDocument();
-    expect(screen.getByText(/剩余 20% · 额度恢复/)).toBeInTheDocument();
+    expect(screen.getByText(/已用 80% · 剩余 20% · 额度恢复/)).toBeInTheDocument();
     expect(screen.getByText(/剩余 2000 \/ 1\.0 万 Token/)).toBeInTheDocument();
+    expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('aria-valuenow', '80');
     expect(screen.getByText('尚未产生用量')).toBeInTheDocument();
     expect(screen.getByText('当前等级 L4')).toBeInTheDocument();
     expect(screen.getByText(/数据更新于/)).toBeInTheDocument();
@@ -129,7 +130,7 @@ describe('QuotaCard', () => {
     expect(screen.getAllByText('已用尽')).toHaveLength(2);
     expect(screen.getAllByText(/额度已用尽 · 额度恢复/)).toHaveLength(2);
     expect(screen.getByText('额度已用尽，额度恢复后可继续使用。')).toBeInTheDocument();
-    expect(screen.getAllByRole('progressbar').map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['0', '0']);
+    expect(screen.getAllByRole('progressbar').map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['100', '100']);
   });
 
   it('renders degraded quota without fake zero usage when no history exists', () => {
