@@ -8,6 +8,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "发布版本（例如 v0.0.1.21）；留空只构建 ci-<sha>，不创建 Release"
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,6 +31,7 @@ jobs:
     uses: ./.github/workflows/reusable-windows.yml
     with:
       go-version: "1.26"
+      release-version: ${{ inputs.version }}
     secrets:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
 
@@ -35,6 +41,7 @@ jobs:
     uses: ./.github/workflows/reusable-macos.yml
     with:
       go-version: "1.26"
+      release-version: ${{ inputs.version }}
     secrets:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
 
@@ -72,5 +79,6 @@ jobs:
     uses: ./.github/workflows/reusable-release.yml
     with:
       go-version: "1.26"
+      release-version: ${{ inputs.version }}
     secrets:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}

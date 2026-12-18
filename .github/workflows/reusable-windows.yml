@@ -6,6 +6,9 @@ on:
       go-version:
         type: string
         default: "1.26"
+      release-version:
+        type: string
+        default: ""
     secrets:
       CODEFREE_SIGNING_SECRET:
         required: false
@@ -17,6 +20,7 @@ jobs:
     timeout-minutes: 25
     env:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
+      RELEASE_VERSION: ${{ inputs.release-version }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
@@ -76,6 +80,7 @@ jobs:
     timeout-minutes: 25
     env:
       CODEFREE_SIGNING_SECRET: ${{ secrets.CODEFREE_SIGNING_SECRET }}
+      RELEASE_VERSION: ${{ inputs.release-version }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
@@ -110,6 +115,8 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    env:
+      RELEASE_VERSION: ${{ inputs.release-version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
