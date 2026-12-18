@@ -123,13 +123,7 @@ func TestQuotaBackendBackfillsLastGoodWhenDegraded(t *testing.T) {
 	var degraded atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if degraded.Load() {
-			_, _ = w.Write([]byte(`{"level":{"level":"L5"},"quotaStatus":"DEGRADED","statusReason":"REDIS_UNAVAILABLE"}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"level":{"level":"L5"},"quotaStatus":"ACTIVE",
-			"fiveHour":{"status":"ACTIVE","used":10,"limit":100,"usagePercent":10},
-			"sevenDay":{"status":"ACTIVE","used":40,"limit":100,"usagePercent":40}}`))
+		_, _ = w.Write([]byte(quotaProbeBody(degraded.Load())))
 	}))
 	t.Cleanup(srv.Close)
 	backend := newQuotaBackend(newUpstreamTestClient(t, srv.URL))
@@ -143,6 +137,22 @@ func TestQuotaBackendBackfillsLastGoodWhenDegraded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("降级查询失败：%v", err)
 	}
+	assertStaleSnapshot(t, good, stale)
+}
+
+// quotaProbeBody 返回额度探针的两种响应，避免测试函数里堆分支。
+func quotaProbeBody(degraded bool) string {
+	if degraded {
+		return `{"level":{"level":"L5"},"quotaStatus":"DEGRADED","statusReason":"REDIS_UNAVAILABLE"}`
+	}
+	return `{"level":{"level":"L5"},"quotaStatus":"ACTIVE",
+		"fiveHour":{"status":"ACTIVE","used":10,"limit":100,"usagePercent":10},
+		"sevenDay":{"status":"ACTIVE","used":40,"limit":100,"usagePercent":40}}`
+}
+
+// assertStaleSnapshot 校验降级快照回填了上次窗口数据与获取时刻。
+func assertStaleSnapshot(t *testing.T, good, stale api.QuotaSnapshot) {
+	t.Helper()
 	if !stale.Stale {
 		t.Fatal("降级快照应标记 Stale")
 	}
