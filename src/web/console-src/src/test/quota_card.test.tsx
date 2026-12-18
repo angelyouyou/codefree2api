@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -40,6 +40,7 @@ function quota(overrides: Partial<QuotaSnapshot> = {}): QuotaProp {
       grading_pending: false,
       level: 'L4',
       seven_day: window('7D'),
+      stale: false,
       status: 'ACTIVE',
       vip: false,
       work_end: '17:30',
@@ -52,7 +53,7 @@ function quota(overrides: Partial<QuotaSnapshot> = {}): QuotaProp {
 describe('QuotaCard', () => {
   afterEach(() => cleanup());
 
-  it('renders two quota rings without window status tags', () => {
+  it('renders two quota rows with remaining percentages and footer meta', () => {
     wrap(
       <QuotaCard
         quota={quota({
@@ -64,19 +65,18 @@ describe('QuotaCard', () => {
       />,
     );
 
+    expect(screen.getByText('剩余额度')).toBeInTheDocument();
     expect(screen.getByText('5 小时额度')).toBeInTheDocument();
     expect(screen.getByText('周额度')).toBeInTheDocument();
-    expect(screen.queryByText('5 小时窗口')).not.toBeInTheDocument();
-    expect(screen.queryByText('7 天窗口')).not.toBeInTheDocument();
-    expect(screen.queryByText('计时中')).not.toBeInTheDocument();
-    expect(screen.queryByText('未开始')).not.toBeInTheDocument();
     expect(screen.getByText('用量累计中')).toBeInTheDocument();
-    expect(screen.getByText('80%')).toBeInTheDocument();
-    expect(screen.getByText(/下次额度重置 12月22日/)).toBeInTheDocument();
+    expect(screen.getByText(/剩余 20% · 额度恢复/)).toBeInTheDocument();
+    expect(screen.getByText(/剩余 2000 \/ 1\.0 万 Token/)).toBeInTheDocument();
     expect(screen.getByText('尚未产生用量')).toBeInTheDocument();
+    expect(screen.getByText('当前等级 L4')).toBeInTheDocument();
+    expect(screen.getByText(/数据更新于/)).toBeInTheDocument();
   });
 
-  it('keeps large token amounts on one line', () => {
+  it('keeps remaining token amounts on one line', () => {
     wrap(
       <QuotaCard
         quota={quota({
@@ -87,11 +87,10 @@ describe('QuotaCard', () => {
       />,
     );
 
-    const tokenLine = screen.getByText(/5180\.1 万 \/ 1\.65 亿/);
-    expect(tokenLine).toHaveStyle({ whiteSpace: 'nowrap' });
+    expect(screen.getByText(/剩余 1\.13 亿 \/ 1\.65 亿 Token/)).toHaveStyle({ whiteSpace: 'nowrap' });
   });
 
-  it('renders off-hours status without VIP or timezone', async () => {
+  it('renders off-hours banner without VIP or timezone noise', () => {
     wrap(
       <QuotaCard
         quota={quota({
@@ -108,17 +107,13 @@ describe('QuotaCard', () => {
     );
 
     expect(screen.getByText('非工作时间 · 不限量')).toBeInTheDocument();
-    expect(screen.queryByText(/非工作时段/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/不限额/)).not.toBeInTheDocument();
+    expect(screen.getByText('当前为非工作时间：可不限量使用，且不累计用量。')).toBeInTheDocument();
     expect(screen.queryByText(/VIP/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Asia\/Shanghai/)).not.toBeInTheDocument();
     expect(screen.getByText('尚未使用 · 发送第一条消息后开始 5 小时计时')).toBeInTheDocument();
-
-    fireEvent.mouseEnter(screen.getByText('非工作时间 · 不限量'));
-    await waitFor(() => expect(screen.getByText(/Token 仅在工作日 08:30–17:30 累计用量；非工作时间不累计用量。/)).toBeInTheDocument());
   });
 
-  it('renders exhausted windows without window status tags', () => {
+  it('renders exhausted windows with zero remaining and a red banner', () => {
     wrap(
       <QuotaCard
         quota={quota({
@@ -131,21 +126,13 @@ describe('QuotaCard', () => {
     );
 
     expect(screen.getByText('额度已用尽')).toBeInTheDocument();
-    expect(screen.queryByText('已用尽')).not.toBeInTheDocument();
-    expect(screen.queryByText('计时中')).not.toBeInTheDocument();
-    expect(screen.queryByText('未开始')).not.toBeInTheDocument();
-    expect(screen.getAllByText(/额度已用尽 · 下次额度重置/)).toHaveLength(2);
-    expect(screen.getAllByText('100%')).toHaveLength(2);
+    expect(screen.getAllByText('已用尽')).toHaveLength(2);
+    expect(screen.getAllByText(/额度已用尽 · 额度恢复/)).toHaveLength(2);
+    expect(screen.getByText('额度已用尽，额度恢复后可继续使用。')).toBeInTheDocument();
+    expect(screen.getAllByRole('progressbar').map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['0', '0']);
   });
 
-  it('renders degraded quota as a status error', () => {
-    wrap(<QuotaCard quota={quota({ status: 'DEGRADED' })} loading={false} onRefresh={() => { }} />);
-
-    expect(screen.getByText('额度状态异常')).toBeInTheDocument();
-    expect(screen.queryByText('用量累计中')).not.toBeInTheDocument();
-  });
-
-  it('renders degraded quota without fake zero usage', () => {
+  it('renders degraded quota without fake zero usage when no history exists', () => {
     const empty = (period: QuotaWindow['period']) =>
       window(period, { status: '' as QuotaWindow['status'], used: 0, limit: 0, usage_percent: 0 });
     wrap(
@@ -154,6 +141,7 @@ describe('QuotaCard', () => {
           five_hour: empty('5H'),
           reason: 'REDIS_UNAVAILABLE',
           seven_day: empty('7D'),
+          stale: true,
           status: 'DEGRADED',
         })}
         loading={false}
@@ -161,13 +149,34 @@ describe('QuotaCard', () => {
       />,
     );
 
-    expect(screen.getByText('额度服务降级')).toBeInTheDocument();
-    expect(screen.queryByText('剩余 0')).not.toBeInTheDocument();
-    expect(screen.queryByText('尚未使用 · 发送第一条消息后开始 5 小时计时')).not.toBeInTheDocument();
-    expect(screen.queryByText('尚未产生用量')).not.toBeInTheDocument();
-    expect(screen.getAllByText('上游暂未返回额度数据，请稍后刷新。')).toHaveLength(2);
-    expect(screen.getAllByText('— / —')).toHaveLength(2);
-    expect(screen.queryByText('0%')).not.toBeInTheDocument();
+    expect(screen.getByText('额度状态异常')).toBeInTheDocument();
+    expect(screen.getByText('暂时无法获取额度状态；当前不会限制使用，数据可能延迟。')).toBeInTheDocument();
+    expect(screen.getByText('暂无历史额度记录，请稍后点击右上角「刷新」重试。')).toBeInTheDocument();
+    expect(screen.getAllByText('暂未获取到额度数据')).toHaveLength(2);
+    expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('shows last recorded values with a delay hint when degraded but history exists', () => {
+    wrap(
+      <QuotaCard
+        quota={quota({
+          data_at: '2026-12-17T07:35:00Z',
+          five_hour: window('5H', { used: 45000000, limit: 165000000, usage_percent: 27 }),
+          reason: 'REDIS_UNAVAILABLE',
+          seven_day: window('7D', { used: 390000000, limit: 600000000, usage_percent: 65 }),
+          stale: true,
+          status: 'DEGRADED',
+        })}
+        loading={false}
+        onRefresh={() => { }}
+      />,
+    );
+
+    expect(screen.getAllByText(/数据可能延迟 · 上次记录/)).toHaveLength(2);
+    expect(screen.getByText('请稍后点击右上角「刷新」重试。')).toBeInTheDocument();
+    expect(screen.getByText(/剩余 1\.20 亿 \/ 1\.65 亿 Token/)).toBeInTheDocument();
+    expect(screen.getByText(/剩余 2\.10 亿 \/ 6\.00 亿 Token/)).toBeInTheDocument();
   });
 
   it('ignores the upstream VIP flag when rendering status', () => {

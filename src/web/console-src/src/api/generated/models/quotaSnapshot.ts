@@ -10,6 +10,8 @@ import type { QuotaWindow } from './quotaWindow';
 
 export interface QuotaSnapshot {
   can_upgrade: boolean;
+  /** @nullable */
+  data_at?: string | null;
   fetched_at: string;
   five_hour: QuotaWindow;
   grading_pending: boolean;
@@ -18,6 +20,7 @@ export interface QuotaSnapshot {
   next_upgrade_at?: string;
   reason?: string;
   seven_day: QuotaWindow;
+  stale: boolean;
   status: QuotaSnapshotStatus;
   vip: boolean;
   work_end?: string;

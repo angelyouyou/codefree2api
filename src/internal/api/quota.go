@@ -66,6 +66,10 @@ type QuotaSnapshot struct {
 	GradingPending bool `json:"grading_pending"`
 	// FetchedAt 是这份快照的获取时刻（装配层缓存命中时是缓存写入时刻）。
 	FetchedAt time.Time `json:"fetched_at"`
+	// Stale 表示窗口数据不是本次实时返回（额度服务降级时回填上次成功快照）。
+	Stale bool `json:"stale"`
+	// DataAt 是窗口数据的实际获取时刻；Stale 为真且为空表示从未成功获取过。
+	DataAt *time.Time `json:"data_at,omitempty"`
 }
 
 // QuotaBackend 拉取一次上游额度；装配层负责翻译与缓存。

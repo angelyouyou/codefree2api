@@ -73,6 +73,7 @@ GET https://www.srdcloud.cn/api/aebackend/quota/v1/me
 | `BYPASSED` | `OUTSIDE_WORK_TIME` | 非工作时间 / 非工作日 | 是，且不计入 |
 | `BYPASSED` | `VIP` | VIP 不限量 | 是，且不计入 |
 | `DEGRADED` | `CONFIG_UNAVAILABLE` | 额度服务自己挂了 | 客户端降级显示，不阻断 |
+| `DEGRADED` | `REDIS_UNAVAILABLE` | 额度缓存（Redis）不可用，`fiveHour` / `sevenDay` 返回 `null` | 客户端降级显示，不阻断；与本地授权无关 |
 | 其它 | — | 服务端拒绝 | 由 429 / 帧事件给出具体窗口 |
 
 CLI 里的判定顺序（`zD` / `OD` 两个函数）：先看 `ACTIVE && statusReason === null` 算"正常"，
@@ -152,10 +153,28 @@ POST /api/aebackend/quota/v1/me/upgrade
 | --- | --- |
 | `200` + body | 立即生效（`APPLIED`） |
 | `202` | 受理但待同步（`PENDING_SYNC`），CLI 会轮询 `getMyQuota` 最多 5 次、每次间隔 500 ms |
-| `409` | 升级冲突（例如同日已升过） |
+| `409` | 不可升级 / 冲突；`body.reason` 给细分原因（见下） |
 | `503` | 额度服务不可用 |
 
 `canUpgrade` / `nextLevel` / `nextUpgradeAt` 由服务端给；`gradingPending` 表示等级评定中。
+
+### 6.1 实测（2026-12-17，真实账号、`canUpgrade=false`）
+
+请求与额度查询**完全同构**，只是方法换成 `POST`：
+
+- **无请求体**（CLI 只发 `Content-Type: application/json`，不写 body）；
+- 头同 §1：HMAC 签名（消息 `POST\nappId\nTS\nNonce`）+ `X-Cf-Token` + `Authorization: Bearer` +
+  `userId` / `projectId`，不带 chat 专属头；
+- 本机 `L5 / canUpgrade=false / nextUpgradeAt=null` 下发出去，上游回 **HTTP 409**：
+
+```json
+{"code":"AI_QUOTA_UPGRADE_NOT_AVAILABLE","message":"当前不满足升级条件",
+ "reason":"LEVEL_NOT_USER_UPGRADABLE","requestId":"quota-1797484030982-1453570"}
+```
+
+结论：错误体统一是 `{code, message, reason, requestId}`；**409 不等于"同日已升"**，`reason`
+才是细分原因——`LEVEL_NOT_USER_UPGRADABLE` 表示当前等级/账号不开放用户自助升级，其它
+reason（如同日已升、评定中等）待能否升级时再抓。`200/202` 两条成功路径本机因不可升级仍未实测。
 
 ## 7. 对本项目的含义
 

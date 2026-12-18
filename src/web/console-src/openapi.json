@@ -350,6 +350,11 @@
           "can_upgrade": {
             "type": "boolean"
           },
+          "data_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "fetched_at": {
             "format": "date-time",
             "type": "string"
@@ -374,6 +379,9 @@
           },
           "seven_day": {
             "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "stale": {
+            "type": "boolean"
           },
           "status": {
             "enum": [
@@ -404,7 +412,8 @@
           "seven_day",
           "can_upgrade",
           "grading_pending",
-          "fetched_at"
+          "fetched_at",
+          "stale"
         ],
         "type": "object"
       },

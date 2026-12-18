@@ -60,6 +60,9 @@ type quotaBackend struct {
 	mu        sync.Mutex
 	cached    api.QuotaSnapshot
 	fetchedAt time.Time
+	// lastGood 是最近一次带窗口数据的快照；降级响应缺窗口时用它回填，
+	// 避免把"读不到"显示成"没有用量"。
+	lastGood *api.QuotaSnapshot
 }
 
 // newQuotaBackend 构造无 recorder 的额度通道：升级可用，但不记流水。
@@ -103,10 +106,34 @@ func (q *quotaBackend) Quota(ctx context.Context, force bool) (api.QuotaSnapshot
 		return api.QuotaSnapshot{}, err
 	}
 	snap := toQuotaSnapshot(raw, time.Now())
+	return q.cacheSnapshot(snap), nil
+}
+
+// cacheSnapshot 在锁内更新缓存与"最近一次成功快照"。
+//
+// 上游降级时窗口字段为 null：能回填上次成功数据就回填，并标记 Stale / DataAt；
+// 从未拿到过数据时保持窗口为空（前端显示占位，而不是伪造 0）。
+func (q *quotaBackend) cacheSnapshot(snap api.QuotaSnapshot) api.QuotaSnapshot {
 	q.mu.Lock()
+	defer q.mu.Unlock()
+	if hasWindowData(snap) {
+		good := snap
+		q.lastGood = &good
+	} else {
+		snap.Stale = true
+		if q.lastGood != nil {
+			snap.FiveHour, snap.SevenDay = q.lastGood.FiveHour, q.lastGood.SevenDay
+			at := q.lastGood.FetchedAt
+			snap.DataAt = &at
+		}
+	}
 	q.cached, q.fetchedAt = snap, snap.FetchedAt
-	q.mu.Unlock()
-	return snap, nil
+	return snap
+}
+
+// hasWindowData 报告本次响应是否真的带了窗口数据。
+func hasWindowData(snap api.QuotaSnapshot) bool {
+	return snap.FiveHour.Status != "" || snap.SevenDay.Status != ""
 }
 
 // Upgrade 执行一次等级升级：上游调用 → 落库 → 缓存/轮询。
@@ -223,10 +250,7 @@ func (q *quotaBackend) pendingUpgrade(ctx context.Context) (api.QuotaUpgradeResu
 func (q *quotaBackend) finishApplied(ctx context.Context, raw *upstream.Quota, id int64, entry store.QuotaUpgradeEntry) (api.QuotaUpgradeResult, error) {
 	var snap api.QuotaSnapshot
 	if raw != nil {
-		snap = toQuotaSnapshot(raw, time.Now())
-		q.mu.Lock()
-		q.cached, q.fetchedAt = snap, snap.FetchedAt
-		q.mu.Unlock()
+		snap = q.cacheSnapshot(toQuotaSnapshot(raw, time.Now()))
 	} else {
 		var err error
 		snap, err = q.fetchAndCache(ctx)
@@ -246,10 +270,7 @@ func (q *quotaBackend) fetchAndCache(ctx context.Context) (api.QuotaSnapshot, er
 		return api.QuotaSnapshot{}, err
 	}
 	snap := toQuotaSnapshot(raw, time.Now())
-	q.mu.Lock()
-	q.cached, q.fetchedAt = snap, snap.FetchedAt
-	q.mu.Unlock()
-	return snap, nil
+	return q.cacheSnapshot(snap), nil
 }
 
 // record 写一条流水；没有 recorder 时不影响升级主流程。

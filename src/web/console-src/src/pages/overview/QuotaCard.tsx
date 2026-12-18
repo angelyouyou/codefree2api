@@ -1,14 +1,17 @@
 /**
- * 上游额度卡片组件：对齐 /console/api/quota（available + quota.five_hour / seven_day）真实结构，
- * 展示 5 小时与周额度双圆环与工作时段状态。
+ * 上游额度卡片组件：对齐 /console/api/quota（available + quota.five_hour / seven_day）真实结构。
+ *
+ * 展示方式按方案 A：以「剩余」为主轴（进度条表示剩余比例），并把整体状态收敛成
+ * 非工作时间 / 工作时段 / 额度用尽 / 状态异常四态；状态异常时优先展示上次成功记录，
+ * 没有历史就不伪造数值。
  */
 import { ArrowUpOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Col, Collapse, Progress, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Collapse, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import type { TFunction } from 'i18next';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, QUOTA_ERR_PCT, QUOTA_WARN_PCT, SPACING_LG, SPACING_MD, SPACING_SM } from '@/constants';
+import { FONT_SIZE_SM, LANG_EN_US, PERCENT_FULL, SPACING_LG, SPACING_MD, SPACING_SM, SPACING_XL } from '@/constants';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { QuotaResponse, QuotaSnapshot, QuotaUpgradeRecord, QuotaUpgradeResponse, QuotaWindow } from '@/api/generated/models';
 import { formatLocalShortTime, formatLocalTime, formatQuotaTokens } from '@/utils/format';
@@ -31,19 +34,17 @@ interface QuotaCardProps {
 }
 
 type WindowKind = 'five_hour' | 'seven_day';
+type QuotaState = 'offhours' | 'active' | 'exhausted' | 'degraded';
 
-const GUTTER_MD: [number, number] = [SPACING_LG, SPACING_LG];
-const COL_HALF = { xs: 24, md: 12 };
-const RING_SIZE = 112;
-const RING_STROKE = 9;
-const WINDOW_PANEL_MIN_HEIGHT = 152;
 const QUOTA_CARD_MIN_HEIGHT = 300;
+const BAR_HEIGHT = 7;
+const REMAINING_WARN_PCT = 25;
 
-/** 按使用百分比阈值返回进度环语义色。 */
-function getStrokeColor(pct: number): string | undefined {
-  if (pct >= QUOTA_ERR_PCT) return 'var(--ui-error)';
-  if (pct >= QUOTA_WARN_PCT) return 'var(--ui-warning)';
-  return undefined;
+/** 剩余比例低于告警线时进度条转橙，耗尽转红。 */
+function remainingBarColor(pct: number): string {
+  if (pct <= 0) return 'var(--ui-error)';
+  if (pct < REMAINING_WARN_PCT) return 'var(--ui-warning)';
+  return 'var(--ui-primary)';
 }
 
 /** 判断单个额度窗口是否已耗尽。 */
@@ -57,138 +58,185 @@ function isQuotaExhausted(q: QuotaCardSnapshot): boolean {
   return isWindowExhausted(q.five_hour) || isWindowExhausted(q.seven_day);
 }
 
+/** 把整体额度收敛成方案 A 的四态。 */
+function resolveQuotaState(q: QuotaCardSnapshot): QuotaState {
+  if (q.status === 'DEGRADED') return 'degraded';
+  if (q.reason === 'OUTSIDE_WORK_TIME') return 'offhours';
+  if (isQuotaExhausted(q)) return 'exhausted';
+  return 'active';
+}
+
 /** 解析额度整体状态标签。 */
 function resolveStatusTag(q: QuotaCardSnapshot, t: TFunction) {
   if (q.reason === 'OUTSIDE_WORK_TIME') return { color: 'orange', text: t('overview.quotaStatusOffHours') };
+  if (q.status === 'DEGRADED') return { color: 'orange', text: t('overview.quotaStatusDegraded') };
   if (q.status === 'BYPASSED') return { color: 'orange', text: t('overview.quotaStatusUnlimited') };
-  if (q.status === 'DEGRADED') {
-    const text = q.reason === 'REDIS_UNAVAILABLE'
-      ? t('overview.quotaStatusDegradedRedis')
-      : t('overview.quotaStatusDegraded');
-    return { color: 'red', text };
-  }
   if (isQuotaExhausted(q)) return { color: 'red', text: t('overview.quotaStatusExhausted') };
   return { color: 'blue', text: t('overview.quotaStatusActive') };
 }
 
-/** 解析窗口底部的额度状态提示。 */
-function resolveWindowHint(w: Partial<QuotaWindow>, kind: WindowKind, isEn: boolean, t: TFunction): string {
-  const shortReset = formatLocalShortTime(w.reset_at, isEn);
+/** 尚未开始计时的窗口提示。 */
+function idleHint(kind: WindowKind, t: TFunction): string {
+  return kind === 'five_hour' ? t('overview.quotaFiveHourIdleHint') : t('overview.quotaWeeklyIdleHint');
+}
+
+/** 有真实窗口数据时的行文案：用尽优先，其次是剩余百分比与恢复时刻。 */
+function activeWindowLine(w: Partial<QuotaWindow>, pct: number, kind: WindowKind, isEn: boolean, t: TFunction): string {
   if (isWindowExhausted(w)) {
-    return w.reset_at ? t('overview.quotaExhaustedHint', { reset: shortReset }) : t('overview.quotaExhaustedNoResetHint');
+    return w.reset_at
+      ? t('overview.quotaExhaustedHint', { reset: formatLocalShortTime(w.reset_at, isEn) })
+      : t('overview.quotaExhaustedNoResetHint');
   }
-  if (w.status !== 'ACTIVE' && w.status !== 'EXHAUSTED') {
-    return kind === 'five_hour' ? t('overview.quotaFiveHourIdleHint') : t('overview.quotaWeeklyIdleHint');
-  }
-  return w.reset_at ? t('overview.quotaResetHint', { reset: shortReset }) : t('overview.quotaActiveHint');
+  if (w.status !== 'ACTIVE' && w.status !== 'EXHAUSTED') return idleHint(kind, t);
+  return w.reset_at
+    ? t('overview.quotaRowRemainingReset', { pct, reset: formatLocalShortTime(w.reset_at, isEn) })
+    : t('overview.quotaRowRemaining', { pct });
 }
 
-/** 环内文案：无窗口数据时用占位符，避免把上游降级显示成 0%。 */
-function WindowRingLabel({ hasData, pct, t }: { hasData: boolean; pct: number; t: TFunction }) {
-  if (!hasData) return <div style={{ fontSize: 19, fontWeight: 600, color: 'var(--ui-text-muted)' }}>—</div>;
-  return (
-    <div style={{ lineHeight: 1.1 }}>
-      <div style={{ fontSize: 10, color: 'var(--ui-text-secondary)' }}>{t('overview.usedLabel')}</div>
-      <div style={{ fontSize: 19, fontWeight: 600, color: 'var(--ui-text-primary)' }}>{`${pct}%`}</div>
-    </div>
-  );
-}
-
-/** 已用 / 额度文本：无窗口数据时用占位符。 */
-function windowAmountText(w: Partial<QuotaWindow>, hasData: boolean, isEn: boolean): string {
-  if (!hasData) return '— / —';
-  return `${formatQuotaTokens(w.used, isEn)} / ${formatQuotaTokens(w.limit, isEn)}`;
-}
-
-/** 单窗口的展示状态，集中处理"上游未返回窗口"的占位逻辑。 */
-function windowView(win: Partial<QuotaWindow> | undefined, kind: WindowKind, isEn: boolean, t: TFunction) {
+/** 单窗口展示模型：集中处理“降级回填 / 从未获取”两种缺数据路径。 */
+function windowView(win: Partial<QuotaWindow> | undefined, kind: WindowKind, q: QuotaCardSnapshot, isEn: boolean, t: TFunction) {
   const w = win ?? {};
   const hasData = Boolean(w.status);
-  return {
-    w,
-    hasData,
-    pct: hasData ? Math.min(PERCENT_FULL, Math.max(0, Math.round(w.usage_percent ?? 0))) : 0,
-    resetAt: formatLocalTime(w.reset_at),
-    remaining: hasData && typeof w.used === 'number' && typeof w.limit === 'number'
-      ? Math.max(0, w.limit - w.used)
-      : undefined,
-    hint: hasData ? resolveWindowHint(w, kind, isEn, t) : t('overview.quotaWindowUnavailableHint'),
-  };
+  const pct = hasData
+    ? Math.max(0, Math.min(PERCENT_FULL, Math.round(PERCENT_FULL - (w.usage_percent ?? 0))))
+    : 0;
+  const remaining = hasData && typeof w.used === 'number' && typeof w.limit === 'number'
+    ? Math.max(0, w.limit - w.used)
+    : undefined;
+  let line: string;
+  if (!hasData) {
+    line = t('overview.quotaRowUnavailable');
+  } else if (q.stale) {
+    line = q.data_at
+      ? t('overview.quotaRowStale', { time: formatLocalShortTime(q.data_at, isEn) })
+      : t('overview.quotaRowUnavailable');
+  } else {
+    line = activeWindowLine(w, pct, kind, isEn, t);
+  }
+  return { w, hasData, pct, remaining, line };
 }
 
-/** 渲染单个额度窗口面板。 */
-function WindowPanel({ title, win, kind, isEn }: { title: string; win?: Partial<QuotaWindow>; kind: WindowKind; isEn: boolean }) {
+/** 单个额度窗口行：标题 + 状态行 + 剩余进度条 + 剩余量。 */
+function WindowRow({ title, win, kind, q, isEn }: {
+  title: string;
+  win?: Partial<QuotaWindow>;
+  kind: WindowKind;
+  q: QuotaCardSnapshot;
+  isEn: boolean;
+}) {
   const { t } = useTranslation();
-  const { w, hasData, pct, resetAt, remaining, hint } = windowView(win, kind, isEn, t);
+  const { w, hasData, pct, remaining, line } = windowView(win, kind, q, isEn, t);
   const info = kind === 'five_hour' ? t('overview.quotaFiveHourInfo') : t('overview.quotaWeeklyInfo');
+  const amount = hasData && remaining !== undefined && typeof w.limit === 'number'
+    ? t('overview.quotaRemainingAmount', {
+      amount: formatQuotaTokens(remaining, isEn),
+      limit: formatQuotaTokens(w.limit, isEn),
+    })
+    : null;
 
   return (
-    <div style={{ padding: '16px', borderRadius: 'var(--ui-radius-md)', border: '1px solid var(--ui-border)', background: 'var(--ui-bg-subtle)', display: 'flex', flexDirection: 'column', gap: SPACING_MD, height: '100%', minHeight: WINDOW_PANEL_MIN_HEIGHT }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: SPACING_SM }}>
-        <Typography.Text strong style={{ fontSize: 15 }}>{title}</Typography.Text>
-        <Tooltip title={info}>
-          <InfoCircleOutlined tabIndex={0} aria-label={info} style={{ color: 'var(--ui-text-muted)', fontSize: 13, cursor: 'help' }} />
-        </Tooltip>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: SPACING_MD, flex: 1, minWidth: 0 }}>
-        <Progress
-          type="circle"
-          percent={pct}
-          status="normal"
-          size={RING_SIZE}
-          strokeWidth={RING_STROKE}
-          strokeColor={hasData ? getStrokeColor(pct) : undefined}
-          format={() => <WindowRingLabel hasData={hasData} pct={pct} t={t} />}
-        />
-        <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
-          <div className="mono" style={{ fontWeight: 600, fontSize: 'clamp(14px, 1.1vw, 17px)', letterSpacing: '-0.01em', whiteSpace: 'nowrap', color: 'var(--ui-text-primary)' }}>
-            {windowAmountText(w, hasData, isEn)}
-          </div>
-          <RemainingQuota remaining={remaining} isEn={isEn} t={t} />
-          <Tooltip title={hasData && w.reset_at ? resetAt : undefined}>
-            <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>{hint}</Typography.Text>
+    <div style={{
+      padding: kind === 'five_hour' ? `0 0 ${SPACING_LG}px` : `${SPACING_LG}px 0`,
+      borderTop: kind === 'five_hour' ? 'none' : '1px solid var(--ui-border-light)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: SPACING_LG, minHeight: 24 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: SPACING_SM }}>
+          <Typography.Text strong style={{ fontSize: 13 }}>{title}</Typography.Text>
+          <Tooltip title={info}>
+            <InfoCircleOutlined tabIndex={0} aria-label={info} style={{ color: 'var(--ui-text-muted)', fontSize: 13, cursor: 'help' }} />
           </Tooltip>
         </div>
+        {isWindowExhausted(w) ? <Tag color="error">{t('overview.quotaWindowExhausted')}</Tag> : null}
       </div>
+      <div style={{ marginTop: 3, color: 'var(--ui-text-secondary)', fontSize: 12.5 }}>{line}</div>
+      {hasData ? (
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={PERCENT_FULL}
+          aria-valuenow={pct}
+          style={{ height: BAR_HEIGHT, borderRadius: 999, background: 'var(--ui-bg-subtle)', overflow: 'hidden', margin: `${SPACING_MD}px 0 ${SPACING_SM}px` }}
+        >
+          <span style={{ display: 'block', height: '100%', width: `${pct}%`, borderRadius: 'inherit', background: remainingBarColor(pct), transition: 'width 260ms ease, background 260ms ease' }} />
+        </div>
+      ) : null}
+      {amount ? (
+        <div className="mono" style={{ color: 'var(--ui-text-muted)', fontSize: 11.5, whiteSpace: 'nowrap' }}>{amount}</div>
+      ) : null}
     </div>
   );
 }
 
-/** 剩余额度文案；上游未返回剩余量时不渲染，避免显示成 0。 */
-function RemainingQuota({ remaining, isEn, t }: { remaining?: number; isEn: boolean; t: TFunction }) {
-  if (remaining === undefined) return null;
+/** 规则/状态横幅：把“为什么没有数值”或“当前是否受限”集中说明一次。 */
+function QuotaBanner({ q, state, t }: { q: QuotaCardSnapshot; state: QuotaState; t: TFunction }) {
+  const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
+  if (state === 'degraded') {
+    const hasHistory = Boolean(q.data_at);
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        title={t('overview.quotaBannerDegradedTitle')}
+        description={t(hasHistory ? 'overview.quotaBannerDegradedDetail' : 'overview.quotaBannerDegradedNoHistory')}
+      />
+    );
+  }
+  if (state === 'exhausted') {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title={t('overview.quotaBannerExhaustedTitle')}
+        description={t('overview.quotaBannerRecover', { schedule })}
+      />
+    );
+  }
+  if (state === 'offhours') {
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        title={t('overview.quotaBannerOffhoursTitle')}
+        description={t('overview.quotaBannerRecover', { schedule })}
+      />
+    );
+  }
   return (
-    <Typography.Text type="secondary" style={{ fontSize: FONT_SIZE_SM }}>
-      {t('overview.remaining', { amount: formatQuotaTokens(remaining, isEn) })}
-    </Typography.Text>
+    <Alert
+      type="info"
+      showIcon
+      title={t('overview.quotaBannerActive', { schedule })}
+    />
   );
 }
 
-/** 状态标签：非工作时间与上游降级附 info 图标，说明放在 hover 提示里，不占卡片空间。 */
+/** 卡片页脚：当前等级与数据更新时间。 */
+function QuotaFooter({ q, isEn, t }: { q: QuotaCardSnapshot; isEn: boolean; t: TFunction }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: SPACING_LG, flexWrap: 'wrap', borderTop: '1px solid var(--ui-border-light)', marginTop: SPACING_XL, paddingTop: SPACING_LG }}>
+      <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
+        {t('overview.quotaFootLevel', { level: q.level ?? '—' })}
+      </Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
+        {t('overview.quotaFootUpdated', { time: formatLocalShortTime(q.fetched_at, isEn) })}
+      </Typography.Text>
+    </div>
+  );
+}
+
+/** 状态标签：非工作时间与状态异常附 info 图标，说明放在 hover 提示里。 */
 function QuotaStatusTag({ q, tag, t }: { q: QuotaCardSnapshot; tag: { color: string; text: string }; t: TFunction }) {
-  if (q.reason === 'OUTSIDE_WORK_TIME') {
-    const hint = t('overview.quotaOutsideWorkHint');
-    return (
-      <Tooltip title={hint}>
-        <Tag color={tag.color} icon={<InfoCircleOutlined />} tabIndex={0} aria-label={hint} style={{ cursor: 'help' }}>
-          {tag.text}
-        </Tag>
-      </Tooltip>
-    );
-  }
-  if (q.status === 'DEGRADED') {
-    const hint = q.reason === 'REDIS_UNAVAILABLE'
-      ? t('overview.quotaDegradedRedisHint')
-      : t('overview.quotaDegradedHint');
-    return (
-      <Tooltip title={hint}>
-        <Tag color={tag.color} icon={<InfoCircleOutlined />} tabIndex={0} aria-label={hint} style={{ cursor: 'help' }}>
-          {tag.text}
-        </Tag>
-      </Tooltip>
-    );
-  }
-  return <Tag color={tag.color}>{tag.text}</Tag>;
+  const hint = q.reason === 'OUTSIDE_WORK_TIME'
+    ? t('overview.quotaOutsideWorkHint')
+    : q.status === 'DEGRADED' ? t('overview.quotaDegradedHint') : '';
+  if (!hint) return <Tag color={tag.color}>{tag.text}</Tag>;
+  return (
+    <Tooltip title={hint}>
+      <Tag color={tag.color} icon={<InfoCircleOutlined />} tabIndex={0} aria-label={hint} style={{ cursor: 'help' }}>
+        {tag.text}
+      </Tag>
+    </Tooltip>
+  );
 }
 
 /** 额度不可用提示：按原因给出处理动作，不展示后端原始报文。 */
@@ -211,7 +259,7 @@ function QuotaUnavailableAlert({ quota, t }: { quota: QuotaCardData; t: TFunctio
   );
 }
 
-/** 卡片右上角：额度不可用时只保留刷新按钮，不展示会误导人的等级/额度标签。 */
+/** 卡片右上角：状态标签、升级入口与刷新。 */
 function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, upgrading, onUpgradeClick, t }: {
   quota: QuotaCardData | null;
   q: QuotaCardSnapshot;
@@ -225,7 +273,6 @@ function QuotaCardExtra({ quota, q, statusTag, loading, onRefresh, upgrading, on
   const showMeta = quota?.available !== false;
   return (
     <Space size={SPACING_SM} wrap>
-      {showMeta && q.level ? <Tag>{t('overview.quotaTier', { level: q.level })}</Tag> : null}
       {showMeta ? <QuotaStatusTag q={q} tag={statusTag} t={t} /> : null}
       {showMeta && q.can_upgrade && onUpgradeClick ? (
         <Button
@@ -358,7 +405,7 @@ function UpgradeHistorySection({ records, loading, onOpen, t }: {
   );
 }
 
-/** 可用状态下的额度主体：双窗口 + 规则说明 + 历史折叠。 */
+/** 可用状态下的额度主体：双窗口 + 状态横幅 + 页脚 + 历史折叠。 */
 function QuotaContent({ q, isEn, records, historyLoading, onOpenHistory, t }: {
   q: QuotaCardSnapshot;
   isEn: boolean;
@@ -367,22 +414,15 @@ function QuotaContent({ q, isEn, records, historyLoading, onOpenHistory, t }: {
   onOpenHistory?: () => Promise<void>;
   t: TFunction;
 }) {
-  const ruleInfo = t('overview.quotaRuleInfo');
-  const schedule = q.work_start && q.work_end ? `${q.work_start}–${q.work_end}` : '08:30–17:30';
+  const state = resolveQuotaState(q);
   return (
     <>
-      <Row gutter={GUTTER_MD} style={{ flex: 1 }}>
-        <Col {...COL_HALF}><WindowPanel title={t('overview.window5h')} win={q.five_hour} kind="five_hour" isEn={isEn} /></Col>
-        <Col {...COL_HALF}><WindowPanel title={t('overview.window7d')} win={q.seven_day} kind="seven_day" isEn={isEn} /></Col>
-      </Row>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: SPACING_SM, marginTop: SPACING_MD }}>
-        <Tooltip title={ruleInfo}>
-          <InfoCircleOutlined tabIndex={0} aria-label={ruleInfo} style={{ color: 'var(--ui-text-muted)', fontSize: 12, marginTop: 3, cursor: 'help' }} />
-        </Tooltip>
-        <Typography.Text type="secondary" style={{ display: 'block', fontSize: FONT_SIZE_SM }}>
-          {t('overview.quotaNote', { schedule, time: formatLocalShortTime(q.fetched_at, isEn) })}
-        </Typography.Text>
+      <WindowRow title={t('overview.window5h')} win={q.five_hour} kind="five_hour" q={q} isEn={isEn} />
+      <WindowRow title={t('overview.window7d')} win={q.seven_day} kind="seven_day" q={q} isEn={isEn} />
+      <div style={{ marginTop: SPACING_SM }}>
+        <QuotaBanner q={q} state={state} t={t} />
       </div>
+      <QuotaFooter q={q} isEn={isEn} t={t} />
       {onOpenHistory ? (
         <UpgradeHistorySection records={records} loading={historyLoading} onOpen={onOpenHistory} t={t} />
       ) : null}

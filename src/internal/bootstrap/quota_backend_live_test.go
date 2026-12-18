@@ -117,3 +117,59 @@ func TestToQuotaSnapshotNextLevel(t *testing.T) {
 		t.Fatalf("升级字段 = %+v", snap)
 	}
 }
+
+// 降级响应缺窗口时回填上次成功快照，并标注数据实际获取时刻。
+func TestQuotaBackendBackfillsLastGoodWhenDegraded(t *testing.T) {
+	var degraded atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if degraded.Load() {
+			_, _ = w.Write([]byte(`{"level":{"level":"L5"},"quotaStatus":"DEGRADED","statusReason":"REDIS_UNAVAILABLE"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"level":{"level":"L5"},"quotaStatus":"ACTIVE",
+			"fiveHour":{"status":"ACTIVE","used":10,"limit":100,"usagePercent":10},
+			"sevenDay":{"status":"ACTIVE","used":40,"limit":100,"usagePercent":40}}`))
+	}))
+	t.Cleanup(srv.Close)
+	backend := newQuotaBackend(newUpstreamTestClient(t, srv.URL))
+
+	good, err := backend.Quota(context.Background(), true)
+	if err != nil {
+		t.Fatalf("首次查询失败：%v", err)
+	}
+	degraded.Store(true)
+	stale, err := backend.Quota(context.Background(), true)
+	if err != nil {
+		t.Fatalf("降级查询失败：%v", err)
+	}
+	if !stale.Stale {
+		t.Fatal("降级快照应标记 Stale")
+	}
+	if stale.DataAt == nil || !stale.DataAt.Equal(good.FetchedAt) {
+		t.Fatalf("DataAt = %v，期望 %v", stale.DataAt, good.FetchedAt)
+	}
+	if stale.FiveHour.Used != 10 || stale.FiveHour.Status != "ACTIVE" || stale.SevenDay.Used != 40 {
+		t.Fatalf("窗口未回填上次记录：%+v / %+v", stale.FiveHour, stale.SevenDay)
+	}
+	if stale.FetchedAt.Before(good.FetchedAt) {
+		t.Fatalf("FetchedAt 应更新为本次查询时刻：%v < %v", stale.FetchedAt, good.FetchedAt)
+	}
+}
+
+// 从未成功获取过窗口数据时，降级快照不得伪造上次记录。
+func TestQuotaBackendDegradedWithoutHistoryKeepsWindowsEmpty(t *testing.T) {
+	srv, _ := newQuotaServer(t, http.StatusOK, `{"level":{"level":"L5"},"quotaStatus":"DEGRADED","statusReason":"REDIS_UNAVAILABLE"}`)
+	backend := newQuotaBackend(newUpstreamTestClient(t, srv.URL))
+
+	snap, err := backend.Quota(context.Background(), false)
+	if err != nil {
+		t.Fatalf("降级查询失败：%v", err)
+	}
+	if !snap.Stale || snap.DataAt != nil {
+		t.Fatalf("无历史时不应有 DataAt：stale=%v dataAt=%v", snap.Stale, snap.DataAt)
+	}
+	if snap.FiveHour.Status != "" || snap.SevenDay.Status != "" {
+		t.Fatalf("无历史时窗口应保持为空：%+v / %+v", snap.FiveHour, snap.SevenDay)
+	}
+}

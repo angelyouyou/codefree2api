@@ -293,7 +293,8 @@ describe('Playground, Tools, TrafficBarCard, and Modal coverage', () => {
       />,
     );
     expect(screen.getByText('额度已用尽')).toBeInTheDocument();
-    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getByText('已用尽')).toBeInTheDocument();
+    expect(screen.getAllByRole('progressbar').at(-1)).toHaveAttribute('aria-valuenow', '0');
   });
 
   it('ResponseDetailModal loads and copies response JSON', async () => {
