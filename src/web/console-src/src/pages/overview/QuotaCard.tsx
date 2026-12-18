@@ -109,10 +109,8 @@ function activeWindowLine(
 function windowView(win: Partial<QuotaWindow> | undefined, kind: WindowKind, q: QuotaCardSnapshot, isEn: boolean, t: TFunction) {
   const w = win ?? {};
   const hasData = Boolean(w.status);
-  const usedPct = hasData
-    ? Math.max(0, Math.min(PERCENT_FULL, Math.round(w.usage_percent ?? 0)))
-    : 0;
-  const remainingPct = hasData ? PERCENT_FULL - usedPct : 0;
+  const usedPct = Math.max(0, Math.min(PERCENT_FULL, Math.round(w.usage_percent ?? 0)));
+  const remainingPct = PERCENT_FULL - usedPct;
   const remaining = hasData && typeof w.used === 'number' && typeof w.limit === 'number'
     ? Math.max(0, w.limit - w.used)
     : undefined;
