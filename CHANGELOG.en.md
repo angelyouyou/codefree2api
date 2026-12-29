@@ -2,7 +2,7 @@
 
 This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
 
-## [0.0.1.22] - 2026-12-29
+## [0.0.1.23] - 2026-12-29
 
 ### Added
 
@@ -15,6 +15,7 @@ This file records user-facing changes to CodeFree 2API. The version number stays
 
 - The console User Guide and release notes switch between Chinese and English with the interface language.
 - Documentation synchronization, version section checks, and package inclusion checks are now part of repository gates and frontend tests, preventing docs from drifting from the program version.
+- Fixed frontend automated tests for compatibility with CI localStorage implementations and release-version fixtures.
 
 ## [0.0.1.21] - 2026-12-29
 
