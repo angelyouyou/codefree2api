@@ -84,7 +84,7 @@ func runDesktopWith(desk desktopapp.Shell, app *application, quitFn func(), cons
 	// 授权状态用轮询同步给菜单：auth.Manager 没有变更回调，
 	// 为一个只影响菜单文案的展示加订阅机制不划算。
 	// 必须在平台分支之前启动：macOS 把主线程让给 AppKit 事件循环，走不到下面的 goroutine 分支。
-	go syncDesktopAuthStatusWithInterval(app.ctx, desk, app.aud.manager, string(app.aud.status.Status), authPoll)
+	go syncDesktopAuthStatusWithInterval(app.ctx, desk, app.aud.manager, authPoll)
 	if needsMainThread {
 		result := make(chan int, 1)
 		go func() { result <- app.awaitAndShutdown() }()
@@ -96,26 +96,21 @@ func runDesktopWith(desk desktopapp.Shell, app *application, quitFn func(), cons
 	return app.awaitAndShutdown()
 }
 
-// syncDesktopAuthStatus 轮询授权状态，只在变化时刷新菜单文案（避免每秒重设菜单）。
-func syncDesktopAuthStatus(ctx context.Context, desk desktopapp.Shell, mgr *auth.Manager, initial string) {
-	syncDesktopAuthStatusWithInterval(ctx, desk, mgr, initial, desktopAuthPollInterval)
+// syncDesktopAuthStatus 轮询授权状态并推送给桌面壳；壳内部做幂等，状态未变不重建菜单。
+func syncDesktopAuthStatus(ctx context.Context, desk desktopapp.Shell, mgr *auth.Manager) {
+	syncDesktopAuthStatusWithInterval(ctx, desk, mgr, desktopAuthPollInterval)
 }
 
 // syncDesktopAuthStatusWithInterval 按给定间隔轮询授权状态，便于测试使用短间隔。
-func syncDesktopAuthStatusWithInterval(ctx context.Context, desk desktopapp.Shell, mgr *auth.Manager, initial string, interval time.Duration) {
+func syncDesktopAuthStatusWithInterval(ctx context.Context, desk desktopapp.Shell, mgr *auth.Manager, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	last := initial
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			now := string(mgr.Status().Status)
-			if now != last {
-				last = now
-				desk.SetAuthStatus(now)
-			}
+			desk.SetAuthStatus(string(mgr.Status().Status))
 		}
 	}
 }

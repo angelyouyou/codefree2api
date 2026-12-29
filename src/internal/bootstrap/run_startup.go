@@ -260,7 +260,7 @@ func importLocalAuthorization(ctx context.Context, cfg *config.Config, authMgr *
 	if cfg.AuthMode != config.AuthModeAuto || !cfg.ImportLocalAuth {
 		return
 	}
-	if cur := authMgr.Status(); cur.Status == auth.StatusAuthorized {
+	if cur := authMgr.Status(); cur.Status.Ready() {
 		lg.Info("已有可用授权，跳过本机登录态导入", "auth_status", string(cur.Status))
 		return
 	}

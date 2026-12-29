@@ -50,7 +50,7 @@ func (c authCredentials) AccessToken(ctx context.Context) string {
 		return ""
 	}
 	snap := c.mgr.Snapshot(ctx)
-	if snap.Status != auth.StatusAuthorized && snap.Status != auth.StatusEnvironment {
+	if !snap.Status.Ready() {
 		return ""
 	}
 	cred, ok := c.mgr.Credential()

@@ -124,7 +124,7 @@ func TestSyncDesktopAuthStatusStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		syncDesktopAuthStatus(ctx, desktopapp.New(desktopapp.Config{}), mgr, "unauthenticated")
+		syncDesktopAuthStatus(ctx, desktopapp.New(desktopapp.Config{}), mgr)
 		close(done)
 	}()
 	cancel()
@@ -148,8 +148,10 @@ func newFakeDesktopShell() *fakeDesktopShell {
 	return &fakeDesktopShell{updated: make(chan string, 8), release: make(chan struct{})}
 }
 
+// Enabled 报告测试壳始终启用。
 func (f *fakeDesktopShell) Enabled() bool { return true }
 
+// Run 阻塞到 release 关闭或 ctx 取消。
 func (f *fakeDesktopShell) Run(ctx context.Context, _ func()) {
 	select {
 	case <-f.release:
@@ -157,6 +159,7 @@ func (f *fakeDesktopShell) Run(ctx context.Context, _ func()) {
 	}
 }
 
+// SetAuthStatus 记录收到的授权状态并通知测试。
 func (f *fakeDesktopShell) SetAuthStatus(status string) {
 	f.mu.Lock()
 	f.statuses = append(f.statuses, status)
@@ -167,7 +170,10 @@ func (f *fakeDesktopShell) SetAuthStatus(status string) {
 	}
 }
 
-func (f *fakeDesktopShell) SetAutostart(bool)    {}
+// SetAutostart 忽略自启状态更新。
+func (f *fakeDesktopShell) SetAutostart(bool) {}
+
+// SetConsoleURL 忽略控制台地址更新。
 func (f *fakeDesktopShell) SetConsoleURL(string) {}
 
 // macOS 主线程分支（needsMainThread=true）也必须启动授权状态轮询。
@@ -191,7 +197,7 @@ func TestRunDesktopMainThreadStartsAuthSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造授权管理器失败：%v", err)
 	}
-	app.aud = authorization{manager: mgr, status: auth.Snapshot{Status: auth.StatusUnauthenticated}}
+	app.aud = authorization{manager: mgr}
 
 	desk := newFakeDesktopShell()
 	result := make(chan int, 1)

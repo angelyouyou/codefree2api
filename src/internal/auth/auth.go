@@ -40,6 +40,11 @@ const (
 	StatusEnvironment Status = "environment"
 )
 
+// Ready 报告该状态是否已具备可用凭据：有效授权或环境变量凭据。
+func (s Status) Ready() bool {
+	return s == StatusAuthorized || s == StatusEnvironment
+}
+
 // Mode 是授权模式。
 type Mode string
 

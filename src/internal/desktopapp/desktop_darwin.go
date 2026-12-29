@@ -90,8 +90,13 @@ func newDesktop(cfg desktopConfig) desktopShell {
 func (b *macMenuBar) Enabled() bool { return true }
 
 // SetAuthStatus 更新授权状态：菜单里那一行与悬停提示都要跟着变。
+// 状态未变化时直接返回，轮询可以无条件调用而不必自己维护一份状态副本。
 func (b *macMenuBar) SetAuthStatus(status string) {
 	b.mu.Lock()
+	if b.auth == status {
+		b.mu.Unlock()
+		return
+	}
 	b.auth = status
 	b.menu = menuFor(b.cfg, status, b.auto)
 	b.mu.Unlock()

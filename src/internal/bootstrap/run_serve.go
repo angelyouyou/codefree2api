@@ -300,7 +300,7 @@ func newDesktopShell(app *application, listenAddr string) (desk desktopapp.Shell
 		ConsoleURL: consoleAddr,
 		DataDir:    app.cfg.DataDir,
 		LogPath:    app.cfg.LogFile,
-		AuthStatus: string(app.aud.status.Status),
+		AuthStatus: currentAuthStatus(app),
 		Autostart:  desktopapp.AutostartEnabled(app.cfg.DataDir),
 		Version:    version,
 	})
@@ -310,4 +310,13 @@ func newDesktopShell(app *application, listenAddr string) (desk desktopapp.Shell
 	quitCh := make(chan struct{})
 	var quitOnce sync.Once
 	return desk, quitCh, func() { quitOnce.Do(func() { close(quitCh) }) }, consoleAddr
+}
+
+// currentAuthStatus 读取授权管理器的当前状态（菜单与授权状态的唯一真相来源）。
+// manager 未装配（仅测试路径）时才退回启动快照。
+func currentAuthStatus(app *application) string {
+	if app.aud.manager == nil {
+		return string(app.aud.status.Status)
+	}
+	return string(app.aud.manager.Status().Status)
 }

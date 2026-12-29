@@ -95,8 +95,13 @@ func newDesktop(cfg desktopConfig) desktopShell {
 func (t *windowsTray) Enabled() bool { return true }
 
 // SetAuthStatus 更新授权状态；若托盘已建立则同步刷新提示文字。
+// 状态未变化时直接返回，轮询可以无条件调用而不必自己维护一份状态副本。
 func (t *windowsTray) SetAuthStatus(status string) {
 	t.mu.Lock()
+	if t.auth == status {
+		t.mu.Unlock()
+		return
+	}
 	t.auth = status
 	t.mu.Unlock()
 	t.refreshTip()
