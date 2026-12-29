@@ -58,9 +58,9 @@ type Menu struct {
 // FormatAuthStatus 将内部授权状态枚举格式化为菜单与悬停提示使用的中文文案。
 func FormatAuthStatus(authStatus string) string {
 	switch strings.ToLower(strings.TrimSpace(authStatus)) {
-	case "authorized":
+	case "authorized", "environment":
 		return "已授权"
-	case "missing":
+	case "missing", "unauthenticated":
 		return "未授权"
 	case "expired":
 		return "已过期"

@@ -182,6 +182,12 @@ describe('Console business pages', () => {
     });
   });
 
+  it('AuthPage treats environment credentials as authorized', () => {
+    wrap(<AuthPage healthz={{ auth_status: 'environment', auth_mode: 'environment' }} onRefreshHealthz={vi.fn()} />);
+    expect(screen.getByText('已授权')).toBeInTheDocument();
+    expect(document.querySelectorAll('.ant-steps-item-finish')).toHaveLength(3);
+  });
+
   it('AuthPage handles polling completion/error and ModelsPage/ResponseDetailModal handle errors & copy', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.stubGlobal('open', vi.fn());

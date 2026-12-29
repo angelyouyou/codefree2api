@@ -9,7 +9,7 @@ import { consoleApi } from '@/api/client';
 import { AUTH_POLL_MS, SPACING_XL } from '@/constants';
 import type { HealthzResponse } from '@/api/generated/models';
 import { usePolling } from '@/hooks/usePolling';
-import { formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
+import { formatLocalTime, isAuthReadyStatus, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 
 interface AuthPageProps {
   healthz: Partial<HealthzResponse> | null;
@@ -132,7 +132,7 @@ export function AuthPage({ healthz, onRefreshHealthz }: AuthPageProps) {
     }
   };
 
-  const authed = healthz?.auth_status === 'authorized';
+  const authed = isAuthReadyStatus(healthz?.auth_status);
   const stepTitles = [t('auth.step1'), t('auth.step2'), t('auth.step3')];
   // 已授权时三步全部完成：步数越过末位让「授权生效」也显示勾，并统一用成功色，
   // 避免它停在蓝色序号上被误读成"还没走完"。

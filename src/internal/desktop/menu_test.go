@@ -119,12 +119,14 @@ func TestBuildMenuState_TC_MAC_01(t *testing.T) {
 // TestFormatAuthStatus 验证授权状态枚举到中文展示文案的完整映射。
 func TestFormatAuthStatus(t *testing.T) {
 	cases := map[string]string{
-		"authorized": "已授权",
-		"MISSING":    "未授权",
-		"expired":    "已过期",
-		"unknown":    "未知",
-		"  ":         "未知",
-		"custom":     "custom",
+		"authorized":      "已授权",
+		"environment":     "已授权",
+		"MISSING":         "未授权",
+		"unauthenticated": "未授权",
+		"expired":         "已过期",
+		"unknown":         "未知",
+		"  ":              "未知",
+		"custom":          "custom",
 	}
 	for in, want := range cases {
 		if got := FormatAuthStatus(in); got != want {

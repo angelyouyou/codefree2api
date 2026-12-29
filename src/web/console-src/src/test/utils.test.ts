@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { apiFetch, consoleApi, copyToClipboard } from '@/api/client';
 import { customFetch } from '@/api/mutator';
 import { resolveRouteFromLocation } from '@/router/routes';
-import { formatDurationHuman, formatInt, formatLocalShortTime, formatLocalTime, formatQuotaTokens, resolveAuthModeLabelKey } from '@/utils/format';
+import { formatDurationHuman, formatInt, formatLocalShortTime, formatLocalTime, formatQuotaTokens, isAuthReadyStatus, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 import { renderSafeMarkdown } from '@/utils/markdown';
 import { streamSseRequest } from '@/utils/sse';
 
@@ -46,6 +46,16 @@ describe('utils/format', () => {
     expect(resolveAuthModeLabelKey('environment')).toBe('auth.modeEnv');
     expect(resolveAuthModeLabelKey('codefree-o')).toBe('auth.modeImport');
     expect(resolveAuthModeLabelKey(undefined)).toBe('auth.modeAuto');
+    expect(resolveAuthStatusMeta('authorized').labelKey).toBe('overview.authorized');
+    expect(resolveAuthStatusMeta('environment').labelKey).toBe('overview.authorized');
+    expect(resolveAuthStatusMeta('expired').labelKey).toBe('overview.expiredAuth');
+    expect(resolveAuthStatusMeta('missing').labelKey).toBe('overview.missingAuth');
+    expect(resolveAuthStatusMeta('unauthenticated').labelKey).toBe('overview.missingAuth');
+    expect(resolveAuthStatusMeta(undefined).labelKey).toBe('overview.missingAuth');
+    expect(isAuthReadyStatus('authorized')).toBe(true);
+    expect(isAuthReadyStatus('environment')).toBe(true);
+    expect(isAuthReadyStatus('missing')).toBe(false);
+    expect(isAuthReadyStatus(undefined)).toBe(false);
   });
 
   it('throws on non-ok SSE response', async () => {

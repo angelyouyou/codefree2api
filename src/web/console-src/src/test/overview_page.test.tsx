@@ -52,6 +52,8 @@ describe('OverviewPage auth link', () => {
     wrap(<OverviewPage healthz={{ status: 'ok', auth_status: 'environment' }} />);
     await act(async () => {});
     expect(screen.queryByText('去授权管理')).not.toBeInTheDocument();
+    const authCard = screen.getByText('账号授权').closest('[class*="ant-card"]');
+    expect(within(authCard as HTMLElement).getByText('已授权')).toBeInTheDocument();
   });
 
   it('额度卡已给出授权入口时全页仅保留一个去授权管理', async () => {

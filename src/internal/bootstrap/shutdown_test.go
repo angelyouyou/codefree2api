@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -131,5 +132,90 @@ func TestSyncDesktopAuthStatusStopsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("取消后授权轮询未退出")
+	}
+}
+
+// fakeDesktopShell 是桌面壳的测试替身：Run 阻塞到 release 关闭或 ctx 取消，
+// 并记录 SetAuthStatus 收到的状态。
+type fakeDesktopShell struct {
+	mu       sync.Mutex
+	statuses []string
+	updated  chan string
+	release  chan struct{}
+}
+
+func newFakeDesktopShell() *fakeDesktopShell {
+	return &fakeDesktopShell{updated: make(chan string, 8), release: make(chan struct{})}
+}
+
+func (f *fakeDesktopShell) Enabled() bool { return true }
+
+func (f *fakeDesktopShell) Run(ctx context.Context, _ func()) {
+	select {
+	case <-f.release:
+	case <-ctx.Done():
+	}
+}
+
+func (f *fakeDesktopShell) SetAuthStatus(status string) {
+	f.mu.Lock()
+	f.statuses = append(f.statuses, status)
+	f.mu.Unlock()
+	select {
+	case f.updated <- status:
+	default:
+	}
+}
+
+func (f *fakeDesktopShell) SetAutostart(bool)    {}
+func (f *fakeDesktopShell) SetConsoleURL(string) {}
+
+// macOS 主线程分支（needsMainThread=true）也必须启动授权状态轮询。
+// 回归场景：轮询曾经只写在非主线程分支里，菜单永远停在启动时的状态。
+func TestRunDesktopMainThreadStartsAuthSync(t *testing.T) {
+	app, _ := shutdownApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app.ctx = ctx
+
+	mgr, err := auth.NewManager(auth.Options{
+		Path: filepath.Join(t.TempDir(), "auth.json"),
+		Mode: auth.ModeEnvironment,
+		Getenv: func(key string) string {
+			if key == auth.EnvAccessToken {
+				return "env-token"
+			}
+			return ""
+		},
+	})
+	if err != nil {
+		t.Fatalf("构造授权管理器失败：%v", err)
+	}
+	app.aud = authorization{manager: mgr, status: auth.Snapshot{Status: auth.StatusUnauthenticated}}
+
+	desk := newFakeDesktopShell()
+	result := make(chan int, 1)
+	go func() {
+		result <- runDesktopWith(desk, app, func() {}, "http://127.0.0.1:7864/console/", true, time.Millisecond)
+	}()
+
+	select {
+	case got := <-desk.updated:
+		if got != string(auth.StatusEnvironment) {
+			t.Fatalf("菜单授权状态 = %q，期望 %q", got, auth.StatusEnvironment)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("主线程桌面分支未启动授权状态轮询")
+	}
+
+	close(desk.release)
+	app.serveErr <- nil
+	select {
+	case code := <-result:
+		if code != exitOK {
+			t.Fatalf("退出码 = %d，期望 %d", code, exitOK)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("runDesktopWith 未返回")
 	}
 }

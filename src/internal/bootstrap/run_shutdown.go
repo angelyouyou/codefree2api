@@ -75,7 +75,17 @@ func runDesktopOrAwait(desk desktopapp.Shell, app *application, quitFn func(), c
 	if !desk.Enabled() {
 		return app.awaitAndShutdown()
 	}
-	if desktopapp.NeedsMainThread {
+	return runDesktopWith(desk, app, quitFn, consoleAddr, desktopapp.NeedsMainThread, desktopAuthPollInterval)
+}
+
+// runDesktopWith 是 runDesktopOrAwait 的可注入版本：needsMainThread 与 authPoll
+// 由参数给出，便于测试直接覆盖 macOS 主线程分支（那是状态轮询曾经漏启动的路径）。
+func runDesktopWith(desk desktopapp.Shell, app *application, quitFn func(), consoleAddr string, needsMainThread bool, authPoll time.Duration) int {
+	// 授权状态用轮询同步给菜单：auth.Manager 没有变更回调，
+	// 为一个只影响菜单文案的展示加订阅机制不划算。
+	// 必须在平台分支之前启动：macOS 把主线程让给 AppKit 事件循环，走不到下面的 goroutine 分支。
+	go syncDesktopAuthStatusWithInterval(app.ctx, desk, app.aud.manager, string(app.aud.status.Status), authPoll)
+	if needsMainThread {
 		result := make(chan int, 1)
 		go func() { result <- app.awaitAndShutdown() }()
 		desk.Run(app.ctx, quitFn)
@@ -83,15 +93,17 @@ func runDesktopOrAwait(desk desktopapp.Shell, app *application, quitFn func(), c
 	}
 	go desk.Run(app.ctx, quitFn)
 	app.lg.Info("桌面端已启动", "console_url", consoleAddr)
-	// 授权状态用轮询同步给菜单：auth.Manager 没有变更回调，
-	// 为一个只影响菜单文案的展示加订阅机制不划算。
-	go syncDesktopAuthStatus(app.ctx, desk, app.aud.manager, string(app.aud.status.Status))
 	return app.awaitAndShutdown()
 }
 
 // syncDesktopAuthStatus 轮询授权状态，只在变化时刷新菜单文案（避免每秒重设菜单）。
 func syncDesktopAuthStatus(ctx context.Context, desk desktopapp.Shell, mgr *auth.Manager, initial string) {
-	ticker := time.NewTicker(desktopAuthPollInterval)
+	syncDesktopAuthStatusWithInterval(ctx, desk, mgr, initial, desktopAuthPollInterval)
+}
+
+// syncDesktopAuthStatusWithInterval 按给定间隔轮询授权状态，便于测试使用短间隔。
+func syncDesktopAuthStatusWithInterval(ctx context.Context, desk desktopapp.Shell, mgr *auth.Manager, initial string, interval time.Duration) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	last := initial
 	for {

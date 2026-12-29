@@ -24,6 +24,7 @@ import { ToolsPage } from './pages/tools/ToolsPage';
 import { ROUTES, useHashRoute, type RouteKey } from './router/routes';
 import { buildAntdTheme } from './theme/antdTheme';
 import type { HealthzResponse } from './api/generated/models';
+import { isAuthReadyStatus } from './utils/format';
 
 /** 按当前路由渲染对应页面。 */
 function renderPage(
@@ -82,7 +83,7 @@ function AppShell() {
   }, [route, t]);
 
   const liveStatus: LiveStatus = {
-    state: offline ? 'offline' : healthz?.auth_status === 'authorized' ? 'online' : 'degraded',
+    state: offline ? 'offline' : isAuthReadyStatus(healthz?.auth_status) ? 'online' : 'degraded',
     version: appVersion,
   };
 

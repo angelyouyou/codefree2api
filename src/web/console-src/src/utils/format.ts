@@ -19,12 +19,20 @@ const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'
 
 const AUTH_STATUS_META: Record<string, { labelKey: string; color: string }> = {
   authorized: { labelKey: 'overview.authorized', color: 'success' },
+  environment: { labelKey: 'overview.authorized', color: 'success' },
   expired: { labelKey: 'overview.expiredAuth', color: 'error' },
+  missing: { labelKey: 'overview.missingAuth', color: 'warning' },
+  unauthenticated: { labelKey: 'overview.missingAuth', color: 'warning' },
 };
 
 /** 解析授权状态对应的 i18n 文案键与徽标颜色。 */
 export function resolveAuthStatusMeta(status?: string) {
   return AUTH_STATUS_META[status ?? ''] ?? { labelKey: 'overview.missingAuth', color: 'warning' };
+}
+
+/** 授权是否已就绪：已授权或凭据来自环境变量均视为可用。 */
+export function isAuthReadyStatus(status?: string | null): boolean {
+  return status === 'authorized' || status === 'environment';
 }
 
 const AUTH_MODE_KEYS: Record<string, string> = {

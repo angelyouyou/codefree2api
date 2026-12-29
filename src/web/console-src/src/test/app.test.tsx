@@ -119,4 +119,19 @@ describe('App shell, i18n, and theme', () => {
     await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
     expect(screen.getByText('darwin/arm64')).toBeInTheDocument();
   });
+
+  it('treats environment credentials as online in header', async () => {
+    const base = mockApiFetch();
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/healthz')) {
+        return new Response(
+          JSON.stringify({ status: 'ok', auth_status: 'environment', auth_mode: 'environment', version: 'v1.0.0', platform: 'darwin/arm64', database: 'ok' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return base(input);
+    }));
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('在线')).toBeInTheDocument());
+  });
 });

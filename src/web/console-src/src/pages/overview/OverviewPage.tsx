@@ -19,7 +19,7 @@ import {
 import { useTheme } from '@/contexts/ThemeContext';
 import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, RequestItem } from '@/api/generated/models';
 import { usePolling } from '@/hooks/usePolling';
-import { formatDurationHuman, formatLocalTime, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
+import { formatDurationHuman, formatLocalTime, isAuthReadyStatus, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
 import { ModelUsageCard } from './ModelUsageCard';
 import { QuotaCard } from './QuotaCard';
 import { RecentRequestsCard } from './RecentRequestsCard';
@@ -67,7 +67,7 @@ function StatCard({ title, value, badge, sub, subAction, icon }: KpiItem) {
 
 /** 构造网关服务健康状态 KPI 项。 */
 function buildGatewayKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiItem {
-  const ok = h?.status === 'ok' || h?.auth_status === 'authorized';
+  const ok = h?.status === 'ok' || isAuthReady(h);
   const dbOk = h?.database === 'ok';
   return {
     title: t('overview.gatewayService'),
@@ -80,7 +80,7 @@ function buildGatewayKpi(h: Partial<HealthzResponse> | null, t: TFunction): KpiI
 
 /** 授权是否已就绪：已授权或使用环境变量凭据均视为可用。 */
 function isAuthReady(h: Partial<HealthzResponse> | null): boolean {
-  return h?.auth_status === 'authorized' || h?.auth_status === 'environment';
+  return isAuthReadyStatus(h?.auth_status);
 }
 
 /** 是否需要在授权 KPI 卡上给出授权入口（未知态、就绪态或额度卡已给出入口时不重复）。 */
@@ -91,7 +91,7 @@ function shouldShowAuthAction(h: Partial<HealthzResponse> | null, quotaShowsAuth
 /** 构造账号授权状态 KPI 项。 */
 function buildAuthKpi(h: Partial<HealthzResponse> | null, t: TFunction, quotaShowsAuth: boolean): KpiItem {
   const meta = resolveAuthStatusMeta(h?.auth_status);
-  const badgeColor = h?.auth_status === 'authorized' ? 'blue' : meta.color;
+  const badgeColor = isAuthReady(h) ? 'blue' : meta.color;
   return {
     title: t('overview.upstreamAuth'),
     value: t(meta.labelKey),
