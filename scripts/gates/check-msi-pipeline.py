@@ -12,7 +12,7 @@ def read(path):
 def main():
     problems = []
     package = read("scripts/ci/package-windows.ps1")
-    for token in ("build-msi.ps1", '@("amd64", "arm64")'):
+    for token in ("build-msi.ps1", '@("amd64", "arm64")', "PROCESSOR_ARCHITECTURE", "$LASTEXITCODE"):
         if token not in package:
             problems.append(f"package-windows.ps1 缺少 {token}")
 
