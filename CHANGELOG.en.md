@@ -2,7 +2,7 @@
 
 This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
 
-## [0.0.1.21] - 2026-12-29
+## [0.0.1.22] - 2026-12-29
 
 ### Added
 
@@ -11,16 +11,18 @@ This file records user-facing changes to CodeFree 2API. The version number stays
 - After upgrading, the console shows a one-time "What's new" notice for the current version.
 - Release artifacts now include offline `使用说明.txt` (User Guide) and `更新说明.txt` (Update Notes) files for Windows desktop, Windows CLI, macOS app, and macOS CLI packages.
 
+### Improved
+
+- The console User Guide and release notes switch between Chinese and English with the interface language.
+- Documentation synchronization, version section checks, and package inclusion checks are now part of repository gates and frontend tests, preventing docs from drifting from the program version.
+
+## [0.0.1.21] - 2026-12-29
+
 ### Fixed
 
 - Fixed the macOS menu bar authorization status not refreshing after signing in or out from the console.
 - Fixed the console showing environment-variable credentials as unauthorized or abnormal even when they are usable.
 - Fixed startup import of an existing local authorization overwriting environment-variable credentials. Authorization decisions now come from a single source of truth shared by the UI and upstream requests.
-
-### Improved
-
-- The console User Guide switches between Chinese and English with the interface language.
-- Documentation synchronization, version section checks, and package inclusion checks are now part of repository gates and frontend tests, preventing docs from drifting from the program version.
 
 ## [0.0.1.20] - 2026-12-18
 
