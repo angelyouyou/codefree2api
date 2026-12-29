@@ -2,6 +2,12 @@
 
 This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
 
+## [0.0.1.25] - 2026-12-29
+
+### Improved
+
+- Removed the console User Guide page and first-run onboarding card. The About page now keeps a lightweight View updates entry; the user guide remains available in repository docs and bundled offline files.
+
 ## [0.0.1.23] - 2026-12-29
 
 ### Added

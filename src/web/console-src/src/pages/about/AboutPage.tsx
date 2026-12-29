@@ -1,7 +1,7 @@
 /**
  * 关于软件页：展示版本、平台、本地构建时间、监听地址、授权模式、运行模式及开源协议。
  */
-import { BookOutlined, FileTextOutlined } from '@ant-design/icons';
+import { FileTextOutlined } from '@ant-design/icons';
 import { Button, Card, Descriptions, Modal, Space, Tag, Typography, type DescriptionsProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -61,8 +61,7 @@ function AboutContent({ healthz, onNavigate }: AboutPageProps) {
       </Space>
       <Descriptions bordered size="small" column={DESCR_COLUMNS} items={buildAboutItems(healthz, settings, t)} style={{ marginTop: SPACING_MD }} />
       <Space wrap style={{ marginTop: SPACING_XL }}>
-        <Button icon={<BookOutlined />} onClick={() => onNavigate?.('usage')}>{t('about.usage')}</Button>
-        <Button icon={<FileTextOutlined />} onClick={() => onNavigate?.('releases')}>{t('about.releaseNotes')}</Button>
+        <Button icon={<FileTextOutlined />} onClick={() => onNavigate?.('releases')}>{t('about.viewUpdates')}</Button>
       </Space>
     </>
   );

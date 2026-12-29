@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把用户手册与版本发布说明同步到控制台内嵌资源与发布包离线文本。
+"""把版本发布说明同步到控制台内嵌资源，并把用户手册与版本发布说明同步到发布包离线文本。
 
 唯一源：
     * docs/guides/user-manual.md / docs/guides/user-manual.en-US.md
     * CHANGELOG.md / CHANGELOG.en.md（章节标题必须包含根目录 VERSION）
 
 派生文件：
-    * src/web/console-src/src/content/*.md（Vite ?raw 内嵌到控制台）
+    * src/web/console-src/src/content/CHANGELOG*.md（Vite ?raw 内嵌到控制台）
     * packaging/docs/使用说明.txt、packaging/docs/更新说明.txt（随包离线文本）
 
 用法：
@@ -93,10 +93,6 @@ def build_outputs():
             raise SystemExit("%s 不能为空" % rel)
 
     outputs = {}
-    for lang, source in MANUAL_SOURCES.items():
-        outputs["%s/%s" % (CONTENT_DIR, os.path.basename(source))] = (
-            GENERATED_MARK.format(source=source) + manuals[lang]
-        )
     for lang, source in CHANGELOG_SOURCES.items():
         outputs["%s/%s" % (CONTENT_DIR, os.path.basename(source))] = (
             GENERATED_MARK.format(source=source) + changelogs[lang]

@@ -12,7 +12,6 @@ export const ROUTE_KEYS = {
   TOOLS: 'tools',
   SETTINGS: 'settings',
   ABOUT: 'about',
-  USAGE: 'usage',
   RELEASES: 'releases',
 } as const;
 
@@ -25,6 +24,5 @@ export const ROUTE_HASHES = {
   TOOLS: `#${ROUTE_KEYS.TOOLS}`,
   SETTINGS: `#${ROUTE_KEYS.SETTINGS}`,
   ABOUT: `#${ROUTE_KEYS.ABOUT}`,
-  USAGE: `#${ROUTE_KEYS.USAGE}`,
   RELEASES: `#${ROUTE_KEYS.RELEASES}`,
 } as const;

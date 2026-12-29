@@ -1,13 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OnboardingCard } from '@/components/OnboardingCard';
 import { UpgradeNoticeModal } from '@/components/UpgradeNoticeModal';
-import { getReleaseNotes, getUserManual } from '@/content';
+import { getReleaseNotes } from '@/content';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { LANG_EN_US, LANG_ZH_CN } from '@/constants';
-import { ReleaseNotesPage, UsagePage } from '@/pages/docs/DocsPage';
-import { consumeUpgradeNotice, dismissOnboarding, isOnboardingDismissed } from '@/utils/consoleState';
+import { ReleaseNotesPage } from '@/pages/docs/DocsPage';
+import { consumeUpgradeNotice } from '@/utils/consoleState';
 import { extractVersionSection, normalizeVersion } from '@/utils/releaseNotes';
 
 const CURRENT_VERSION = /^## \[([^\]]+)\]/m.exec(getReleaseNotes(LANG_ZH_CN))?.[1] ?? '';
@@ -56,11 +55,10 @@ describe('release notes helpers', () => {
     expect(extractVersionSection('## 0.0.1.21\n## 0.0.1.20\n- x', '0.0.1.21')).toBe('## 0.0.1.21\n');
   });
 
-  it('selects Chinese and English embedded documents', () => {
-    expect(getUserManual(LANG_ZH_CN)).toContain('CodeFree 2API 使用说明');
-    expect(getUserManual(LANG_EN_US)).toContain('CodeFree 2API User Guide');
+  it('selects Chinese and English embedded release notes', () => {
     expect(CURRENT_VERSION).not.toBe('');
     expect(getReleaseNotes(LANG_ZH_CN)).toContain(CURRENT_VERSION);
+    expect(getReleaseNotes(LANG_EN_US)).toContain(CURRENT_VERSION);
     expect(getReleaseNotes(LANG_EN_US)).toContain('Release Notes');
   });
 });
@@ -72,22 +70,6 @@ describe('console one-time state', () => {
 
   afterEach(() => {
     window.localStorage.clear();
-  });
-
-  it('tracks onboarding dismissal and tolerates storage errors', () => {
-    expect(isOnboardingDismissed()).toBe(false);
-    dismissOnboarding();
-    expect(isOnboardingDismissed()).toBe(true);
-    const getItem = vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    const setItem = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    expect(isOnboardingDismissed()).toBe(false);
-    expect(() => dismissOnboarding()).not.toThrow();
-    getItem.mockRestore();
-    setItem.mockRestore();
   });
 
   it('shows the upgrade notice only when the stored version is older or newer', () => {
@@ -111,68 +93,13 @@ describe('embedded docs pages', () => {
     cleanup();
   });
 
-  it('renders the user manual and switches to English', async () => {
-    wrap(<><UsagePage /><LangSwitch /></>);
-    expect(screen.getByTestId('usage-page')).toBeInTheDocument();
-    expect(screen.getByText('安装、授权、接入客户端与常见问题；内容内嵌在控制台中，可离线阅读。')).toBeInTheDocument();
-    expect(screen.getByText('CodeFree 2API 使用说明')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('switch-en'));
-    await waitFor(() => expect(screen.getByText('CodeFree 2API User Guide')).toBeInTheDocument());
-    expect(screen.getByText('User Guide', { selector: 'h4' })).toBeInTheDocument();
-  });
-
   it('renders release notes in both languages', async () => {
     wrap(<><ReleaseNotesPage /><LangSwitch /></>);
     expect(screen.getByTestId('release-notes-page')).toBeInTheDocument();
     expect(screen.getByTestId('release-notes-page').textContent).toContain(CURRENT_VERSION);
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText('Release Notes', { selector: 'h4' })).toBeInTheDocument());
-    expect(screen.getByTestId('release-notes-page').textContent).toContain('Added');
-  });
-});
-
-describe('OnboardingCard', () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    window.location.hash = '';
-  });
-
-  afterEach(() => {
-    cleanup();
-    window.localStorage.clear();
-  });
-
-  it('hides when already dismissed', () => {
-    dismissOnboarding();
-    const { container } = wrap(<OnboardingCard />);
-    expect(container.querySelector('[data-testid="onboarding-card"]')).toBeNull();
-  });
-
-  it('navigates to auth, integrations, and playground then hides', () => {
-    const { unmount } = wrap(<OnboardingCard />);
-    fireEvent.click(screen.getByRole('button', { name: '去完成授权' }));
-    expect(window.location.hash).toBe('#auth');
-    expect(isOnboardingDismissed()).toBe(true);
-    expect(screen.queryByTestId('onboarding-card')).not.toBeInTheDocument();
-    unmount();
-
-    window.localStorage.clear();
-    wrap(<OnboardingCard />);
-    fireEvent.click(screen.getByRole('button', { name: '去接入管理' }));
-    expect(window.location.hash).toBe('#tools');
-    cleanup();
-
-    window.localStorage.clear();
-    wrap(<OnboardingCard />);
-    fireEvent.click(screen.getByRole('button', { name: '去接口调试' }));
-    expect(window.location.hash).toBe('#playground');
-  });
-
-  it('supports skipping the guide', () => {
-    wrap(<OnboardingCard />);
-    fireEvent.click(screen.getByRole('button', { name: '跳过引导' }));
-    expect(isOnboardingDismissed()).toBe(true);
-    expect(screen.queryByTestId('onboarding-card')).not.toBeInTheDocument();
+    expect(screen.getByTestId('release-notes-page').textContent).toContain('Improved');
   });
 });
 
@@ -189,7 +116,7 @@ describe('UpgradeNoticeModal', () => {
     expect(screen.getByTestId('upgrade-notes').textContent).toContain(CURRENT_VERSION);
     fireEvent.click(screen.getByRole('button', { name: '知道了' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: '查看完整版本发布说明' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看更新' }));
     expect(onViewAll).toHaveBeenCalledTimes(1);
   });
 
@@ -206,6 +133,6 @@ describe('UpgradeNoticeModal', () => {
     wrap(<><UpgradeNoticeModal open version={CURRENT_VERSION} onClose={() => {}} onViewAll={() => {}} /><LangSwitch /></>);
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText(`What's new · ${CURRENT_VERSION}`)).toBeInTheDocument());
-    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Added');
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Improved');
   });
 });

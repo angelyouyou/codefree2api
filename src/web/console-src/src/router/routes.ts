@@ -26,7 +26,6 @@ export const ROUTES: readonly RouteMeta[] = [
   { key: ROUTE_KEYS.TOOLS, groupKey: 'config', labelKey: 'nav.items.tools' },
   { key: ROUTE_KEYS.SETTINGS, groupKey: 'config', labelKey: 'nav.items.settings' },
   { key: ROUTE_KEYS.ABOUT, groupKey: 'config', labelKey: 'nav.items.about', inMenu: false },
-  { key: ROUTE_KEYS.USAGE, groupKey: 'config', labelKey: 'nav.items.usage', inMenu: false },
   { key: ROUTE_KEYS.RELEASES, groupKey: 'config', labelKey: 'nav.items.releases', inMenu: false },
 ];
 

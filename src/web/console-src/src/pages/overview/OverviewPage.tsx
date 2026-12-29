@@ -20,7 +20,6 @@ import { useTheme } from '@/contexts/ThemeContext';
 import type { HealthzResponse, ModelUsageItem, QuotaResponse, RequestHistoryPoint, RequestItem } from '@/api/generated/models';
 import { usePolling } from '@/hooks/usePolling';
 import { formatDurationHuman, formatLocalTime, isAuthReadyStatus, resolveAuthModeLabelKey, resolveAuthStatusMeta } from '@/utils/format';
-import { OnboardingCard } from '@/components/OnboardingCard';
 import { ModelUsageCard } from './ModelUsageCard';
 import { QuotaCard } from './QuotaCard';
 import { RecentRequestsCard } from './RecentRequestsCard';
@@ -189,7 +188,6 @@ export function OverviewPage({ healthz }: { healthz: Partial<HealthzResponse> | 
 
   return (
     <div data-testid="overview-page">
-      <OnboardingCard />
       <Row gutter={GUTTER_LG} align="stretch">{buildKpiItems(healthz, peak5m, t, isEn, quota).map((k) => <Col key={k.title} {...KPI_SPAN}><StatCard {...k} /></Col>)}</Row>
       <Row gutter={GUTTER_LG} align="stretch" style={{ marginTop: SPACING_XL }}>
         <Col {...PRIMARY_LG}><QuotaCard quota={quota} loading={quotaLoading} onRefresh={refreshQuota} onUpgrade={upgradeQuota} loadUpgradeHistory={loadUpgradeHistory} /></Col>

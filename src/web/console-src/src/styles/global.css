@@ -219,7 +219,7 @@ html.dark .ant-card {
   padding: 0;
 }
 
-/* 内嵌文档（使用说明 / 版本发布说明 / 升级提示）正文排版 */
+/* 内嵌版本发布说明 / 升级提示正文排版 */
 .docs-markdown {
   color: var(--ui-text-primary);
   font-size: 14px;

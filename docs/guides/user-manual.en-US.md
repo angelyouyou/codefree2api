@@ -60,11 +60,9 @@ The console supports Chinese/English UI and dark/light themes. The sidebar has t
 - **Monitoring**: Overview (service, authorization, concurrency, retention, quota, traffic, recent requests, model usage) and History (archived requests and responses).
 - **API Testing**: Playground (chat completions, responses, streaming, image input).
 - **Configuration**: Authorization, Models (catalog and aliases), Integrations (client setup commands and scripts), and Settings (automatic/fixed port switching on desktop).
-- **About**: Click the info icon in the header or open the About page to see version, platform, build time, listen address, auth mode, and links to **User Guide** and **Release Notes**.
+- **About**: Click the info icon in the header or open the About page to see version, platform, build time, listen address, auth mode, and a **View updates** entry for release notes.
 
-On first launch, the overview shows a three-step onboarding card: authorize, connect a client, send a first test message. It disappears after you use an action or dismiss it.
-
-After upgrading, the console shows a one-time "What's new" dialog with the current version's release notes. Click View full release notes to open the Release Notes page.
+After upgrading, the console shows a one-time "What's new" dialog with the current version's release notes. Click View updates to open the Release Notes page.
 
 ## 4. Connect a client
 
@@ -127,7 +125,7 @@ Put the signing secret in `.env` (see `.env.example`); it is loaded at startup, 
 
 - **Upgrade**: replace the CLI binary, install the new Windows package over the old one, or replace the macOS app. Authorization, configuration, and history in the data directory are preserved.
 - **Uninstall**: remove the app from Settings → Apps on Windows or move it to Trash on macOS. Uninstalling does not delete the data directory; remove it manually if you want a full cleanup.
-- After upgrading, the console shows a one-time What's new dialog. Full release notes are always available under About → Release Notes.
+- After upgrading, the console shows a one-time What's new dialog. Full release notes are always available under About → View updates.
 
 ## 8. Security
 
@@ -148,7 +146,7 @@ Put the signing secret in `.env` (see `.env.example`); it is loaded at startup, 
 
 **Authorization expired or requests fail.** Sign in again from Authorization, or update the access token in the environment. Check the system clock and network.
 
-**How do I check the version?** See About, the console status area, or run `-version`. Release notes are on the Release Notes page and in the bundled `更新说明.txt` (`Update Notes` on Windows/macOS packages in Chinese).
+**How do I check the version?** See About, the console status area, or run `-version`. Release notes are available under About → View updates and in the bundled `更新说明.txt` (`Update Notes` on Windows/macOS packages in Chinese).
 
 ## 10. Offline package documents
 

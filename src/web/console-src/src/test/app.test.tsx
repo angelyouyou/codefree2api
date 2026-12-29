@@ -155,16 +155,17 @@ describe('App documentation routes and upgrade notice', () => {
     window.localStorage.clear();
   });
 
-  it('opens usage and release notes from the about page and about dialog', async () => {
+  it('opens release notes from the about page and about dialog without a user guide page', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /使用说明/ }));
-    await waitFor(() => expect(screen.getByTestId('usage-page')).toBeInTheDocument());
-    expect(window.location.hash).toBe('#usage');
+    expect(screen.queryByRole('button', { name: /使用说明/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /查看更新/ }));
+    await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
+    expect(window.location.hash).toBe('#releases');
 
     fireEvent.click(screen.getByTestId('about-toggle'));
     await waitFor(() => expect(screen.getAllByText('MIT License').length).toBeGreaterThan(0));
-    const viewNotes = screen.getAllByRole('button', { name: /版本发布说明/ }).pop();
+    const viewNotes = screen.getAllByRole('button', { name: /查看更新/ }).pop();
     expect(viewNotes).toBeTruthy();
     if (viewNotes) fireEvent.click(viewNotes);
     await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
@@ -175,8 +176,8 @@ describe('App documentation routes and upgrade notice', () => {
     window.localStorage.setItem('cf2api:console:last-seen-version', '0.0.0.1');
     render(<StrictMode><App /></StrictMode>);
     await waitFor(() => expect(screen.getByText(`本次更新 · ${CURRENT_VERSION}`)).toBeInTheDocument());
-    expect(screen.getByTestId('upgrade-notes').textContent).toContain('新增');
-    fireEvent.click(screen.getByRole('button', { name: '查看完整版本发布说明' }));
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain(CURRENT_VERSION);
+    fireEvent.click(screen.getByRole('button', { name: '查看更新' }));
     await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
     expect(window.location.hash).toBe('#releases');
   });

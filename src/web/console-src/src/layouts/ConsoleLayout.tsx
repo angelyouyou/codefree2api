@@ -6,7 +6,6 @@
  */
 import {
   ApiOutlined,
-  BookOutlined,
   CodeOutlined,
   ControlOutlined,
   DashboardOutlined,
@@ -65,7 +64,6 @@ const ICON_MAP: Record<RouteKey, ReactNode> = {
   tools: <ApiOutlined />,
   settings: <SettingOutlined />,
   about: <InfoCircleOutlined />,
-  usage: <BookOutlined />,
   releases: <FileTextOutlined />,
 };
 
