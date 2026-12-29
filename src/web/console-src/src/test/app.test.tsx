@@ -3,8 +3,12 @@ import { ConfigProvider, Grid } from 'antd';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
+import { getReleaseNotes } from '@/content';
+import { LANG_ZH_CN } from '@/constants';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { ConsoleLayout } from '@/layouts/ConsoleLayout';
+
+const CURRENT_VERSION = /^## \[([^\]]+)\]/m.exec(getReleaseNotes(LANG_ZH_CN))?.[1] ?? '';
 
 function mockApiFetch(settingsVersion = 'v1.0.50', failSettings = false) {
   return vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
@@ -142,7 +146,7 @@ describe('App documentation routes and upgrade notice', () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.location.hash = '#about';
-    vi.stubGlobal('fetch', mockApiFetch('v0.0.1.21'));
+    vi.stubGlobal('fetch', mockApiFetch(`v${CURRENT_VERSION}`));
   });
 
   afterEach(() => {
@@ -168,9 +172,9 @@ describe('App documentation routes and upgrade notice', () => {
   });
 
   it('shows a one-time upgrade notice and jumps to release notes', async () => {
-    window.localStorage.setItem('cf2api:console:last-seen-version', '0.0.1.20');
+    window.localStorage.setItem('cf2api:console:last-seen-version', '0.0.0.1');
     render(<StrictMode><App /></StrictMode>);
-    await waitFor(() => expect(screen.getByText('本次更新 · 0.0.1.21')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(`本次更新 · ${CURRENT_VERSION}`)).toBeInTheDocument());
     expect(screen.getByTestId('upgrade-notes').textContent).toContain('新增');
     fireEvent.click(screen.getByRole('button', { name: '查看完整版本发布说明' }));
     await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
@@ -181,11 +185,11 @@ describe('App documentation routes and upgrade notice', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
     expect(screen.queryByText(/本次更新/)).not.toBeInTheDocument();
-    expect(window.localStorage.getItem('cf2api:console:last-seen-version')).toBe('0.0.1.21');
+    expect(window.localStorage.getItem('cf2api:console:last-seen-version')).toBe(CURRENT_VERSION);
   });
 
   it('ignores settings failures when bootstrapping the console', async () => {
-    vi.stubGlobal('fetch', mockApiFetch('v0.0.1.21', true));
+    vi.stubGlobal('fetch', mockApiFetch(`v${CURRENT_VERSION}`, true));
     render(<App />);
     await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
     expect(screen.queryByText(/本次更新/)).not.toBeInTheDocument();

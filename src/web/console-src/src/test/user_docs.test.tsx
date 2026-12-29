@@ -10,6 +10,8 @@ import { ReleaseNotesPage, UsagePage } from '@/pages/docs/DocsPage';
 import { consumeUpgradeNotice, dismissOnboarding, isOnboardingDismissed } from '@/utils/consoleState';
 import { extractVersionSection, normalizeVersion } from '@/utils/releaseNotes';
 
+const CURRENT_VERSION = /^## \[([^\]]+)\]/m.exec(getReleaseNotes(LANG_ZH_CN))?.[1] ?? '';
+
 const SAMPLE_NOTES = [
   '# 版本发布说明',
   '',
@@ -57,7 +59,8 @@ describe('release notes helpers', () => {
   it('selects Chinese and English embedded documents', () => {
     expect(getUserManual(LANG_ZH_CN)).toContain('CodeFree 2API 使用说明');
     expect(getUserManual(LANG_EN_US)).toContain('CodeFree 2API User Guide');
-    expect(getReleaseNotes(LANG_ZH_CN)).toContain('0.0.1.21');
+    expect(CURRENT_VERSION).not.toBe('');
+    expect(getReleaseNotes(LANG_ZH_CN)).toContain(CURRENT_VERSION);
     expect(getReleaseNotes(LANG_EN_US)).toContain('Release Notes');
   });
 });
@@ -121,10 +124,10 @@ describe('embedded docs pages', () => {
   it('renders release notes in both languages', async () => {
     wrap(<><ReleaseNotesPage /><LangSwitch /></>);
     expect(screen.getByTestId('release-notes-page')).toBeInTheDocument();
-    expect(screen.getByText('[0.0.1.21] - 2026-12-29')).toBeInTheDocument();
+    expect(screen.getByTestId('release-notes-page').textContent).toContain(CURRENT_VERSION);
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText('Release Notes', { selector: 'h4' })).toBeInTheDocument());
-    expect(screen.getByText(/Release artifacts now include offline/)).toBeInTheDocument();
+    expect(screen.getByTestId('release-notes-page').textContent).toContain('Added');
   });
 });
 
@@ -181,9 +184,9 @@ describe('UpgradeNoticeModal', () => {
   it('shows release notes and invokes close/view-all handlers', async () => {
     const onClose = vi.fn();
     const onViewAll = vi.fn();
-    wrap(<UpgradeNoticeModal open version="0.0.1.21" onClose={onClose} onViewAll={onViewAll} />);
-    expect(screen.getByText('本次更新 · 0.0.1.21')).toBeInTheDocument();
-    expect(screen.getByTestId('upgrade-notes').textContent).toContain('0.0.1.21');
+    wrap(<UpgradeNoticeModal open version={CURRENT_VERSION} onClose={onClose} onViewAll={onViewAll} />);
+    expect(screen.getByText(`本次更新 · ${CURRENT_VERSION}`)).toBeInTheDocument();
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain(CURRENT_VERSION);
     fireEvent.click(screen.getByRole('button', { name: '知道了' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '查看完整版本发布说明' }));
@@ -200,9 +203,9 @@ describe('UpgradeNoticeModal', () => {
   });
 
   it('renders current version notes in English', async () => {
-    wrap(<><UpgradeNoticeModal open version="0.0.1.21" onClose={() => {}} onViewAll={() => {}} /><LangSwitch /></>);
+    wrap(<><UpgradeNoticeModal open version={CURRENT_VERSION} onClose={() => {}} onViewAll={() => {}} /><LangSwitch /></>);
     fireEvent.click(screen.getByText('switch-en'));
-    await waitFor(() => expect(screen.getByText("What's new · 0.0.1.21")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(`What's new · ${CURRENT_VERSION}`)).toBeInTheDocument());
     expect(screen.getByTestId('upgrade-notes').textContent).toContain('Added');
   });
 });

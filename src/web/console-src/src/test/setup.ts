@@ -5,20 +5,18 @@ import i18n from '@/i18n';
 
 configure({ asyncUtilTimeout: 5000 });
 
-// jsdom 默认 about:blank 没有 localStorage；控制台的一次性引导/升级提示依赖它，
-// 测试环境补一个内存实现，浏览器里仍使用真实 Storage。
-if (!window.localStorage) {
-  const store = new Map<string, string>();
-  const memoryStorage = {
-    getItem: (key: string) => (store.has(key) ? store.get(key) ?? null : null),
-    setItem: (key: string, value: string) => { store.set(key, String(value)); },
-    removeItem: (key: string) => { store.delete(key); },
-    clear: () => { store.clear(); },
-    key: (index: number) => Array.from(store.keys())[index] ?? null,
-    get length() { return store.size; },
-  };
-  Object.defineProperty(window, 'localStorage', { value: memoryStorage, configurable: true });
-}
+// 测试统一使用内存 localStorage：jsdom 在不同 Node 版本下有的提供真实 Storage、
+// 有的直接缺失，而控制台的一次性引导/升级提示依赖它；统一替换后行为可预测，spy 也稳定。
+const memoryStore = new Map<string, string>();
+const memoryStorage = {
+  getItem: (key: string) => (memoryStore.has(key) ? memoryStore.get(key) ?? null : null),
+  setItem: (key: string, value: string) => { memoryStore.set(key, String(value)); },
+  removeItem: (key: string) => { memoryStore.delete(key); },
+  clear: () => { memoryStore.clear(); },
+  key: (index: number) => Array.from(memoryStore.keys())[index] ?? null,
+  get length() { return memoryStore.size; },
+};
+Object.defineProperty(window, 'localStorage', { value: memoryStorage, configurable: true });
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN');
