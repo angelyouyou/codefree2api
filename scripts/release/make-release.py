@@ -184,6 +184,12 @@ def main():
             ("uninstall-autostart.sh", os.path.join(ROOT, "deploy", "macos", "uninstall-autostart.sh")),
         ],
     }
+    package_docs = []
+    for name in ("使用说明.txt", "更新说明.txt"):
+        path = os.path.join(ROOT, "packaging", "docs", name)
+        if not os.path.exists(path) or not pathlib.Path(path).read_text(encoding="utf-8").strip():
+            raise SystemExit(f"缺少随包离线文档：{path}（先运行 make sync-docs）")
+        package_docs.append((name, path))
     for target_os, path in quickstart.items():
         if not os.path.exists(path):
             raise SystemExit(f"缺少 {target_os} 的快速开始文件：{path}")
@@ -201,7 +207,7 @@ def main():
         quickstart_tmp = os.path.join(tempfile.gettempdir(), f"codefree2api-qs-{target_os}.txt")
         with open(quickstart_tmp, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(rendered)
-        docs = [("README.md", readme), ("快速开始.txt", quickstart_tmp)]
+        docs = [("README.md", readme), ("快速开始.txt", quickstart_tmp), *package_docs]
         docs += autostart_scripts.get(target_os, [])
         archive, inner = pack(args.version, target_os, arch, binary, docs, out_dir)
         payload = extract_binary(archive, inner)

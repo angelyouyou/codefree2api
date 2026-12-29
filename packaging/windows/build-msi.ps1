@@ -64,7 +64,7 @@ $MsiPath = Join-Path $OutPath $MsiName
 if (-not (Test-Path $SourceDir)) {
     throw "源码目录不存在：$SourceDir（先运行 packaging/windows/package.ps1 -Version $Version -Arch $Arch）"
 }
-$required = @($BinaryName, "快速开始.txt", "config.yaml.example", "VERSION.txt")
+$required = @($BinaryName, "快速开始.txt", "使用说明.txt", "更新说明.txt", "config.yaml.example", "VERSION.txt")
 $missing = @($required | Where-Object { -not (Test-Path (Join-Path $SourceDir $_)) })
 if ($missing.Count -gt 0) {
     throw "源码目录缺少：$($missing -join ', ')（$SourceDir）"

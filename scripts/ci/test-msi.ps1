@@ -51,7 +51,7 @@ if ($p.ExitCode -notin @(0, 3010)) {
     Fail "MSI 安装失败（退出码 $($p.ExitCode)）" @($installLog)
 }
 
-$required = @($BinaryName, "快速开始.txt", "config.yaml.example", "VERSION.txt")
+$required = @($BinaryName, "快速开始.txt", "使用说明.txt", "更新说明.txt", "config.yaml.example", "VERSION.txt")
 foreach ($name in $required) {
     $path = Join-Path $installDir $name
     if (-not (Test-Path $path)) {

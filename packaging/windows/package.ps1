@@ -319,6 +319,18 @@ $configExample = Get-Content -Path $configExamplePath -Raw -Encoding UTF8
 if ([string]::IsNullOrWhiteSpace($configExample)) { throw "config.yaml.example 是空的：$configExamplePath" }
 Write-TextFile -Path (Join-Path $StageDir "config.yaml.example") -Text $configExample
 
+# 随包离线文档：正文由 scripts/build/sync-user-docs.py 从 docs/ 与 CHANGELOG 派生，
+# 这里只做存在性校验与复制，避免打包脚本自己再抄一遍说明。
+$packageDocsDir = Join-Path $Root "packaging\docs"
+foreach ($docName in @("使用说明.txt", "更新说明.txt")) {
+    $docPath = Join-Path $packageDocsDir $docName
+    if (-not (Test-Path $docPath)) { throw "缺少随包文档：$docPath（先运行 make sync-docs）" }
+    if ([string]::IsNullOrWhiteSpace((Get-Content -Path $docPath -Raw -Encoding UTF8))) {
+        throw "随包文档是空的：$docPath"
+    }
+    Copy-Item -Path $docPath -Destination (Join-Path $StageDir $docName) -Force
+}
+
 # 安装/卸载脚本不再随 zip 交付：Windows 安装已由 Inno Setup 安装包
 # （packaging/windows/installer.iss + build-installer.ps1）承担，旧的 PowerShell 安装
 # （deploy/windows/install.ps1）已废弃。zip 保留"绿色版"语义：解压双击即可用。
@@ -365,7 +377,7 @@ finally {
     $zip.Dispose()
 }
 # 逐个确认必备条目：只查 exe 会漏掉"安装脚本没打进去"这类错（用户在解压目录里找不到 install.ps1）。
-$required = @($ExeName, "VERSION.txt", "快速开始.txt", "config.yaml.example")
+$required = @($ExeName, "VERSION.txt", "快速开始.txt", "使用说明.txt", "更新说明.txt", "config.yaml.example")
 $missing = @($required | Where-Object { -not ($entries -contains $_) })
 if ($missing.Count -gt 0) {
     throw "zip 里缺少：$($missing -join ', ')；实际条目：$($entries -join ', ')"

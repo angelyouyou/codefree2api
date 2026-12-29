@@ -1,17 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider, Grid } from 'antd';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { ConsoleLayout } from '@/layouts/ConsoleLayout';
 
-function mockApiFetch() {
+function mockApiFetch(settingsVersion = 'v1.0.50', failSettings = false) {
   return vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (failSettings && url.includes('/settings')) throw new Error('offline');
     const body = url.includes('/healthz')
-      ? { status: 'ok', auth_status: 'authorized', version: 'v1.0.0', platform: 'darwin/arm64', database: 'ok' }
+      ? { status: 'ok', auth_status: 'authorized', version: 'v0.0.1.21', platform: 'darwin/arm64', database: 'ok' }
       : url.includes('/settings')
-        ? { configurable: true, port_mode: 'fixed', port: 7864, listen_addr: '127.0.0.1:7864', version: 'v1.0.50', platform: 'darwin/arm64' }
+        ? { configurable: true, port_mode: 'fixed', port: 7864, listen_addr: '127.0.0.1:7864', version: settingsVersion, platform: 'darwin/arm64' }
         : { data: [], aliases: {} };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
@@ -133,5 +135,59 @@ describe('App shell, i18n, and theme', () => {
     }));
     render(<App />);
     await waitFor(() => expect(screen.getByText('在线')).toBeInTheDocument());
+  });
+});
+
+describe('App documentation routes and upgrade notice', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.location.hash = '#about';
+    vi.stubGlobal('fetch', mockApiFetch('v0.0.1.21'));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  it('opens usage and release notes from the about page and about dialog', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /使用说明/ }));
+    await waitFor(() => expect(screen.getByTestId('usage-page')).toBeInTheDocument());
+    expect(window.location.hash).toBe('#usage');
+
+    fireEvent.click(screen.getByTestId('about-toggle'));
+    await waitFor(() => expect(screen.getAllByText('MIT License').length).toBeGreaterThan(0));
+    const viewNotes = screen.getAllByRole('button', { name: /版本发布说明/ }).pop();
+    expect(viewNotes).toBeTruthy();
+    if (viewNotes) fireEvent.click(viewNotes);
+    await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
+    expect(window.location.hash).toBe('#releases');
+  });
+
+  it('shows a one-time upgrade notice and jumps to release notes', async () => {
+    window.localStorage.setItem('cf2api:console:last-seen-version', '0.0.1.20');
+    render(<StrictMode><App /></StrictMode>);
+    await waitFor(() => expect(screen.getByText('本次更新 · 0.0.1.21')).toBeInTheDocument());
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain('新增');
+    fireEvent.click(screen.getByRole('button', { name: '查看完整版本发布说明' }));
+    await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
+    expect(window.location.hash).toBe('#releases');
+  });
+
+  it('records the first-launch version without showing the notice', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
+    expect(screen.queryByText(/本次更新/)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('cf2api:console:last-seen-version')).toBe('0.0.1.21');
+  });
+
+  it('ignores settings failures when bootstrapping the console', async () => {
+    vi.stubGlobal('fetch', mockApiFetch('v0.0.1.21', true));
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
+    expect(screen.queryByText(/本次更新/)).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,41 @@
+# Release Notes
+
+This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
+
+## [0.0.1.21] - 2026-12-29
+
+### Added
+
+- The console now includes **User Guide** and **Release Notes** pages, reachable from the About page and dialog. They work offline.
+- First-time users see a three-step onboarding card (authorize, connect a client, send a first test message). It is shown only until dismissed or completed.
+- After upgrading, the console shows a one-time "What's new" notice for the current version.
+- Release artifacts now include offline `使用说明.txt` (User Guide) and `更新说明.txt` (Update Notes) files for Windows desktop, Windows CLI, macOS app, and macOS CLI packages.
+
+### Fixed
+
+- Fixed the macOS menu bar authorization status not refreshing after signing in or out from the console.
+- Fixed the console showing environment-variable credentials as unauthorized or abnormal even when they are usable.
+- Fixed startup import of an existing local authorization overwriting environment-variable credentials. Authorization decisions now come from a single source of truth shared by the UI and upstream requests.
+
+### Improved
+
+- The console User Guide switches between Chinese and English with the interface language.
+- Documentation synchronization, version section checks, and package inclusion checks are now part of repository gates and frontend tests, preventing docs from drifting from the program version.
+
+## [0.0.1.20] - 2026-12-18
+
+### Improved
+
+- Redesigned the quota card on the overview page and restored the previous quota snapshot; upgrade history is now shown as a table.
+
+## [0.0.1.19] - 2026-12-17
+
+### Fixed
+
+- Fixed the overview page showing zero quota when the upstream quota endpoint is degraded. When quota is unavailable, the console now explains that quota management is not available.
+
+## [0.0.1.18] - 2026-12-16
+
+### Improved
+
+- Release notes are now generated from Git commits with categorized sections, artifact tables, verification instructions, and comparison links.

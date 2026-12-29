@@ -99,6 +99,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 Source: "{#SourceDir}\{#BinaryName}.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\快速开始.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\使用说明.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\更新说明.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\config.yaml.example"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 

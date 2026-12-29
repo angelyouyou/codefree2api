@@ -27,7 +27,7 @@ def main():
             problems.append(f"reusable-windows.yml 缺少 {token}")
 
     installer = read("packaging/windows/installer.wxs")
-    for token in ('Scope="perUser"', "MajorUpgrade", "MediaTemplate"):
+    for token in ('Scope="perUser"', "MajorUpgrade", "MediaTemplate", "使用说明.txt", "更新说明.txt"):
         if token not in installer:
             problems.append(f"installer.wxs 缺少 {token}")
 

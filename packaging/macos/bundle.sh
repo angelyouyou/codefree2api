@@ -262,6 +262,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  $APP_NAME/Contents/Resources/$ICON_NAME.icns"
     echo "  $APP_NAME/Contents/Resources/$AGENT_ID.plist"
     echo "  $APP_NAME/Contents/Resources/快速开始.txt"
+    echo "  $APP_NAME/Contents/Resources/使用说明.txt"
+    echo "  $APP_NAME/Contents/Resources/更新说明.txt"
     if [ -n "$ICON_SRC" ]; then
         echo "[dry-run] 图标来源：${ICON_SRC}（$(wc -c < "$ICON_SRC" | tr -d ' ') 字节）"
     else
@@ -339,6 +341,14 @@ info_plist > "$APP_DIR/Contents/Info.plist"
 launcher_script | sed -e "s|__BINARY_NAME__|$BINARY_NAME|g" -e "s|__DEFAULT_PORT__|$DEFAULT_PORT|g" > "$APP_DIR/Contents/MacOS/launcher.sh"
 stop_script | sed -e "s|__AGENT_ID__|$AGENT_ID|g" -e "s|__APP_NAME__|$APP_NAME|g" -e "s|__BINARY_NAME__|$BINARY_NAME|g" > "$APP_DIR/Contents/MacOS/stop"
 quickstart_text > "$APP_DIR/Contents/Resources/快速开始.txt"
+for doc in "使用说明.txt" "更新说明.txt"; do
+    doc_src="$ROOT/packaging/docs/$doc"
+    if [ ! -s "$doc_src" ]; then
+        echo "错误：缺少随包文档 $doc_src（先运行 make sync-docs）。" >&2
+        exit 2
+    fi
+    cp "$doc_src" "$APP_DIR/Contents/Resources/$doc"
+done
 chmod +x "$APP_DIR/Contents/MacOS/launcher.sh" "$APP_DIR/Contents/MacOS/stop"
 
 # LaunchAgent 模板由二进制自己生成：与菜单里"开机自动启动"用的是同一份逻辑，

@@ -15,6 +15,8 @@ bash scripts/ci/release-version.sh --self-test
 "$PYTHON" scripts/gates/check-msi-pipeline.py
 "$PYTHON" scripts/gates/check-version-ssot.py
 "$PYTHON" scripts/build/sync-product.py --check
+"$PYTHON" scripts/gates/check-user-docs.py
+"$PYTHON" tests/packaging/test_package_docs.py
 "$PYTHON" scripts/gates/check-winres.py --go go
 (cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1)
 "$PYTHON" scripts/gates/check-complexity.py --go go

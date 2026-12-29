@@ -5,6 +5,21 @@ import i18n from '@/i18n';
 
 configure({ asyncUtilTimeout: 5000 });
 
+// jsdom 默认 about:blank 没有 localStorage；控制台的一次性引导/升级提示依赖它，
+// 测试环境补一个内存实现，浏览器里仍使用真实 Storage。
+if (!window.localStorage) {
+  const store = new Map<string, string>();
+  const memoryStorage = {
+    getItem: (key: string) => (store.has(key) ? store.get(key) ?? null : null),
+    setItem: (key: string, value: string) => { store.set(key, String(value)); },
+    removeItem: (key: string) => { store.delete(key); },
+    clear: () => { store.clear(); },
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() { return store.size; },
+  };
+  Object.defineProperty(window, 'localStorage', { value: memoryStorage, configurable: true });
+}
+
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN');
 });

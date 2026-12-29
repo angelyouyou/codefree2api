@@ -298,9 +298,9 @@ SQLite 单文件库，存响应正文、请求历史、模型用量与别名；�
 | `codefree2api_<version>_windows_<arch>_desktop_setup.exe` | Windows amd64/arm64 | Inno Setup 7.1 安装包（按用户装、开始菜单、卸载项、界面英文、未签名） | Windows + ISCC 7.1 |
 | `codefree2api_<version>_windows_<arch>_desktop.msi` | Windows amd64/arm64 | MSI 安装包（按用户装、开始菜单、卸载项、未签名） | Windows + WiX 6 |
 | `codefree2api_<version>_windows_<arch>_desktop.zip` | Windows amd64/arm64 | 绿色版桌面（托盘 exe + 自启脚本 + config 样例） | 任意平台（需 PowerShell） |
-| `codefree2api_<version>_windows_<arch>.zip` | Windows amd64/arm64 | 命令行版（exe + README + 快速开始） | 任意平台（交叉编译） |
+| `codefree2api_<version>_windows_<arch>.zip` | Windows amd64/arm64 | 命令行版（exe + README + 快速开始 + 使用说明 + 更新说明） | 任意平台（交叉编译） |
 | `codefree2api_<version>_macos_<arch>.dmg` | macOS arm64 | 桌面版（含 `.app`，菜单栏，拖拽安装） | 仅 macOS（`hdiutil`/`codesign`） |
-| `codefree2api_<version>_macos_<arch>.tar.gz` | macOS arm64/amd64 | 命令行版（二进制 + README + 快速开始 + 自启脚本） | 任意平台（交叉编译；真机复核运行） |
+| `codefree2api_<version>_macos_<arch>.tar.gz` | macOS arm64/amd64 | 命令行版（二进制 + README + 快速开始 + 使用说明 + 更新说明 + 自启脚本） | 任意平台（交叉编译；真机复核运行） |
 | `checksums.txt` / `manifest.json` | 通用 | 全部发布物的 SHA-256 与清单 | 打包脚本自校验 |
 
 > CI 版本规则：`v*` 标签必须与根目录 `VERSION` 一致（如 `VERSION=1.2.3` 时只接受 `v1.2.3`），
@@ -750,6 +750,8 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 设计与实现文档 | [docs/design/design-and-implementation.md](docs/design/design-and-implementation.md) | 19 章完整设计（协议/转换/控制台/构建/测试/迁移） |
 | 需求追踪矩阵 | [docs/requirements/rtm-ir-sr-ar.md](docs/requirements/rtm-ir-sr-ar.md) | IR→SR→AR→TC 全量追踪 + 任务状态（19 IR / 43 SR / 43 AR / 128 TC） |
 | 安装部署与使用指南 | [docs/guides/install-and-deploy.md](docs/guides/install-and-deploy.md) | 拿到压缩包后怎么装、怎么登录、怎么接入客户端、怎么排障 |
+| 用户使用说明 | [docs/guides/user-manual.md](docs/guides/user-manual.md) | 面向最终用户的操作手册（控制台内嵌中英文版，发布包附离线文本） |
+| 版本发布说明 | [CHANGELOG.md](CHANGELOG.md) | 面向用户的版本变更记录；发版门禁校验当前版本章节 |
 | 工程目录规划 | [docs/design/workspace-layout.md](docs/design/workspace-layout.md) | 本仓库目录职责、准入规则、构建入口 |
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |
 | 代码注释审计 | [docs/design/code-comment-audit.md](docs/design/code-comment-audit.md) | 文件头 / 导出符号 / 测试函数注释的盘点 |

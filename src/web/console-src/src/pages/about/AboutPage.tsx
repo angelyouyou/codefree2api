@@ -1,16 +1,19 @@
 /**
  * 关于软件页：展示版本、平台、本地构建时间、监听地址、授权模式、运行模式及开源协议。
  */
-import { Card, Descriptions, Modal, Space, Tag, Typography, type DescriptionsProps } from 'antd';
+import { BookOutlined, FileTextOutlined } from '@ant-design/icons';
+import { Button, Card, Descriptions, Modal, Space, Tag, Typography, type DescriptionsProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from '@/api/client';
 import { ABOUT_ICON_SIZE, MODAL_DETAIL_WIDTH, SPACING_MD, SPACING_XL, SPACING_XXL } from '@/constants';
 import type { HealthzResponse, SettingsResponse } from '@/api/generated/models';
+import type { RouteKey } from '@/router/routes';
 import { formatLocalTime, resolveAuthModeLabelKey } from '@/utils/format';
 
 interface AboutPageProps {
   healthz: Partial<HealthzResponse> | null;
+  onNavigate?: (next: RouteKey) => void;
 }
 
 const DESCR_COLUMNS = { xs: 1, sm: 2 };
@@ -35,7 +38,7 @@ function buildAboutItems(
 }
 
 /** 关于软件核心内容（供页面与弹窗复用）。 */
-function AboutContent({ healthz }: AboutPageProps) {
+function AboutContent({ healthz, onNavigate }: AboutPageProps) {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
 
@@ -57,25 +60,33 @@ function AboutContent({ healthz }: AboutPageProps) {
         </div>
       </Space>
       <Descriptions bordered size="small" column={DESCR_COLUMNS} items={buildAboutItems(healthz, settings, t)} style={{ marginTop: SPACING_MD }} />
+      <Space wrap style={{ marginTop: SPACING_XL }}>
+        <Button icon={<BookOutlined />} onClick={() => onNavigate?.('usage')}>{t('about.usage')}</Button>
+        <Button icon={<FileTextOutlined />} onClick={() => onNavigate?.('releases')}>{t('about.releaseNotes')}</Button>
+      </Space>
     </>
   );
 }
 
 /** 关于软件页。 */
-export function AboutPage({ healthz }: AboutPageProps) {
+export function AboutPage({ healthz, onNavigate }: AboutPageProps) {
   return (
     <Card>
-      <AboutContent healthz={healthz} />
+      <AboutContent healthz={healthz} onNavigate={onNavigate} />
     </Card>
   );
 }
 
 /** 关于软件弹窗。 */
-export function AboutModal({ open, onClose, healthz }: { open: boolean; onClose: () => void; healthz: Partial<HealthzResponse> | null }) {
+export function AboutModal({ open, onClose, healthz, onNavigate }: { open: boolean; onClose: () => void; healthz: Partial<HealthzResponse> | null; onNavigate?: (next: RouteKey) => void }) {
   const { t } = useTranslation();
+  const handleNavigate = (next: RouteKey) => {
+    onClose();
+    onNavigate?.(next);
+  };
   return (
     <Modal open={open} onCancel={onClose} footer={null} title={t('about.title')} width={MODAL_DETAIL_WIDTH} destroyOnHidden>
-      {open ? <AboutContent healthz={healthz} /> : null}
+      {open ? <AboutContent healthz={healthz} onNavigate={handleNavigate} /> : null}
     </Modal>
   );
 }

@@ -62,6 +62,8 @@ SCRIPT_RULES = [
     ("INNO-05", "带快速开始", "{#SourceDir}\\快速开始.txt", "[Files] 里没有 快速开始.txt"),
     ("INNO-06", "带配置示例", "{#SourceDir}\\config.yaml.example", "[Files] 里没有 config.yaml.example"),
     ("INNO-07", "带版本文件", "{#SourceDir}\\VERSION.txt", "[Files] 里没有 VERSION.txt"),
+    ("INNO-25", "带离线使用说明", "{#SourceDir}\\使用说明.txt", "[Files] 里没有 使用说明.txt"),
+    ("INNO-26", "带离线更新说明", "{#SourceDir}\\更新说明.txt", "[Files] 里没有 更新说明.txt"),
     ("INNO-08", "开始菜单快捷方式", '{autoprograms}\\{#StartMenuName}', "[Icons] 里没有开始菜单快捷方式"),
     ("INNO-09", "卸载前关自启", 'Parameters: "-apply-autostart off"', "[UninstallRun] 没有 -apply-autostart off"),
     ("INNO-10", "安装器不提供开机自启选项", 'Name: "autostart"', "[Tasks] 里不应该再有开机自启选项"),
@@ -269,7 +271,7 @@ def check_e2e(setup, version):
             return fails
 
         exe = os.path.join(target, BINARY_NAME)
-        for name in (BINARY_NAME, "快速开始.txt", "config.yaml.example", "VERSION.txt"):
+        for name in (BINARY_NAME, "快速开始.txt", "使用说明.txt", "更新说明.txt", "config.yaml.example", "VERSION.txt"):
             if not os.path.isfile(os.path.join(target, name)):
                 fails.append(("INNO-E02", "安装目录缺少 %s" % name, target))
         if os.path.isfile(exe):

@@ -49,9 +49,9 @@
 
 | 归档 | 包内文件 |
 |---|---|
-| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…_desktop_setup.exe` 或 `…_desktop.msi`，见 §2.1.0） |
-| Windows 命令行版 zip | `codefree2api-server.exe`、`README.md`、`快速开始.txt` |
-| macOS 命令行版 tar.gz | `codefree2api-server`、`README.md`、`快速开始.txt`、`install-autostart.sh`、`uninstall-autostart.sh` |
+| Windows 桌面版 zip | `codefree2api-server.exe`（绿色版，解压即用）、`快速开始.txt`、`使用说明.txt`、`更新说明.txt`、`config.yaml.example`、`install-autostart.cmd`、`uninstall-autostart.cmd`、`VERSION.txt`；**不含** PowerShell 安装脚本（安装用 `…_desktop_setup.exe` 或 `…_desktop.msi`，见 §2.1.0） |
+| Windows 命令行版 zip | `codefree2api-server.exe`、`README.md`、`快速开始.txt`、`使用说明.txt`、`更新说明.txt` |
+| macOS 命令行版 tar.gz | `codefree2api-server`、`README.md`、`快速开始.txt`、`使用说明.txt`、`更新说明.txt`、`install-autostart.sh`、`uninstall-autostart.sh` |
 
 ---
 

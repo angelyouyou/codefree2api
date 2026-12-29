@@ -41,7 +41,8 @@ import layout  # noqa: E402
 ROOT = pathlib.Path(layout.ROOT)
 PS1 = ROOT / "packaging/windows/package.ps1"
 EXE_NAME = layout.server_name("windows")
-REQUIRED = [EXE_NAME, "VERSION.txt", "快速开始.txt", "config.yaml.example"]
+REQUIRED = [EXE_NAME, "VERSION.txt", "快速开始.txt", "使用说明.txt", "更新说明.txt", "config.yaml.example"]
+PACKAGE_DOCS = ["使用说明.txt", "更新说明.txt"]
 # 固定时间戳：同一份源码打两次必须得到同一个 sha256，否则 checksums.txt 失去意义
 FIXED_TIME = (2000, 1, 1, 0, 0, 0)
 
@@ -142,6 +143,13 @@ def assemble(stage, arch, version, ps1_text):
         (stage / name).write_text(body, encoding="utf-8", newline="")
 
     (stage / "VERSION.txt").write_text(version + "\n", encoding="ascii")
+
+    docs_dir = ROOT / "packaging/docs"
+    for name in PACKAGE_DOCS:
+        source = docs_dir / name
+        if not source.is_file() or not source.read_text(encoding="utf-8").strip():
+            die(f"缺少随包文档：{source}（先运行 make sync-docs）")
+        shutil.copyfile(source, stage / name)
 
 
 def pack(stage, arch, version, out_dir):

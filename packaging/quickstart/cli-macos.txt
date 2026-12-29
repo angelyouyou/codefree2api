@@ -8,7 +8,8 @@ CodeFree 2API（CLI 形态，macOS amd64/arm64，版本 {version}）
      tar -xzf codefree2api_{version}_macos_arm64.tar.gz     # Apple Silicon
      tar -xzf codefree2api_{version}_macos_amd64.tar.gz     # Intel
      cd codefree2api_{version}_macos_arm64
-   包内二进制已是 0755，解压即可执行。另外两份是 README.md 与本文件。
+   包内二进制已是 0755，解压即可执行。另外还有 README.md、本文件、使用说明.txt（完整手册）
+   与更新说明.txt（当前版本更新说明）。
 
 2. 首次执行（Gatekeeper）
    本二进制**未签名、未公证**。如果它是用浏览器下载的（带 quarantine 标记），

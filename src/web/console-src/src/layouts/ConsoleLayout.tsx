@@ -6,11 +6,13 @@
  */
 import {
   ApiOutlined,
+  BookOutlined,
   CodeOutlined,
   ControlOutlined,
   DashboardOutlined,
   DeploymentUnitOutlined,
   ExperimentOutlined,
+  FileTextOutlined,
   GlobalOutlined,
   HistoryOutlined,
   InfoCircleOutlined,
@@ -63,6 +65,8 @@ const ICON_MAP: Record<RouteKey, ReactNode> = {
   tools: <ApiOutlined />,
   settings: <SettingOutlined />,
   about: <InfoCircleOutlined />,
+  usage: <BookOutlined />,
+  releases: <FileTextOutlined />,
 };
 
 const DOT_CLASS_MAP: Record<LiveStatus['state'], string> = {
@@ -205,7 +209,12 @@ export function ConsoleLayout({ route, onNavigate, liveStatus, healthz, children
         <Content className={styles.content}>{children}</Content>
         <Footer className={styles.footer}>{t('app.copyright', { year: new Date().getFullYear() })}</Footer>
       </Layout>
-      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} healthz={healthz ?? null} />
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        healthz={healthz ?? null}
+        onNavigate={onNavigate}
+      />
     </Layout>
   );
 }

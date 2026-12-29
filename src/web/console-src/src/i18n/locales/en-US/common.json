@@ -19,7 +19,9 @@
       "models": "Models",
       "tools": "Integrations",
       "settings": "Settings",
-      "about": "About"
+      "about": "About",
+      "usage": "User Guide",
+      "releases": "Release Notes"
     }
   },
   "header": {
@@ -298,6 +300,31 @@
     "buildTime": "Build Time",
     "listenAddr": "Listen Address",
     "authMode": "Auth Mode",
-    "license": "License"
+    "license": "License",
+    "usage": "User Guide",
+    "releaseNotes": "Release Notes"
+  },
+  "onboarding": {
+    "title": "Get started in three steps",
+    "sub": "Authorize, connect a client, and send a first test message. This card disappears once dismissed.",
+    "stepAuth": "Authorize",
+    "stepClient": "Connect a client",
+    "stepTest": "Send a test message",
+    "goAuth": "Open Authorization",
+    "goClient": "Open Integrations",
+    "goTest": "Open Playground",
+    "skip": "Skip guide"
+  },
+  "docs": {
+    "usageTitle": "User Guide",
+    "usageSub": "Installation, authorization, client setup, and FAQ. Embedded in the console for offline reading.",
+    "releaseNotesTitle": "Release Notes",
+    "releaseNotesSub": "Feature additions, fixes, and improvements by version."
+  },
+  "upgrade": {
+    "title": "What's new · {{version}}",
+    "viewAll": "View full release notes",
+    "gotIt": "Got it",
+    "empty": "No release notes for this version."
   }
 }

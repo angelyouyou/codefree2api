@@ -5,7 +5,7 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
 import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { consoleApi } from './api/client';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
@@ -14,6 +14,8 @@ import { usePolling } from './hooks/usePolling';
 import { LANG_EN_US } from './constants';
 import { ConsoleLayout, type LiveStatus } from './layouts/ConsoleLayout';
 import { AboutPage } from './pages/about/AboutPage';
+import { UpgradeNoticeModal } from './components/UpgradeNoticeModal';
+import { ReleaseNotesPage, UsagePage } from './pages/docs/DocsPage';
 import { AuthPage } from './pages/auth/AuthPage';
 import { HistoryPage } from './pages/history/HistoryPage';
 import { ModelsPage } from './pages/models/ModelsPage';
@@ -25,31 +27,51 @@ import { ROUTES, useHashRoute, type RouteKey } from './router/routes';
 import { buildAntdTheme } from './theme/antdTheme';
 import type { HealthzResponse } from './api/generated/models';
 import { isAuthReadyStatus } from './utils/format';
+import { consumeUpgradeNotice } from './utils/consoleState';
+
+interface PageProps {
+  healthz: HealthzResponse | null;
+  refreshHealthz: () => void;
+  navigate: (next: RouteKey) => void;
+}
+
+const PAGE_RENDERERS: Record<RouteKey, (props: PageProps) => React.ReactNode> = {
+  overview: ({ healthz }) => <OverviewPage healthz={healthz} />,
+  history: () => <HistoryPage />,
+  playground: () => <PlaygroundPage />,
+  auth: ({ healthz, refreshHealthz }) => <AuthPage healthz={healthz} onRefreshHealthz={refreshHealthz} />,
+  models: () => <ModelsPage />,
+  tools: () => <ToolsPage />,
+  settings: () => <SettingsPage />,
+  about: ({ healthz, navigate }) => <AboutPage healthz={healthz} onNavigate={navigate} />,
+  usage: () => <UsagePage />,
+  releases: () => <ReleaseNotesPage />,
+};
 
 /** 按当前路由渲染对应页面。 */
-function renderPage(
-  route: RouteKey,
-  healthz: HealthzResponse | null,
-  refreshHealthz: () => void,
-) {
-  switch (route) {
-    case 'overview':
-      return <OverviewPage healthz={healthz} />;
-    case 'history':
-      return <HistoryPage />;
-    case 'playground':
-      return <PlaygroundPage />;
-    case 'auth':
-      return <AuthPage healthz={healthz} onRefreshHealthz={refreshHealthz} />;
-    case 'models':
-      return <ModelsPage />;
-    case 'tools':
-      return <ToolsPage />;
-    case 'settings':
-      return <SettingsPage />;
-    case 'about':
-      return <AboutPage healthz={healthz} />;
-  }
+function renderPage(route: RouteKey, props: PageProps) {
+  const Page = PAGE_RENDERERS[route];
+  return <Page {...props} />;
+}
+
+/** 读取版本信息并判断是否需要弹出升级提示。 */
+function useBootstrapSettings() {
+  const [appVersion, setAppVersion] = useState<string | undefined>(undefined);
+  const [upgradeVersion, setUpgradeVersion] = useState<string | null>(null);
+  const bootstrapped = useRef(false);
+  useEffect(() => {
+    if (bootstrapped.current) return;
+    bootstrapped.current = true;
+    consoleApi
+      .getSettings()
+      .then((s) => {
+        setAppVersion(s.version);
+        const notice = consumeUpgradeNotice(s.version);
+        if (notice) setUpgradeVersion(notice);
+      })
+      .catch(() => {});
+  }, []);
+  return { appVersion, upgradeVersion, clearUpgrade: () => setUpgradeVersion(null) };
 }
 
 /** 内部壳层容器：连接主题、语言与页面路由。 */
@@ -58,8 +80,8 @@ function AppShell() {
   const { t } = useTranslation();
   const [route, navigate] = useHashRoute();
   const [healthz, setHealthz] = useState<HealthzResponse | null>(null);
-  const [appVersion, setAppVersion] = useState<string | undefined>(undefined);
   const [offline, setOffline] = useState(false);
+  const { appVersion, upgradeVersion, clearUpgrade } = useBootstrapSettings();
 
   const refreshHealthz = useCallback(() => {
     consoleApi
@@ -72,10 +94,6 @@ function AppShell() {
   }, []);
 
   usePolling(refreshHealthz, HEALTHZ_POLL_MS);
-
-  useEffect(() => {
-    consoleApi.getSettings().then((s) => setAppVersion(s.version)).catch(() => {});
-  }, []);
 
   useEffect(() => {
     const meta = ROUTES.find((r) => r.key === route);
@@ -91,8 +109,17 @@ function AppShell() {
     <ConfigProvider theme={buildAntdTheme(isDark)} locale={lang === LANG_EN_US ? enUS : zhCN}>
       <AntdApp>
         <ConsoleLayout route={route} onNavigate={navigate} liveStatus={liveStatus} healthz={healthz}>
-          {renderPage(route, healthz, refreshHealthz)}
+          {renderPage(route, { healthz, refreshHealthz, navigate })}
         </ConsoleLayout>
+        <UpgradeNoticeModal
+          open={upgradeVersion !== null}
+          version={upgradeVersion ?? ''}
+          onClose={clearUpgrade}
+          onViewAll={() => {
+            clearUpgrade();
+            navigate('releases');
+          }}
+        />
       </AntdApp>
     </ConfigProvider>
   );

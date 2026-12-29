@@ -111,6 +111,12 @@
       <Component Id="VersionTxt" Guid="C40AE517-7243-4D61-AFB4-4C51607F8E9D">
         <File Id="VersionFile" Source="$(var.SourceDir)\VERSION.txt" KeyPath="yes" />
       </Component>
+      <Component Id="UserGuideTxt" Guid="E61C0939-9465-4E83-91D6-6E738291ACFE">
+        <File Id="UserGuideFile" Source="$(var.SourceDir)\使用说明.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="UpdateNotesTxt" Guid="F72D1A4A-A576-4F94-82E7-7F8493A2BD0F">
+        <File Id="UpdateNotesFile" Source="$(var.SourceDir)\更新说明.txt" KeyPath="yes" />
+      </Component>
     </ComponentGroup>
 
     <Component Id="StartMenuShortcutComponent" Directory="ProgramMenuFolder" Guid="D51BF628-8354-4E72-B0C5-5D6271809FAE">

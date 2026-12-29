@@ -28,7 +28,7 @@ STAGE     := $(DIST)/staging
 REPORT    := $(DIST)/reports
 OUT       := $(DIST)/release
 
-.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons sync-version sync-product release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
+.PHONY: all console-build gen-api build build-all universal app win-package win-package-py desktop-check icons sync-version sync-product sync-docs release test matrix migrate-test diff-test diff-test-keep lint trace-check coverage ci fmt tidy clean help
 
 all: build
 
@@ -150,6 +150,10 @@ sync-version:
 	cd src && go run ./cmd/winres
 	@echo "提示：改了 VERSION 记得一起提交派生文件与 src/cmd/server/rsrc_windows_*.syso"
 
+## 用户文档：把手册与 CHANGELOG 同步到控制台内嵌内容与随包离线文本
+sync-docs:
+	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/sync-user-docs.py
+
 ## 产品元数据：把 packaging/product.json 播种到 Go/TS/Inno/WiX，并重建 .syso
 sync-product:
 	PYTHON=$${PYTHON:-python3}; "$$PYTHON" scripts/build/sync-product.py
@@ -187,6 +191,8 @@ lint:
 	@python3 scripts/gates/check-msi-pipeline.py
 	@python3 scripts/gates/check-version-ssot.py
 	@python3 scripts/build/sync-product.py --check
+	@python3 scripts/gates/check-user-docs.py
+	@python3 tests/packaging/test_package_docs.py
 	@python3 scripts/gates/check-winres.py --go go
 	cd src && go vet ./...
 	cd src && go test ./internal/docaudit/ -run TestCommentRules -count=1

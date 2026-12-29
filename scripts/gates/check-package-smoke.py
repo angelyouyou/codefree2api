@@ -629,8 +629,8 @@ def main():
         # BOM 会让严格键校验报一句看不懂的 YAML 错误；「快速开始.txt」带 BOM 首行会多出幽灵字符。
         # v1.31.5 起 zip 不再带 PowerShell 安装脚本（安装改由 Inno Setup 安装包承担），
         # 原先"ps1 必须带 BOM"的那一半断言随之删除。
-        no_bom = ("config.yaml.example", "快速开始.txt", "install-autostart.cmd",
-                  "uninstall-autostart.cmd", "VERSION.txt")
+        no_bom = ("config.yaml.example", "快速开始.txt", "使用说明.txt", "更新说明.txt",
+                  "install-autostart.cmd", "uninstall-autostart.cmd", "VERSION.txt")
         need_bom = ()
         for name in no_bom + need_bom:
             path = os.path.join(tmp, name)
