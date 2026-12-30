@@ -99,9 +99,11 @@ describe('embedded docs pages', () => {
     wrap(<><HelpPage /><LangSwitch /></>);
     expect(screen.getByTestId('help-page')).toBeInTheDocument();
     expect(screen.getByText('使用帮助', { selector: 'h4' })).toBeInTheDocument();
+    expect(screen.getByTestId('help-page').textContent).toContain('软件功能概览');
     expect(screen.getByTestId('help-page').textContent).toContain('CodeFree 2API 使用说明');
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText('User Guide', { selector: 'h4' })).toBeInTheDocument());
+    expect(screen.getByTestId('help-page').textContent).toContain('Feature overview');
     expect(screen.getByTestId('help-page').textContent).toContain('CodeFree 2API User Guide');
   });
 
@@ -145,6 +147,7 @@ describe('UpgradeNoticeModal', () => {
     wrap(<><UpgradeNoticeModal open version={CURRENT_VERSION} onClose={() => {}} onViewAll={() => {}} /><LangSwitch /></>);
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText(`What's new · ${CURRENT_VERSION}`)).toBeInTheDocument());
-    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Added');
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain(CURRENT_VERSION);
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Help menu group');
   });
 });

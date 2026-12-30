@@ -3,6 +3,18 @@
 
 This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
 
+## [0.0.1.27] - 2026-12-30
+
+### Added
+
+- Added a Feature overview at the start of User Guide to introduce the main capabilities before installation and usage steps.
+- Streamlined User Guide by removing environment-variable credential mode and common configuration details that ordinary users do not need.
+- Added Glossary and Document Revision History appendices to User Guide.
+
+### Fixed
+
+- The Help menu group in the console sidebar now opens by default, consistent with the other groups.
+
 ## [0.0.1.26] - 2026-12-30
 
 ### Added

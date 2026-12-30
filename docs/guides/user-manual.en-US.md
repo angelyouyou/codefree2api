@@ -2,6 +2,18 @@
 
 This guide is for users of the desktop and command-line editions. It covers installation, startup, authorization, connecting clients, logs, and upgrades. For development and build instructions, see `README.md` in the repository root.
 
+## Feature overview
+
+CodeFree 2API is a local gateway that turns CodeFree model access into standard APIs. Key features:
+
+- **Multi-protocol API**: OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages, with streaming and non-streaming calls.
+- **Local authorization**: OAuth PKCE sign-in and automatic import from an existing local CodeFree login.
+- **Models and integrations**: Model catalog and alias mapping, plus one-click client setup commands and scripts in the console.
+- **API playground**: Test chat completions, responses, streaming, and image input directly in the console.
+- **Request archive and monitoring**: Service, authorization, concurrency, quota, traffic, model usage, and archived requests and responses.
+- **Desktop and CLI editions**: Windows tray app, macOS menu bar app, and command-line build with auto-start and live port switching.
+- **Console experience**: Chinese/English UI, dark/light themes, and embedded User Guide and Release Notes.
+
 ## 1. Install and start
 
 CodeFree 2API runs a local gateway on `http://127.0.0.1:7864` by default. It listens on loopback only.
@@ -34,24 +46,10 @@ Extract the CLI archive and run `codefree2api-server` (or `codefree2api-server.e
 
 Open `http://127.0.0.1:7864/console/` in a browser.
 
-1. If CodeFree is already signed in on this machine and `import_local_auth: true` is set in `config.yaml`, local authorization is imported at startup.
+1. If CodeFree is already signed in on this machine, local authorization is imported at startup.
 2. Otherwise open Authorization in the console and click Sign in to CodeFree to complete the OAuth PKCE flow.
 3. Authorization status is shown consistently in the console header, overview, authorization page, and desktop tray/menu bar.
 4. Do not use the same authorization with the original CodeFree client at the same time. Refresh tokens are single-use; alternating refreshes will sign the other side out.
-
-### 2.1 Environment-variable credentials
-
-For servers or containers without a browser, set `CODEFREE_AUTH_MODE=environment` and provide:
-
-| Variable | Purpose |
-| --- | --- |
-| `CODEFREE_ACCESS_TOKEN` | Required upstream access token |
-| `CODEFREE_USER_ID` | Upstream user ID (usually required) |
-| `CODEFREE_PROJECT_ID` | Upstream project ID (optional) |
-| `CODEFREE_REFRESH_TOKEN` | Optional refresh token |
-| `CODEFREE_ACCESS_TOKEN_EXPIRES_IN` | Optional remaining lifetime in seconds |
-
-When environment credentials are usable, the console shows the status as authorized and does not write an auth file to the data directory.
 
 ## 3. Console map
 
@@ -102,40 +100,20 @@ curl -s http://127.0.0.1:7864/v1/models         # available models
 ./codefree2api-server -desktop-selftest         # desktop self-test (Windows)
 ```
 
-## 6. Common configuration
-
-Priority: command-line flags, environment variables, config file, defaults.
-
-`config.yaml` is read from the data directory first, then the program directory. Windows packages include `config.yaml.example`.
-
-| Variable | Purpose |
-| --- | --- |
-| `CODEFREE2API_DATA_DIR` | Data directory |
-| `CODEFREE_AUTH_MODE` | `auto`, `oauth`, or `environment` |
-| `CODEFREE_ACCESS_TOKEN` / `CODEFREE_USER_ID` | Environment credentials |
-| `CODEFREE_SIGNING_SECRET` | Upstream signing secret; may be placed in `.env` |
-| `CODEFREE_ENV_FILE` | Explicit `.env` file path |
-| `CODEFREE2API_API_KEY` / `api_key` | Gateway API key; empty disables `/v1/*` auth |
-| `LISTEN_ADDR` | Listen address; loopback only |
-| `LOG_FILE` / `LOG_LEVEL` | Log path and level |
-| `MAX_CONCURRENT` | Upstream concurrency limit |
-
-Put the signing secret in `.env` (see `.env.example`); it is loaded at startup, and real environment variables take precedence.
-
-## 7. Upgrade, uninstall, and data retention
+## 6. Upgrade, uninstall, and data retention
 
 - **Upgrade**: replace the CLI binary, install the new Windows package over the old one, or replace the macOS app. Authorization, configuration, and history in the data directory are preserved.
 - **Uninstall**: remove the app from Settings → Apps on Windows or move it to Trash on macOS. Uninstalling does not delete the data directory; remove it manually if you want a full cleanup.
 - After upgrading, the console shows a one-time What's new dialog. Full release notes are always available under Help → Release Notes or About → View updates.
 
-## 8. Security
+## 7. Security
 
 - The gateway listens on loopback only; non-loopback addresses are rejected at startup. For remote access, place a reverse proxy on the same machine or use an SSH tunnel and add authentication at the proxy.
 - The console and `/healthz` have no client authentication. Never expose the console directly to the public internet.
 - Authorization tokens stay in the local data directory (except in environment mode). Do not share auth files, `.env`, or logs.
 - Do not use the same authorization with both the original CodeFree client and this program.
 
-## 9. FAQ
+## 8. FAQ
 
 **The browser cannot open the console after startup.** Confirm the process is running and open `http://127.0.0.1:7864/console/`. If you changed the port, use the new port. Desktop users can switch to an automatic port in Settings.
 
@@ -143,13 +121,11 @@ Put the signing secret in `.env` (see `.env.example`); it is loaded at startup, 
 
 **The tray or menu bar icon is missing.** On Windows 11 check the `^` overflow area. On macOS check whether the menu bar icon is hidden by the notch or third-party tools.
 
-**The console says unauthorized even though environment variables are set.** Make sure `CODEFREE_ACCESS_TOKEN` is present in the environment that starts the program, and check `auth_status` at `/healthz`. In `environment` mode no browser login is needed.
-
-**Authorization expired or requests fail.** Sign in again from Authorization, or update the access token in the environment. Check the system clock and network.
+**Authorization expired or requests fail.** Sign in again from Authorization. Check the system clock and network.
 
 **How do I check the version?** See About, the console status area, or run `-version`. Release notes are available under Help → Release Notes and in the bundled `更新说明.txt` (`Update Notes` on Windows/macOS packages in Chinese).
 
-## 10. Offline package documents
+## 9. Offline package documents
 
 Release packages include offline text files for use without opening the console:
 
@@ -157,3 +133,36 @@ Release packages include offline text files for use without opening the console:
 - `更新说明.txt` — release notes for the current version.
 
 For more documentation and feedback, visit the project repository page.
+
+## Appendix A: Glossary
+
+| No. | Abbreviation | Full Name | Chinese | Description |
+| --- | --- | --- | --- | --- |
+| 1 | API | Application Programming Interface | 应用程序编程接口 | HTTP interface contract between clients and the local gateway |
+| 2 | CLI | Command-Line Interface | 命令行界面 | Foreground usage in a terminal without a desktop window |
+| 3 | Gateway | Gateway | 本地网关 | Local service on `127.0.0.1` that translates standard API requests to the upstream service |
+| 4 | Base URL | Base URL | 接口地址 | Base service address configured in clients |
+| 5 | API Key | API Key | 接口密钥 | Key used by clients to authenticate against the local gateway |
+| 6 | OAuth PKCE | OAuth 2.0 Proof Key for Code Exchange | 带代码交换证明的 OAuth 2.0 授权 | Web authorization flow for signing in to CodeFree |
+| 7 | Access Token | Access Token | 访问令牌 | Short-lived credential used for upstream requests |
+| 8 | Refresh Token | Refresh Token | 刷新令牌 | Credential used to obtain a new access token; single-use only |
+| 9 | SSE | Server-Sent Events | 服务器发送事件 | Event-stream format for streaming responses |
+| 10 | Chat Completions | OpenAI Chat Completions API | OpenAI 对话补全接口 | OpenAI-compatible chat completion protocol |
+| 11 | Responses | OpenAI Responses API | OpenAI 响应接口 | OpenAI Responses-compatible protocol |
+| 12 | Messages | Anthropic Messages API | Anthropic 消息接口 | Anthropic Claude-compatible message protocol |
+| 13 | Console | Console | Web 控制台 | Browser UI for service status, authorization, models, and debugging |
+| 14 | Tray | System Tray | 系统托盘 | Program icon and menu in the Windows notification area |
+| 15 | Menu Bar | Menu Bar | 菜单栏 | Program icon and menu in the macOS menu bar |
+| 16 | DMG | Apple Disk Image | macOS 磁盘映像 | Disk image installer format for the macOS desktop app |
+| 17 | MSI | Microsoft Installer | Windows 安装包格式 | Windows installer package suitable for mass distribution |
+| 18 | SQLite | SQLite | 嵌入式关系数据库 | Embedded single-file database for authorization, configuration, and archived requests |
+| 19 | Archive | Archive | 请求留档 | Historical requests, responses, and usage available in the console |
+| 20 | Health Check | Health Check | 健康检查 | Endpoint for checking service and authorization status (`/healthz`) |
+
+## Appendix B: Document Revision History
+
+| Version | Date | Revision |
+| --- | --- | --- |
+| v1.0 | 2026-12-29 | Initial document covering installation, authorization, console map, client setup, data and logs, upgrades, security, FAQ, and offline documents |
+| v1.1 | 2026-12-30 | Updated menu documentation for the Help group and renamed Release Notes |
+| v1.2 | 2026-12-30 | Added Feature overview; removed environment-variable credentials and common configuration; added Glossary and Document Revision History appendices |
