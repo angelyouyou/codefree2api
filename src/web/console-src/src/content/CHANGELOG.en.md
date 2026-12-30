@@ -3,6 +3,12 @@
 
 This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
 
+## [0.0.1.26] - 2026-12-30
+
+### Added
+
+- Added a Help menu group to the console with User Guide and Release Notes entries; the release notes page was moved there and now uses the Release Notes label.
+
 ## [0.0.1.25] - 2026-12-29
 
 ### Improved

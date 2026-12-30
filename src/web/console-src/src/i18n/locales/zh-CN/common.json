@@ -9,7 +9,8 @@
     "groups": {
       "monitor": "运行监控",
       "test": "接口测试",
-      "config": "配置中心"
+      "config": "配置中心",
+      "guide": "使用说明"
     },
     "items": {
       "overview": "服务概览",
@@ -20,7 +21,8 @@
       "tools": "接入管理",
       "settings": "系统设置",
       "about": "关于软件",
-      "releases": "版本发布说明"
+      "releases": "发布说明",
+      "help": "使用帮助"
     }
   },
   "header": {
@@ -303,8 +305,10 @@
     "viewUpdates": "查看更新"
   },
   "docs": {
-    "releaseNotesTitle": "版本发布说明",
-    "releaseNotesSub": "按版本查看功能新增、问题修复与改进记录。"
+    "releaseNotesTitle": "发布说明",
+    "releaseNotesSub": "按版本查看功能新增、问题修复与改进记录。",
+    "helpTitle": "使用帮助",
+    "helpSub": "安装、授权、接入客户端与常见问题；内容内嵌在控制台中，可离线阅读。"
   },
   "upgrade": {
     "title": "本次更新 · {{version}}",

@@ -2,10 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UpgradeNoticeModal } from '@/components/UpgradeNoticeModal';
-import { getReleaseNotes } from '@/content';
+import { getReleaseNotes, getUserManual } from '@/content';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { LANG_EN_US, LANG_ZH_CN } from '@/constants';
-import { ReleaseNotesPage } from '@/pages/docs/DocsPage';
+import { HelpPage, ReleaseNotesPage } from '@/pages/docs/DocsPage';
 import { consumeUpgradeNotice } from '@/utils/consoleState';
 import { extractVersionSection, normalizeVersion } from '@/utils/releaseNotes';
 
@@ -55,7 +55,9 @@ describe('release notes helpers', () => {
     expect(extractVersionSection('## 0.0.1.21\n## 0.0.1.20\n- x', '0.0.1.21')).toBe('## 0.0.1.21\n');
   });
 
-  it('selects Chinese and English embedded release notes', () => {
+  it('selects Chinese and English embedded documents', () => {
+    expect(getUserManual(LANG_ZH_CN)).toContain('CodeFree 2API 使用说明');
+    expect(getUserManual(LANG_EN_US)).toContain('CodeFree 2API User Guide');
     expect(CURRENT_VERSION).not.toBe('');
     expect(getReleaseNotes(LANG_ZH_CN)).toContain(CURRENT_VERSION);
     expect(getReleaseNotes(LANG_EN_US)).toContain(CURRENT_VERSION);
@@ -93,13 +95,23 @@ describe('embedded docs pages', () => {
     cleanup();
   });
 
+  it('renders the usage help and switches to English', async () => {
+    wrap(<><HelpPage /><LangSwitch /></>);
+    expect(screen.getByTestId('help-page')).toBeInTheDocument();
+    expect(screen.getByText('使用帮助', { selector: 'h4' })).toBeInTheDocument();
+    expect(screen.getByTestId('help-page').textContent).toContain('CodeFree 2API 使用说明');
+    fireEvent.click(screen.getByText('switch-en'));
+    await waitFor(() => expect(screen.getByText('User Guide', { selector: 'h4' })).toBeInTheDocument());
+    expect(screen.getByTestId('help-page').textContent).toContain('CodeFree 2API User Guide');
+  });
+
   it('renders release notes in both languages', async () => {
     wrap(<><ReleaseNotesPage /><LangSwitch /></>);
     expect(screen.getByTestId('release-notes-page')).toBeInTheDocument();
     expect(screen.getByTestId('release-notes-page').textContent).toContain(CURRENT_VERSION);
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText('Release Notes', { selector: 'h4' })).toBeInTheDocument());
-    expect(screen.getByTestId('release-notes-page').textContent).toContain('Improved');
+    expect(screen.getByTestId('release-notes-page').textContent).toContain('Added');
   });
 });
 
@@ -133,6 +145,6 @@ describe('UpgradeNoticeModal', () => {
     wrap(<><UpgradeNoticeModal open version={CURRENT_VERSION} onClose={() => {}} onViewAll={() => {}} /><LangSwitch /></>);
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText(`What's new · ${CURRENT_VERSION}`)).toBeInTheDocument());
-    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Improved');
+    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Added');
   });
 });

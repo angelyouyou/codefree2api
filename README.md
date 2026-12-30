@@ -750,7 +750,7 @@ tail -f "$CODEFREE2API_DATA_DIR/gateway.log"   # 结构化日志
 | 设计与实现文档 | [docs/design/design-and-implementation.md](docs/design/design-and-implementation.md) | 19 章完整设计（协议/转换/控制台/构建/测试/迁移） |
 | 需求追踪矩阵 | [docs/requirements/rtm-ir-sr-ar.md](docs/requirements/rtm-ir-sr-ar.md) | IR→SR→AR→TC 全量追踪 + 任务状态（19 IR / 43 SR / 43 AR / 128 TC） |
 | 安装部署与使用指南 | [docs/guides/install-and-deploy.md](docs/guides/install-and-deploy.md) | 拿到压缩包后怎么装、怎么登录、怎么接入客户端、怎么排障 |
-| 用户使用说明 | [docs/guides/user-manual.md](docs/guides/user-manual.md) | 面向最终用户的操作手册（发布包附离线文本） |
+| 用户使用说明 | [docs/guides/user-manual.md](docs/guides/user-manual.md) | 面向最终用户的操作手册（控制台内嵌中英文版，发布包附离线文本） |
 | 版本发布说明 | [CHANGELOG.md](CHANGELOG.md) | 面向用户的版本变更记录；发版门禁校验当前版本章节 |
 | 工程目录规划 | [docs/design/workspace-layout.md](docs/design/workspace-layout.md) | 本仓库目录职责、准入规则、构建入口 |
 | 文档审计记录 | [docs/design/document-audit.md](docs/design/document-audit.md) | 可落地性/完整性/一致性审计结论与遗留缺口 |

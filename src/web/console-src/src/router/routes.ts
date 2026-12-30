@@ -12,7 +12,7 @@ export type RouteKey = (typeof ROUTE_KEYS)[keyof typeof ROUTE_KEYS];
 /** 单条路由元信息（键、所属分组、i18n 标签与菜单可见性）。 */
 export interface RouteMeta {
   key: RouteKey;
-  groupKey: 'monitor' | 'test' | 'config';
+  groupKey: 'monitor' | 'test' | 'config' | 'guide';
   labelKey: string;
   inMenu?: boolean;
 }
@@ -26,7 +26,8 @@ export const ROUTES: readonly RouteMeta[] = [
   { key: ROUTE_KEYS.TOOLS, groupKey: 'config', labelKey: 'nav.items.tools' },
   { key: ROUTE_KEYS.SETTINGS, groupKey: 'config', labelKey: 'nav.items.settings' },
   { key: ROUTE_KEYS.ABOUT, groupKey: 'config', labelKey: 'nav.items.about', inMenu: false },
-  { key: ROUTE_KEYS.RELEASES, groupKey: 'config', labelKey: 'nav.items.releases', inMenu: false },
+  { key: ROUTE_KEYS.HELP, groupKey: 'guide', labelKey: 'nav.items.help' },
+  { key: ROUTE_KEYS.RELEASES, groupKey: 'guide', labelKey: 'nav.items.releases' },
 ];
 
 const ROUTE_SET = new Set<string>(ROUTES.map((r) => r.key));

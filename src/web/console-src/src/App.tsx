@@ -15,7 +15,7 @@ import { LANG_EN_US } from './constants';
 import { ConsoleLayout, type LiveStatus } from './layouts/ConsoleLayout';
 import { AboutPage } from './pages/about/AboutPage';
 import { UpgradeNoticeModal } from './components/UpgradeNoticeModal';
-import { ReleaseNotesPage } from './pages/docs/DocsPage';
+import { HelpPage, ReleaseNotesPage } from './pages/docs/DocsPage';
 import { AuthPage } from './pages/auth/AuthPage';
 import { HistoryPage } from './pages/history/HistoryPage';
 import { ModelsPage } from './pages/models/ModelsPage';
@@ -44,6 +44,7 @@ const PAGE_RENDERERS: Record<RouteKey, (props: PageProps) => React.ReactNode> = 
   tools: () => <ToolsPage />,
   settings: () => <SettingsPage />,
   about: ({ healthz, navigate }) => <AboutPage healthz={healthz} onNavigate={navigate} />,
+  help: () => <HelpPage />,
   releases: () => <ReleaseNotesPage />,
 };
 

@@ -155,10 +155,9 @@ describe('App documentation routes and upgrade notice', () => {
     window.localStorage.clear();
   });
 
-  it('opens release notes from the about page and about dialog without a user guide page', async () => {
+  it('opens release notes from the about page and about dialog', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('MIT License')).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /使用说明/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /查看更新/ }));
     await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
     expect(window.location.hash).toBe('#releases');
@@ -170,6 +169,15 @@ describe('App documentation routes and upgrade notice', () => {
     if (viewNotes) fireEvent.click(viewNotes);
     await waitFor(() => expect(screen.getByTestId('release-notes-page')).toBeInTheDocument());
     expect(window.location.hash).toBe('#releases');
+  });
+
+  it('renders the usage help page under the help route', async () => {
+    window.location.hash = '#help';
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId('help-page')).toBeInTheDocument());
+    expect(screen.getByTestId('help-page').textContent).toContain('CodeFree 2API 使用说明');
+    expect(screen.getByText('使用说明', { selector: '.ant-breadcrumb-link' })).toBeInTheDocument();
+    expect(screen.getByText('使用帮助', { selector: '.ant-breadcrumb-link' })).toBeInTheDocument();
   });
 
   it('shows a one-time upgrade notice and jumps to release notes', async () => {

@@ -1,23 +1,55 @@
 /**
- * 内嵌版本发布说明页：按界面语言展示 CHANGELOG，支持安全 Markdown 渲染。
+ * 内嵌文档页：使用帮助与发布说明，支持中英文切换与安全 Markdown 渲染。
  */
 import { Card, Typography } from 'antd';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getReleaseNotes } from '@/content';
+import { getReleaseNotes, getUserManual } from '@/content';
 import { useTheme } from '@/contexts/ThemeContext';
 import { renderSafeMarkdown } from '@/utils/markdown';
 
-/** 版本发布说明页：按当前界面语言展示内嵌 CHANGELOG。 */
-export function ReleaseNotesPage() {
+interface DocsPageProps {
+  titleKey: string;
+  subtitleKey: string;
+  content: string;
+  testId: string;
+}
+
+/** 文档正文通用渲染组件。 */
+function DocsPage({ titleKey, subtitleKey, content, testId }: DocsPageProps) {
   const { t } = useTranslation();
-  const { lang } = useTheme();
-  const html = useMemo(() => renderSafeMarkdown(getReleaseNotes(lang)), [lang]);
+  const html = useMemo(() => renderSafeMarkdown(content), [content]);
   return (
-    <Card data-testid="release-notes-page">
-      <Typography.Title level={4} style={{ marginTop: 0 }}>{t('docs.releaseNotesTitle')}</Typography.Title>
-      <Typography.Paragraph type="secondary">{t('docs.releaseNotesSub')}</Typography.Paragraph>
+    <Card data-testid={testId}>
+      <Typography.Title level={4} style={{ marginTop: 0 }}>{t(titleKey)}</Typography.Title>
+      <Typography.Paragraph type="secondary">{t(subtitleKey)}</Typography.Paragraph>
       <div className="docs-markdown" dangerouslySetInnerHTML={{ __html: html }} />
     </Card>
+  );
+}
+
+/** 使用帮助页：按当前界面语言展示内嵌用户手册。 */
+export function HelpPage() {
+  const { lang } = useTheme();
+  return (
+    <DocsPage
+      titleKey="docs.helpTitle"
+      subtitleKey="docs.helpSub"
+      content={getUserManual(lang)}
+      testId="help-page"
+    />
+  );
+}
+
+/** 发布说明页：按当前界面语言展示内嵌 CHANGELOG。 */
+export function ReleaseNotesPage() {
+  const { lang } = useTheme();
+  return (
+    <DocsPage
+      titleKey="docs.releaseNotesTitle"
+      subtitleKey="docs.releaseNotesSub"
+      content={getReleaseNotes(lang)}
+      testId="release-notes-page"
+    />
   );
 }

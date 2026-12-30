@@ -9,7 +9,8 @@
     "groups": {
       "monitor": "Monitoring",
       "test": "API Testing",
-      "config": "Configuration"
+      "config": "Configuration",
+      "guide": "Help"
     },
     "items": {
       "overview": "Overview",
@@ -20,7 +21,8 @@
       "tools": "Integrations",
       "settings": "Settings",
       "about": "About",
-      "releases": "Release Notes"
+      "releases": "Release Notes",
+      "help": "User Guide"
     }
   },
   "header": {
@@ -304,7 +306,9 @@
   },
   "docs": {
     "releaseNotesTitle": "Release Notes",
-    "releaseNotesSub": "Feature additions, fixes, and improvements by version."
+    "releaseNotesSub": "Feature additions, fixes, and improvements by version.",
+    "helpTitle": "User Guide",
+    "helpSub": "Installation, authorization, client setup, and FAQ. Embedded in the console for offline reading."
   },
   "upgrade": {
     "title": "What's new · {{version}}",

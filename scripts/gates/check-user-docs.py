@@ -4,7 +4,7 @@
 
 检查三类问题：
 1. 当前 VERSION 在 CHANGELOG.md / CHANGELOG.en.md 中都有章节，派生文件与文档源一致；
-2. 控制台内嵌发布说明与随包离线文本非空，且更新说明指向当前版本；
+2. 控制台内嵌用户手册/发布说明与随包离线文本非空，且更新说明指向当前版本；
 3. Windows（zip / Inno / MSI）、macOS 应用包与 CLI 发布归档都登记了《使用说明.txt》
    与《更新说明.txt》，避免"文档生成了但没进包"。
 
@@ -59,12 +59,9 @@ def main():
         errors.append("packaging/docs/更新说明.txt 未标注当前版本 %s" % version)
     if read("packaging/docs/使用说明.txt").strip() == "":
         errors.append("packaging/docs/使用说明.txt 为空")
-    for name in ("CHANGELOG.md", "CHANGELOG.en.md"):
+    for name in ("user-manual.md", "user-manual.en-US.md", "CHANGELOG.md", "CHANGELOG.en.md"):
         if read("src/web/console-src/src/content/%s" % name).strip() == "":
-            errors.append("控制台内嵌发布说明 src/content/%s 为空" % name)
-    for name in ("user-manual.md", "user-manual.en-US.md"):
-        if os.path.exists(os.path.join(ROOT, "src/web/console-src/src/content", name)):
-            errors.append("控制台不应再内嵌用户手册 src/content/%s" % name)
+            errors.append("控制台内嵌文档 src/content/%s 为空" % name)
 
     for rel in CHANNEL_FILES:
         text = read(rel)

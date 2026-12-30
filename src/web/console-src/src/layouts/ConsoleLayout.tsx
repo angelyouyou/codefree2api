@@ -6,6 +6,7 @@
  */
 import {
   ApiOutlined,
+  BookOutlined,
   CodeOutlined,
   ControlOutlined,
   DashboardOutlined,
@@ -18,6 +19,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MonitorOutlined,
+  ReadOutlined,
   MoonOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
@@ -49,10 +51,11 @@ interface ConsoleLayoutProps {
   children: ReactNode;
 }
 
-const GROUP_ICONS: Record<'monitor' | 'test' | 'config', ReactNode> = {
+const GROUP_ICONS: Record<'monitor' | 'test' | 'config' | 'guide', ReactNode> = {
   monitor: <MonitorOutlined />,
   test: <ExperimentOutlined />,
   config: <ControlOutlined />,
+  guide: <BookOutlined />,
 };
 
 const ICON_MAP: Record<RouteKey, ReactNode> = {
@@ -64,6 +67,7 @@ const ICON_MAP: Record<RouteKey, ReactNode> = {
   tools: <ApiOutlined />,
   settings: <SettingOutlined />,
   about: <InfoCircleOutlined />,
+  help: <ReadOutlined />,
   releases: <FileTextOutlined />,
 };
 
@@ -76,7 +80,7 @@ const DOT_CLASS_MAP: Record<LiveStatus['state'], string> = {
 /** 构造带父级图标的 SubMenu 树形菜单。 */
 function useMenuItems(t: (key: string) => string): MenuProps['items'] {
   return useMemo(() => {
-    const groups: Array<'monitor' | 'test' | 'config'> = ['monitor', 'test', 'config'];
+    const groups: Array<'monitor' | 'test' | 'config' | 'guide'> = ['monitor', 'test', 'config', 'guide'];
     return groups.map((g) => ({
       key: g,
       icon: GROUP_ICONS[g],
