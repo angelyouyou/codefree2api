@@ -703,6 +703,20 @@ func showDesktopStartupError(title, message string) {
 	_, _, _ = procMessageBox.Call(0, uintptr(unsafe.Pointer(mPtr)), uintptr(unsafe.Pointer(tPtr)), mbOKIconError)
 }
 
+// showDesktopNotice 在无控制台的 Windows 桌面端弹信息提示框（测试环境下跳过阻塞弹窗）。
+func showDesktopNotice(title, message string) {
+	if testing.Testing() {
+		return
+	}
+	const mbOKIconInfo = 0x00000000 | 0x00000040
+	tPtr, err1 := syscall.UTF16PtrFromString(title)
+	mPtr, err2 := syscall.UTF16PtrFromString(message)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	_, _, _ = procMessageBox.Call(0, uintptr(unsafe.Pointer(mPtr)), uintptr(unsafe.Pointer(tPtr)), mbOKIconInfo)
+}
+
 // desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。
 // Windows 的窗口消息循环可以在任意 OS 线程上运行（Run 里自己 LockOSThread 即可），
 // 所以这里是 false，run() 照旧用 goroutine 起托盘。

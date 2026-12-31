@@ -92,4 +92,8 @@ char *cf_macos_menu_title(void *menu, int index);
 // cf_macos_activation_policy 返回当前 NSApplicationActivationPolicy，供自检断言。
 int cf_macos_activation_policy(void);
 
+// cf_macos_show_alert 弹出阻塞式系统提示框；is_error 非 0 时用警告样式。
+// 仅主线程可用；无 GUI 会话或异常时打印到 stderr 后返回，绝不 abort 进程。
+void cf_macos_show_alert(const char *title, const char *message, int is_error);
+
 #endif

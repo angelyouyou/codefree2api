@@ -69,6 +69,7 @@ func TestDesktopExportSurface(t *testing.T) {
 		t.Fatalf("无自检参数时不应接管：handled=%v code=%d", handled, code)
 	}
 	ShowStartupError("标题", "正文")
+	ShowNotice("标题", "正文")
 }
 
 // 自启开关的三种开启写法与三种关闭写法都要认。

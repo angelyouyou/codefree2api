@@ -79,6 +79,29 @@ int cf_macos_activation_policy(void) {
 	return (int)[NSApp activationPolicy];
 }
 
+void cf_macos_show_alert(const char *title, const char *message, int is_error) {
+	if (![NSThread isMainThread]) {
+		fprintf(stderr, "提示框跳过：当前不在进程主线程。\n");
+		return;
+	}
+	@autoreleasepool {
+		@try {
+			ensure_app();
+			NSAlert *alert = [[NSAlert alloc] init];
+			[alert setMessageText:(title != NULL) ? [NSString stringWithUTF8String:title] : @CODEFREE_PRODUCT_NAME];
+			[alert setInformativeText:(message != NULL) ? [NSString stringWithUTF8String:message] : @""];
+			[alert setAlertStyle:(is_error != 0) ? NSAlertStyleWarning : NSAlertStyleInformational];
+			[alert addButtonWithTitle:@"好"];
+			[NSApp activateIgnoringOtherApps:YES];
+			[alert runModal];
+			[alert release];
+		} @catch (NSException *e) {
+			fprintf(stderr, "提示框显示失败（%s）：%s\n",
+			        [[e name] UTF8String], [[e reason] UTF8String]);
+		}
+	}
+}
+
 void *cf_macos_status_item_create(const char *tooltip, const char *fallback_title) {
 	@autoreleasepool {
 		@try {

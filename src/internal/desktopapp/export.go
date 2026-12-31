@@ -39,6 +39,9 @@ func SetAutostart(cfg Config, on bool) error { return setAutostart(cfg, on) }
 // ShowStartupError 在桌面形态下弹出启动失败对话框；无 GUI 构建为空操作。
 func ShowStartupError(title, message string) { showDesktopStartupError(title, message) }
 
+// ShowNotice 在桌面形态下弹出信息提示框；无 GUI 构建为空操作。
+func ShowNotice(title, message string) { showDesktopNotice(title, message) }
+
 // PrintAutostartIfRequested 处理 -print-autostart / -apply-autostart 早退分支。
 func PrintAutostartIfRequested(args []string, stdout, stderr io.Writer) (bool, int) {
 	return printAutostartIfRequested(args, stdout, stderr)

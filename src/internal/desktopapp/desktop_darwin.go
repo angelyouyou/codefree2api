@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sync"
+	"testing"
 	"unsafe"
 
 	"codefree2api/internal/desktop"
@@ -317,8 +318,31 @@ func cfMacRebuildMenu() {
 	}
 }
 
-// showDesktopStartupError 在 macOS 上保留为空实现（错误已输出到日志/stderr）。
-func showDesktopStartupError(_, _ string) {}
+// showDesktopStartupError 在 macOS 上弹出启动失败提示框；测试环境跳过阻塞弹窗。
+func showDesktopStartupError(title, message string) { showMacAlert(title, message, true) }
+
+// showDesktopNotice 在 macOS 上弹出信息提示框；测试环境跳过阻塞弹窗。
+func showDesktopNotice(title, message string) { showMacAlert(title, message, false) }
+
+// showMacAlert 调用 AppKit 弹出阻塞式提示框（仅主线程；无 GUI 会话时 C 侧会降级）。
+func showMacAlert(title, message string, isError bool) {
+	if testing.Testing() {
+		return
+	}
+	tPtr := C.CString(title)
+	mPtr := C.CString(message)
+	defer C.free(unsafe.Pointer(tPtr))
+	defer C.free(unsafe.Pointer(mPtr))
+	C.cf_macos_show_alert(tPtr, mPtr, C.int(boolToInt(isError)))
+}
+
+// boolToInt 把 Go bool 转成 C 侧的 0/1 标记。
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 // desktopNeedsMainThread 说明桌面端是否**必须**在进程主线程上跑。
 // AppKit 只能用在主线程；`runtime.LockOSThread` 只能"钉住当前线程"，从 goroutine 里钉住的

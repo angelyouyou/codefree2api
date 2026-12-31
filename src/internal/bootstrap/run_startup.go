@@ -17,9 +17,11 @@ import (
 	"codefree2api/internal/api"
 	"codefree2api/internal/auth"
 	"codefree2api/internal/config"
+	"codefree2api/internal/desktopapp"
 	"codefree2api/internal/logging"
 	"codefree2api/internal/model"
 	"codefree2api/internal/platform"
+	"codefree2api/internal/product"
 	"codefree2api/internal/settings"
 	"codefree2api/internal/store"
 	"codefree2api/internal/upstream"
@@ -141,9 +143,28 @@ func (a *application) loadModelCatalog() {
 	logCatalogLoaded(a.lg, a.catalog)
 }
 
+// notifyAlreadyRunning 在桌面形态遇到重复启动时弹出提示框；测试可替换。
+var notifyAlreadyRunning = desktopapp.ShowNotice
+
+// alreadyRunningNotice 组装桌面端重复启动时给用户看的提示文案。
+//
+// 必须点明"旧实例可能是命令行启动的（没有菜单栏/托盘图标）"：用户双击 .app/.exe
+// 后浏览器仍能打开旧实例页面，看起来页面正常，唯独菜单栏图标不见——不解释这一点，
+// 用户只会以为程序坏了，而不是有个没带桌面的旧进程占着锁。
+func alreadyRunningNotice(cfg *config.Config) (title, message string) {
+	title = product.DisplayName + " 已在运行"
+	message = "检测到已有实例正在运行，本次启动已退出。\n\n" +
+		"如果菜单栏/托盘没有图标，可能是此前由命令行或旧版本启动的实例在运行。" +
+		"请先结束该进程，再重新打开本程序。\n\n" +
+		"控制台：" + desktopapp.ConsoleURL(cfg.ListenAddr, "")
+	return title, message
+}
+
 // acquireInstanceLock 获取单实例锁，返回关闭锁的收尾动作与是否应结束进程。
 //
 // "已在运行"按 exitOK 返回：那是用户重复双击的正常操作，不该进错误日志或弹错误框。
+// 桌面形态额外弹一个提示框：.app / GUI 版没有控制台可看，静默退出只会让用户看到
+// "页面能打开但没有菜单栏/托盘图标"（旧实例若是命令行版本来就没有外壳）。
 // 不支持锁的平台不阻断启动（宁可多实例也不让用户打不开），但必须留痕。
 func acquireInstanceLock(cfg *config.Config, stdout, stderr io.Writer, lg *logging.Logger) (release func(), done bool, code int) {
 	lock, lockErr := newSingleton(instanceLockName, cfg.DataDir)
@@ -155,6 +176,10 @@ func acquireInstanceLock(cfg *config.Config, stdout, stderr io.Writer, lg *loggi
 		if errors.Is(err, platform.ErrAlreadyRunning) {
 			fmt.Fprintf(stdout, "已有实例在运行，本次启动退出。\n原因：%v\n", err)
 			lg.Info("检测到已有实例，退出本次启动", "data_dir", filepath.Base(cfg.DataDir))
+			if desktopShellEnabled {
+				title, message := alreadyRunningNotice(cfg)
+				notifyAlreadyRunning(title, message)
+			}
 			return noopRelease, true, exitOK
 		}
 		lg.Error("获取单实例锁失败", "err", err)
