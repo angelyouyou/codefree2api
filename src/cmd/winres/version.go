@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	defaultWinVersion = "0.0.1.27"
+	defaultWinVersion = "0.0.1.28"
 
 	vsFixedFileInfoSize = 52
 	vsSignature         = 0xFEEF04BD

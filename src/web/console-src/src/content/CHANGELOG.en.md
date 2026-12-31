@@ -3,6 +3,13 @@
 
 This file records user-facing changes to CodeFree 2API. The version number stays in sync with the root `VERSION` file; the release gate checks that the current version has a matching section.
 
+## [0.0.1.28] - 2026-12-31
+
+### Fixed
+
+- The desktop app now shows a system notice on repeated launch, explaining that another instance is already running (possibly started from the command line or an older build without menu bar/tray icons) and showing the console URL, instead of exiting silently.
+- Added real system alert dialogs on macOS desktop builds (previously a no-op) and an informational dialog on Windows desktop builds.
+
 ## [0.0.1.27] - 2026-12-30
 
 ### Added
