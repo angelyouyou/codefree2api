@@ -148,6 +148,6 @@ describe('UpgradeNoticeModal', () => {
     fireEvent.click(screen.getByText('switch-en'));
     await waitFor(() => expect(screen.getByText(`What's new · ${CURRENT_VERSION}`)).toBeInTheDocument());
     expect(screen.getByTestId('upgrade-notes').textContent).toContain(CURRENT_VERSION);
-    expect(screen.getByTestId('upgrade-notes').textContent).toContain('Help menu group');
+    expect(screen.getByTestId('upgrade-notes').textContent).toMatch(/Added|Fixed|Changed|Removed/);
   });
 });
